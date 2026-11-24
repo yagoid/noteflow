@@ -1774,33 +1774,57 @@ copia desde la app y preguntar al desconectar.
 
 ### Versiones propias en GitHub (falso conflicto del 2026-11-24)
 
-Un bloque ⚠️ entre dos guardados seguidos del **mismo** equipo: la app fusionó con una base anterior a su
-propia subida. La base de GitHub es el sha de `SyncState.shas`, que solo se registra con la respuesta del
-PUT. Dos vías reproducidas con el GitHub simulado (`githubConditionalSync.test.ts`); no hay log de aquel
-día que diga cuál fue:
+Un bloque ⚠️ entre dos guardados seguidos del **mismo** equipo: la app fusionó con una base anterior a una
+versión suya que GitHub ya tenía (la base es el sha de `SyncState.shas`, que se registra con la respuesta
+del PUT propio). Vías **reproducidas** con el GitHub simulado (`githubConditionalSync.test.ts`):
 
-- **Respuesta perdida** (reset, timeout, 5xx, JSON ilegible) de un PUT que GitHub sí confirmó. La base se
-  quedaba atrás y el siguiente pull o push veía un cambio ajeno; además revertía un guardado que volviera
-  a la base y anulaba un borrado. Ahora el PUT dudoso se apunta en `unconfirmedUploads` (sha, base
-  entonces, repo, ventana de tiempo) y, cuando GitHub tiene justo ese sha, `adoptOwnUpload` lo toma como
-  base: en `upsertRemoteFileNow`, en los borrados y en `resolveRemoteDirConflict` (que difiere la carpeta
-  a la siguiente pasada). Condiciones, todas: mismo repo, la base no se ha movido desde el envío y el
-  **commit más reciente de esa ruta** (`GET /commits?path=…&per_page=1`, solo si coincide el sha) cae
-  dentro de la ventana de la petición, medida con la cabecera `Date` de GitHub. Esto último distingue los
-  mismos bytes subidos por otro dispositivo, o un ABA: ahí siguen las reglas de tres vías. Si no se puede
-  preguntar, no se fusiona ni se sube nada y se reintenta. Un 4xx no se apunta (rechazo seguro). Se olvida
-  al confirmarse otra subida o borrado de la ruta, al desconectar y al resetear el estado.
-  **Solo en memoria**, como en Cloud: tras un reinicio, como mucho un bloque de más.
-- **Lectura desfasada**: el árbol o la Contents API aún devuelven el blob que el PUT propio acaba de
-  reemplazar. Se tomaba por un cambio ajeno: se escribía la versión vieja en disco y se quedaba como base,
-  y el pull siguiente fusionaba contra la subida propia. Ahora `replacedShas` recuerda 60 s el blob
-  reemplazado por el último PUT de cada ruta y, si una carpeta lo trae, se difiere (`incomplete`). Una
-  reversión real de otro dispositivo a ese blob solo se retrasa hasta 60 s.
+1. **Otro proceso del equipo sube un guardado de la app antes que ella** — la que mejor explica aquel caso
+   (inferencia: encaja con los tiempos y con el orden de los commits; no hay log). `noteflow task report`
+   encuentra `note.md` movido en GitHub, fusiona la carpeta y sube **todo** lo local que GitHub no tiene,
+   también la sección que el comando no tocó (secciones primero, `note.md` al final). Si ahí está un
+   guardado de la app aún en su debounce de 5 s, la base de la app se queda atrás. Reproducida con el CLI
+   real.
+2. **Respuesta perdida** (reset, timeout, 5xx, JSON ilegible o cortado) de un PUT que GitHub sí confirmó.
+3. **Lectura desfasada**: el árbol o la Contents API aún devuelven el blob que el PUT propio reemplazó.
+
+**1 y 2 — `ownVersions`** (por ruta, solo en memoria, hasta 64; como Cloud: tras un reinicio, como mucho un
+bloque de más). Entradas: cada guardado de la app que pasa por `schedulePush` (`noteAppSave`), con el
+intervalo en que fue su última versión, y cada PUT dudoso (no un 4xx), con el intervalo de la petición
+contado **desde el GET** previo. Cuando GitHub tiene justo ese sha, `adoptOwnVersion` lo toma como base:
+en `upsertRemoteFileNow`, en los borrados y en `resolveRemoteDirConflict` (que difiere la carpeta a la
+siguiente pasada). Condiciones, todas:
+
+- mismo repo, la base no ha cambiado desde que se escribió y aquí ya hay otra versión en disco;
+- el **commit más reciente de la ruta** (`GET /commits?path=…&per_page=1`, solo si coincide el sha) cae
+  mientras esos bytes eran la versión de este equipo, con 3 s antes y 20 s después (otro proceso sube lo
+  que **leyó** hace un rato). En hora de GitHub (cabecera `Date` de cada respuesta). Si lo local ha vuelto
+  a la base (A→B→A) no hay margen posterior: sería revertir el cambio de otro. Fuera de la ventana, o un
+  ABA, siguen las reglas de tres vías;
+- si no se puede preguntar, no se fusiona ni se sube nada y se reintenta.
+
+Por qué es seguro adoptar: cada guardado de la app va condicionado a los ficheros de disco de los que sale
+(`expectFiles`), así que la versión de después está escrita sobre la adoptada. **No se apunta** lo que
+escribió otro proceso (`planLiveCatchUp` recuerda lo que entrega) ni lo que dejó una fusión: pueden llevar
+un cambio de otro dispositivo que el texto del editor no tenga. Tampoco se usan las bases del CLI como
+prueba, por lo mismo. Limpieza: al confirmarse una versión se olvidan ella y las anteriores y las
+posteriores pasan a tenerla como base (`rebaseOwnVersions`); todo, al fusionar o bajar la ruta, al
+borrarla, al desconectar y al resetear el estado.
+
+**3 — `replacedShas`**: 60 s recuerda lo que había antes del último PUT de cada ruta (o que no existía). Una
+carpeta cuyo **árbol** o cuyas lecturas lo traen se difiere (`incomplete`), no se poda la base de un
+fichero recién creado y la regla de borrado no toca una nota recién subida que el listado no trae. Una
+reversión real de otro dispositivo a ese blob solo se retrasa hasta 60 s.
 
 `githubRequestWithMeta` escucha también `error` en la respuesta: una conexión cortada a mitad de cuerpo
-dejaba la petición, y con ella la cola de mutaciones, sin resolver nunca. Sin cubrir: los metadatos de la
-raíz (incondicionales), dos dispositivos que suben los mismos bytes dentro de la misma ventana y el CLI
-(GitHub), que tiene el mismo agujero con sus propias bases.
+dejaba la petición, y con ella la cola de mutaciones, sin resolver nunca.
+
+**Cloud** tenía la vía 1 igual: `scheduledSaves` (`cloudSync.ts`) añade los guardados programados a lo que
+`ownEchoHashes` reconoce. Ahí basta el `updated_at` exacto de la fila (lo pone el ancla del disco, también
+cuando sube el CLI); un rechazo limpio quita esa versión.
+
+Sin cubrir: los metadatos de la raíz (incondicionales); los mismos bytes de otro dispositivo dentro de la
+ventana (o, en Cloud, con el mismo `updated_at`); lo que el CLI suba ya **fusionado** con otro cambio; un
+reinicio de la app entre medias; y el CLI, que tiene la vía 2 con sus propias bases.
 
 ### Lado renderer: un pull con la nota abierta
 

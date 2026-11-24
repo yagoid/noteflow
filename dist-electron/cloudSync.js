@@ -222,6 +222,49 @@ const sentUploads = new Map();
 // file gets a base again.
 const unconfirmedUploads = new Map();
 const UNCONFIRMED_UPLOADS_PER_FILE = 8;
+// relPath → the saves of the app scheduled since the file's base, oldest first:
+// another process of this machine (the CLI) may upload one before the app does,
+// with the same `updated_at` (the anchor's on disk). Never what the live
+// catch-up schedules: another process wrote it (it may hold other devices' changes).
+const scheduledSaves = new Map();
+const SCHEDULED_SAVES_PER_FILE = 64;
+const catchUpHandouts = new Map(); // relPath → hash planLiveCatchUp handed over
+function noteAppSave(relPath, content) {
+    const dir = (0, cloudSyncLogic_1.noteDirOf)(relPath);
+    if (dir === null)
+        return;
+    const hash = (0, cloudSyncLogic_1.hashForBase)(relPath, content);
+    const handedOut = catchUpHandouts.get(relPath) === hash;
+    catchUpHandouts.delete(relPath);
+    if (handedOut)
+        return;
+    let anchor = null;
+    if (!(0, cloudSyncLogic_1.isAnchorPath)(relPath)) {
+        try {
+            anchor = fs_1.default.readFileSync(path_1.default.join(requireNotesDir(), dir, noteFormat_1.NOTE_MD), 'utf-8');
+        }
+        catch { /* no anchor: no version to tell it by */ }
+        if (anchor === null)
+            return;
+    }
+    const updatedAtMs = Date.parse((0, cloudSyncLogic_1.resolveRowUpdatedAt)(relPath, content, anchor, ''));
+    if (!Number.isFinite(updatedAtMs))
+        return;
+    const list = scheduledSaves.get(relPath) ?? [];
+    scheduledSaves.set(relPath, [...list, { hash, updatedAtMs }].slice(-SCHEDULED_SAVES_PER_FILE));
+}
+/** The base is `hash` now: only the saves made after it may still come back as rows. */
+function dropSavesUpTo(relPath, hash) {
+    const list = scheduledSaves.get(relPath);
+    if (!list)
+        return;
+    const i = list.map((v) => v.hash).lastIndexOf(hash);
+    const newer = i < 0 ? [] : list.slice(i + 1);
+    if (newer.length > 0)
+        scheduledSaves.set(relPath, newer);
+    else
+        scheduledSaves.delete(relPath);
+}
 // relPath → seq of the file's base when it is a version of THIS device: set
 // by an upload that landed, or by a pull that adopted an own row as the base.
 // Lets an upload that waited its turn go out on top of it (queuedUploadBaseSeq).
@@ -246,6 +289,8 @@ function forgetOwnUploads() {
     inFlightUploads.clear();
     sentUploads.clear();
     unconfirmedUploads.clear();
+    scheduledSaves.clear();
+    catchUpHandouts.clear();
     ownBaseSeqs.clear();
 }
 // In-flight remote mutations (upserts/tombstones) — the auto-sync pull defers
@@ -1080,6 +1125,15 @@ async function uploadFileRow(relPath, content, force = false) {
             doubtful: () => { doubtful = true; },
         });
         confirmed = outcome === 'uploaded';
+        // Cleanly rejected: the server had moved to something else, so this content
+        // is not a version it may hold. (The saves before it still may be.)
+        if (outcome === 'stale' && !doubtful && gen === stateGeneration) {
+            const left = (scheduledSaves.get(relPath) ?? []).filter((v) => v.hash !== hash);
+            if (left.length > 0)
+                scheduledSaves.set(relPath, left);
+            else
+                scheduledSaves.delete(relPath);
+        }
         return outcome;
     }
     finally {
@@ -1259,6 +1313,7 @@ function recordUploadedBase(gen, relPath, base, content) {
     if (gen !== stateGeneration)
         return;
     unconfirmedUploads.delete(relPath); // an upload landed: older doubtful ones no longer matter
+    dropSavesUpTo(relPath, content === undefined ? undefined : (0, cloudSyncLogic_1.hashForBase)(relPath, content));
     if (base)
         ownBaseSeqs.set(relPath, base.seq);
     else
@@ -1449,6 +1504,7 @@ function schedulePush(relPath, content, onStart, onComplete) {
         onComplete?.(`sync-gated:${initialPullStatus}`);
         return;
     }
+    noteAppSave(relPath, content);
     schedulePushUnguarded(relPath, content, onStart, onComplete);
 }
 /**
@@ -1967,6 +2023,7 @@ function writeAndQueueConflictCopy(notesDir, dir, onlySections) {
  */
 function recordPulledBase(entry) {
     unconfirmedUploads.delete(entry.relPath); // reconciled with the server's row
+    scheduledSaves.delete(entry.relPath);
     ownBaseSeqs.delete(entry.relPath);
     if (entry.deleted)
         return (0, syncState_1.setCloudBase)(getState(), entry.relPath, null);
@@ -2069,8 +2126,12 @@ async function reconcileDirThreeWay(notesDir, dir, group, anchor, dek, gen, sink
         }
         bases = { ...synth.assumed, ...state.bases };
     }
-    // Rows that are versions THIS device sent (on the wire, or with a lost answer).
-    const ownEchoes = (0, cloudSyncLogic_1.ownEchoHashes)(remote, local, sentUploads, unconfirmedUploads);
+    // Rows that are versions THIS device sent (on the wire, or with a lost
+    // answer), or saved and another process of this machine uploaded.
+    const own = new Map(unconfirmedUploads);
+    for (const [rel, saves] of scheduledSaves)
+        own.set(rel, [...(own.get(rel) ?? []), ...saves]);
+    const ownEchoes = (0, cloudSyncLogic_1.ownEchoHashes)(remote, local, sentUploads, own);
     const plan = (0, cloudSyncLogic_1.planThreeWayDir)({
         dir,
         local,
@@ -2128,6 +2189,7 @@ async function reconcileDirThreeWay(notesDir, dir, group, anchor, dek, gen, sink
     const adoptedEchoes = [];
     for (const [rel, base] of Object.entries(plan.bases)) {
         unconfirmedUploads.delete(rel); // reconciled with the server's row
+        dropSavesUpTo(rel, base && ownEchoes.get(rel) === base.hash ? base.hash : undefined);
         if (base && ownEchoes.get(rel) === base.hash) {
             ownBaseSeqs.set(rel, base.seq);
             if (!plan.settle.includes(rel) && !plan.upload.includes(rel))
@@ -2847,7 +2909,10 @@ function planLiveCatchUp(notesDir, dir, changed) {
         const base = bases[relPath];
         return base ? (0, cloudSyncLogic_1.hashForBase)(relPath, content) === base.hash : null;
     }));
-    return { kind: 'push', files: files.filter((f) => picked.has(f.relPath)) };
+    const handed = files.filter((f) => picked.has(f.relPath));
+    for (const f of handed)
+        catchUpHandouts.set(f.relPath, (0, cloudSyncLogic_1.hashForBase)(f.relPath, f.content));
+    return { kind: 'push', files: handed };
 }
 /**
  * Re-uploads EVERY '.md' of a local note folder (debounced + journaled, like

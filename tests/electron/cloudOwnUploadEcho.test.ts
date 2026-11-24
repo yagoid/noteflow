@@ -576,4 +576,55 @@ describe('own uploads through the real engine', () => {
     expect(disk(REL)).toContain('IA también')
     expect(disk(REL)).toContain('IAtambién')
   })
+
+  /** The CLI of this machine uploads the section as it is on disk: the row carries the anchor's `updated`. */
+  async function cliUploads(relPath: string): Promise<void> {
+    const current = await serverRowOf(relPath)
+    const noteKey = await unwrapKey(current.key_ct, env.dek!)
+    const row = await buildFileUpsertRow(env.dek!, noteKey, relPath, disk(relPath), T)
+    lastSeq++
+    rows.set(row.path_key, { ...row, seq: lastSeq })
+  }
+
+  for (const route of ['pull', 'push'] as const) {
+    it(`the CLI uploads a save before the app does; ${route}: the next save is not merged against it`, async () => {
+      await bootSynced()
+      fakeClock()
+      save(V1)
+      await cliUploads(REL)
+      save(V2)
+      if (route === 'push') await vi.advanceTimersByTimeAsync(6000)
+      await cloud.pullNotes(notesDir)
+      expect(disk(REL)).toBe(V2)
+      await runSyncCycles()
+      expect(disk(REL)).toBe(V2)
+      expect(await serverContent(REL)).toBe(V2)
+      expect(cloud.getCloudSyncStatus().conflictMerges).toBeUndefined()
+      expect(journal()[REL]).toBeUndefined()
+    }, 15_000)
+  }
+
+  it('A → B → A scheduled here, another device uploads a byte-identical B (its own time): kept', async () => {
+    await bootSynced()
+    fakeClock()
+    save(V1)
+    save(V0)
+    await otherDeviceWrites(REL, V1)
+    await runSyncCycles()
+    expect(disk(REL)).toContain('IAtambién')
+    expect(await serverContent(REL)).toBe(disk(REL))
+  }, 15_000)
+
+  it('what the live catch-up schedules is not a save of the app: the remote line is not dropped', async () => {
+    await bootSynced()
+    fakeClock()
+    fs.writeFileSync(path.join(notesDir, REL), V1, 'utf-8') // another process
+    const plan = cloud.planLiveCatchUp(notesDir, DIR, new Set([REL]))
+    if (plan.kind === 'push') for (const f of plan.files) cloud.schedulePush(f.relPath, f.content)
+    await cliUploads(REL)
+    save(V2)
+    await runSyncCycles()
+    expect(disk(REL)).toContain('IAtambién')
+    expect(disk(REL)).toContain('IA también')
+  }, 15_000)
 })
