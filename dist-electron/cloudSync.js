@@ -253,6 +253,34 @@ function noteAppSave(relPath, content) {
     const list = scheduledSaves.get(relPath) ?? [];
     scheduledSaves.set(relPath, [...list, { hash, updatedAtMs }].slice(-SCHEDULED_SAVES_PER_FILE));
 }
+/**
+ * The anchor's `updated` moved since the save (another process rewrote note.md)
+ * while the save was still the file on disk: the row of either upload of it may
+ * carry this one too.
+ */
+function noteSaveStamp(relPath, version) {
+    const list = scheduledSaves.get(relPath);
+    const i = list ? list.map((v) => v.hash).lastIndexOf(version.hash) : -1;
+    if (!list || i < 0 || list[i].updatedAtMs === version.updatedAtMs)
+        return;
+    const next = [...list];
+    next.splice(i + 1, 0, version);
+    scheduledSaves.set(relPath, next.slice(-SCHEDULED_SAVES_PER_FILE));
+}
+/** Is the server's row of `relPath`, right now, exactly a scheduled save of this device? A failed read is a no. */
+async function serverHoldsOwnSave(relPath) {
+    try {
+        const { entries } = await fetchRemoteRows(requireDek(), [relPath]);
+        const row = entries[0];
+        if (!row || row.deleted)
+            return false;
+        const hash = (0, cloudSyncLogic_1.hashForBase)(relPath, row.content);
+        return (scheduledSaves.get(relPath) ?? []).some((v) => v.hash === hash && v.updatedAtMs === row.updatedAtMs);
+    }
+    catch {
+        return false;
+    }
+}
 /** The base is `hash` now: only the saves made after it may still come back as rows. */
 function dropSavesUpTo(relPath, hash) {
     const list = scheduledSaves.get(relPath);
@@ -1121,13 +1149,18 @@ async function uploadFileRow(relPath, content, force = false) {
                     return;
                 wire.version = { hash, updatedAtMs };
                 sentUploads.set(relPath, [...(sentUploads.get(relPath) ?? []), wire.version]);
+                noteSaveStamp(relPath, wire.version);
             },
             doubtful: () => { doubtful = true; },
         });
         confirmed = outcome === 'uploaded';
-        // Cleanly rejected: the server had moved to something else, so this content
-        // is not a version it may hold. (The saves before it still may be.)
-        if (outcome === 'stale' && !doubtful && gen === stateGeneration) {
+        // Cleanly rejected: the server's row had moved. To a version of this device
+        // another process uploaded (often these very bytes: the CLI went first) →
+        // the saves stay known as ours. To anything else, or it can't be told → this
+        // content is not a version the server got from here (the ones before it may be).
+        if (outcome === 'stale' && !doubtful && gen === stateGeneration &&
+            scheduledSaves.get(relPath)?.some((v) => v.hash === hash) &&
+            !(await serverHoldsOwnSave(relPath)) && gen === stateGeneration) {
             const left = (scheduledSaves.get(relPath) ?? []).filter((v) => v.hash !== hash);
             if (left.length > 0)
                 scheduledSaves.set(relPath, left);

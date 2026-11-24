@@ -1802,25 +1802,44 @@ siguiente pasada). Condiciones, todas:
   ABA, siguen las reglas de tres vías;
 - si no se puede preguntar, no se fusiona ni se sube nada y se reintenta.
 
-Por qué es seguro adoptar: cada guardado de la app va condicionado a los ficheros de disco de los que sale
-(`expectFiles`), así que la versión de después está escrita sobre la adoptada. **No se apunta** lo que
+Por qué es seguro adoptar: B estuvo en el disco de este equipo y **la app escribió encima** la versión de
+después. En la edición normal de una nota eso es linaje de verdad: `writePlainUpdate` condiciona el guardado
+a los ficheros de disco de los que sale (`expectFiles`; `expectNoteMd` en las cifradas) y, si cambiaron, se
+rebasa. **No todos** los guardados van condicionados: el último intento tras 5 rechazos
+(`NOTE_WRITE_TRIES`), recrear una nota que falta en disco, crear una nota, archivar / hacer permanente /
+cambiar la caducidad, cifrar y descifrar; los de las tools del chat tampoco, y van por `pushPathsNow`, que
+no pasa por `noteAppSave` (no entran en la lista). En esos, B se pierde ya en local sin que intervenga el
+sync; lo que adoptar no puede es perder un cambio que **no** estuvo en este disco, y de eso se encargan el
+sha exacto y la ventana. **No se apunta** lo que
 escribió otro proceso (`planLiveCatchUp` recuerda lo que entrega) ni lo que dejó una fusión: pueden llevar
 un cambio de otro dispositivo que el texto del editor no tenga. Tampoco se usan las bases del CLI como
 prueba, por lo mismo. Limpieza: al confirmarse una versión se olvidan ella y las anteriores y las
 posteriores pasan a tenerla como base (`rebaseOwnVersions`); todo, al fusionar o bajar la ruta, al
 borrarla, al desconectar y al resetear el estado.
 
-**3 — `replacedShas`**: 60 s recuerda lo que había antes del último PUT de cada ruta (o que no existía). Una
-carpeta cuyo **árbol** o cuyas lecturas lo traen se difiere (`incomplete`), no se poda la base de un
-fichero recién creado y la regla de borrado no toca una nota recién subida que el listado no trae. Una
-reversión real de otro dispositivo a ese blob solo se retrasa hasta 60 s.
+**3 — `replacedShas`**: recuerda 60 s lo que había antes de **cada** PUT propio de la ruta, o que no existía
+(una entrada por PUT: un segundo PUT no tapa que el fichero es nuevo). Una carpeta cuyo **árbol** o cuyas
+lecturas lo traen se difiere (`incomplete`), no se poda la base de un fichero recién creado y la regla de
+borrado no toca una nota recién subida que el listado no trae. Una reversión o un borrado real de otro
+dispositivo solo se retrasa hasta 60 s.
 
 `githubRequestWithMeta` escucha también `error` en la respuesta: una conexión cortada a mitad de cuerpo
 dejaba la petición, y con ella la cola de mutaciones, sin resolver nunca.
 
-**Cloud** tenía la vía 1 igual: `scheduledSaves` (`cloudSync.ts`) añade los guardados programados a lo que
-`ownEchoHashes` reconoce. Ahí basta el `updated_at` exacto de la fila (lo pone el ancla del disco, también
-cuando sube el CLI); un rechazo limpio quita esa versión.
+**Cloud** tiene la vía 1, más estrecha: ahí el CLI solo sube los ficheros del comando, los pendientes y, al
+reconciliar un `note.md` rechazado (`cloudHealStaleUploads`), las secciones cuya fila viene en ese pull sin
+cambios respecto a su base — o sea, las que **subió el propio CLI** después de su último pull (típico: un
+`task start` en esa sección). `scheduledSaves` (`cloudSync.ts`) añade los guardados programados a lo que
+`ownEchoHashes` reconoce, con identidad exacta: hash **y** `updated_at`, que es el `updated` del ancla en
+disco **al subir**. Un rechazo limpio relee la fila: si es exactamente un guardado propio, la lista se
+conserva (lo normal es que el CLI llegara antes con esos mismos bytes); si es otra cosa o no se puede leer,
+se quita la versión rechazada (a lo sumo, un bloque de más). Cubierto, con el CLI real en
+`cloudOwnUploadEcho.test.ts`: `task report` mientras se escribe si el CLI no había subido esa sección (no la
+sube); y si la sube, cuando el `updated` de la fila es el del guardado, o cuando el temporizador de la app
+vence antes del siguiente guardado (lee el `updated` nuevo y lo apunta). **No cubierto en Cloud:** el comando
+mueve `updated` (siempre lo hacen `task report` y `touch`), sube el guardado sin tocar, y el usuario vuelve a
+guardar **antes** de que venza el debounce de 5 s: la fila lleva una hora que la app no llegó a ver. Queda
+el bloque ⚠️, sin pérdida; relajar el `updated_at` a una ventana debilitaría la identidad.
 
 Sin cubrir: los metadatos de la raíz (incondicionales); los mismos bytes de otro dispositivo dentro de la
 ventana (o, en Cloud, con el mismo `updated_at`); lo que el CLI suba ya **fusionado** con otro cambio; un

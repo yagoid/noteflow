@@ -1216,6 +1216,7 @@ describe('false conflict of 2026-11-24: another process of this machine uploads 
     const https = nodeRequire('node:https') as { request: unknown }
     const cliPath = nodeRequire.resolve('../../cli/noteflow.js')
     const savedEnv = { ...process.env }
+    const savedFetch = globalThis.fetch
     vi.spyOn(console, 'log').mockImplementation(() => {})
     vi.spyOn(https as { request: (...a: unknown[]) => unknown }, 'request').mockImplementation(fakeRequest as never)
     try {
@@ -1223,6 +1224,10 @@ describe('false conflict of 2026-11-24: another process of this machine uploads 
       fs.mkdirSync(path.join(config, 'noteflow'), { recursive: true })
       process.env.APPDATA = config
       process.env.XDG_CONFIG_HOME = config
+      process.env.HOME = tmp
+      process.env.USERPROFILE = tmp
+      process.env.NOTEFLOW_NO_APP_CHECK = '1'
+      globalThis.fetch = () => { throw new Error('no network in tests') }
       process.env.NOTEFLOW_NOTES_DIR = notesDir
       fs.writeFileSync(path.join(config, 'noteflow', 'settings.json'), JSON.stringify({
         language: 'en',
@@ -1255,6 +1260,7 @@ describe('false conflict of 2026-11-24: another process of this machine uploads 
       clean('milk\nC')
     } finally {
       process.env = savedEnv
+      globalThis.fetch = savedFetch
       delete nodeRequire.cache[cliPath]
     }
   })
@@ -1350,5 +1356,39 @@ describe('lagging reads: GitHub still answers the blob this device has just repl
     for (const f of ['note.md', 's1.md']) fake.hidden.add(`${NEW}/${f}`)
     await gh.pullNotes(notesDir)
     expect(fs.existsSync(path.join(notesDir, NEW, 'note.md'))).toBe(true)
+  })
+
+  it('…nor after a SECOND upload of it inside the window; once it has passed a real deletion applies', async () => {
+    await syncedStart()
+    const NEW = 'fresh-note-9999'
+    const put = async (files: Record<string, string>) => {
+      writeLocal(files, NEW)
+      for (const [f, c] of Object.entries(files)) gh.schedulePush(`${NEW}/${f}`, c)
+      vi.advanceTimersByTime(5000)
+      await flush()
+    }
+    await put(noteFiles(T3, 'new'))
+    await put(noteFiles(T4, 'new, edited'))
+    expect(remote.get(`${NEW}/s1.md`)).toBe(noteFiles(T4, 'new, edited')['s1.md'])
+    for (const f of ['note.md', 's1.md']) fake.hidden.add(`${NEW}/${f}`)
+    expect((await gh.pullNotes(notesDir)).incomplete).toBe(true)
+    expect(readLocal(`${NEW}/s1.md`)).toBe(noteFiles(T4, 'new, edited')['s1.md'])
+    // Deleted for real, the window over.
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
+    await gh.pullNotes(notesDir)
+    expect(fs.existsSync(path.join(notesDir, NEW))).toBe(false)
+  })
+
+  it('two uploads in a row: the blob before the FIRST one is a lagging read too', async () => {
+    await syncedStart()
+    for (const [text, t] of [['milk\none', T3], ['milk\ntwo', T4]]) {
+      localEdit(text, t)
+      vi.advanceTimersByTime(5000)
+      await flush()
+    }
+    fake.staleReads.set(REL, sec('milk'))
+    expect((await gh.pullNotes(notesDir)).incomplete).toBe(true)
+    expect(readLocal(REL)).toBe(sec('milk\ntwo'))
   })
 })

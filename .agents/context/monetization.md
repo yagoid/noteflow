@@ -1934,9 +1934,11 @@ files(user_id, path_key, path_ct, content_ct, key_ct, updated_at, deleted, seq,
          si el fichero local sigue siendo esa versión (se asienta como siempre: *adopt*, sin
          re-subida).
       3. `scheduledSaves` — guardados de la app programados desde la base (hasta 64): otro proceso del
-         equipo (el CLI) puede subir uno antes que ella, con el mismo `updated_at` (el del ancla en
-         disco). Nunca lo que programa el catch-up en vivo. Un rechazo limpio quita esa versión; al
-         confirmarse una, se olvidan ella y las anteriores. Como la 2, no si lo local sigue siendo esa.
+         equipo (el CLI) puede subir uno antes que ella, con el `updated` del ancla que haya en disco **en
+         ese momento**; se reconoce si es el del guardado o el que leyó la subida de la app. Nunca lo que
+         programa el catch-up en vivo. Un rechazo limpio relee la fila y solo quita la versión si la fila
+         no es un guardado propio; al confirmarse una, se olvidan ella y las anteriores. Como la 2, no si
+         lo local sigue siendo esa. Límites en `sync.md` § «Versiones propias en GitHub».
       El `updated_at` es lo que distingue la fila propia de **los mismos bytes escritos por otro
       dispositivo** (lleva su propia hora de edición): esa nunca es eco y sigue las reglas normales
       de tres vías. Caso que lo exige (test A→B→A): aquí se guarda B y luego otra vez A, las dos

@@ -10,6 +10,7 @@
 //     while a pull merged another device's version.
 // Electron, the account session and the DEK are mocked; no real network.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -311,7 +312,17 @@ async function bootSynced() {
   uploads = 0
 }
 
+// Real timers armed by a test (a push debounce): cleared at its end, or they fire
+// 5 s later inside another test, against its server.
+const armed = new Set<ReturnType<typeof setTimeout>>()
+
 beforeEach(() => {
+  const realSetTimeout = globalThis.setTimeout
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((...a: Parameters<typeof setTimeout>) => {
+    const t = realSetTimeout(...a)
+    armed.add(t)
+    return t
+  }) as typeof setTimeout)
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noteflow-own-echo-'))
   env.userData = path.join(tmp, 'userData')
   notesDir = path.join(tmp, 'notes')
@@ -356,7 +367,10 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  if (vi.isFakeTimers()) vi.clearAllTimers()
   vi.useRealTimers()
+  for (const t of armed) clearTimeout(t)
+  armed.clear()
   vi.restoreAllMocks()
   fs.rmSync(tmp, { recursive: true, force: true })
 })
@@ -627,4 +641,176 @@ describe('own uploads through the real engine', () => {
     expect(disk(REL)).toContain('IAtambién')
     expect(disk(REL)).toContain('IA también')
   }, 15_000)
+
+  it("the app's upload of B is rejected by the CLI's row of the same B BEFORE C is saved: B is still known as ours", async () => {
+    await bootSynced()
+    fakeClock()
+    save(V1)
+    await cliUploads(REL)
+    await vi.advanceTimersByTimeAsync(6000) // B's timer fires: rejected
+    await until(() => !cloud.hasPendingRemoteMutations())
+    expect(journal()[REL]).toMatchObject({ stale: true })
+    save(V2)
+    await cloud.pullNotes(notesDir)
+    expect(disk(REL)).toBe(V2)
+    await runSyncCycles()
+    expect(disk(REL)).toBe(V2)
+    expect(await serverContent(REL)).toBe(V2)
+    expect(journal()[REL]).toBeUndefined()
+  }, 15_000)
+
+  it('…C is rejected by that row too, and the CLI uploads C: still ours when D is saved', async () => {
+    await bootSynced()
+    fakeClock()
+    const V3 = `${HEAD}- [ ] Que la IA también pueda leer\n`
+    save(V1)
+    await cliUploads(REL)
+    save(V2)
+    await vi.advanceTimersByTimeAsync(6000)
+    await until(() => !cloud.hasPendingRemoteMutations())
+    await cliUploads(REL)
+    save(V3)
+    await cloud.pullNotes(notesDir)
+    expect(disk(REL)).toBe(V3)
+    await runSyncCycles()
+    expect(await serverContent(REL)).toBe(V3)
+  }, 15_000)
+
+  it('the row can not be read after the rejection: not taken as ours (both versions kept, nothing dropped)', async () => {
+    await bootSynced()
+    fakeClock()
+    save(V1)
+    await cliUploads(REL)
+    const rest = env.rest!
+    env.rest = async (endpoint, opts) => {
+      if (endpoint.includes('path_key=in.')) throw new TypeError('fetch failed')
+      return rest(endpoint, opts)
+    }
+    await vi.advanceTimersByTimeAsync(6000)
+    await until(() => !cloud.hasPendingRemoteMutations())
+    env.rest = rest
+    save(V2)
+    await cloud.pullNotes(notesDir)
+    expect(disk(REL)).toContain('IAtambién')
+    expect(disk(REL)).toContain('IA también')
+  }, 15_000)
+
+  // The REAL CLI against the same server: its account, unlock and REST go through `fetch`.
+  describe('with the real CLI', () => {
+    const nodeRequire = createRequire(import.meta.url)
+    const CLI_PATH = nodeRequire.resolve('../../cli/noteflow.js')
+    const savedEnv = { ...process.env }
+    const savedFetch = globalThis.fetch
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let cli: any
+    const t = (n: number) => new Date(Date.parse(T) + n * 1000).toISOString()
+    const withUpdated = (text: string, updated: string) => text.replace(/^updated:.*$/m, `updated: '${updated}'`)
+
+    beforeEach(() => {
+      const config = path.join(tmp, 'cli-config')
+      fs.mkdirSync(path.join(config, 'noteflow'), { recursive: true })
+      Object.assign(process.env, {
+        APPDATA: config, XDG_CONFIG_HOME: config, HOME: tmp, USERPROFILE: tmp, NOTEFLOW_NOTES_DIR: notesDir, NOTEFLOW_NO_APP_CHECK: '1',
+      })
+      delete process.env.NOTEFLOW_CLOUD_PASSPHRASE
+      fs.writeFileSync(path.join(config, 'noteflow', 'settings.json'), JSON.stringify({
+        language: 'en',
+        cliAccount: { email: 'me@example.com', userId: 'user-1', refreshToken: Buffer.from('rt').toString('base64') },
+        cliCloud: { enabled: true, userId: 'user-1' },
+      }))
+      globalThis.fetch = (async (url: string, init: { method?: string; body?: string } = {}) => {
+        const u = new URL(String(url))
+        const json = (status: number, body: unknown) => ({ status, json: async () => body })
+        if (u.pathname === '/auth/v1/token') return json(200, { access_token: 'at', refresh_token: 'rt2' })
+        if (u.pathname === '/rest/v1/user_keys') return json(200, [{ mode: 'managed' }])
+        if (u.pathname === '/functions/v1/cloud-keys/unlock') return json(200, { dek: Buffer.from(env.dek!).toString('base64url') })
+        if (!u.pathname.startsWith('/rest/v1/')) throw new Error(`no network in tests: ${url}`)
+        const res = await env.rest!(u.pathname + decodeURIComponent(u.search), { method: init.method, body: init.body ? JSON.parse(init.body) : undefined })
+        return json(res.status, res.json)
+      }) as unknown as typeof fetch
+      delete nodeRequire.cache[CLI_PATH]
+      cli = nodeRequire(CLI_PATH)
+    })
+    afterEach(() => {
+      globalThis.fetch = savedFetch
+      process.env = { ...savedEnv }
+      delete nodeRequire.cache[CLI_PATH]
+    })
+
+    /** A save of the app: note.md with its new `updated`, then the section if it changed. */
+    function appSave(content: string, updated: string): void {
+      const anchor = withUpdated(disk(ANCHOR), updated)
+      const changed = disk(REL) !== content
+      fs.writeFileSync(path.join(notesDir, ANCHOR), anchor, 'utf-8')
+      if (changed) fs.writeFileSync(path.join(notesDir, REL), content, 'utf-8')
+      cloud.schedulePush(ANCHOR, anchor)
+      if (changed) cloud.schedulePush(REL, content)
+    }
+    /** What `noteflow task report` writes and uploads: agent.md and note.md (with a new `updated`), no section. */
+    async function taskReport(updated: string): Promise<void> {
+      fs.writeFileSync(path.join(notesDir, DIR, 'agent.md'), 'report\n', 'utf-8')
+      fs.writeFileSync(path.join(notesDir, ANCHOR), withUpdated(disk(ANCHOR), updated), 'utf-8')
+      await cli.syncPushNoteFiles(DIR, ['note.md', 'agent.md'], { healStale: true })
+    }
+    /** Both synced, the CLI's own upload of the section (task start) included when `cliWrote`; then the app moves note.md alone. */
+    async function bothSynced(cliWrote: boolean): Promise<void> {
+      await bootSynced()
+      await cli.cloudPullNow()
+      if (cliWrote) {
+        fs.writeFileSync(path.join(notesDir, REL), `${V0}- [ ] started\n`, 'utf-8')
+        fs.writeFileSync(path.join(notesDir, ANCHOR), withUpdated(disk(ANCHOR), t(1)), 'utf-8')
+        await cli.syncPushNoteFiles(DIR, ['note.md', 's1.md'], { healStale: true })
+        await cloud.pullNotes(notesDir)
+      }
+      appSave(disk(REL), t(2))
+      await cloud.pushPathsNow(notesDir, [ANCHOR])
+      fakeClock()
+    }
+    const B = (cliWrote: boolean) => V1 + (cliWrote ? '- [ ] started\n' : '')
+    const C = (cliWrote: boolean) => V2 + (cliWrote ? '- [ ] started\n' : '')
+    const clean = async (content: string) => {
+      expect(disk(REL)).toBe(content)
+      await runSyncCycles()
+      expect(disk(REL)).toBe(content)
+      expect(await serverContent(REL)).toBe(content)
+      expect(cloud.getCloudSyncStatus().conflictMerges).toBeUndefined()
+    }
+
+    it('task report while typing, the section row unmoved: the CLI does not upload the section, no block', async () => {
+      await bothSynced(false)
+      appSave(B(false), t(3))
+      await taskReport(t(4))
+      expect(await serverContent(REL)).toBe(V0)
+      expect((await serverRowOf(`${DIR}/agent.md`)).deleted).toBe(false)
+      appSave(C(false), t(5))
+      await cloud.pullNotes(notesDir)
+      await clean(C(false))
+    }, 15_000)
+
+    it('the CLI had uploaded the section before (task start): the report uploads the untouched save; the app uploads it too, then C → no block', async () => {
+      await bothSynced(true)
+      appSave(B(true), t(3))
+      await taskReport(t(4))
+      expect(await serverContent(REL)).toBe(B(true)) // a section the command did not touch
+      expect(Date.parse((await serverRowOf(REL)).updated_at)).not.toBe(Date.parse(t(3))) // not the save's time
+      await vi.advanceTimersByTimeAsync(6000) // B's timer fires: the same row, with the anchor the CLI left
+      await until(() => !cloud.hasPendingRemoteMutations())
+      appSave(C(true), t(5))
+      await cloud.pullNotes(notesDir)
+      await clean(C(true))
+    }, 15_000)
+
+    // LIMIT: `updated` moved between the save and the CLI's upload, and the app
+    // saved again before its own timer read the new one: the row carries a time
+    // this device never saw, so it can not be told from another device's.
+    it('…C saved before B\'s timer: not recognised (both versions kept, nothing lost)', async () => {
+      await bothSynced(true)
+      appSave(B(true), t(3))
+      await taskReport(t(4))
+      appSave(C(true), t(5))
+      await cloud.pullNotes(notesDir)
+      expect(disk(REL)).toContain('IAtambién')
+      expect(disk(REL)).toContain('IA también')
+    }, 15_000)
+  })
 })

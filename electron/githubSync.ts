@@ -1035,7 +1035,8 @@ function closeOwnVersions(relPath: string): void {
 
 /**
  * A save of the app was scheduled: it is written on top of the previous ones
- * (applyNoteWrite is conditional on the disk files the edit comes from).
+ * (an edit of a note is conditional on the disk files it comes from; the few
+ * writes that are not had already replaced the previous one on this disk).
  * Content that came from another process or from a merge is not recorded: the
  * editor's text may lack the other device's change it holds.
  */
@@ -1102,23 +1103,26 @@ async function adoptOwnVersion(token: string, owner: string, repo: string, relPa
   return true
 }
 
-// Blob each recent own PUT replaced (null = it created the file). GitHub's reads may lag a few seconds behind
-// a write: a pull that still saw that blob took it for a change of another
-// device and wrote the previous version over the one just uploaded.
+// What each own PUT of the last minute replaced at its path (null = it created
+// the file). GitHub's reads may lag a few seconds behind a write: a pull that
+// still saw that took it for a change of another device and wrote the previous
+// version over the one just uploaded (or deleted a note just created). Every PUT
+// keeps its own entry: a second one must not hide that the file is new.
 const REPLACED_SHA_TTL_MS = 60_000
-const replacedShas = new Map<string, { sha: string | null; at: number }>()
+const replacedShas = new Map<string, Array<{ sha: string | null; at: number }>>()
 
 function rememberReplacedSha(relPath: string, sha: string | null): void {
   const now = Date.now()
-  for (const [k, v] of replacedShas) if (now - v.at > REPLACED_SHA_TTL_MS) replacedShas.delete(k)
-  replacedShas.set(relPath, { sha, at: now })
+  const alive = (r: { at: number }) => now - r.at <= REPLACED_SHA_TTL_MS
+  for (const [k, list] of replacedShas) if (!list.some(alive)) replacedShas.delete(k)
+  replacedShas.set(relPath, [...(replacedShas.get(relPath) ?? []).filter(alive), { sha, at: now }])
 }
 
-/** Is this (null = absent) what GitHub held before this device's last PUT, within the lag window? */
+/** Is this (null = absent) something this device's own PUTs replaced within the lag window? */
 function maybeLaggingRead(relPath: string, sha: string | null): boolean {
-  const r = replacedShas.get(relPath)
-  return r !== undefined && r.sha === sha && Date.now() - r.at <= REPLACED_SHA_TTL_MS &&
-    getCachedSha(getState(), relPath) !== (sha ?? undefined)
+  const now = Date.now()
+  return getCachedSha(getState(), relPath) !== (sha ?? undefined) &&
+    (replacedShas.get(relPath) ?? []).some((r) => r.sha === sha && now - r.at <= REPLACED_SHA_TTL_MS)
 }
 
 /** Files this device has just created on GitHub, which a lagging listing may lack. */
@@ -1149,6 +1153,8 @@ function recordPushedBase(relPath: string, sha: string): void {
 function forgetRemoteBase(relPath: string): void {
   noteOwnRemoteMutation(relPath)
   ownVersions.delete(relPath)
+  replacedShas.delete(relPath)
+  catchUpHandouts.delete(relPath)
   const state = getState()
   if (state.shas[relPath] !== undefined) {
     delete state.shas[relPath]
