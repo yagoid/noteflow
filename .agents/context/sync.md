@@ -1773,6 +1773,79 @@ copia desde la app y preguntar al desconectar.
   la Git Data API (blobs→tree→commit, 1 commit por guardado) está **descartado por ahora**.
 - **Migración remota:** `migrateRemoteToV2IfNeeded(notesDir)` — ver "Migración v1 → v2".
 
+### Versiones propias en GitHub (falso conflicto del 2026-11-24)
+
+Un bloque ⚠️ entre dos guardados seguidos del **mismo** equipo: la app fusionó con una base anterior a una
+versión suya que GitHub ya tenía (la base es el sha de `SyncState.shas`, que se registra con la respuesta
+del PUT propio). Vías **reproducidas** con el GitHub simulado (`githubConditionalSync.test.ts`):
+
+1. **Otro proceso del equipo sube un guardado de la app antes que ella** — la que mejor explica aquel caso
+   (inferencia: encaja con los tiempos y con el orden de los commits; no hay log). `noteflow task report`
+   encuentra `note.md` movido en GitHub, fusiona la carpeta y sube **todo** lo local que GitHub no tiene,
+   también la sección que el comando no tocó (secciones primero, `note.md` al final). Si ahí está un
+   guardado de la app aún en su debounce de 5 s, la base de la app se queda atrás. Reproducida con el CLI
+   real.
+2. **Respuesta perdida** (reset, timeout, 5xx, JSON ilegible o cortado) de un PUT que GitHub sí confirmó.
+3. **Lectura desfasada**: el árbol o la Contents API aún devuelven el blob que el PUT propio reemplazó.
+
+**1 y 2 — `ownVersions`** (por ruta, solo en memoria, hasta 64; como Cloud: tras un reinicio, como mucho un
+bloque de más). Entradas: cada guardado de la app que pasa por `schedulePush` (`noteAppSave`), con el
+intervalo en que fue su última versión, y cada PUT dudoso (no un 4xx), con el intervalo de la petición
+contado **desde el GET** previo. Cuando GitHub tiene justo ese sha, `adoptOwnVersion` lo toma como base:
+en `upsertRemoteFileNow`, en los borrados y en `resolveRemoteDirConflict` (que difiere la carpeta a la
+siguiente pasada). Condiciones, todas:
+
+- mismo repo, la base no ha cambiado desde que se escribió y aquí ya hay otra versión en disco;
+- el **commit más reciente de la ruta** (`GET /commits?path=…&per_page=1`, solo si coincide el sha) cae
+  mientras esos bytes eran la versión de este equipo, con 3 s antes y 20 s después (otro proceso sube lo
+  que **leyó** hace un rato). En hora de GitHub (cabecera `Date` de cada respuesta). Si lo local ha vuelto
+  a la base (A→B→A) no hay margen posterior: sería revertir el cambio de otro. Fuera de la ventana, o un
+  ABA, siguen las reglas de tres vías;
+- si no se puede preguntar, no se fusiona ni se sube nada y se reintenta.
+
+Por qué es seguro adoptar: B estuvo en el disco de este equipo y **la app escribió encima** la versión de
+después. En la edición normal de una nota eso es linaje de verdad: `writePlainUpdate` condiciona el guardado
+a los ficheros de disco de los que sale (`expectFiles`; `expectNoteMd` en las cifradas) y, si cambiaron, se
+rebasa. **No todos** los guardados van condicionados: el último intento tras 5 rechazos
+(`NOTE_WRITE_TRIES`), recrear una nota que falta en disco, crear una nota, archivar / hacer permanente /
+cambiar la caducidad, cifrar y descifrar; los de las tools del chat tampoco, y van por `pushPathsNow`, que
+no pasa por `noteAppSave` (no entran en la lista). En esos, B se pierde ya en local sin que intervenga el
+sync; lo que adoptar no puede es perder un cambio que **no** estuvo en este disco, y de eso se encargan el
+sha exacto y la ventana. **No se apunta** lo que
+escribió otro proceso (`planLiveCatchUp` recuerda lo que entrega) ni lo que dejó una fusión: pueden llevar
+un cambio de otro dispositivo que el texto del editor no tenga. Tampoco se usan las bases del CLI como
+prueba, por lo mismo. Limpieza: al confirmarse una versión se olvidan ella y las anteriores y las
+posteriores pasan a tenerla como base (`rebaseOwnVersions`); todo, al fusionar o bajar la ruta, al
+borrarla, al desconectar y al resetear el estado.
+
+**3 — `replacedShas`**: recuerda 60 s lo que había antes de **cada** PUT propio de la ruta, o que no existía
+(una entrada por PUT: un segundo PUT no tapa que el fichero es nuevo). Una carpeta cuyo **árbol** o cuyas
+lecturas lo traen se difiere (`incomplete`), no se poda la base de un fichero recién creado y la regla de
+borrado no toca una nota recién subida que el listado no trae. Una reversión o un borrado real de otro
+dispositivo solo se retrasa hasta 60 s.
+
+`githubRequestWithMeta` escucha también `error` en la respuesta: una conexión cortada a mitad de cuerpo
+dejaba la petición, y con ella la cola de mutaciones, sin resolver nunca.
+
+**Cloud** tiene la vía 1, más estrecha: ahí el CLI solo sube los ficheros del comando, los pendientes y, al
+reconciliar un `note.md` rechazado (`cloudHealStaleUploads`), las secciones cuya fila viene en ese pull sin
+cambios respecto a su base — o sea, las que **subió el propio CLI** después de su último pull (típico: un
+`task start` en esa sección). `scheduledSaves` (`cloudSync.ts`) añade los guardados programados a lo que
+`ownEchoHashes` reconoce, con identidad exacta: hash **y** `updated_at`, que es el `updated` del ancla en
+disco **al subir**. Un rechazo limpio relee la fila: si es exactamente un guardado propio, la lista se
+conserva (lo normal es que el CLI llegara antes con esos mismos bytes); si es otra cosa o no se puede leer,
+se quita la versión rechazada (a lo sumo, un bloque de más). Cubierto, con el CLI real en
+`cloudOwnUploadEcho.test.ts`: `task report` mientras se escribe si el CLI no había subido esa sección (no la
+sube); y si la sube, cuando el `updated` de la fila es el del guardado, o cuando el temporizador de la app
+vence antes del siguiente guardado (lee el `updated` nuevo y lo apunta). **No cubierto en Cloud:** el comando
+mueve `updated` (siempre lo hacen `task report` y `touch`), sube el guardado sin tocar, y el usuario vuelve a
+guardar **antes** de que venza el debounce de 5 s: la fila lleva una hora que la app no llegó a ver. Queda
+el bloque ⚠️, sin pérdida; relajar el `updated_at` a una ventana debilitaría la identidad.
+
+Sin cubrir: los metadatos de la raíz (incondicionales); los mismos bytes de otro dispositivo dentro de la
+ventana (o, en Cloud, con el mismo `updated_at`); lo que el CLI suba ya **fusionado** con otro cambio; un
+reinicio de la app entre medias; y el CLI, que tiene la vía 2 con sus propias bases.
+
 ### Lado renderer: un pull con la nota abierta
 
 Un pull (GitHub o Cloud) escribe el disco y emite `notes-updated` → `loadNotes()`/`syncNote()` en

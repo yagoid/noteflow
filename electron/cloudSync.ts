@@ -414,6 +414,71 @@ const sentUploads = new Map<string, OwnUploadVersion[]>()
 // file gets a base again.
 const unconfirmedUploads = new Map<string, OwnUploadVersion[]>()
 const UNCONFIRMED_UPLOADS_PER_FILE = 8
+// relPath → the saves of the app scheduled since the file's base, oldest first:
+// another process of this machine (the CLI) may upload one before the app does,
+// with the same `updated_at` (the anchor's on disk). Never what the live
+// catch-up schedules: another process wrote it (it may hold other devices' changes).
+const scheduledSaves = new Map<string, OwnUploadVersion[]>()
+const SCHEDULED_SAVES_PER_FILE = 64
+const catchUpHandouts = new Map<string, string>() // relPath → hash planLiveCatchUp handed over
+
+function noteAppSave(relPath: string, content: string): void {
+  const dir = noteDirOf(relPath)
+  if (dir === null) return
+  const hash = hashForBase(relPath, content)
+  const handedOut = catchUpHandouts.get(relPath) === hash
+  catchUpHandouts.delete(relPath)
+  if (handedOut) return
+  let anchor: string | null = null
+  if (!isAnchorPath(relPath)) {
+    try {
+      anchor = fs.readFileSync(path.join(requireNotesDir(), dir, NOTE_MD), 'utf-8')
+    } catch { /* no anchor: no version to tell it by */ }
+    if (anchor === null) return
+  }
+  const updatedAtMs = Date.parse(resolveRowUpdatedAt(relPath, content, anchor, ''))
+  if (!Number.isFinite(updatedAtMs)) return
+  const list = scheduledSaves.get(relPath) ?? []
+  scheduledSaves.set(relPath, [...list, { hash, updatedAtMs }].slice(-SCHEDULED_SAVES_PER_FILE))
+}
+
+/**
+ * The anchor's `updated` moved since the save (another process rewrote note.md)
+ * while the save was still the file on disk: the row of either upload of it may
+ * carry this one too.
+ */
+function noteSaveStamp(relPath: string, version: OwnUploadVersion): void {
+  const list = scheduledSaves.get(relPath)
+  const i = list ? list.map((v) => v.hash).lastIndexOf(version.hash) : -1
+  if (!list || i < 0 || list[i].updatedAtMs === version.updatedAtMs) return
+  const next = [...list]
+  next.splice(i + 1, 0, version)
+  scheduledSaves.set(relPath, next.slice(-SCHEDULED_SAVES_PER_FILE))
+}
+
+/** Is the server's row of `relPath`, right now, exactly a scheduled save of this device? A failed read is a no. */
+async function serverHoldsOwnSave(relPath: string): Promise<boolean> {
+  try {
+    const { entries } = await fetchRemoteRows(requireDek(), [relPath])
+    const row = entries[0]
+    if (!row || row.deleted) return false
+    const hash = hashForBase(relPath, row.content)
+    return (scheduledSaves.get(relPath) ?? []).some((v) => v.hash === hash && v.updatedAtMs === row.updatedAtMs)
+  } catch {
+    return false
+  }
+}
+
+/** The base is `hash` now: only the saves made after it may still come back as rows. */
+function dropSavesUpTo(relPath: string, hash: string | undefined): void {
+  const list = scheduledSaves.get(relPath)
+  if (!list) return
+  const i = list.map((v) => v.hash as string | undefined).lastIndexOf(hash)
+  const newer = i < 0 ? [] : list.slice(i + 1)
+  if (newer.length > 0) scheduledSaves.set(relPath, newer)
+  else scheduledSaves.delete(relPath)
+}
+
 // relPath → seq of the file's base when it is a version of THIS device: set
 // by an upload that landed, or by a pull that adopted an own row as the base.
 // Lets an upload that waited its turn go out on top of it (queuedUploadBaseSeq).
@@ -440,6 +505,8 @@ function forgetOwnUploads(): void {
   inFlightUploads.clear()
   sentUploads.clear()
   unconfirmedUploads.clear()
+  scheduledSaves.clear()
+  catchUpHandouts.clear()
   ownBaseSeqs.clear()
 }
 
@@ -1317,10 +1384,24 @@ async function uploadFileRow(relPath: string, content: string, force = false): P
         if (wire.version || !Number.isFinite(updatedAtMs) || gen !== stateGeneration) return
         wire.version = { hash, updatedAtMs }
         sentUploads.set(relPath, [...(sentUploads.get(relPath) ?? []), wire.version])
+        noteSaveStamp(relPath, wire.version)
       },
       doubtful: () => { doubtful = true },
     })
     confirmed = outcome === 'uploaded'
+    // Cleanly rejected: the server's row had moved. To a version of this device
+    // another process uploaded (often these very bytes: the CLI went first) →
+    // the saves stay known as ours. To anything else, or it can't be told → this
+    // content is not a version the server got from here (the ones before it may be).
+    if (
+      outcome === 'stale' && !doubtful && gen === stateGeneration &&
+      scheduledSaves.get(relPath)?.some((v) => v.hash === hash) &&
+      !(await serverHoldsOwnSave(relPath)) && gen === stateGeneration
+    ) {
+      const left = (scheduledSaves.get(relPath) ?? []).filter((v) => v.hash !== hash)
+      if (left.length > 0) scheduledSaves.set(relPath, left)
+      else scheduledSaves.delete(relPath)
+    }
     return outcome
   } finally {
     if (gen === stateGeneration) {
@@ -1516,6 +1597,7 @@ function recordUploadedBase(
 ): void {
   if (gen !== stateGeneration) return
   unconfirmedUploads.delete(relPath) // an upload landed: older doubtful ones no longer matter
+  dropSavesUpTo(relPath, content === undefined ? undefined : hashForBase(relPath, content))
   if (base) ownBaseSeqs.set(relPath, base.seq)
   else ownBaseSeqs.delete(relPath)
   if (base && content !== undefined) storeBaseContent(relPath, content)
@@ -1711,6 +1793,7 @@ export function schedulePush(
     onComplete?.(`sync-gated:${initialPullStatus}`)
     return
   }
+  noteAppSave(relPath, content)
   schedulePushUnguarded(relPath, content, onStart, onComplete)
 }
 
@@ -2233,6 +2316,7 @@ function writeAndQueueConflictCopy(
  */
 function recordPulledBase(entry: PulledEntry): boolean {
   unconfirmedUploads.delete(entry.relPath) // reconciled with the server's row
+  scheduledSaves.delete(entry.relPath)
   ownBaseSeqs.delete(entry.relPath)
   if (entry.deleted) return setCloudBase(getState(), entry.relPath, null)
   if (entry.seq === null) return false
@@ -2345,8 +2429,11 @@ async function reconcileDirThreeWay(
     }
     bases = { ...synth.assumed, ...state.bases }
   }
-  // Rows that are versions THIS device sent (on the wire, or with a lost answer).
-  const ownEchoes = ownEchoHashes(remote, local, sentUploads, unconfirmedUploads)
+  // Rows that are versions THIS device sent (on the wire, or with a lost
+  // answer), or saved and another process of this machine uploaded.
+  const own = new Map(unconfirmedUploads)
+  for (const [rel, saves] of scheduledSaves) own.set(rel, [...(own.get(rel) ?? []), ...saves])
+  const ownEchoes = ownEchoHashes(remote, local, sentUploads, own)
   const plan = planThreeWayDir({
     dir,
     local,
@@ -2402,6 +2489,7 @@ async function reconcileDirThreeWay(
   const adoptedEchoes: string[] = []
   for (const [rel, base] of Object.entries(plan.bases)) {
     unconfirmedUploads.delete(rel) // reconciled with the server's row
+    dropSavesUpTo(rel, base && ownEchoes.get(rel) === base.hash ? base.hash : undefined)
     if (base && ownEchoes.get(rel) === base.hash) {
       ownBaseSeqs.set(rel, base.seq)
       if (!plan.settle.includes(rel) && !plan.upload.includes(rel)) adoptedEchoes.push(rel)
@@ -3093,7 +3181,9 @@ export function planLiveCatchUp(notesDir: string, dir: string, changed: Readonly
     const base = bases[relPath]
     return base ? hashForBase(relPath, content) === base.hash : null
   }))
-  return { kind: 'push', files: files.filter((f) => picked.has(f.relPath)) }
+  const handed = files.filter((f) => picked.has(f.relPath))
+  for (const f of handed) catchUpHandouts.set(f.relPath, hashForBase(f.relPath, f.content))
+  return { kind: 'push', files: handed }
 }
 
 /**

@@ -299,6 +299,19 @@ async function githubRequest(
   return (await githubRequestWithMeta(token, method, endpoint, { body })).json
 }
 
+// GitHub's clock relative to this one (from the Date header of every answer):
+// commit dates are compared in GitHub's time.
+let serverClockOffsetMs = 0
+
+function noteServerDate(header: string | undefined): void {
+  const at = Date.parse(header ?? '')
+  if (Number.isFinite(at)) serverClockOffsetMs = at - Date.now()
+}
+
+function serverNow(): number {
+  return Date.now() + serverClockOffsetMs
+}
+
 /**
  * githubRequest plus the HTTP status and the ETag, with optional extra headers
  * (the auto-sync head check sends `If-None-Match`). A 304 resolves with
@@ -333,9 +346,13 @@ async function githubRequestWithMeta(
       },
       (res) => {
         let raw = ''
+        // Connection cut halfway through the answer: 'end' never comes, and
+        // without this the request (and the mutation queue) never settles.
+        res.on('error', reject)
         res.on('data', (chunk) => (raw += chunk))
         res.on('end', () => {
           const status = res.statusCode ?? 0
+          noteServerDate(res.headers?.date)
           // Optional chaining: the test doubles of https.request answer without headers.
           const etagHeader = res.headers?.etag
           const etag = typeof etagHeader === 'string' && etagHeader ? etagHeader : undefined
@@ -348,7 +365,7 @@ async function githubRequestWithMeta(
               resolve({ status, ...(etag ? { etag } : {}), json })
             }
           } catch {
-            reject(new Error(`HTTP ${res.statusCode}: unparseable response`))
+            reject(new GitHubApiError(`HTTP ${res.statusCode}: unparseable response`, status))
           }
         })
       }
@@ -764,6 +781,8 @@ async function upsertRemoteFileNow(
     // exists, and the retry below re-reads it.)
   }
 
+  const readAt = serverNow()
+
   // ⚠️ A PUT only happens when the content actually differs. The Contents API's
   // `sha` IS the git blob sha, so the GET we already need for the concurrency
   // token also answers "would this change anything?" for free. GitHub accepts an
@@ -783,6 +802,7 @@ async function upsertRemoteFileNow(
   // another device uploaded after this device last saw the file. The base is
   // the blob this device last reconciled (sha cache); if the remote moved away
   // from it, the PUT is held back and the pull resolves the folder.
+  if (conditional && sha !== undefined) await adoptOwnVersion(token, owner, repo, relPath, sha)
   if (conditional && planConditionalUpsert(getCachedSha(getState(), relPath), sha ?? null, localSha) === 'conflict') {
     throw new RemoteChangedError(relPath)
   }
@@ -798,6 +818,7 @@ async function upsertRemoteFileNow(
   // note.md carries the title; section files fall back to '<dir>/<file>' label
   const titleMatch = content.match(/^title:\s*['"]?(.+?)['"]?\s*$/m)
   const label = titleMatch ? titleMatch[1].trim() : relPath.replace(/\.md$/, '')
+  const base = getCachedSha(getState(), relPath)
   try {
     await githubRequest(
       token,
@@ -816,9 +837,21 @@ async function upsertRemoteFileNow(
     if (!_retrying && isConflictError(msg)) {
       return upsertRemoteFileNow(token, owner, repo, relPath, content, opts, true)
     }
+    // No answer, a 5xx or an unreadable one: GitHub may have committed it. Not
+    // after a 4xx (a definite refusal).
+    if (conditional && !(err instanceof GitHubApiError && err.status >= 400 && err.status < 500)) {
+      rememberUnconfirmedUpload(relPath, {
+        repoKey: repoCacheKey(owner, repo),
+        sha: localSha,
+        base,
+        from: readAt,
+        until: Math.min(serverNow(), readAt + OWN_COMMIT_MAX_MS),
+      })
+    }
     throw err
   }
   recordPushedBase(relPath, localSha)
+  if (conditional) rememberReplacedSha(relPath, sha ?? null)
   return 'written'
 }
 
@@ -849,6 +882,7 @@ async function removeRemoteFileNow(
     }
     throw err
   }
+  if (isConditionalMutation(relPath, opts) && typeof sha === 'string') await adoptOwnVersion(token, owner, repo, relPath, sha)
   // Three-way check (see upsertRemoteFileNow): deleting a file another device
   // changed since this device last saw it would erase that change everywhere.
   if (
@@ -957,6 +991,152 @@ function dirMutatedSince(dir: string, seq: number): boolean {
   return (lastMutationByDir.get(dir) ?? 0) > seq
 }
 
+// ── Own versions GitHub may hold without this device knowing ──────────────────
+// A version of THIS device may reach GitHub without its base being recorded
+// here: (a) a save of the app uploaded by another process of this machine — the
+// CLI, resolving a conflict of the folder, uploads every local file GitHub
+// lacks — before the app's own debounce; (b) a PUT whose answer never arrived
+// (reset, timeout, 5xx, unreadable) but was committed. The next pull or push
+// saw "GitHub moved" and merged the next save against the previous one (⚠️
+// block of 2026-11-24). Both are remembered per path, oldest first and since the
+// path's base, in memory only (after a restart, at most one spurious block).
+
+interface OwnVersion {
+  repoKey: string
+  sha: string
+  /** Base of the path it was written on: another one now = superseded. */
+  base: string | undefined
+  /** From when GitHub may have it (server clock, ms). */
+  from: number
+  /**
+   * (a) when a newer version replaced it here (undefined = still the last one);
+   * (b) when the request was given up.
+   */
+  until: number | undefined
+}
+
+const OWN_VERSIONS_PER_FILE = 64
+/** Server dates have 1 s, and the clock offset carries the latency of an answer. */
+const OWN_COMMIT_SKEW_MS = 3_000
+/** Another process uploads what it READ a while ago; a commit may land after its request was given up. */
+const OWN_COMMIT_SLACK_MS = 20_000
+/** A request that "took" longer (the PC slept) does not widen the window further. */
+const OWN_COMMIT_MAX_MS = 120_000
+
+const ownVersions = new Map<string, OwnVersion[]>()
+// What planLiveCatchUp handed over to be scheduled (relPath → sha): content
+// another process wrote, which may hold changes of other devices. Never an own version.
+const catchUpHandouts = new Map<string, string>()
+
+/** The path's last own version is no longer what this device has on disk. */
+function closeOwnVersions(relPath: string): void {
+  for (const v of ownVersions.get(relPath) ?? []) v.until ??= serverNow()
+}
+
+/**
+ * A save of the app was scheduled: it is written on top of the previous ones
+ * (an edit of a note is conditional on the disk files it comes from; the few
+ * writes that are not had already replaced the previous one on this disk).
+ * Content that came from another process or from a merge is not recorded: the
+ * editor's text may lack the other device's change it holds.
+ */
+function noteAppSave(relPath: string, content: string, repoKey: string): void {
+  const sha = gitBlobSha(content)
+  const handedOut = catchUpHandouts.get(relPath) === sha
+  catchUpHandouts.delete(relPath)
+  const list = ownVersions.get(relPath) ?? []
+  const open = list.find((v) => v.until === undefined)
+  if (open && open.sha === sha) return
+  closeOwnVersions(relPath)
+  if (handedOut) return
+  list.push({ repoKey, sha, base: getCachedSha(getState(), relPath), from: serverNow(), until: undefined })
+  ownVersions.set(relPath, list.slice(-OWN_VERSIONS_PER_FILE))
+}
+
+/** Next to the save it uploads, if it was one; otherwise (a merge, a drain) before the newer ones. */
+function rememberUnconfirmedUpload(relPath: string, upload: OwnVersion): void {
+  const list = ownVersions.get(relPath) ?? []
+  list.splice(list.map((v) => v.sha as string | undefined).lastIndexOf(upload.sha) + 1, 0, upload)
+  ownVersions.set(relPath, list.slice(-OWN_VERSIONS_PER_FILE))
+}
+
+/** `sha` is the base now: what came up to it no longer matters, newer saves are on top of it. */
+function rebaseOwnVersions(relPath: string, sha: string): void {
+  const list = ownVersions.get(relPath)
+  if (!list) return
+  const i = list.map((v) => v.sha as string | undefined).lastIndexOf(sha)
+  const newer = i < 0 ? [] : list.slice(i + 1).map((v) => ({ ...v, base: sha }))
+  if (newer.length > 0) ownVersions.set(relPath, newer)
+  else ownVersions.delete(relPath)
+}
+
+/**
+ * If `remoteSha` (what GitHub holds at `relPath`) is an own version written
+ * since the base and replaced here by a newer one, adopts it as the base and
+ * returns true. The same bytes may also come from another device, whose change
+ * must never be dropped, so the NEWEST commit of the path must have been made
+ * while those bytes were this device's version (plus a margin for what was on
+ * its way; without it when the disk is back at the base, where adopting would
+ * revert a change made by somebody else). Costs one request, only when the sha
+ * matches; a failed one throws (nothing can be decided: the caller retries).
+ */
+async function adoptOwnVersion(token: string, owner: string, repo: string, relPath: string, remoteSha: string): Promise<boolean> {
+  const repoKey = repoCacheKey(owner, repo)
+  const candidates = (): OwnVersion[] => {
+    const base = getCachedSha(getState(), relPath)
+    const local = notesDirPath ? localBlobSha(notesDirPath, relPath) : null
+    if (remoteSha === base || remoteSha === local) return []
+    return (ownVersions.get(relPath) ?? []).filter(
+      (v) => v.repoKey === repoKey && v.sha === remoteSha && v.base === base && v.until !== undefined,
+    )
+  }
+  if (candidates().length === 0) return false
+  const commits = (await githubRequest(
+    token, 'GET', `/repos/${owner}/${repo}/commits?path=${encodeURIComponent(relPath)}&per_page=1`,
+  )) as Array<{ commit?: { committer?: { date?: string } } }> | null
+  const at = Date.parse(commits?.[0]?.commit?.committer?.date ?? '')
+  const revert = notesDirPath !== null && localBlobSha(notesDirPath, relPath) === getCachedSha(getState(), relPath)
+  const slack = revert ? 0 : OWN_COMMIT_SLACK_MS
+  // Filtered again: the state may have moved during the request.
+  if (!candidates().some((v) => at >= v.from - OWN_COMMIT_SKEW_MS && at <= v.until! + slack)) return false
+  recordPushedBase(relPath, remoteSha)
+  return true
+}
+
+// What each own PUT of the last minute replaced at its path (null = it created
+// the file). GitHub's reads may lag a few seconds behind a write: a pull that
+// still saw that took it for a change of another device and wrote the previous
+// version over the one just uploaded (or deleted a note just created). Every PUT
+// keeps its own entry: a second one must not hide that the file is new.
+const REPLACED_SHA_TTL_MS = 60_000
+const replacedShas = new Map<string, Array<{ sha: string | null; at: number }>>()
+
+function rememberReplacedSha(relPath: string, sha: string | null): void {
+  const now = Date.now()
+  const alive = (r: { at: number }) => now - r.at <= REPLACED_SHA_TTL_MS
+  for (const [k, list] of replacedShas) if (!list.some(alive)) replacedShas.delete(k)
+  replacedShas.set(relPath, [...(replacedShas.get(relPath) ?? []).filter(alive), { sha, at: now }])
+}
+
+/** Is this (null = absent) something this device's own PUTs replaced within the lag window? */
+function maybeLaggingRead(relPath: string, sha: string | null): boolean {
+  const now = Date.now()
+  return getCachedSha(getState(), relPath) !== (sha ?? undefined) &&
+    (replacedShas.get(relPath) ?? []).some((r) => r.sha === sha && now - r.at <= REPLACED_SHA_TTL_MS)
+}
+
+/** Files this device has just created on GitHub, which a lagging listing may lack. */
+function recentlyCreated(dir?: string): string[] {
+  return [...replacedShas.keys()].filter((p) => (dir === undefined || p.startsWith(`${dir}/`)) && maybeLaggingRead(p, null))
+}
+
+/** The notes dir changed remote (or was disconnected): what was sent to the previous one means nothing. */
+function forgetOwnVersions(): void {
+  ownVersions.clear()
+  catchUpHandouts.clear()
+  replacedShas.clear()
+}
+
 /**
  * After a PUT landed (or found the remote already identical): the remote holds
  * exactly `sha`, which becomes this device's base for the path — the next
@@ -965,12 +1145,16 @@ function dirMutatedSince(dir: string, seq: number): boolean {
  */
 function recordPushedBase(relPath: string, sha: string): void {
   noteOwnRemoteMutation(relPath)
+  rebaseOwnVersions(relPath, sha)
   if (setCachedSha(getState(), relPath, sha)) persistState()
 }
 
 /** After a DELETE landed (or found the file gone): there is no base any more. */
 function forgetRemoteBase(relPath: string): void {
   noteOwnRemoteMutation(relPath)
+  ownVersions.delete(relPath)
+  replacedShas.delete(relPath)
+  catchUpHandouts.delete(relPath)
   const state = getState()
   if (state.shas[relPath] !== undefined) {
     delete state.shas[relPath]
@@ -1364,6 +1548,7 @@ function resetStateStrict(remote: GithubStateRemote | undefined): boolean {
     return false
   }
   syncState = empty
+  forgetOwnVersions()
   pushTimers.forEach((t) => clearTimeout(t))
   pushTimers.clear()
   conflictCopies = undefined
@@ -1783,6 +1968,7 @@ export function disconnectGitHub(): void {
   invalidateSeenHead()
   // Drop the journal + SHA cache — they describe the repo we just disconnected from.
   syncState = emptySyncState()
+  forgetOwnVersions()
   persistState()
   setInitialPullStatus('pending')
 
@@ -1835,7 +2021,7 @@ function dirThreeWayShas(
 }
 
 interface DirConflictResolution {
-  /** 'deferred' = nothing was touched (mutations in flight, a GET failed, Cloud switched on): retried by the next pull. */
+  /** 'deferred' = nothing was touched (mutations in flight, a GET failed, own version seen, Cloud switched on): retried by the next pull. */
   status: 'resolved' | 'deferred'
   /** Local files written or removed to mirror the remote folder. */
   filesWritten: number
@@ -1863,6 +2049,8 @@ interface DirConflictResolution {
  *   0. Own remote mutations queued/in flight → deferred (they would land
  *      between the GETs and the writes).
  *   1. GET the remote anchor + every remote section — any failure → deferred.
+ *      So is a version of this device itself: a lagging read (maybeLaggingRead)
+ *      or an upload whose answer was lost, adopted as the base (adoptOwnVersion).
  *   2. From here on SYNCHRONOUS (no save, timer or queued mutation can
  *      interleave): re-check (mutations, own pushes since the listing, Cloud
  *      switched on mid-pull → deferred), re-read the local folder and re-plan
@@ -1902,6 +2090,19 @@ async function resolveRemoteDirConflict(
     if (!file) return deferred
     remote.set(rel, file)
   }
+  // A lagging read of what this device's own PUT has just replaced, or an own
+  // upload whose answer was lost: not a change of another device. The next pull
+  // decides (with fresh reads / the base just adopted).
+  let adopted = false
+  for (const [rel, file] of remote) {
+    if (maybeLaggingRead(rel, file.sha)) return deferred
+    try {
+      if (await adoptOwnVersion(token, owner, repo, rel, file.sha)) adopted = true
+    } catch {
+      return deferred
+    }
+  }
+  if (adopted) return deferred
   // Contents of the bases of the files both sides changed (diff3 of the merge).
   // A failed GET only means "unknown" (two-way union), never a deferral.
   const baseContents = new Map<string, string>()
@@ -2001,7 +2202,10 @@ async function resolveRemoteDirConflict(
   }
 
   // The remote blobs are now this device's bases; sections the remote lacks have none.
-  for (const [rel, file] of remote) setCachedSha(state, rel, file.sha)
+  for (const [rel, file] of remote) {
+    setCachedSha(state, rel, file.sha)
+    ownVersions.delete(rel)
+  }
   for (const rel of cachedUnder) if (!remote.has(rel)) delete state.shas[rel]
 
   // Settle: nothing pending under the folder may land after this.
@@ -2095,7 +2299,10 @@ function mergeGithubConflictDir(
 
   // The remote blobs are the bases now (the merged files go up on top of them).
   const cachedUnder = Object.keys(state.shas).filter((p) => p.startsWith(prefix))
-  for (const [rel, file] of remote) setCachedSha(state, rel, file.sha)
+  for (const [rel, file] of remote) {
+    setCachedSha(state, rel, file.sha)
+    ownVersions.delete(rel)
+  }
   for (const rel of cachedUnder) if (!remote.has(rel)) delete state.shas[rel]
   for (const key of [...pushTimers.keys()]) {
     if (key.startsWith(prefix)) {
@@ -2456,6 +2663,12 @@ async function pullNotesNow(notesDir: string): Promise<{
         // shas are older than its cached bases (the push side guards it).
         if (conflictsAllowed && anchorTreeSha && !dirMutatedSince(dir, treeSeq)) {
           const cachedPaths = cachedPathsByDir.get(dir) ?? []
+          // The listing still shows what this device's own PUT has just
+          // replaced (or lacks what it created): not a change made there.
+          if ([anchorRel, ...sectionBlobs.map((b) => b.path), ...cachedPaths].some((p) => maybeLaggingRead(p, treeShaByPath.get(p) ?? null))) {
+            incomplete = true
+            continue
+          }
           const treeMoved =
             getCachedSha(state, anchorRel) !== anchorTreeSha ||
             sectionBlobs.some((b) => getCachedSha(state, b.path) !== b.sha) ||
@@ -2693,6 +2906,11 @@ async function pullNotesNow(notesDir: string): Promise<{
         // landed — the remote absence doesn't mean "deleted remotely", and
         // removing the dir locally would lose the unpushed edit.
         if (shouldDeletionRuleSkipDir(state, dir)) continue
+        // Uploaded a moment ago: a lagging listing lacks it.
+        if (recentlyCreated(dir).length > 0) {
+          incomplete = true
+          continue
+        }
         const localDirPath = path.join(notesDir, dir)
         try {
           const localContent = fs.readFileSync(path.join(localDirPath, NOTE_MD), 'utf-8')
@@ -2789,6 +3007,7 @@ async function pullNotesNow(notesDir: string): Promise<{
     // cached base is newer than the listing, not gone).
     const keepShas = new Set(blobs.map((b) => b.path))
     for (const [p, seq] of lastMutationByPath) if (seq > treeSeq) keepShas.add(p)
+    for (const p of recentlyCreated()) keepShas.add(p)
     if (pruneShas(state, keepShas)) stateChanged = true
     if (conflictCopiesMade > 0) {
       console.log(`[GitHubSync] ${conflictCopiesMade} local version(s) kept as conflict copies`)
@@ -3308,6 +3527,7 @@ export function schedulePush(relPath: string, content: string, onStart?: () => v
     return
   }
 
+  if (isNoteFilePath(relPath)) noteAppSave(relPath, content, repoCacheKey(s.owner, s.repo))
   schedulePushUnguarded(relPath, content, onStart, onComplete)
 }
 
@@ -3481,7 +3701,9 @@ export function planLiveCatchUp(notesDir: string, dir: string, changed: Readonly
     const base = getCachedSha(state, relPath)
     return base === undefined ? null : gitBlobSha(content) === base
   }))
-  return { kind: 'push', files: files.filter((f) => picked.has(f.relPath)) }
+  const handed = files.filter((f) => picked.has(f.relPath))
+  for (const f of handed) catchUpHandouts.set(f.relPath, gitBlobSha(f.content))
+  return { kind: 'push', files: handed }
 }
 
 /** Removes a single remote file ('<dir>/<file>.md') — used for dropped sections. */
@@ -3493,6 +3715,7 @@ export async function scheduleDelete(relPath: string): Promise<void> {
   // nothing is deleted there (nor journaled: the resolution resets the journal).
   if (originGateBlocked()) return
 
+  closeOwnVersions(relPath)
   // Cancel any pending push for this file before deleting
   const existing = pushTimers.get(relPath)
   if (existing) {
@@ -3543,6 +3766,9 @@ async function deleteRemoteDirNow(token: string, owner: string, repo: string, di
     const { blobs, truncated } = await fetchRemoteTree(token, owner, repo)
     targets = planRemoteDirDelete(blobs, truncated, dir)
     if (!isCloudSyncEnabledFailClosed()) {
+      for (const t of targets) {
+        if (isNoteFilePath(t.path)) await adoptOwnVersion(token, owner, repo, t.path, t.sha)
+      }
       // Files this device itself pushed after the listing are older in it than
       // their cached base — not a remote change.
       const changed = remoteDirChangesSinceBase(getState(), targets, (p) => mutatedSince(p, listedAt))
@@ -3593,6 +3819,7 @@ export async function scheduleDeleteDir(dir: string): Promise<void> {
   if (notesDirPath && isLocalOnlyDir(notesDirPath, dir)) return
   if (originGateBlocked()) return // origin choice pending (see scheduleDelete)
 
+  for (const key of ownVersions.keys()) if (key.startsWith(`${dir}/`)) closeOwnVersions(key)
   // Cancel any pending pushes for files inside this dir
   for (const key of [...pushTimers.keys()]) {
     if (key.startsWith(`${dir}/`)) {
