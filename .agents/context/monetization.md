@@ -1881,7 +1881,7 @@ files(user_id, path_key, path_ct, content_ct, key_ct, updated_at, deleted, seq,
       guardado otra versión, el siguiente pull ve un conflicto y lo **fusiona** (marcas espurias si las
       dos versiones tocan las mismas líneas; no se pierde nada). Tampoco cubre a **otro proceso** sobre
       el mismo dir de notas: el CLI tiene su propio almacén de bases, así que para él una versión que
-      subió la app es remota (y al revés). Desde el CLI 2.25.3 eso ya no da una fusión falsa en el CLI
+      subió la app es remota (y al revés). Desde el CLI 2.26.0 eso ya no da una fusión falsa en el CLI
       cuando lo local es exactamente lo último que reconcilió la app ("Base adoptada de la app
       (Cloud)"); la app no hace lo recíproco con lo que reconcilió el CLI.
     - Una versión propia se reconoce por **hash + `updated_at` enviado**. Si entre el intento que se
@@ -2572,7 +2572,7 @@ login|logout|status|setup|push|pull`), sin dependencias (webcrypto + `fetch` de 
     siguiente comando con red. Escenarios extremo a extremo (servidor en memoria con la semántica de
     0011/0014 tras un mock de `fetch`, cripto y ficheros reales) en
     `tests/cli/cloudThreeWayPull.test.ts`.
-- **Base adoptada de la app (Cloud, CLI 2.25.3)** — el equivalente del arreglo de GitHub (`sync.md`
+- **Base adoptada de la app (Cloud, CLI 2.26.0)** — el equivalente del arreglo de GitHub (`sync.md`
   § "Base adoptada de la app"). Caso real: el móvil sube R1, la app lo baja, el móvil sube R2 y la base
   del CLI sigue en O: local = R1 ≠ O con seq nueva ⇒ `conflict`, fusión contra O (marcas ⚠️ o líneas
   duplicadas, resubidas). Si el fichero local es **exactamente** (`hashForBase`) la base de la app

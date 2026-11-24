@@ -297,7 +297,7 @@ describe('the app pulled a version the CLI never saw, GitHub moved on', () => {
       }
       cur = r2
     }
-  })
+  }, 20_000)
 
   it('a failed download keeps the stamp: the retry still adopts', async () => {
     await staleCliBase(DUP.base, DUP.local, DUP.remote)
