@@ -204,9 +204,13 @@ async function githubRequestWithMeta(token, method, endpoint, opts = {}) {
             },
         }, (res) => {
             let raw = '';
+            // Connection cut halfway through the answer: 'end' never comes, and
+            // without this the request (and the mutation queue) never settles.
+            res.on('error', reject);
             res.on('data', (chunk) => (raw += chunk));
             res.on('end', () => {
                 const status = res.statusCode ?? 0;
+                const date = res.headers?.date;
                 // Optional chaining: the test doubles of https.request answer without headers.
                 const etagHeader = res.headers?.etag;
                 const etag = typeof etagHeader === 'string' && etagHeader ? etagHeader : undefined;
@@ -218,11 +222,11 @@ async function githubRequestWithMeta(token, method, endpoint, opts = {}) {
                         reject(new GitHubApiError(json.message ?? `HTTP ${res.statusCode}`, status));
                     }
                     else {
-                        resolve({ status, ...(etag ? { etag } : {}), json });
+                        resolve({ status, ...(etag ? { etag } : {}), ...(date ? { date } : {}), json });
                     }
                 }
                 catch {
-                    reject(new Error(`HTTP ${res.statusCode}: unparseable response`));
+                    reject(new GitHubApiError(`HTTP ${res.statusCode}: unparseable response`, status));
                 }
             });
         });
@@ -531,8 +535,11 @@ async function upsertRemoteFileNow(token, owner, repo, relPath, content, opts = 
             return 'superseded';
     }
     let sha;
+    let serverDate;
     try {
-        const existing = (await githubRequest(token, 'GET', `/repos/${owner}/${repo}/contents/${encodeRemotePath(relPath)}`));
+        const answer = await githubRequestWithMeta(token, 'GET', `/repos/${owner}/${repo}/contents/${encodeRemotePath(relPath)}`);
+        serverDate = answer.date;
+        const existing = answer.json;
         // Anything that isn't a plain file (a directory answers with an array) has no
         // usable sha — fall through and let the PUT decide, never skip on ambiguity.
         if (typeof existing.sha === 'string')
@@ -561,6 +568,8 @@ async function upsertRemoteFileNow(token, owner, repo, relPath, content, opts = 
     // another device uploaded after this device last saw the file. The base is
     // the blob this device last reconciled (sha cache); if the remote moved away
     // from it, the PUT is held back and the pull resolves the folder.
+    if (conditional && sha !== undefined)
+        await adoptOwnUpload(token, owner, repo, relPath, sha);
     if (conditional && (0, syncState_1.planConditionalUpsert)((0, syncState_1.getCachedSha)(getState(), relPath), sha ?? null, localSha) === 'conflict') {
         throw new RemoteChangedError(relPath);
     }
@@ -575,6 +584,8 @@ async function upsertRemoteFileNow(token, owner, repo, relPath, content, opts = 
     // note.md carries the title; section files fall back to '<dir>/<file>' label
     const titleMatch = content.match(/^title:\s*['"]?(.+?)['"]?\s*$/m);
     const label = titleMatch ? titleMatch[1].trim() : relPath.replace(/\.md$/, '');
+    const sentAt = Date.now();
+    const base = (0, syncState_1.getCachedSha)(getState(), relPath);
     try {
         await githubRequest(token, 'PUT', `/repos/${owner}/${repo}/contents/${encodeRemotePath(relPath)}`, {
             message: sha ? `update: ${label}` : `add: ${label}`,
@@ -589,9 +600,23 @@ async function upsertRemoteFileNow(token, owner, repo, relPath, content, opts = 
         if (!_retrying && isConflictError(msg)) {
             return upsertRemoteFileNow(token, owner, repo, relPath, content, opts, true);
         }
+        // No answer, a 5xx or an unreadable one: GitHub may have committed it. Not
+        // after a 4xx (a definite refusal).
+        if (conditional && !(err instanceof GitHubApiError && err.status >= 400 && err.status < 500)) {
+            const from = serverDate ? Date.parse(serverDate) : sentAt;
+            rememberUnconfirmedUpload(relPath, {
+                repoKey: repoCacheKey(owner, repo),
+                sha: localSha,
+                base,
+                from: from - OWN_COMMIT_SKEW_MS,
+                until: from + Math.min(Date.now() - sentAt, OWN_COMMIT_MAX_MS) + OWN_COMMIT_SLACK_MS,
+            });
+        }
         throw err;
     }
     recordPushedBase(relPath, localSha);
+    if (conditional && sha !== undefined)
+        rememberReplacedSha(relPath, sha);
     return 'written';
 }
 async function removeRemoteFileNow(token, owner, repo, relPath, opts = {}, _retrying = false) {
@@ -611,6 +636,8 @@ async function removeRemoteFileNow(token, owner, repo, relPath, opts = {}, _retr
         }
         throw err;
     }
+    if (isConditionalMutation(relPath, opts) && typeof sha === 'string')
+        await adoptOwnUpload(token, owner, repo, relPath, sha);
     // Three-way check (see upsertRemoteFileNow): deleting a file another device
     // changed since this device last saw it would erase that change everywhere.
     if (isConditionalMutation(relPath, opts) &&
@@ -704,6 +731,61 @@ function mutatedSince(relPath, seq) {
 function dirMutatedSince(dir, seq) {
     return (lastMutationByDir.get(dir) ?? 0) > seq;
 }
+const UNCONFIRMED_UPLOADS_PER_FILE = 8;
+/** Clock differences between GitHub's servers (and 1 s dates). */
+const OWN_COMMIT_SKEW_MS = 2000;
+/** A commit landing a little after the request was given up. */
+const OWN_COMMIT_SLACK_MS = 10000;
+/** A request that "took" longer (the PC slept) does not widen the window further. */
+const OWN_COMMIT_MAX_MS = 120000;
+const unconfirmedUploads = new Map();
+function rememberUnconfirmedUpload(relPath, upload) {
+    unconfirmedUploads.set(relPath, [...(unconfirmedUploads.get(relPath) ?? []), upload].slice(-UNCONFIRMED_UPLOADS_PER_FILE));
+}
+/**
+ * If `remoteSha` (what GitHub holds at `relPath`) is an own upload left without
+ * an answer, adopts it as the base and returns true. The same bytes may also
+ * come from another device, whose change must never be dropped (a save back to
+ * the base here, or GitHub going away and back to those bytes), so the NEWEST
+ * commit of the path must have been made while that request was on the wire.
+ * Costs one request, only when the sha matches; a failed one throws (nothing
+ * can be decided: the caller retries later).
+ */
+async function adoptOwnUpload(token, owner, repo, relPath, remoteSha) {
+    const repoKey = repoCacheKey(owner, repo);
+    const candidates = () => (unconfirmedUploads.get(relPath) ?? []).filter((u) => u.repoKey === repoKey && u.sha === remoteSha && u.base === (0, syncState_1.getCachedSha)(getState(), relPath));
+    if (candidates().length === 0)
+        return false;
+    const commits = (await githubRequest(token, 'GET', `/repos/${owner}/${repo}/commits?path=${encodeURIComponent(relPath)}&per_page=1`));
+    const at = Date.parse(commits?.[0]?.commit?.committer?.date ?? '');
+    // Filtered again: the state may have moved during the request.
+    if (!candidates().some((u) => at >= u.from && at <= u.until))
+        return false;
+    recordPushedBase(relPath, remoteSha);
+    return true;
+}
+// Blob each recent own PUT replaced. GitHub's reads may lag a few seconds behind
+// a write: a pull that still saw that blob took it for a change of another
+// device and wrote the previous version over the one just uploaded.
+const REPLACED_SHA_TTL_MS = 60000;
+const replacedShas = new Map();
+function rememberReplacedSha(relPath, sha) {
+    const now = Date.now();
+    for (const [k, v] of replacedShas)
+        if (now - v.at > REPLACED_SHA_TTL_MS)
+            replacedShas.delete(k);
+    replacedShas.set(relPath, { sha, at: now });
+}
+/** Is this what GitHub held before this device's last PUT, within the lag window? */
+function maybeLaggingRead(relPath, sha) {
+    const r = replacedShas.get(relPath);
+    return r !== undefined && r.sha === sha && Date.now() - r.at <= REPLACED_SHA_TTL_MS;
+}
+/** The notes dir changed remote (or was disconnected): what was sent to the previous one means nothing. */
+function forgetOwnUploads() {
+    unconfirmedUploads.clear();
+    replacedShas.clear();
+}
 /**
  * After a PUT landed (or found the remote already identical): the remote holds
  * exactly `sha`, which becomes this device's base for the path — the next
@@ -712,12 +794,14 @@ function dirMutatedSince(dir, seq) {
  */
 function recordPushedBase(relPath, sha) {
     noteOwnRemoteMutation(relPath);
+    unconfirmedUploads.delete(relPath); // older doubtful uploads no longer matter
     if ((0, syncState_1.setCachedSha)(getState(), relPath, sha))
         persistState();
 }
 /** After a DELETE landed (or found the file gone): there is no base any more. */
 function forgetRemoteBase(relPath) {
     noteOwnRemoteMutation(relPath);
+    unconfirmedUploads.delete(relPath);
     const state = getState();
     if (state.shas[relPath] !== undefined) {
         delete state.shas[relPath];
@@ -1065,6 +1149,7 @@ function resetStateStrict(remote) {
         return false;
     }
     syncState = empty;
+    forgetOwnUploads();
     pushTimers.forEach((t) => clearTimeout(t));
     pushTimers.clear();
     conflictCopies = undefined;
@@ -1462,6 +1547,7 @@ function disconnectGitHub() {
     invalidateSeenHead();
     // Drop the journal + SHA cache — they describe the repo we just disconnected from.
     syncState = (0, syncState_1.emptySyncState)();
+    forgetOwnUploads();
     persistState();
     setInitialPullStatus('pending');
     // settings.syncOrigin is deliberately KEPT: the notes on disk still came from
@@ -1527,6 +1613,8 @@ function dirThreeWayShas(notesDir, dir, remoteShaOf, knownPaths, state) {
  *   0. Own remote mutations queued/in flight → deferred (they would land
  *      between the GETs and the writes).
  *   1. GET the remote anchor + every remote section — any failure → deferred.
+ *      So is a version of this device itself: a lagging read (maybeLaggingRead)
+ *      or an upload whose answer was lost, adopted as the base (adoptOwnUpload).
  *   2. From here on SYNCHRONOUS (no save, timer or queued mutation can
  *      interleave): re-check (mutations, own pushes since the listing, Cloud
  *      switched on mid-pull → deferred), re-read the local folder and re-plan
@@ -1558,6 +1646,23 @@ async function resolveRemoteDirConflict(token, owner, repo, notesDir, dir, remot
             return deferred;
         remote.set(rel, file);
     }
+    // A lagging read of what this device's own PUT has just replaced, or an own
+    // upload whose answer was lost: not a change of another device. The next pull
+    // decides (with fresh reads / the base just adopted).
+    let adopted = false;
+    for (const [rel, file] of remote) {
+        if (maybeLaggingRead(rel, file.sha))
+            return deferred;
+        try {
+            if (await adoptOwnUpload(token, owner, repo, rel, file.sha))
+                adopted = true;
+        }
+        catch {
+            return deferred;
+        }
+    }
+    if (adopted)
+        return deferred;
     // Contents of the bases of the files both sides changed (diff3 of the merge).
     // A failed GET only means "unknown" (two-way union), never a deferral.
     const baseContents = new Map();
@@ -3200,6 +3305,10 @@ async function deleteRemoteDirNow(token, owner, repo, dir) {
         const { blobs, truncated } = await fetchRemoteTree(token, owner, repo);
         targets = (0, syncState_1.planRemoteDirDelete)(blobs, truncated, dir);
         if (!isCloudSyncEnabledFailClosed()) {
+            for (const t of targets) {
+                if ((0, syncState_1.isNoteFilePath)(t.path))
+                    await adoptOwnUpload(token, owner, repo, t.path, t.sha);
+            }
             // Files this device itself pushed after the listing are older in it than
             // their cached base — not a remote change.
             const changed = (0, syncState_1.remoteDirChangesSinceBase)(getState(), targets, (p) => mutatedSince(p, listedAt));

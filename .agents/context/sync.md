@@ -1772,6 +1772,36 @@ copia desde la app y preguntar al desconectar.
   la Git Data API (blobs→tree→commit, 1 commit por guardado) está **descartado por ahora**.
 - **Migración remota:** `migrateRemoteToV2IfNeeded(notesDir)` — ver "Migración v1 → v2".
 
+### Versiones propias en GitHub (falso conflicto del 2026-11-24)
+
+Un bloque ⚠️ entre dos guardados seguidos del **mismo** equipo: la app fusionó con una base anterior a su
+propia subida. La base de GitHub es el sha de `SyncState.shas`, que solo se registra con la respuesta del
+PUT. Dos vías reproducidas con el GitHub simulado (`githubConditionalSync.test.ts`); no hay log de aquel
+día que diga cuál fue:
+
+- **Respuesta perdida** (reset, timeout, 5xx, JSON ilegible) de un PUT que GitHub sí confirmó. La base se
+  quedaba atrás y el siguiente pull o push veía un cambio ajeno; además revertía un guardado que volviera
+  a la base y anulaba un borrado. Ahora el PUT dudoso se apunta en `unconfirmedUploads` (sha, base
+  entonces, repo, ventana de tiempo) y, cuando GitHub tiene justo ese sha, `adoptOwnUpload` lo toma como
+  base: en `upsertRemoteFileNow`, en los borrados y en `resolveRemoteDirConflict` (que difiere la carpeta
+  a la siguiente pasada). Condiciones, todas: mismo repo, la base no se ha movido desde el envío y el
+  **commit más reciente de esa ruta** (`GET /commits?path=…&per_page=1`, solo si coincide el sha) cae
+  dentro de la ventana de la petición, medida con la cabecera `Date` de GitHub. Esto último distingue los
+  mismos bytes subidos por otro dispositivo, o un ABA: ahí siguen las reglas de tres vías. Si no se puede
+  preguntar, no se fusiona ni se sube nada y se reintenta. Un 4xx no se apunta (rechazo seguro). Se olvida
+  al confirmarse otra subida o borrado de la ruta, al desconectar y al resetear el estado.
+  **Solo en memoria**, como en Cloud: tras un reinicio, como mucho un bloque de más.
+- **Lectura desfasada**: el árbol o la Contents API aún devuelven el blob que el PUT propio acaba de
+  reemplazar. Se tomaba por un cambio ajeno: se escribía la versión vieja en disco y se quedaba como base,
+  y el pull siguiente fusionaba contra la subida propia. Ahora `replacedShas` recuerda 60 s el blob
+  reemplazado por el último PUT de cada ruta y, si una carpeta lo trae, se difiere (`incomplete`). Una
+  reversión real de otro dispositivo a ese blob solo se retrasa hasta 60 s.
+
+`githubRequestWithMeta` escucha también `error` en la respuesta: una conexión cortada a mitad de cuerpo
+dejaba la petición, y con ella la cola de mutaciones, sin resolver nunca. Sin cubrir: los metadatos de la
+raíz (incondicionales), dos dispositivos que suben los mismos bytes dentro de la misma ventana y el CLI
+(GitHub), que tiene el mismo agujero con sus propias bases.
+
 ### Lado renderer: un pull con la nota abierta
 
 Un pull (GitHub o Cloud) escribe el disco y emite `notes-updated` → `loadNotes()`/`syncNote()` en
