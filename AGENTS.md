@@ -21,6 +21,9 @@ La **documentación del proyecto** vive en `.agents/context/*.md` (abajo el mapa
   `settings.json` del `userData` (ver `.agents/context/architecture.md`).
 - Al cerrar una feature importante, **actualizar la documentación** (el `.agents/context/*.md` que
   toque y la skill `noteflow-features` si es UX) y, si es visible, `docs/` y `README.md`.
+- **GitHub y NoteFlow Cloud, a la par:** si cambias algo de la sincronización con uno de los dos, valora
+  si el otro necesita el mismo cambio y, si lo necesita, hazlo también (en la app y en el CLI, según
+  toque). Di el resultado de esa valoración en la respuesta final.
 - **CLI y su skill llevan siempre la misma versión:** si tocas `cli/noteflow.js` o
   `cli/noteflow-cli/SKILL.md`, sube juntos `CLI_VERSION` (+ cabecera `// v`) y el `version:` del
   frontmatter de la skill. Independiente de la versión del escritorio (detalle en

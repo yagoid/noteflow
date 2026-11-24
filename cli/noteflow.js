@@ -385,6 +385,10 @@ function readDesktopAppInfo() {
 // per-command push upload them unconditionally (a conditional upload would be
 // rejected against the newer tombstone forever) — mirror of the app's
 // SyncJournalOp.force.
+// `heldUpserts` = files a push did NOT upload because the desktop app already
+// reconciled exactly that content (holdAppSyncedUploads): relPath → the seq of
+// the CLI base it was held over. Only guards the folder against a remote
+// tombstone, as the rejected (pending) upload it replaces did.
 // `basesBootstrapped` = the one-time bases bootstrap pull is done (written with
 // pullSeq, see needsBasesBootstrap); `basesBootstrapPending` = folders whose
 // bootstrap reconcile failed, with its context (see nextBootstrapPending). The
@@ -437,6 +441,7 @@ function cliCloudReset(c, userId) {
   delete next.pendingUpserts // the other account's unsent edits don't guard this one's tombstones
   delete next.pullRetry // the other account's failed rows don't exist in this one
   delete next.forceUpserts
+  delete next.heldUpserts
   // The bases (cli-cloud-state.json) are dropped by bindCliCloudToAccount; the
   // bootstrap flags describe them — a fresh account starts with a first sync.
   delete next.basesBootstrapped
@@ -1928,17 +1933,39 @@ const CLOUD_BASES_PATH = path.join(getSettingsDir(), 'cli-cloud-state.json')
 let cloudBasesCache = null // relPath → base, as last read/written
 const cloudBaseDelta = new Map() // relPath → base | null (drop), not written yet
 
-function readCloudBasesFile(owner) {
-  const out = {}
+function isSeq(v) {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+}
+
+/** cli-cloud-state.json as { bases, floors } (floors: see raiseAppAdoptionFloors). */
+function readCloudStateFile(owner) {
+  const out = { bases: {}, floors: {} }
   try {
     const data = JSON.parse(fs.readFileSync(CLOUD_BASES_PATH, 'utf-8'))
     if (!owner || !data || data.userId !== owner || !data.bases || typeof data.bases !== 'object' || Array.isArray(data.bases)) return out
     for (const [rel, v] of Object.entries(data.bases)) {
-      if (v && typeof v === 'object' && typeof v.seq === 'number' && Number.isSafeInteger(v.seq) && v.seq >= 0 &&
-          typeof v.hash === 'string') out[rel] = { seq: v.seq, hash: v.hash }
+      if (v && typeof v === 'object' && isSeq(v.seq) && typeof v.hash === 'string') out.bases[rel] = { seq: v.seq, hash: v.hash }
+    }
+    if (isPlainObject(data.floors)) {
+      for (const [rel, v] of Object.entries(data.floors)) if (isSeq(v)) out.floors[rel] = v
     }
   } catch { /* missing or corrupt — no bases (historical rules) */ }
   return out
+}
+
+function readCloudBasesFile(owner) {
+  return readCloudStateFile(owner).bases
+}
+
+/** Writes cli-cloud-state.json atomically. A floor its base has reached says nothing any more. Throws. */
+function writeCloudStateFile(owner, bases, floors) {
+  const left = {}
+  for (const [rel, seq] of Object.entries(floors)) if (bases[rel] && bases[rel].seq < seq) left[rel] = seq
+  const dir = path.dirname(CLOUD_BASES_PATH)
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  writeFileAtomicSync(CLOUD_BASES_PATH, JSON.stringify({
+    userId: owner || null, bases, ...(Object.keys(left).length > 0 ? { floors: left } : {}),
+  }))
 }
 
 function loadedCloudBases() {
@@ -2016,18 +2043,14 @@ function localFileMatchesBase(relPath, base) {
 function flushCliCloudBases() {
   if (cloudBaseDelta.size === 0) return
   const owner = getCliCloud().userId
-  const bases = readCloudBasesFile(owner)
+  const { bases, floors } = readCloudStateFile(owner)
   for (const [rel, base] of cloudBaseDelta) {
     if (!base) { delete bases[rel]; continue }
     const saved = bases[rel]
     if (saved && saved.seq > base.seq && localFileMatchesBase(rel, saved)) continue
     bases[rel] = base
   }
-  const dir = path.dirname(CLOUD_BASES_PATH)
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const tmp = `${CLOUD_BASES_PATH}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify({ userId: owner || null, bases }), { encoding: 'utf-8', mode: 0o600 })
-  fs.renameSync(tmp, CLOUD_BASES_PATH)
+  writeCloudStateFile(owner, bases, floors)
   cloudBasesCache = bases
   cloudBaseDelta.clear()
 }
@@ -2128,25 +2151,223 @@ function pruneCliBaseContents() {
   }
 }
 
+// ── Cloud: the desktop app's bases (READ ONLY) ────────────────────────────────
+// The app and the CLI sync the same notes dir with separate bases. The phone
+// uploads R1, the app pulls it, the phone uploads R2: this CLI, whose base is
+// still O, saw the app's R1 as a local edit and merged it with R2 against O
+// (⚠️ blocks, duplicated lines) although R2 descends from R1. When the local
+// file IS what the app last reconciled, and the app reconciled it AFTER this
+// CLI fixed its base, it holds no local change: the app's base stands in for
+// ours in that one merge (apply → R2; no base text is needed), and a catch-up
+// push does not send it. It is what the app itself does with the same row.
+// Unlike GitHub's shas, the server's `seq` says who is ahead (one global
+// sequence: it only grows, restores and tombstones included), so no stamps: an
+// app BEHIND this CLI has a lower seq, and a revert to its version stays a
+// local change.
+
+const DESKTOP_CLOUD_STATE = 'cloud-sync-state.json'
+
+/**
+ * The desktop app's Cloud bases as { bases, ops, retryDirs }, or null when they
+ * can't be trusted for the account `userId` and THIS notes dir. The state file
+ * carries no account: its owner is settings.cloudSync.userId (the app resets
+ * both together), checked with its signed-in account and the notes dir's origin
+ * record. Null also: files absent / unreadable / half-written, Cloud off in the
+ * app, or no completed pull with bases (first pull or bootstrap still to do).
+ */
+function readDesktopCloudState(userId) {
+  const settingsFile = desktopSettingsCandidates(process.platform, process.env, os.homedir())[0]
+  if (!settingsFile || typeof userId !== 'string' || !userId) return null
+  try {
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf-8'))
+    if (!isPlainObject(settings) || !isPlainObject(settings.cloudSync) || !isPlainObject(settings.account)) return null
+    const c = settings.cloudSync
+    if (c.enabled !== true || c.userId !== userId || settings.account.userId !== userId) return null
+    if (c.basesBootstrapped !== true || !isSeq(c.pullSeq) || typeof c.lastSync !== 'string') return null
+    const origin = readSyncOrigin(settings).cloud
+    if (!origin || origin.stale || origin.userId !== userId || !sameNotesDir(originRecordDir(origin), NOTES_DIR)) return null
+    const data = JSON.parse(fs.readFileSync(path.join(path.dirname(settingsFile), DESKTOP_CLOUD_STATE), 'utf-8'))
+    if (!isPlainObject(data) || data.version !== 1 || !isPlainObject(data.ops) || !isPlainObject(data.bases)) return null
+    const retryDirs = dirsPendingRetry(parsePullRetry(c.pullRetry))
+    const bootstrapLeft = parseBootstrapPending(c.basesBootstrapPending)
+    if (bootstrapLeft) for (const d of bootstrapLeft.dirs) retryDirs.add(d)
+    return { bases: data.bases, ops: data.ops, retryDirs }
+  } catch { return null /* absent or corrupt: this CLI's own bases alone */ }
+}
+
+/**
+ * Pure: the app's base of `rel` when the local file (`localHash`) is exactly it
+ * and it is newer than everything this CLI knows of that file (`cliSeq`), else
+ * null. Not with an operation of the app pending on the file or its folder (for
+ * note.md: on any file of it) nor in a folder the app has yet to apply.
+ */
+function appSyncedBase(app, dir, rel, localHash, cliSeq) {
+  if (!app || app.retryDirs.has(dir) || app.ops[dir] !== undefined || app.ops[rel] !== undefined) return null
+  if (isAnchorPath(rel) && Object.keys(app.ops).some(k => k.startsWith(`${dir}/`))) return null
+  const base = app.bases[rel]
+  // Not a content hash: the '' of a kept tombstone, or 'unknown'.
+  if (!isPlainObject(base) || !isSeq(base.seq) || typeof base.hash !== 'string' || !BASE_BLOB_RE.test(base.hash)) return null
+  return base.hash === localHash && base.seq > cliSeq ? { seq: base.seq, hash: base.hash } : null
+}
+
+/** The newest seq of `rel` this CLI has reconciled or begun to write (`state`: readCloudStateFile, read now). */
+function cliKnownSeq(state, rel, base) {
+  return Math.max(base.seq, state.bases[rel] ? state.bases[rel].seq : 0, state.floors[rel] || 0)
+}
+
+/**
+ * Pure: the bases to reconcile the folder '<dir>' with — `bases`, with the app's
+ * instead of this CLI's for each file that has no local change (appSyncedBase)
+ * and a remote version newer than the app's. `o` = { dir, local, remote, bases,
+ * pending (Set), app, cliSeq: rel → seq } (local / remote as planThreeWayDir).
+ * Kept with our own base:
+ *  - a path without a base here, missing here, or deleted on the server: every
+ *    deletion rule keeps deciding with this CLI's own base;
+ *  - a path pending here; not a conflict with our own base anyway;
+ *  - a remote row not newer than the app's base (rows read before an upload of
+ *    the app; a server whose sequence was reset);
+ *  - a section the remote note.md of this batch does not list: merged, it stays
+ *    listed; taken, it would be left on disk unlisted;
+ *  - note.md while a synced section is missing here, or one listed here and on
+ *    disk is not listed there, without its tombstone: mergeAnchors judges that
+ *    one against this CLI's base;
+ *  - an encrypted note with ANY other change: its files stay consistent as a set.
+ */
+function adoptAppCloudBases(o) {
+  const { dir, local, bases } = o
+  if (!o.app) return bases
+  const prefix = `${dir}/`
+  const anchorRel = `${prefix}${NOTE_MD}`
+  const agentRel = `${prefix}${AGENT_MD}`
+  const rows = new Map(o.remote.map(r => [r.relPath, r]))
+  const listed = content => new Set(listAnchorSectionFiles(content).map(f => `${prefix}${f}`))
+  const tombstoned = rel => rows.has(rel) && rows.get(rel).content === null
+  const remoteAnchor = rows.has(anchorRel) ? rows.get(anchorRel).content : null
+  const remoteListed = remoteAnchor !== null ? listed(remoteAnchor) : null
+  const noteFiles = Object.keys(local).filter(rel => rel.startsWith(prefix))
+
+  const adopted = {}
+  for (const rel of noteFiles) {
+    const base = bases[rel], row = rows.get(rel)
+    if (!base || !row || row.content === null || row.seq === null || o.pending.has(rel)) continue
+    const localHash = hashForBase(rel, local[rel])
+    if (row.seq <= base.seq || localHash === base.hash || localHash === hashForBase(rel, row.content)) continue
+    const appBase = appSyncedBase(o.app, dir, rel, localHash, o.cliSeq(rel))
+    if (!appBase || row.seq <= appBase.seq) continue
+    if (rel !== anchorRel && rel !== agentRel && remoteListed && !remoteListed.has(rel)) continue
+    adopted[rel] = appBase
+  }
+  if (adopted[anchorRel]) {
+    const missing = Object.keys(bases).some(rel =>
+      rel.startsWith(prefix) && rel !== agentRel && local[rel] === undefined && !tombstoned(rel))
+    const localListed = listed(local[anchorRel])
+    const dropped = noteFiles.some(rel => localListed.has(rel) && !remoteListed.has(rel) && !tombstoned(rel))
+    if (missing || dropped) delete adopted[anchorRel]
+  }
+  if (Object.keys(adopted).length === 0) return bases
+  if (anchorLooksEncrypted(local[anchorRel] || '') || (remoteAnchor !== null && anchorLooksEncrypted(remoteAnchor))) {
+    const settled = rel => {
+      if (o.pending.has(rel)) return false
+      if (adopted[rel]) return true
+      const hash = hashForBase(rel, local[rel])
+      const row = rows.get(rel)
+      return !!(bases[rel] && bases[rel].hash === hash) ||
+        !!(row && row.content !== null && hashForBase(rel, row.content) === hash)
+    }
+    if (!noteFiles.every(settled)) return bases
+  }
+  return { ...bases, ...adopted }
+}
+
+/**
+ * Before a three-way merge touches files: the seq of the rows it is about to
+ * apply, saved as the adoption floor of those files. Killed before the new bases
+ * are saved, our base would look older than the app's, and a revert to the app's
+ * version would not count as a local change. Only where a desktop app has Cloud
+ * bases; throws (nothing written yet).
+ */
+function raiseAppAdoptionFloors(rows) {
+  const settingsFile = desktopSettingsCandidates(process.platform, process.env, os.homedir())[0]
+  if (!settingsFile || !fs.existsSync(path.join(path.dirname(settingsFile), DESKTOP_CLOUD_STATE))) return
+  const owner = getCliCloud().userId
+  const { bases, floors } = readCloudStateFile(owner)
+  let raised = false
+  for (const r of rows) {
+    if (r.seq === null || !bases[r.relPath] || r.seq <= bases[r.relPath].seq || r.seq <= (floors[r.relPath] || 0)) continue
+    floors[r.relPath] = r.seq
+    raised = true
+  }
+  if (raised) writeCloudStateFile(owner, bases, floors)
+}
+
+/** heldUpserts that still hold: the file exists and its CLI base has not moved since. */
+function validHeldUpserts(raw) {
+  const out = {}
+  if (!isPlainObject(raw)) return out
+  for (const [rel, seq] of Object.entries(raw)) {
+    const base = cliCloudBase(rel)
+    if (base && base.seq === seq && fs.existsSync(path.join(NOTES_DIR, rel))) out[rel] = seq
+  }
+  return out
+}
+
+/**
+ * The files a catch-up upload sends: `relPaths` without those the app already
+ * reconciled exactly as they are here (appSyncedBase). Sent with our older base
+ * they would come back stale and stay pending — a "local edit" the next pull
+ * merges. Remembered in heldUpserts; never in a folder whose note.md has no
+ * base here (its pull still follows the timestamp rules).
+ */
+function holdAppSyncedUploads(relPaths) {
+  const account = getCliAccount()
+  const c = getCliCloud()
+  const candidates = relPaths.filter(rel => {
+    const dir = noteDirOf(rel)
+    return dir !== null && cliCloudBase(rel) && cliCloudBase(`${dir}/${NOTE_MD}`) &&
+      !isPendingUpsert(c.pendingUpserts, rel) && !isPendingUpsert(c.forceUpserts, rel)
+  })
+  if (candidates.length === 0 || !account || c.userId !== account.userId) return relPaths
+  const app = readDesktopCloudState(account.userId)
+  if (!app) return relPaths
+  const state = readCloudStateFile(c.userId)
+  const held = {}
+  for (const rel of candidates) {
+    const base = cliCloudBase(rel)
+    try {
+      const hash = hashForBase(rel, fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8'))
+      if (appSyncedBase(app, noteDirOf(rel), rel, hash, cliKnownSeq(state, rel, base))) held[rel] = base.seq
+    } catch { /* unreadable: the upload reports it */ }
+  }
+  if (Object.keys(held).length === 0) return relPaths
+  patchCliCloud({ heldUpserts: { ...validHeldUpserts(c.heldUpserts), ...held } })
+  return relPaths.filter(rel => held[rel] === undefined)
+}
+
 /**
  * Note files to upload (of `relPaths`): a pending one (failed / stale / forced)
  * always; one with a base only when its content differs from it (an untouched
  * section must never go up over a newer remote one — filesNeedingCatchUp);
  * one without a base, as before (always). `alwaysAnchor`: note.md goes up
  * regardless (a command's own edit: it carries the new `updated`, like every
- * save of the app). Files gone from disk are skipped.
+ * save of the app). Files gone from disk are skipped. `catchUp`: not all of
+ * them were written by this command — what the desktop app already reconciled
+ * does not go up (holdAppSyncedUploads); a command's own write always does.
  */
-function cloudFilesToUpload(relPaths, { alwaysAnchor = false } = {}) {
+function cloudFilesToUpload(relPaths, { alwaysAnchor = false, catchUp = false } = {}) {
   const pending = getCliCloud().pendingUpserts
-  return relPaths.filter(rel => {
+  const always = rel => (alwaysAnchor && isAnchorPath(rel)) || isPendingUpsert(pending, rel)
+  const files = relPaths.filter(rel => {
     if (!fs.existsSync(path.join(NOTES_DIR, rel))) return false
-    if ((alwaysAnchor && isAnchorPath(rel)) || isPendingUpsert(pending, rel)) return true
+    if (always(rel)) return true
     const base = cliCloudBase(rel)
     if (!base) return true
     let content
     try { content = fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8') } catch { return false }
     return filesNeedingCatchUp([{ relPath: rel, content }], { [rel]: base }, true).length > 0
   })
+  if (!catchUp) return files
+  const send = new Set(holdAppSyncedUploads(files.filter(rel => !always(rel))))
+  return files.filter(rel => always(rel) || send.has(rel))
 }
 
 /** Cloud takes priority over GitHub whenever the CLI is signed in and Cloud is enabled. */
@@ -4502,9 +4723,9 @@ async function syncRemoveNoteFile(dirname, file, conflicted) {
  * `healStale` (NoteFlow Cloud; the writes of `noteflow task` only — never the
  * heartbeat of `noteflow run`, which must not start a pull next to the agent's
  * own commands): an upload rejected as stale is not left for the caller to
- * sort out — see cloudHealStaleUploads.
+ * sort out — see cloudHealStaleUploads. `catchUp`: see cloudFilesToUpload.
  */
-async function pushNoteFiles(dirname, files, { healStale = false } = {}) {
+async function pushNoteFiles(dirname, files, { healStale = false, catchUp = false } = {}) {
   if (isLocalOnlyNoteDir(dirname)) {
     if (cloudActive() || getSyncSettings().enabled) out('  Local-only note — not synced')
     return { conflicted: false }
@@ -4527,7 +4748,7 @@ async function pushNoteFiles(dirname, files, { healStale = false } = {}) {
     try {
       bindCliCloudToAccount() // bases of another account must not decide anything
       refreshCliCloudBases() // nor the ones this process read before another one synced
-      toUpload = cloudFilesToUpload(relPaths, { alwaysAnchor: true })
+      toUpload = cloudFilesToUpload(relPaths, { alwaysAnchor: true, catchUp })
       // Journaled BEFORE any network call: a first reconcile / bases bootstrap
       // pull below then sees this edit as a pending local change (kept, or a
       // conflict copy — never overwritten), and an interrupted upload is
@@ -4535,7 +4756,7 @@ async function pushNoteFiles(dirname, files, { healStale = false } = {}) {
       patchCliCloud({ pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, toUpload, [])) })
       await cloudEnsureReconciled()
       // That pull may have reconciled (or already re-uploaded) some of them.
-      toUpload = cloudFilesToUpload(relPaths, { alwaysAnchor: true })
+      toUpload = cloudFilesToUpload(relPaths, { alwaysAnchor: true, catchUp })
       const dek = await getCliDek()
       const noteKey = await cloudGetNoteKey(dek, dirname)
       const forced = getCliCloud().forceUpserts
@@ -5691,6 +5912,8 @@ async function cloudReconcileDirThreeWay(dir, group, anchor, dek, pending, dirBa
       setCliCloudBase(rel, base)
     }
     bases = { ...synth.assumed, ...dirBases, ...synth.seen }
+  } else {
+    bases = cloudEffectiveBases(dir, local, remote, dirBases, pendingSet)
   }
   const plan = planThreeWayDir({
     dir,
@@ -5705,6 +5928,9 @@ async function cloudReconcileDirThreeWay(dir, group, anchor, dek, pending, dirBa
     conflictLabels: conflictMarkerLabels(),
     nowIso: new Date().toISOString(),
   })
+
+  const touched = new Set([...plan.removes, ...plan.writes.map(w => w.relPath)])
+  if (touched.size > 0) raiseAppAdoptionFloors(remote.filter(r => touched.has(r.relPath)))
 
   // agent.md is not a section: a copy note of only that file would have no
   // sections. Only reached when its line merge FAILS — then the local version
@@ -5750,6 +5976,32 @@ async function cloudReconcileDirThreeWay(dir, group, anchor, dek, pending, dirBa
   }
 }
 
+/**
+ * adoptAppCloudBases with the state on disk, read now: the app's and another
+ * CLI process's may have moved during the pull. Only for this merge: the bases
+ * saved are the ones the plan records. (Not in a bases bootstrap: no base of
+ * ours to compare seqs with.)
+ */
+function cloudEffectiveBases(dir, local, remote, dirBases, pending) {
+  const c = getCliCloud()
+  const account = getCliAccount()
+  if (!account || c.userId !== account.userId) return dirBases
+  const blocked = new Set([...pending, ...stringList(c.pendingUpserts), ...stringList(c.forceUpserts)])
+  // The app's files are only read when some file would be a conflict.
+  const candidate = remote.some(r => {
+    const base = dirBases[r.relPath], l = local[r.relPath]
+    return base && l !== undefined && r.content !== null && r.seq !== null && r.seq > base.seq &&
+      !blocked.has(r.relPath) && hashForBase(r.relPath, l) !== base.hash
+  })
+  if (!candidate) return dirBases
+  const state = readCloudStateFile(c.userId)
+  return adoptAppCloudBases({
+    dir, local, remote, bases: dirBases, pending: blocked,
+    app: readDesktopCloudState(account.userId),
+    cliSeq: rel => cliKnownSeq(state, rel, dirBases[rel]),
+  })
+}
+
 /** Bases grouped by note folder: dir → { relPath → base }. */
 function indexBasesByDir(bases) {
   const byDir = new Map()
@@ -5773,6 +6025,7 @@ async function cloudPullNow() {
   // Pending uploads whose local file is gone protect nothing (the app's journal
   // drain discards them the same way).
   const pending = existingPendingUpserts(c.pendingUpserts)
+  const pendingOrHeld = [...pending, ...Object.keys(validHeldUpserts(c.heldUpserts))]
   const keptDirs = []
   // Conflict copies written by this pull ({ dir, title, relPaths }) — uploaded below.
   const conflictCopies = []
@@ -5861,7 +6114,7 @@ async function cloudPullNow() {
         // purpose, like the app — the local edit wins). The CLI ALWAYS keeps
         // here (no 'lost' case like the app's planAnchorTombstone), so a
         // tombstone never needs a conflict copy.
-        if (pendingUnderDir(pending, dir)) { keptDirs.push(dir); continue }
+        if (pendingUnderDir(pendingOrHeld, dir)) { keptDirs.push(dir); continue }
         // Note deleted remotely — apply locally only under the safety rule.
         if (shouldApplyRemoteDeletion(localUpdatedMs, lastSyncMs)) {
           fs.rmSync(localDirPath, { recursive: true, force: true })
@@ -6088,7 +6341,9 @@ async function cloudPullNow() {
   // pull fails without advancing anything.
   flushCliCloudBases()
   const fresh = getCliCloud()
+  const held = validHeldUpserts(fresh.heldUpserts) // the bases just saved release what was reconciled
   patchCliCloud({
+    heldUpserts: Object.keys(held).length > 0 ? held : undefined,
     pullSeq: nextPullSeq(c.pullSeq, mainRows), pullCursor: undefined, lastSync: new Date().toISOString(),
     pullRetry: Object.keys(pullRetry).length ? pullRetry : undefined,
     pendingUpserts: storedPendingUpserts(existingPendingUpserts(nextPendingUpserts(
@@ -6130,8 +6385,11 @@ async function cloudPullNow() {
       errors++
       err(`Kept ${dir}/ (deleted elsewhere, but local changes were never uploaded) — upload failed: ${e.message}. Run 'noteflow push' to retry`)
     }
-    // Only what landed leaves the lists (the rest is already recorded above).
+    // Only what landed leaves the lists (the rest is already recorded above),
+    // once its base is saved as forgotten: with the older one left behind, the
+    // app's version could pass for newer than this upload (appSyncedBase).
     if (uploaded.length) {
+      flushCliCloudBasesBestEffort()
       patchCliCloud({
         pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [], uploaded)),
         forceUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().forceUpserts, [], uploaded)),
@@ -6528,7 +6786,7 @@ async function cmdCloudPush() {
   }
   // Catch-up of what changed only: a note file with a base goes up when it
   // differs from it (or is pending); without a base, as before (always).
-  const relPaths = cloudFilesToUpload(noteFiles)
+  const relPaths = cloudFilesToUpload(noteFiles, { catchUp: true })
   const unchanged = noteFiles.length - relPaths.length
   for (const m of CLOUD_METADATA_FILES) {
     if (fs.existsSync(path.join(NOTES_DIR, m))) relPaths.push(m)
@@ -7069,7 +7327,7 @@ async function cmdTouch(titleQuery) {
   const written = writeNoteFolder(note.dirname, note)
   const stamp = extractUpdatedTimestamp(fs.readFileSync(path.join(NOTES_DIR, note.dirname, NOTE_MD), 'utf-8'))
   out(`  Updated "${note.title}"  (updated: ${stamp})`)
-  await syncPushNoteFiles(note.dirname, written)
+  await syncPushNoteFiles(note.dirname, written, { catchUp: true })
 }
 
 // noteflow set <title> <section> [--text <t> | --file <p> | --stdin] [--create] [--raw] [--dry-run] [--json]
@@ -7282,7 +7540,7 @@ async function snapshotSectionBeforeRestore(dek, note, relPath, pathKey) {
   if (remote !== verified || pendingUnderDir(getCliCloud().pendingUpserts, note.dirname)) {
     out('  Uploading the current content first, so the history can keep it…')
     const files = [NOTE_MD, ...(note.sections || []).map(s => path.basename(s.file || `${s.id}.md`))]
-    await syncPushNoteFiles(note.dirname, files)
+    await syncPushNoteFiles(note.dirname, files, { catchUp: true })
     try { remote = await cloudFetchLiveContent(dek, relPath) } catch (e) { return { outcome: 'unreachable', detail: e.message } }
     verified = readSectionFileRaw(relPath)
     if (remote !== verified) {
@@ -13820,6 +14078,7 @@ if (require.main === module) {
     CLOUD_BASE_UPSERT_RPC, TOMBSTONE_BASE_HASH, UNKNOWN_BASE_HASH,
     hashForBase, classifyBaseUpsert, planFileReconcile, mergeAnchors, planThreeWayDir, filesNeedingCatchUp,
     needsBasesBootstrap, synthesizeBootstrapBases, parseBootstrapPending, nextBootstrapPending, parseAnchorFm,
+    adoptAppCloudBases, appSyncedBase, readDesktopCloudState, cmdTouch,
     cloudPullNow, syncPushNoteFiles, cmdCloudPush, bindCliCloudToAccount, cliCloudBasesSnapshot, CLOUD_BASES_PATH,
     mergeSectionText, DEFAULT_SECTION_CONFLICT_LABELS, SECTION_CONFLICT_LABEL_TEMPLATES, sectionConflictLabels,
     conflictMarkerLabels, CLOUD_BASE_CONTENT_DIR,

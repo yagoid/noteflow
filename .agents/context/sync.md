@@ -400,7 +400,8 @@ tiene **todo** lo que hay en disco (`nextGithubLastSync`/`writeGithubLastSync`).
   (sus shas están congelados) o `githubSync.needsFullReconcile` (Cloud apagado y aún sin reconciliar). La app escribe los ficheros
   antes que su sha (que persiste al final del pull): en esa ventana tampoco se adopta. No cubre un fichero
   editado encima de lo que bajó la app, ni una sección que el CLI nunca sincronizó. Tests:
-  `tests/cli/githubAppBases.test.ts`.
+  `tests/cli/githubAppBases.test.ts`. NoteFlow Cloud tiene el equivalente, sin sellos (decide la `seq`):
+  `monetization.md` § "Cliente CLI (headless)" → "Base adoptada de la app (Cloud)".
   **`noteflow pull` decide fichero a fichero** (desde CLI 2.24.1; antes era LWW por el `updated:` del
   `note.md` y no bajaba nunca una sección que la app sube **sin tocar el `note.md`** — los ficheros
   cambiados por otro proceso, 85bb74a —: con sellos iguales decía `skipped (local is newer)`).

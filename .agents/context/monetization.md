@@ -1569,7 +1569,8 @@ files(user_id, path_key, path_ct, content_ct, key_ct, updated_at, deleted, seq,
     - `noteflow cloud pull` ejecutado mientras la app tiene una edición offline en **su** journal
       (mismo dir de notas): el CLI solo conoce sus propios `pendingUpserts`. En carpetas con base del
       CLI se protege igual (el fichero difiere de la base del CLI → cambio local: se conserva y se
-      sube, o fusión por líneas si el remoto también cambió); sin base del CLI, la regla LWW de antes la puede
+      sube, o fusión por líneas si el remoto también cambió; salvo que lo local sea exactamente lo último
+      que reconcilió la app, sin op suya pendiente: "Base adoptada de la app (Cloud)"); sin base del CLI, la regla LWW de antes la puede
       sobrescribir sin copia.
     - La comparación del ancla es **textual** (sin `updated:`): otro cliente que formatee el YAML de
       otra manera produce una copia espuria (segura).
@@ -1880,7 +1881,9 @@ files(user_id, path_key, path_ct, content_ct, key_ct, updated_at, deleted, seq,
       guardado otra versión, el siguiente pull ve un conflicto y lo **fusiona** (marcas espurias si las
       dos versiones tocan las mismas líneas; no se pierde nada). Tampoco cubre a **otro proceso** sobre
       el mismo dir de notas: el CLI tiene su propio almacén de bases, así que para él una versión que
-      subió la app es remota (y al revés).
+      subió la app es remota (y al revés). Desde el CLI 2.25.3 eso ya no da una fusión falsa en el CLI
+      cuando lo local es exactamente lo último que reconcilió la app ("Base adoptada de la app
+      (Cloud)"); la app no hace lo recíproco con lo que reconcilió el CLI.
     - Una versión propia se reconoce por **hash + `updated_at` enviado**. Si entre el intento que se
       confirmó sin respuesta y el pull la fila cambia de `updated_at` (no debería: solo la reescribe
       otra subida), o el `updated` del ancla no se pudo leer al enviar, no hay eco y se fusiona como
@@ -2346,7 +2349,7 @@ login|logout|status|setup|push|pull`), sin dependencias (webcrypto + `fetch` de 
   para agentes (`cloud login <email> --send-code` y luego `--code <código>`, v2.6.0; detalle en
   `patterns.md` § CLI). La única lectura de `settings.account` es la pista `desktopApp` de
   `status --json` (solo presencia de la sesión + email en claro, nunca el token).
-- **Estado propio:** `settings.cliCloud = {enabled, pullSeq, lastSync, userId, pendingUpserts, forceUpserts, pullRetry,
+- **Estado propio:** `settings.cliCloud = {enabled, pullSeq, lastSync, userId, pendingUpserts, forceUpserts, heldUpserts, pullRetry,
   basesBootstrapped, basesBootstrapPending}` (más un `pullCursor` legado hasta el primer pull por seq; las
   bases por fichero van aparte, en `cli-cloud-state.json`, ver "Fusión en tres vías" abajo) — cursor/lastSync del CLI, independientes de
   `settings.cloudSync` (cada cliente reconcilia por su cuenta). `userId` es el **dueño** de ese
@@ -2471,7 +2474,7 @@ login|logout|status|setup|push|pull`), sin dependencias (webcrypto + `fetch` de 
 - **Fusión en tres vías por fichero (paridad con la app, 2026-11-04).** Mismo diseño que "Fusión en
   tres vías por fichero" del Sync engine, con estas piezas propias del CLI:
   - **Bases** `{seq, hash}` por relPath en **`<dir de ajustes del CLI>/cli-cloud-state.json`**
-    (`{userId, bases}`), **no** en `settings.json` (crece con el corpus y en Windows ese fichero
+    (`{userId, bases, floors?}`; `floors`: ver "Base adoptada de la app"), **no** en `settings.json` (crece con el corpus y en Windows ese fichero
     lo comparte la app; mismo criterio que `cli-github-state.json` y que la app, que las guarda en
     `cloud-sync-state.json`). Un fichero con otro `userId` (o ilegible) se lee vacío. Los cambios se
     acumulan en memoria (`setCliCloudBase`) y `flushCliCloudBases` **re-lee el fichero y aplica solo
@@ -2569,6 +2572,50 @@ login|logout|status|setup|push|pull`), sin dependencias (webcrypto + `fetch` de 
     siguiente comando con red. Escenarios extremo a extremo (servidor en memoria con la semántica de
     0011/0014 tras un mock de `fetch`, cripto y ficheros reales) en
     `tests/cli/cloudThreeWayPull.test.ts`.
+- **Base adoptada de la app (Cloud, CLI 2.25.3)** — el equivalente del arreglo de GitHub (`sync.md`
+  § "Base adoptada de la app"). Caso real: el móvil sube R1, la app lo baja, el móvil sube R2 y la base
+  del CLI sigue en O: local = R1 ≠ O con seq nueva ⇒ `conflict`, fusión contra O (marcas ⚠️ o líneas
+  duplicadas, resubidas). Si el fichero local es **exactamente** (`hashForBase`) la base de la app
+  (`bases` de su `cloud-sync-state.json`, **solo lectura**) y `app.seq` es mayor que todo lo que conoce
+  el CLI del fichero, no hay cambio local: esa base sustituye a la del CLI **solo en esa fusión**
+  (`cloudEffectiveBases` → `adoptAppCloudBases`, dentro de `cloudReconcileDirThreeWay`) ⇒ `apply` de R2.
+  No hace falta el contenido de la base (no hay diff3) y lo que se persiste es la base normal, la fila
+  aplicada. `seq` sale de una secuencia global de Postgres (0008): crece también con tombstones y
+  restauraciones y no se reutiliza al borrar filas, así que con ella basta, sin los sellos de GitHub.
+  Con la app por detrás (`app.seq` ≤ la del CLI), volver a su versión sigue siendo un cambio local. Una
+  subida del CLI no deja la base atrás: la v2 solo escribe si la fila sigue en la base, de modo que si
+  el proceso muere antes del flush, cualquier base mayor de la app ya incluye esa subida. Lo que el
+  **pull** escribe y no llega a apuntar lo cubre `floors` (`cli-cloud-state.json`: rel → seq que se va a
+  aplicar, guardada **antes** de tocar el disco, `raiseAppAdoptionFloors`; se quita cuando la base la
+  alcanza). Es lo que haría la propia app con esa fila.
+  - **Cuenta:** el fichero de estado de la app no la lleva; su dueño es `settings.cloudSync.userId` (lo
+    resetea a la vez que el estado). Tienen que coincidir ese, el `account.userId` de la app,
+    `cliAccount.userId`, `cliCloud.userId` y `syncOrigin.cloud.userId`, que además no puede ser `stale` y
+    debe ser de **este** dir de notas (`readDesktopCloudState`; en macOS/Linux, el settings de la app).
+  - **No se adopta** (todo como antes): Cloud apagado en la app; sin `pullSeq`/`lastSync`/
+    `basesBootstrapped` (primer pull o bootstrap pendientes); estado ausente, ilegible, a medio escribir
+    o con `version` ≠ 1; carpeta en el `pullRetry` o el `basesBootstrapPending` de la app; op de la app
+    sobre el fichero o la carpeta (para el `note.md`, sobre cualquiera de la carpeta); ruta en
+    `pendingUpserts`/`forceUpserts` del CLI; bootstrap del CLI; ruta sin base en el CLI, ausente aquí o
+    con tombstone; hash de base que no es un sha-256 (`''`, `unknown`); fila no más nueva que la base de
+    la app; sección que el `note.md` remoto del lote no lista; `note.md` si falta aquí una sección con
+    base, o si el remoto deja de listar una que sigue en disco, sin su tombstone en el lote; nota
+    cifrada con cualquier otro cambio en la carpeta.
+  - **Push:** subir R1 con la base O daba `stale` y lo dejaba pendiente (= cambio local para el pull). Las
+    subidas de puesta al día (`cmdCloudPush`, `touch`, la previa a `history --restore`: opción `catchUp`)
+    ya no mandan lo que la app reconcilió (`holdAppSyncedUploads`); lo que un comando escribe a propósito
+    sube siempre. Se apunta en `cliCloud.heldUpserts` (rel → seq de la base del CLI; caduca cuando esa
+    base se mueve) con un único fin: ante un tombstone de la nota protege la carpeta igual que el
+    pendiente al que sustituye, para que no se borre nada que antes no se borraba.
+  - **Residuales:** un fichero editado **encima** de lo que bajó la app (p. ej. `task` sobre R1 sin
+    `pull` previo); lo que ya estuviera en `pendingUpserts`; secciones que el CLI nunca sincronizó; filas
+    leídas antes de una subida de la app que cae a mitad del pull (fusión falsa, como antes); una carpeta
+    cuyo aplicado falló tras subir el `floor` (ídem); el `note.md` de una orden que escribe en la nota
+    (sube siempre: si sale `stale` queda pendiente y se fusiona como antes). Como en la app: si alguien
+    revierte un fichero por fuera entre que la app lo escribe y persiste sus bases (final de su pull, o
+    se cierra antes), la reversión no cuenta como cambio. Con la base de datos restaurada a una seq
+    anterior, el push no manda lo que la app dio por reconciliado (tampoco la app).
+  - Tests: `tests/cli/cloudAppBases.test.ts`.
 - **Gate de pull inicial:** sin `pullSeq`, `pullCursor` ni `lastSync` (nunca reconciliado), el
   primer push ejecuta antes un pull automático ("First Cloud reconcile…") — un disco viejo no machaca
   un remoto más nuevo. Pull incremental idéntico al de la app (keyset por `seq` con los mismos tres
