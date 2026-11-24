@@ -2035,8 +2035,9 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
   portal a `<body>`, **360 px**, alto máximo 600 px con el centro en scroll, se encoge en ventanas
   pequeñas):
   - **Cabecera**: glifo Órbita del estado a 20 px + nombre del estado en su color (600, 13 px) y debajo,
-    en mono 11 px apagado, `agente · máquina · duración` (mientras el agente trabaja, `12m so far` /
-    `lleva 12m`); botón de cerrar. Sin kicker. Luego el **texto de la tarea** (15 px, 500, hasta 3
+    en mono 11 px apagado, `máquina · duración` (mientras el agente trabaja, `12m so far` /
+    `lleva 12m`) y una segunda línea con lo gastado y, ya terminada, el agente (abajo, "Tokens y coste");
+    botón de cerrar. Sin kicker. Luego el **texto de la tarea** (15 px, 500, hasta 3
     líneas; el de la **línea**, con un salto de línea dentro de la tarea leído como espacio —
     `taskLineText`, `lib/agentTaskList.ts`—; si está vacío, el `title` del bloque).
   - **Barra de progreso en la cabecera** (2026-11-21; `.agent-report-meter`): en la **fila del nombre
@@ -2046,9 +2047,24 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
     (`editor.agentTask.progressValue`, 11 px, `tabular-nums`, apagado). **Solo en vivo**
     (`agentIsLive`: `running` y `waiting` con señal; en *No signal*, `review`, `done`… no sale, aunque el
     bloque conserve el valor). Ancho fijo (`flex: none`). Va en esa fila y no como hermana de todo el
-    bloque a propósito: así la línea `agente · máquina · duración` de debajo conserva el ancho entero (al
+    bloque a propósito: así la línea `máquina · duración` de debajo conserva el ancho entero (al
     lado del bloque, la barra le comía el `lleva 14m`, que es lo que más importa). `role="progressbar"` con `aria-valuenow`/`min`/`max` y `aria-label` = `title` =
     `progressLabel` (*Progress: 40%*).
+  - **Tokens y coste en la cabecera** (2026-11-24; `.agent-report-usage`): segunda línea bajo el estado, tras
+    `máquina · duración`, con lo que la tarea ha gastado (`usage` del bloque, `agentUsage`, puro, con test):
+    `1,2 M tokens · ≈ 3,40 US$`. **El agente con su modelo y esfuerzo** (`agentRanWith`) no sale mientras
+    trabaja (`running` / `waiting` / *No signal*); cuando termina (`review`, `done`, `failed`,
+    `interrupted`) va **detrás del importe**: `1,2 M tokens · ≈ 0,84 US$ · claude (Opus 5.5 · esfuerzo
+    alto)` (y encabeza el tooltip); sin `usage`, va él solo en esa línea. Decisión del usuario (2026-11-24;
+    antes abría la primera línea). Misma letra apagada de 11 px con `tabular-nums`; solo el importe va en el
+    color del texto (sin pastilla, color de señal ni icono). Sale en **todos** los estados con dato menos
+    `queued` (usa `meta`, que en cola no existe). Números de `Intl` según el idioma (`formatAgentTokens`,
+    `formatAgentUsd`): `≈` normal, `<` por debajo de un céntimo, `≥` si algún modelo no tiene precio;
+    sin ningún precio (o «al menos menos de un céntimo»), solo los tokens. El detalle va en el `title` y en
+    un `sr-only` con el mismo texto (sin el agente, que ya se lee en la línea): una línea por modelo (nombre de `agentModelShown`, entrada / salida /
+    caché leída / caché escrita e importe), que es una **estimación a precio oficial de API** (con una
+    suscripción no se paga aparte) y, mientras el agente no ha cerrado (en vivo o sin señal), que está
+    medido en su último aviso. Una línea que no se parte: se recorta con puntos suspensivos si no cabe.
   - **Línea de tiempo** (`agentThread`, puro, con test): **solo lo que dice el bloque**, sin inventar
     eventos ni horas — *Started* (`startedAt`, con la rama), lo que hace ahora (`progress`, solo si está
     vivo; sin hora: el bloque no la guarda), la pregunta de `waiting` (en `--accent-3`, con *Reply in its
@@ -2069,7 +2085,7 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
     (*Back to the queue*, *Copy prompt* / *Run* desde el informe, el CLI) conserva en su bloque
     `startedAt`, `finishedAt`, `failReason`, el agente, el informe… hasta que un agente la empieza
     (`task start` borra esas claves). Con el estado mostrado `queued` el informe no pinta ni la línea
-    `agente · máquina · duración`, ni la línea de tiempo, ni la tira, ni el cuerpo: solo el título y el
+    `máquina · duración`, ni lo gastado ni el agente, ni la línea de tiempo, ni la tira, ni el cuerpo: solo el título y el
     texto de *en cola*. **`agent.md` no se toca al re-encolar** a propósito: un `Ctrl+Z` de *Back to the
     queue* devuelve la línea a `failed` y `followLines` reconcilia el bloque, que así recupera su motivo y
     su hora (si se hubieran borrado, el deshacer los perdería).
@@ -2634,7 +2650,7 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
   - Main lo pasa como `--model <m>` (abajo, "Argumentos"); el CLI lo convierte en el flag de cada agente
     y lo graba en el bloque de cada tarea del run (`model`, opcional: `note-format.md`). La cabecera del
     informe lo enseña con su agente (`agentRanWith`): una versión fija por su nombre legible
-    (`claude (Opus 5.5) · máquina · 12m`, `agentModelShown`); un alias u otro texto tal cual
+    (`… tokens · ≈ … · claude (Opus 5.5)`, solo ya terminada; `agentModelShown`); un alias u otro texto tal cual
     (`claude (opus)`: el alias nombra lo que resolvió aquel día, no se «traduce»).
 - **Esfuerzo de Claude Code** (2026-11-21; `agentTasks.efforts: { claude? }`, por agente como `models`
   por si mañana otro agente lo admite; ausente = el predeterminado del agente). Fila **Effort** bajo
@@ -2650,7 +2666,7 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
     si el patch nombra `efforts`.
   - Main lo pasa como `--effort <nivel>` detrás de `--model` (abajo, "Argumentos"); el CLI lo pone detrás
     del `--model` de Claude Code y lo graba en el bloque (`effort`, opcional). El informe:
-    `claude (Opus 5.5 · high effort) · máquina · 12m` (*esfuerzo alto* en español; `agentFacts.effort`,
+    `claude (Opus 5.5 · high effort)`, solo ya terminada (*esfuerzo alto* en español; `agentFacts.effort`,
     solo un nivel conocido). Sin esfuerzo configurado, todo es idéntico a antes (test).
 - **Carpeta del proyecto por nota**, local a este equipo: `agentTasks.folders: { [noteId]: ruta }`. Al
   pulsar Run sin carpeta —o con una que ya no existe— el preflight abre el diálogo nativo, se recuerda y
@@ -5996,6 +6012,63 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
   HEAD al empezar; al terminar, commits (`rev-list --count`) y ficheros (`diff --name-only`) entre el HEAD
   inicial y el actual, **solo si el repo del cwd contiene ese commit** (`cat-file -e`); si no, se omiten.
   Desde CLI v2.25.1, `gitFilesChanged` es la **unión** de esos ficheros commiteados y de los cambios **sin
+- **Uso y coste (v2.26.0, `agentUsageFor` / `applyAgentUsage`): cuánto ha gastado la tarea.** `report`,
+  `ask`, `finish` y `fail` miden solos los tokens del agente en **esa** tarea y los guardan en la clave
+  `usage` (`note-format.md`); el agente no hace nada. Se mide **antes** del lock (en el `pickDirs` de la
+  transacción, como git en `finish`) y solo si la tarea está viva; bajo el lock se descarta si
+  `startedAt` ya no es el de la medición y nunca baja dentro de un intento. Cualquier fallo, o más de
+  `AGENT_USAGE_BUDGET_MS` (3 s; ~0,3 s en una sesión real de 130 MB), es «sin medida»: ni rompe el comando
+  ni imprime nada. **Qué lee:** los registros locales de sesión — de ellos, solo recuentos de tokens,
+  modelos, horas y los comandos `noteflow task …`; lo único que se guarda son los recuentos. `list`/`show
+  --json` traen `usage` ya leído (`tokens`, `usd`, `partial`, `models`…), solo si lo hay.
+  - **Claude Code** (`CLAUDE_CODE_SESSION_ID`, que los subagentes heredan: es la del padre):
+    `<CLAUDE_CONFIG_DIR | ~/.claude>/projects/*/<sesión>.jsonl` (la más reciente) y
+    `<sesión>/subagents/**/agent-*.jsonl`, con `toolUseId` de su `agent-*.meta.json` como padre. Una
+    respuesta ocupa varias líneas con el mismo `message.id`: se cuenta una vez (la de más `output_tokens`),
+    también entre ficheros (una bifurcación copia la conversación: es del principal). **Dueño** de la
+    tarea (`agentStartRank`): el fichero con su `task start` en un `input.command` (nunca en el prompt del
+    tool Agent) a ±120 s de `startedAt`; gana el CLI arrancando ese id, luego un texto que lo diga, luego el
+    CLI arrancando una `$variable` (un bucle), y a igualdad el **más próximo** a `startedAt` (un `start`
+    rechazado o un grep posteriores no cambian al dueño). **Sin ninguno no se mide**: otra sesión puede
+    cerrar la tarea con su propio trabajo detrás. Solo dentro del `noteflow run` que la tiene (el
+    `run` del bloque es su token: otro `start` se la quita) vale el principal, y el `start` del agente puede llegar mucho después (reimprime el
+    encargo). Cuentan el dueño y sus descendientes,
+    menos los que empezaron **otra** tarea (y los suyos). **Ventana**: después del último mensaje humano o
+    del último `task finish|fail` anteriores a `startedAt` (lo más tardío; en un subagente, solo lo
+    segundo; sin ninguno, desde el principio), con la respuesta del `finish` fuera. Los comandos se
+    reconocen por texto (`agentTaskIdsInCommand`): para el dueño basta `task start <id>`; para otras tareas y
+    para los límites tiene que ser el CLI en ejecución (`noteflow…`, un script, `$VAR`), no un mensaje de
+    commit que diga «task start …». Se leen como la shell: hasta `#`, `;`, la comilla que cierra…, con los
+    valores de los flags (entrecomillados o no) fuera. La caché escrita que el desglose no explica (vacío o
+    una duración nueva) cuenta como la de 5 min.
+  - **Codex** (`CODEX_THREAD_ID`): `<CODEX_HOME | ~/.codex>/sessions/AAAA/MM/DD/rollout-*-<hilo>.jsonl`.
+    Cada evento `token_count` cuenta por lo que **añade** al total (repetido → 0; el primero, o si el total
+    baja, su `last_token_usage`: un hilo bifurcado hereda el total del padre), con el modelo del último
+    `turn_context`. Misma exigencia de `task start` en el hilo y misma ventana: el mensaje del usuario es `user_message` o, en las versiones de 2026-11,
+    `item_completed` con `item.type: UserMessage`; el `token_count` de una respuesta se escribe **después**
+    de ejecutar su comando, así que el que sigue a un `finish` es aún de la tarea anterior. Solo el propio
+    hilo: un subagente de Codex es otro hilo (con su `CODEX_THREAD_ID`).
+  - **Qué sesión:** dentro de un `noteflow run` (token + `NOTEFLOW_RUN_AGENT`) solo la de su agente (la otra
+    variable puede venir heredada de la shell); fuera, la que contiene el `start` (Claude Code y, si no, Codex).
+  - **Precios** (`AGENT_CLAUDE_PRICES`, `AGENT_OPENAI_PRICES`; fecha y URLs en el comentario: al revisarlos,
+    actualizar las dos cosas): coincidencia **exacta** del nombre tras quitar `claude-`, la fecha y `[1m]`
+    (un modelo futuro sale sin precio, no con el del vecino). Se aplican **por respuesta**: tramo largo,
+    fast, US-only (×1,1) y búsquedas web son de cada petición. Una respuesta sin precio deja a su modelo
+    sin `usd` (importe parcial).
+  - **Límites:** si la tarea cambia de sesión a mitad (otra la reempieza o la sigue) no se **suma**: otra que
+    no la arrancó no mide (tampoco un `claude --resume` de la sesión de un run, ya fuera de él), y un `start`
+    nuevo empieza de cero; un `task start` cuyo permiso se aprueba más de
+    2 min después de pedirse (el registro guarda cuándo se pidió) no se reconoce; el `service_tier`
+    priority / fast de Codex se estima a precio estándar; lo posterior al `finish` (el mensaje final del agente) no cuenta, ni en Codex la respuesta
+    del propio comando que mide; con subagentes en paralelo, lo que gasta el agente principal repartiendo
+    no se atribuye a ninguna tarea; dos tareas abiertas a la vez en el mismo fichero se cuentan en las dos;
+    Gemini, OpenCode y los comandos propios (`noteflow run` con un nombre sin «claude»/«codex») no se miden;
+    en Codex, una petición sin `token_count` (compactaciones, la última interrumpida) no se ve (~1 % de
+    menos en rollouts reales); una tarea sin comandos tras empezar (interrumpida) se queda sin dato. Hace
+    falta un CLI ≥ 2.26 en el `PATH` **del agente**, y el `task start` de uno anterior no borra `usage`:
+    una tarea reempezada con él enseña el gasto del intento anterior hasta que otro lo supere.
+  - Tests: `tests/cli/agentUsage.test.ts` (registros sintéticos). `tests/helpers/agentSession.setup.ts`
+    (setup de Vitest) quita las dos variables del entorno: los tests pueden correr dentro de un agente.
   commitear** (`agentGitDirtySince`: `git status --porcelain=v1 -z --untracked-files=all`, modificados,
   staged y nuevos no ignorados) cuyo `mtime` es ≥ `startedAt` − 2 s. Antes solo contaba lo commiteado y
   una tarea que deja sus cambios sin commitear (el defecto, `agentTasks.commit` ausente) salía «0 commits

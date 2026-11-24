@@ -280,6 +280,87 @@ export function agentPercent(meta: Readonly<Record<string, string>> | null | und
   return n <= 100 ? n : null
 }
 
+// What a task has spent ─ the block's optional `usage` line.
+
+export interface AgentModelUsage {
+  model: string
+  tokens: number
+  /** Input neither read from nor written to the cache. */
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  /** At official API prices; null for a model with no known price. */
+  usd: number | null
+}
+
+export interface AgentUsage extends Omit<AgentModelUsage, 'model'> {
+  /** Some model has no price: `usd` (the sum of the others) falls short. */
+  partial: boolean
+  models: AgentModelUsage[]
+}
+
+const AGENT_USAGE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/
+
+/**
+ * What a task's agent has spent, as `noteflow task report / ask / finish /
+ * fail` measures it: 'claude-opus-5-5 in=1 out=2 cacheRead=3 cacheWrite=4
+ * usd=0.5; …'. Tolerant — a group or a value that does not read is skipped —
+ * and null with nothing to show. The same rule as the CLI's (parseAgentUsage).
+ */
+export function agentUsage(meta: Readonly<Record<string, string>> | null | undefined): AgentUsage | null {
+  const models: AgentModelUsage[] = []
+  for (const group of (meta?.usage ?? '').split(';')) {
+    const [model, ...fields] = group.trim().split(/\s+/)
+    if (!AGENT_USAGE_MODEL_RE.test(model) || models.some((m) => m.model === model)) continue
+    const read = new Map(fields.map((f) => [f.slice(0, f.indexOf('=')), f.slice(f.indexOf('=') + 1)]))
+    const count = (key: string) => (/^\d{1,15}$/.test(read.get(key) ?? '') ? Number(read.get(key)) : 0)
+    const entry: AgentModelUsage = {
+      model, tokens: 0, input: count('in'), output: count('out'), cacheRead: count('cacheRead'), cacheWrite: count('cacheWrite'), usd: null,
+    }
+    entry.tokens = entry.input + entry.output + entry.cacheRead + entry.cacheWrite
+    if (/^\d{1,9}(?:\.\d{1,9})?$/.test(read.get('usd') ?? '')) entry.usd = Number(read.get('usd'))
+    if (entry.tokens > 0) models.push(entry)
+  }
+  if (!models.length) return null
+  const sum = (key: 'tokens' | 'input' | 'output' | 'cacheRead' | 'cacheWrite') => models.reduce((n, m) => n + m[key], 0)
+  const prices = models.map((m) => m.usd).filter((usd): usd is number => usd !== null)
+  return {
+    tokens: sum('tokens'), input: sum('input'), output: sum('output'), cacheRead: sum('cacheRead'), cacheWrite: sum('cacheWrite'),
+    usd: prices.length ? prices.reduce((n, usd) => n + usd, 0) : null, partial: prices.length < models.length, models,
+  }
+}
+
+const usageFormats = new Map<string, Intl.NumberFormat>()
+function usageFormat(lang: 'en' | 'es', kind: 'tokens' | 'usd'): Intl.NumberFormat {
+  let fmt = usageFormats.get(lang + kind)
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(
+      lang === 'es' ? 'es-ES' : 'en-US',
+      kind === 'usd' ? { style: 'currency', currency: 'USD' } : { notation: 'compact', maximumFractionDigits: 1 },
+    )
+    usageFormats.set(lang + kind, fmt)
+  }
+  return fmt
+}
+
+/** A count of tokens for the UI: "950", "12.3K" / "12,3 mil", "1.2M" / "1,2 M". */
+export function formatAgentTokens(tokens: number, lang: 'en' | 'es'): string {
+  return usageFormat(lang, 'tokens').format(tokens)
+}
+
+/**
+ * An estimated cost for the UI, with its sign: "≈ $3.40" / "≈ 3,40 US$", "< $0.01"
+ * under a cent, "≥ …" when some model of it has no price (`partial`). Null
+ * without one, or when all that is known is "at least less than a cent".
+ */
+export function formatAgentUsd(usd: number | null, lang: 'en' | 'es', partial = false): string | null {
+  if (usd === null) return null
+  const fmt = usageFormat(lang, 'usd')
+  if (usd < 0.01) return partial ? null : `< ${fmt.format(0.01)}`
+  return `${partial ? '≥' : '≈'} ${fmt.format(usd)}`
+}
+
 // The facts of a report ─ what its header says, ready to show.
 
 export interface AgentFacts {

@@ -1,5 +1,5 @@
-// Structural reference data for the /cli page — NoteFlow CLI v2.25.0: the v2.7.0 reference plus `history` (v2.13.0), `origin` / `--merge` (v2.14.0),
-// `sections --json` / same-titled notes addressed by folder name (v2.15.0) and the agent tasks group — `task …` (v2.17.0) and `run` (v2.18.x; `--parallel` v2.19.0, `--model` v2.20.0; `task start` records a Claude Desktop session, v2.21.0; `task report --percent`, v2.22.0; `run --effort`, v2.23.0; repeatable `--tag`, `group create --color` validated (name or hex), v2.24.2; `--on-finish` defaults to `review`, v2.25.0).
+// Structural reference data for the /cli page — NoteFlow CLI v2.26.0: the v2.7.0 reference plus `history` (v2.13.0), `origin` / `--merge` (v2.14.0),
+// `sections --json` / same-titled notes addressed by folder name (v2.15.0) and the agent tasks group — `task …` (v2.17.0) and `run` (v2.18.x; `--parallel` v2.19.0, `--model` v2.20.0; `task start` records a Claude Desktop session, v2.21.0; `task report --percent`, v2.22.0; `run --effort`, v2.23.0; repeatable `--tag`, `group create --color` validated (name or hex), v2.24.2; `--on-finish` defaults to `review`, v2.25.0; the task commands record tokens and estimated cost (`usage`), v2.26.0).
 // Language-neutral fields (usage, flags, examples, colour tokens) live here once;
 // the short bilingual descriptions are inline per row (the table is ~30 rows with
 // 80% identical structure — two mirror files would drift apart).
@@ -520,7 +520,7 @@ export const cliGroups: CliGroup[] = [
           es: 'Todas las tareas con marcador y su estado: <code>queued</code>, <code>running</code>, <code>waiting</code> (una pregunta para el usuario), <code>review</code>, <code>done</code>, <code>failed</code> o <code>interrupted</code>. También dice <code>no-signal</code>: en curso / esperando sin ningún <code>report</code> desde hace más de <code>agentTasks.staleMinutes</code> (<code>settings.json</code>, 90 por defecto) — se muestra, nunca se escribe.',
         },
         flags: [
-          { flag: '--json', desc: { en: 'One object per task: <code>id, state, markerState, checked, note, dirname, section, text, lastSignal, machine, agent, progress, percent, question</code>.', es: 'Un objeto por tarea: <code>id, state, markerState, checked, note, dirname, section, text, lastSignal, machine, agent, progress, percent, question</code>.' } },
+          { flag: '--json', desc: { en: 'One object per task: <code>id, state, markerState, checked, note, dirname, section, text, lastSignal, machine, agent, progress, percent, question</code> (and <code>usage</code> when it is known).', es: 'Un objeto por tarea: <code>id, state, markerState, checked, note, dirname, section, text, lastSignal, machine, agent, progress, percent, question</code> (y <code>usage</code> si se conoce).' } },
         ],
         example: ['$ noteflow task list --state queued --json'],
       },
@@ -528,8 +528,8 @@ export const cliGroups: CliGroup[] = [
         id: 'task-show',
         usage: 'noteflow task show <id> [--json]',
         desc: {
-          en: 'A task’s metadata and its report (<code>--json</code> adds <code>percent</code>, <code>meta</code> and <code>report</code>).',
-          es: 'Los metadatos de una tarea y su informe (<code>--json</code> añade <code>percent</code>, <code>meta</code> y <code>report</code>).',
+          en: 'A task’s metadata and its report (<code>--json</code> adds <code>percent</code>, <code>usage</code> when it is known, <code>meta</code> and <code>report</code>).',
+          es: 'Los metadatos de una tarea y su informe (<code>--json</code> añade <code>percent</code>, <code>usage</code> si se conoce, <code>meta</code> y <code>report</code>).',
         },
       },
       {

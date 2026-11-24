@@ -314,14 +314,24 @@ export const editor = {
     // The report menu.
     report: 'Agent report',
     untitled: 'Untitled task',
-    // Under the state's name: "agent · machine · {time} so far" while the agent works ({time} = "12m").
+    // Under the state's name: "machine · {time} so far" while the agent works ({time} = "12m").
     elapsed: '{time} so far',
-    // Next to the model in that line, the effort Claude Code ran with: "claude (Opus 5.5 · high effort)".
+    // Once the task is over, in the line below it, next to the model, the effort Claude Code ran with: "claude (Opus 5.5 · high effort)".
     // {level} = one of run.effortLevels, in lower case.
     effortShown: '{level} effort',
     // The bar next to it while the agent works: its own estimate of how much of the task is done ({percent} = 0-100).
     progressLabel: 'Progress: {percent}%',
     progressValue: '{percent}%',
+    // The second line: what the task has spent, "1.2M tokens · ≈ $3.40" (the numbers come formatted) — and, once over, with which agent.
+    usage: {
+      tokens: '{tokens} tokens',
+      // Its tooltip: one line per model, then what the amount is.
+      model: '{model}: {input} input · {output} output · {cacheRead} cache read · {cacheWrite} cache written',
+      noPrice: 'no known price',
+      estimate: 'Estimate at official API prices; with a subscription it is not billed separately.',
+      partial: 'The amount leaves out the models with no known price.',
+      live: "Measured at the agent's last update.",
+    },
     // The timeline of the report: one line per thing the block records.
     thread: {
       started: 'Started',

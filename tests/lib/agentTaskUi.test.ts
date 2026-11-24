@@ -21,8 +21,11 @@ import {
   agentReportActions,
   agentStateTone,
   agentThread,
+  agentUsage,
   confirmedAgentDiscards,
   formatAgentDuration,
+  formatAgentTokens,
+  formatAgentUsd,
   hasLiveAgentBlocks,
   noteHasAgentMarkers,
   resolveAgentDisplayState,
@@ -411,6 +414,50 @@ describe('agentPercent (the agent’s estimate, `task report --percent`)', () =>
     for (const v of ['40', '40%', ' 40 % ', '0', '100', '007', '', '101', '-5', '40.5', 'forty', '40%%']) {
       expect(agentPercent({ percent: v }), v).toBe(cli.parseAgentPercent(v))
     }
+  })
+})
+
+describe('agentUsage (what a task has spent, the block’s `usage`)', () => {
+  const ONE = 'claude-opus-5-5 in=10 out=20 cacheRead=30 cacheWrite=40 usd=1.25'
+
+  it('reads every model and adds them up', () => {
+    expect(agentUsage({ usage: ONE })).toEqual({
+      tokens: 100, input: 10, output: 20, cacheRead: 30, cacheWrite: 40, usd: 1.25, partial: false,
+      models: [{ model: 'claude-opus-5-5', tokens: 100, input: 10, output: 20, cacheRead: 30, cacheWrite: 40, usd: 1.25 }],
+    })
+    const two = agentUsage({ usage: `${ONE}; gpt-9 in=1 out=1 cacheRead=0 cacheWrite=0` })!
+    expect(two).toMatchObject({ tokens: 102, usd: 1.25, partial: true })
+    expect(two.models.map((m) => m.usd)).toEqual([1.25, null])
+    expect(agentUsage({ usage: 'gpt-9 in=1 out=1 cacheRead=0 cacheWrite=0' })).toMatchObject({ tokens: 2, usd: null, partial: true })
+  })
+
+  it('nothing to show: missing, empty, junk, no tokens', () => {
+    for (const meta of [undefined, null, {}, { usage: '' }, { usage: ';;' }, { usage: '<synthetic> in=5' }, { usage: 'claude-opus-5-5 in=0' }]) {
+      expect(agentUsage(meta as Record<string, string>)).toBeNull()
+    }
+  })
+
+  it('the same rule as the CLI', async () => {
+    const { createRequire } = await import('node:module')
+    const cli = createRequire(import.meta.url)('../../cli/noteflow.js') as { parseAgentUsage: (v: unknown) => unknown }
+    for (const usage of [
+      ONE, `${ONE}; gpt-9 in=1 out=2`, `${ONE}; ${ONE}`, '', 'x', 'x in=1', 'x in=-1 out=2.5 cacheRead=1e9 cacheWrite=7', ' x  in=1   usd=abc ; y out=2 usd=0 later=3',
+      'a in=9999999999999999', 'x in=1 usd=1.', 'x in', 'x =1 in=2', '<synthetic> in=1', 'x in=1 in=2',
+    ]) expect(agentUsage({ usage }), usage).toEqual(cli.parseAgentUsage(usage))
+  })
+
+  it('is shown in the language’s own numbers', () => {
+    const plain = (text: string | null) => text?.replace(/[\u00a0\u202f]/g, ' ')
+    expect(formatAgentTokens(950, 'en')).toBe('950')
+    expect(formatAgentTokens(1_234_567, 'en')).toBe('1.2M')
+    expect(plain(formatAgentTokens(1_234_567, 'es'))).toBe('1,2 M')
+    expect(formatAgentUsd(3.4, 'en')).toBe('≈ $3.40')
+    expect(plain(formatAgentUsd(3.4, 'es'))).toBe('≈ 3,40 US$')
+    expect(formatAgentUsd(0.004, 'en')).toBe('< $0.01')
+    expect(formatAgentUsd(0, 'en')).toBe('< $0.01')
+    expect(formatAgentUsd(3.4, 'en', true)).toBe('≥ $3.40')
+    expect(formatAgentUsd(0.004, 'en', true)).toBeNull()
+    expect(formatAgentUsd(null, 'en')).toBeNull()
   })
 })
 

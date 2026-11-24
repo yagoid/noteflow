@@ -8,7 +8,7 @@ import { formatDate } from '../../i18n/formatDate'
 import { OWN_KEYS_PROPS } from '../../lib/keyScope'
 import { htmlFromMarkdown } from '../../lib/markdownHtml'
 import { AGENT_DESKTOP_SESSION_RE, AGENT_NO_SIGNAL, agentDesktopSessionHere } from '../../lib/agentTasks'
-import { agentRanWith, type AgentRunOutcome } from '../../lib/agentRun'
+import { agentModelShown, agentRanWith, type AgentRunOutcome } from '../../lib/agentRun'
 import {
   agentDismissNeedsConfirm,
   agentFacts,
@@ -18,11 +18,15 @@ import {
   agentReportActions,
   agentStateTone,
   agentThread,
+  agentUsage,
   formatAgentDuration,
+  formatAgentTokens,
+  formatAgentUsd,
   type AgentReportAction,
   type AgentThreadEvent,
 } from '../../lib/agentTaskUi'
 import { useAgentTasksStore } from '../../stores/agentTasksStore'
+import { useLanguageStore } from '../../stores/languageStore'
 import { proseFontStack, useEditorSettingsStore } from '../../stores/editorSettingsStore'
 import { followTaskMenu, taskMenuPosition, type TaskMenuPlacement } from './taskBadge'
 import { AgentStateGlyph } from './AgentGlyphs'
@@ -30,7 +34,8 @@ import { agentRunFeedback, agentRunHint, agentStateLabel, useAgentDisplayState, 
 import './agentTasks.css'
 
 // The report of an agent task, a small card ("Ficha"): the state (its glyph,
-// its name, who / where / how long), the task, a timeline of what the block
+// its name, where / how long, what it spent and — once over — with which agent
+// and model), the task, a timeline of what the block
 // records (started, what the agent is doing, its question, why it failed,
 // finished…), the report the agent wrote — folded, "Read the full report"
 // unfolds it — a one-line strip with the facts no event carries, and the
@@ -106,6 +111,7 @@ export function AgentReportPopover({
   trigger, agentId, agentState, title, checked, editable, encrypted = false, onMarkDone, onRequeue, onReopen, onDismiss, onCopyPrompt, onRun, onClose,
 }: AgentReportPopoverProps) {
   const t = useT()
+  const lang = useLanguageStore((st) => st.lang)
   const s = t.editor.agentTask
   const popoverRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -402,22 +408,41 @@ export function AgentReportPopover({
     )
   }
 
-  // ── Head: who, where, how long.
+  // ── Head: where, how long, what it spent (and, once over, with which agent).
   const stateName = tone === 'unknown' ? display : agentStateLabel(t, tone)
   const duration = facts.durationMs !== null ? formatAgentDuration(facts.durationMs) : null
+  // The agent with its model and effort, "claude (Opus 5.5 · high effort)": only once it is over, after what it spent.
+  const ranWith = live || display === AGENT_NO_SIGNAL ? null : agentRanWith(
+    facts.agent,
+    facts.model,
+    facts.effort && tf(s.effortShown, { level: s.run.effortLevels[facts.effort].toLocaleLowerCase() }),
+  )
   const who = [
-    // The model and the effort with its agent: "claude (Opus 5.5 · high effort)".
-    agentRanWith(
-      facts.agent,
-      facts.model,
-      facts.effort && tf(s.effortShown, { level: s.run.effortLevels[facts.effort].toLocaleLowerCase() }),
-    ),
     facts.machine,
     duration && (facts.finishedAt === null && live ? tf(s.elapsed, { time: duration }) : duration),
   ].filter(Boolean).join(' · ')
   // The agent's own estimate of how much is done: only while it works (running or waiting) — afterwards it is old news.
   const percent = live ? agentPercent(meta) : null
   const percentLabel = percent !== null ? tf(s.progressLabel, { percent }) : ''
+
+  // What it has spent, whatever the state (`meta` is none while queued): the detail, per model, in the tooltip.
+  const usage = agentUsage(meta)
+  const usageAmount = usage && formatAgentUsd(usage.usd, lang, usage.partial)
+  const usageDetail = usage && [
+    ...usage.models.map((m) => [
+      tf(s.usage.model, {
+        model: agentModelShown(m.model.startsWith('claude-') ? 'claude' : null, m.model),
+        input: formatAgentTokens(m.input, lang),
+        output: formatAgentTokens(m.output, lang),
+        cacheRead: formatAgentTokens(m.cacheRead, lang),
+        cacheWrite: formatAgentTokens(m.cacheWrite, lang),
+      }),
+      formatAgentUsd(m.usd, lang) ?? s.usage.noPrice,
+    ].join(' · ')),
+    usage.usd !== null && s.usage.estimate,
+    usageAmount && usage.partial && s.usage.partial,
+    (live || display === AGENT_NO_SIGNAL) && s.usage.live,
+  ].filter(Boolean).join('\n')
 
   // ── Timeline.
   const when = (at: number) => formatDate(at, isSameDay(at, now) ? s.timeFormat : s.dayFormat)
@@ -501,6 +526,14 @@ export function AgentReportPopover({
             )}
           </div>
           {who && <span className="agent-report-sub" title={who}>{who}</span>}
+          {usage && usageDetail ? (
+            <span className="agent-report-sub agent-report-usage" title={ranWith ? `${ranWith}\n${usageDetail}` : usageDetail}>
+              {tf(s.usage.tokens, { tokens: formatAgentTokens(usage.tokens, lang) })}
+              {usageAmount && <> · <span className="agent-report-cost">{usageAmount}</span></>}
+              {ranWith && <> · {ranWith}</>}
+              <span className="sr-only">{usageDetail}</span>
+            </span>
+          ) : ranWith && <span className="agent-report-sub" title={ranWith}>{ranWith}</span>}
         </div>
         <button type="button" className="agent-report-close" title={t.common.close} aria-label={t.common.close} onClick={() => onClose(true)}>
           <X size={14} />

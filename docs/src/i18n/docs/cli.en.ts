@@ -7,7 +7,7 @@ export const cliEn = {
   meta: {
     title: 'NoteFlow CLI — headless notes from your terminal',
     description:
-      'Complete reference for the NoteFlow CLI v2.25.0: create, read, edit and organize markdown notes from any terminal, sync with GitHub or NoteFlow Cloud, hand checklist tasks to AI agents, and drive it from scripts. A single Node.js script, zero dependencies.',
+      'Complete reference for the NoteFlow CLI v2.26.0: create, read, edit and organize markdown notes from any terminal, sync with GitHub or NoteFlow Cloud, hand checklist tasks to AI agents, and drive it from scripts. A single Node.js script, zero dependencies.',
   },
 
   hero: {
@@ -190,6 +190,7 @@ export const cliEn = {
     notes: [
       '<strong>Another machine.</strong> With sync on, <code>task start</code>, <code>task next</code> and <code>run</code> pull first, so a task queued on another device is there. The agent’s machine needs the CLI (2.18 or later) with its own sync login — <code>noteflow login</code> or <code>noteflow cloud login</code>.',
       '<strong>No signal.</strong> A task that is running or waiting with no <code>task report</code> for more than 90 minutes (<code>agentTasks.staleMinutes</code>) shows as <code>no-signal</code>; a new <code>task start</code> can take it.',
+      '<strong>What it has spent.</strong> The agent does nothing for it: <code>report</code>, <code>ask</code>, <code>finish</code> and <code>fail</code> also record the tokens the task has spent and their estimated cost at official API prices. They are read from the local session records of Claude Code or Codex, and only the counts are kept.',
       '<strong>When it finishes.</strong> <code>--on-finish check</code> checks the task off; <code>review</code> leaves it for you to check.',
       '<strong>Encrypted notes</strong> are out of reach: the CLI never reads them.',
     ],

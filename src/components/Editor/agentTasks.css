@@ -246,7 +246,7 @@ html[data-color-scheme="light"] .agent-report {
   box-shadow: inset 0 0 0 1.5px rgb(var(--accent));
 }
 
-/* Head: the state's glyph and name, then who / where / how long. */
+/* Head: the state's glyph and name, then where / how long, then what it spent (and, once over, the agent). */
 .agent-report-head {
   flex: none;
   display: flex;
@@ -273,9 +273,12 @@ html[data-color-scheme="light"] .agent-report {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* What the task has spent: tokens and, a touch clearer, their estimated cost. */
+.agent-report-usage { position: relative; font-variant-numeric: tabular-nums; }
+.agent-report-cost { color: rgb(var(--text)); }
 /* While the agent works: its own estimate of how much is done — a thin bar in
    the state's colour and the number, on the state's row (pushed right), so the
-   "who" line below keeps the whole width. */
+   "where / how long" line below keeps the whole width. */
 .agent-report-line {
   display: flex;
   align-items: center;

@@ -252,6 +252,14 @@ export const editor = {
     effortShown: 'esfuerzo {level}',
     progressLabel: 'Progreso: {percent} %',
     progressValue: '{percent} %',
+    usage: {
+      tokens: '{tokens} tokens',
+      model: '{model}: {input} de entrada · {output} de salida · {cacheRead} de caché leída · {cacheWrite} de caché escrita',
+      noPrice: 'sin precio conocido',
+      estimate: 'Estimación a precio oficial de API; con una suscripción no se paga aparte.',
+      partial: 'El importe no incluye los modelos sin precio conocido.',
+      live: 'Medido en el último aviso del agente.',
+    },
     thread: {
       started: 'Empezó',
       finished: 'Terminó',

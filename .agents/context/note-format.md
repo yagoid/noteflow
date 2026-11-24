@@ -426,7 +426,7 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     (`opus`, `gpt-5-codex`…). Lo graba el claim del run en la primera tarea y el `task start` que se haga
     **dentro** de ese run en las demás (`NOTEFLOW_RUN_MODEL`); cualquier `start` fuera del run lo borra,
     con `agent`. Se conserva tras `finish`/`fail` (la app lo enseña en la cabecera del informe junto al
-    agente). Sin `--model` no se escribe: los bloques quedan como antes. **Fuera de `AGENT_META_KEYS`**
+    agente, ya terminada la tarea: detrás de lo gastado). Sin `--model` no se escribe: los bloques quedan como antes. **Fuera de `AGENT_META_KEYS`**
     por la misma razón que `run` (versiones anteriores lo conservan detrás de las conocidas, en el mismo
     sitio).
   - **`effort`** (CLI v2.23.0, opcional): el esfuerzo con el que `noteflow run --effort` lanzó a Claude
@@ -446,6 +446,21 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     (`patterns.md` § "Tareas con agentes: interfaz"). **Fuera de `AGENT_META_KEYS`**, como `run`/`model`:
     la app (que no la escribe) y versiones anteriores la conservan detrás de las conocidas, en el mismo
     sitio.
+  - **`usage`** (CLI v2.26.0, opcional): los tokens que la tarea lleva gastados y su coste estimado a precio
+    oficial de API. **Una sola línea** (la fusión por líneas la toma entera), un grupo por modelo separado
+    por `; `:
+    `usage: claude-opus-5-5 in=1234 out=567 cacheRead=890 cacheWrite=12 usd=1.2345; claude-haiku-5-5 in=…`.
+    `in` = entrada **no** cacheada; enteros; `usd` con hasta 4 decimales y sin exponente, **ausente** si el
+    modelo no tiene precio conocido; orden por tokens totales descendente y luego por nombre. Modelo:
+    `[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}` (se quitan `[1m]` y todo hasta el último `/`, y no se escriben
+    `<synthetic>` ni lo que siga pareciendo un ARN o lleve 12 cifras seguidas: ningún id de cuenta llega a
+    `agent.md`). La
+    escriben `task report`/`ask`/`finish`/`fail` ellos solos (cómo se mide: `patterns.md` § CLI "Uso y
+    coste"); dentro de un intento **nunca baja** (una medida menor no pisa la grabada) y la borra el `task
+    start` que reclama (no la reimpresión dentro de un run). Lectura tolerante e idéntica en los dos lados
+    (`parseAgentUsage` del CLI = `agentUsage` de `src/lib/agentTaskUi.ts`, hay test que los compara): un
+    grupo o un valor que no se lee se salta. La app la enseña en el informe. **Fuera de
+    `AGENT_META_KEYS`**, como `percent`.
   - **`desktopSession`** (CLI v2.21.0, opcional): la sesión de **Claude Desktop** en la que trabaja el
     agente que empezó la tarea, `local_<uuid>` — la `CLAUDE_CODE_HOST_SESSION_ID` que Claude Desktop da al
     Claude Code que lanza y que heredan los procesos de este (o sea, el `noteflow task start` del agente;

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict'
-// v2.25.2 — human-readable version marker (keep in sync with CLI_VERSION below)
+// v2.26.0 — human-readable version marker (keep in sync with CLI_VERSION below)
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -14,7 +14,7 @@ const readline = require('node:readline')
 
 // ⚠️ keep in sync with the "// v" header comment above (informational marker;
 // self-update compares full file contents, not this version).
-const CLI_VERSION = '2.25.2'
+const CLI_VERSION = '2.26.0'
 
 const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR'
 const DEFAULT_REPO = 'noteflow-notes'
@@ -8921,6 +8921,589 @@ function agentGitEndFor(t) {
   return { startHead, facts: agentGitEnd(process.cwd(), startHead, meta.startedAt) }
 }
 
+// Agent tasks ─ what a task has spent (tokens, and their cost at API prices)
+//
+// `task report / ask / finish / fail` measure it by themselves, before the
+// lock, from the records the agent's own program keeps of the session on this
+// machine: Claude Code's transcripts and Codex's rollouts (the session is the
+// one the environment names). ONLY token counts, model names, times and the
+// `noteflow task …` commands are looked at; nothing but the counts is kept.
+// Any other agent, or anything that cannot be read → nothing is recorded.
+//
+// The optional `usage` key of the block (out of AGENT_META_KEYS, like `percent`):
+// one line — so the sync's line merge takes it whole — with one group per model:
+//   usage: claude-opus-5-5 in=1234 out=567 cacheRead=890 cacheWrite=12 usd=1.2345; …
+// `in` = input that was NOT read from or written to the cache; `usd` is left
+// out for a model with no known price. Most tokens first.
+
+// A model as `usage` names it: no spaces, no ';', no '<synthetic>'.
+const AGENT_USAGE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/
+// Measuring must not hold a command back: past this it gives up (nothing new is recorded).
+const AGENT_USAGE_BUDGET_MS = 3000
+const AGENT_USAGE_START_SLACK_MS = 120000
+
+// Official API prices, USD per million tokens, read on 2026-11-24:
+//   Claude  https://platform.claude.com/docs/en/about-claude/pricing
+//   OpenAI  https://developers.openai.com/api/docs/pricing
+// Claude: [input, output, cache read]; a cache write costs 1.25× the input (5
+// minutes) or 2× (1 hour). `fast`: [input, output] of fast mode (its cache
+// prices scale with its input). `long`: a request whose whole prompt goes over
+// `longOver` tokens. `geo`: US-only inference costs 1.1×.
+const AGENT_CLAUDE_PRICES = {
+  'fable-5-2': { price: [8, 40, 0.20], fast: [16, 80], geo: true },
+  'mythos-5-2': { price: [8, 40, 0.20], fast: [16, 80], geo: true },
+  'fable-5-1': { price: [10, 50, 0.25], geo: true },
+  'mythos-5-1': { price: [10, 50, 0.25], geo: true },
+  'fable-5': { price: [10, 50, 1], geo: true },
+  'mythos-5': { price: [10, 50, 1], geo: true },
+  'opus-5-5': { price: [4, 20, 0.20], fast: [8, 40], geo: true },
+  'opus-5': { price: [5, 25, 0.50], fast: [10, 50], geo: true },
+  'opus-4-8': { price: [5, 25, 0.50], fast: [10, 50], geo: true },
+  'opus-4-7': { price: [5, 25, 0.50], geo: true },
+  'opus-4-6': { price: [5, 25, 0.50], geo: true },
+  'opus-4-5': { price: [5, 25, 0.50] },
+  'opus-4-1': { price: [15, 75, 1.50] },
+  'opus-4': { price: [15, 75, 1.50] },
+  'sonnet-5-5': { price: [2, 10, 0.10], geo: true },
+  'sonnet-5': { price: [2, 10, 0.20], geo: true },
+  'sonnet-4-6': { price: [3, 15, 0.30], geo: true },
+  'sonnet-4-5': { price: [3, 15, 0.30] },
+  'sonnet-4': { price: [3, 15, 0.30] },
+  'haiku-5-5': { price: [0.10, 0.50, 0.01], long: [0.50, 2.50, 0.05], longOver: 100000, geo: true },
+  'haiku-4-5': { price: [1, 5, 0.10] },
+}
+const AGENT_CLAUDE_WEB_SEARCH_USD = 0.01
+// OpenAI: [input, cached input, cache write (30 minutes), output]; null = no
+// price of its own (billed as input). `long`: requests with more input than
+// AGENT_OPENAI_LONG_OVER tokens.
+const AGENT_OPENAI_LONG_OVER = 272000
+const AGENT_OPENAI_PRICES = {
+  'gpt-6.2-astra': { price: [8, 0.40, 10, 40], long: [16, 0.80, 20, 60] },
+  'gpt-6.2-sol': { price: [2, 0.10, 2.5, 10], long: [4, 0.20, 5, 15] },
+  'gpt-6.1-sol': { price: [2, 0.10, 2.5, 10], long: [4, 0.20, 5, 15] },
+  'gpt-6.1-terra': { price: [1, 0.05, 1.25, 5], long: [2, 0.10, 2.5, 7.5] },
+  'gpt-6-astra': { price: [10, 1, 12.5, 50], long: [20, 2, 25, 75] },
+  'gpt-6-sol': { price: [2, 0.20, 2.5, 10], long: [4, 0.40, 5, 15] },
+  'gpt-6-luna': { price: [0.10, 0.01, 0.125, 0.50], long: [0.20, 0.02, 0.25, 0.75] },
+  'gpt-5.6-sol': { price: [4, 0.40, 5, 20], long: [8, 0.80, 10, 30] },
+  'gpt-5.6-terra': { price: [2, 0.20, 2.5, 12], long: [4, 0.40, 5, 18] },
+  'gpt-5.6-luna': { price: [0.20, 0.02, 0.25, 1.20], long: [0.40, 0.04, 0.50, 1.80] },
+  'gpt-5.5': { price: [5, 0.50, null, 30], long: [10, 1, null, 45] },
+  'gpt-5.4': { price: [2.5, 0.25, null, 15], long: [5, 0.50, null, 22.5] },
+  'gpt-5.4-mini': { price: [0.75, 0.075, null, 4.5] },
+  'gpt-5.4-nano': { price: [0.20, 0.02, null, 1.25] },
+  'gpt-5.3-codex': { price: [1.75, 0.175, null, 14] },
+  'gpt-5.2': { price: [1.75, 0.175, null, 14] },
+  'gpt-5.1': { price: [1.25, 0.125, null, 10] },
+  'gpt-5': { price: [1.25, 0.125, null, 10] },
+  'gpt-5-mini': { price: [0.25, 0.025, null, 2] },
+}
+
+/** A count of tokens as a record holds it: a positive integer, else 0. */
+function agentTokenCount(value) {
+  return Number.isSafeInteger(value) && value > 0 ? value : 0
+}
+
+/**
+ * Pure: a model name as `usage` writes it, '' when it cannot be written
+ * ('<synthetic>', spaces…). '[1m]' goes, and so does everything up to the last
+ * '/': agent.md syncs, and a Bedrock ARN or a Vertex path holds the account.
+ */
+function agentUsageModel(name) {
+  const model = String(name ?? '').trim().replace(/\[1m\]$/i, '').replace(/^.*\//, '')
+  return AGENT_USAGE_MODEL_RE.test(model) && !/^arn:|\d{12}/i.test(model) ? model : ''
+}
+
+/**
+ * Pure: what one Claude response cost (USD), null for a model — or a mode of
+ * it — with no known price. The name must match a priced model EXACTLY once
+ * 'claude-', a '-YYYYMMDD' date and '[1m]' are taken off: a future
+ * 'claude-opus-5-9' has no price. `r`: { model, input, output, cacheRead,
+ * cacheWrite5m, cacheWrite1h, fast, us, webSearches }.
+ */
+function agentClaudeCost(r) {
+  const m = /^claude-(.+?)(?:-\d{8})?$/.exec(agentUsageModel(r.model))
+  if (!m || !Object.hasOwn(AGENT_CLAUDE_PRICES, m[1])) return null
+  const entry = AGENT_CLAUDE_PRICES[m[1]]
+  const isLong = entry.long && r.input + r.cacheRead + r.cacheWrite5m + r.cacheWrite1h > entry.longOver
+  let [input, output, cacheRead] = isLong ? entry.long : entry.price
+  if (r.fast) {
+    if (!entry.fast) return null
+    cacheRead = cacheRead / input * entry.fast[0]
+    input = entry.fast[0]
+    output = entry.fast[1]
+  }
+  const tokens = r.input * input + r.output * output + r.cacheRead * cacheRead + r.cacheWrite5m * input * 1.25 + r.cacheWrite1h * input * 2
+  return tokens / 1e6 * (r.us && entry.geo ? 1.1 : 1) + r.webSearches * AGENT_CLAUDE_WEB_SEARCH_USD
+}
+
+/** Pure: what one OpenAI request cost (USD), null with no known price (an exact name; a '-YYYY-MM-DD' snapshot date is taken off). */
+function agentOpenaiCost(r) {
+  const model = agentUsageModel(r.model).replace(/-\d{4}-\d{2}-\d{2}$/, '')
+  if (!Object.hasOwn(AGENT_OPENAI_PRICES, model)) return null
+  const entry = AGENT_OPENAI_PRICES[model]
+  const [input, cached, cacheWrite, output] = (r.long && entry.long) || entry.price
+  return (r.input * input + r.cacheRead * cached + r.cacheWrite * (cacheWrite ?? input) + r.output * output) / 1e6
+}
+
+/** Pure: responses ({ model, input, output, cacheRead, cacheWrite, usd }) → one sum per model. A model with any response of unknown price has `usd` null. */
+function sumAgentUsage(responses) {
+  const byModel = new Map()
+  for (const r of responses) {
+    const model = agentUsageModel(r.model)
+    if (!model) continue
+    let sum = byModel.get(model)
+    if (!sum) byModel.set(model, sum = { model, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, usd: 0 })
+    for (const key of ['input', 'output', 'cacheRead', 'cacheWrite']) sum[key] += r[key]
+    sum.usd = sum.usd === null || r.usd === null ? null : sum.usd + r.usd
+  }
+  return [...byModel.values()]
+}
+
+/** Pure: the models of sumAgentUsage → the one line of `usage` ('' when there is nothing to write). Always in the same order. */
+function serializeAgentUsage(models) {
+  const total = m => m.input + m.output + m.cacheRead + m.cacheWrite
+  return models
+    .filter(m => agentUsageModel(m.model) === m.model && total(m) > 0)
+    .sort((a, b) => total(b) - total(a) || (a.model < b.model ? -1 : 1))
+    .map(m => `${m.model} in=${m.input} out=${m.output} cacheRead=${m.cacheRead} cacheWrite=${m.cacheWrite}`
+      + (Number.isFinite(m.usd) ? ` usd=${m.usd.toFixed(4).replace(/\.?0+$/, '')}` : ''))
+    .join('; ')
+}
+
+/**
+ * Pure: the `usage` line of a block → { tokens, input, output, cacheRead,
+ * cacheWrite, usd, partial, models: [{ model, tokens, …, usd }] }, null with
+ * none. Tolerant: a group or a value that does not read is skipped. `usd` is
+ * the sum of the models that have one (null when none has); `partial`: some
+ * has none. The same rule as the app's (agentUsage in src/lib/agentTaskUi.ts).
+ */
+function parseAgentUsage(value) {
+  const models = []
+  for (const group of String(value ?? '').split(';')) {
+    const [model, ...fields] = group.trim().split(/\s+/)
+    if (!AGENT_USAGE_MODEL_RE.test(model) || models.some(m => m.model === model)) continue
+    const read = new Map(fields.map(f => [f.slice(0, f.indexOf('=')), f.slice(f.indexOf('=') + 1)]))
+    const count = key => (/^\d{1,15}$/.test(read.get(key) ?? '') ? Number(read.get(key)) : 0)
+    const entry = { model, tokens: 0, input: count('in'), output: count('out'), cacheRead: count('cacheRead'), cacheWrite: count('cacheWrite'), usd: null }
+    entry.tokens = entry.input + entry.output + entry.cacheRead + entry.cacheWrite
+    if (/^\d{1,9}(?:\.\d{1,9})?$/.test(read.get('usd') ?? '')) entry.usd = Number(read.get('usd'))
+    if (entry.tokens > 0) models.push(entry)
+  }
+  if (!models.length) return null
+  const sum = key => models.reduce((n, m) => n + m[key], 0)
+  const priced = models.filter(m => m.usd !== null)
+  return {
+    tokens: sum('tokens'), input: sum('input'), output: sum('output'), cacheRead: sum('cacheRead'), cacheWrite: sum('cacheWrite'),
+    usd: priced.length ? priced.reduce((n, m) => n + m.usd, 0) : null, partial: priced.length < models.length, models,
+  }
+}
+
+/** Pure: the `usage` of a --json output — { usage: { tokens, usd, models, … } } — or nothing. */
+function agentUsageJson(meta) {
+  const usage = parseAgentUsage(meta.usage)
+  return usage ? { usage } : {}
+}
+
+/**
+ * Pure: the tasks a command hands to `verbs` ('start', 'finish|fail'), as they
+ * are written: ids, or the $variable that stands for one. Read like a shell
+ * does, up to the end of that command (a '#' comment, ';', a closing quote…): a
+ * quoted text is one word, and the value of a flag is no id ('--on-finish
+ * check', '--title "My other notes"'). `strict` only takes the CLI being run
+ * (noteflow, a script, a $variable), not any text that says "task start …" (a
+ * commit message, a grep).
+ */
+function agentTaskIdsInCommand(command, verbs, strict) {
+  const runner = strict ? String.raw`(?:noteflow|\$\{?[\w:]+\}?|\bnf|\.(?:c?js|sh|cmd|ps1|exe))\\?["']?\s+` : String.raw`\b`
+  const text = String(command)
+  const ids = []
+  for (const m of text.matchAll(new RegExp(`${runner}task\\s+(?:${verbs})[ \\t]+`, 'gi'))) {
+    const lineStart = text.lastIndexOf('\n', m.index) + 1
+    if (/^\s*#/.test(text.slice(lineStart, m.index))) continue // a comment
+    const rest = text.slice(m.index + m[0].length).split('\n', 1)[0]
+    let flagValue = false
+    for (let at = 0; at < rest.length;) {
+      if (/\s/.test(rest[at])) { at++; continue }
+      if (/[#;&|`)]/.test(rest[at])) break
+      let word
+      const open = /^\\*["']/.exec(rest.slice(at))
+      if (open) {
+        const close = rest.indexOf(open[0], at + open[0].length)
+        if (close < 0) break
+        word = rest.slice(at + open[0].length, close)
+        at = close + open[0].length
+      } else {
+        word = /^[^\s;&|`)"']*/.exec(rest.slice(at))[0] || rest[at]
+        at += word.length
+        // A quote glued to a word closes what the whole command is in ("noteflow task start abcd1") —
+        // unless it opens the value of a '--flag='.
+        if (/["']/.test(rest[at] || '') && !/=$/.test(word)) at = rest.length
+      }
+      const arg = word.replace(/^[[(]+/, '').replace(/[\\,}\]].*$/, '')
+      if (flagValue) flagValue = false
+      else if (/^--(?:agent|on-finish|title|file|summary)$/.test(arg)) flagValue = true
+      else if (/^--[\w-]+=$/.test(arg)) flagValue = true
+      else if (AGENT_ID_RE.test(arg) || /^\$\{?\w/.test(arg)) {
+        ids.push(arg)
+        if (verbs !== 'start') break // after the id of a finish / fail comes text
+      }
+    }
+  }
+  return ids
+}
+
+/**
+ * Pure: how surely a command run `delta` ms after a task's `startedAt` is the
+ * one that started it: 3 the CLI starting that id, 2 any text that says so, 1
+ * the CLI starting a $variable (a loop over several tasks), 0 it is not. Within
+ * two minutes of the start; inside the run that claimed the task (`inRun`) its
+ * agent may run `task start` — the briefing again — any time later.
+ */
+function agentStartRank(command, id, delta, inRun) {
+  if (delta < -AGENT_USAGE_START_SLACK_MS) return 0
+  const near = delta <= AGENT_USAGE_START_SLACK_MS
+  const run = agentTaskIdsInCommand(command, 'start', true)
+  if (run.includes(id) && (near || inRun)) return 3
+  if (!near) return 0
+  if (agentTaskIdsInCommand(command, 'start', false).includes(id)) return 2
+  return run.some(x => x.startsWith('$')) ? 1 : 0
+}
+
+/**
+ * Reads a .jsonl by chunks (they reach tens of MB) and calls `each` with every
+ * parsed line that holds one of `needles` (Buffers) — the rest is not even
+ * decoded. Throws past `deadline` or when the file cannot be read; a line that
+ * is not JSON (the last one, being written) is skipped.
+ */
+function readAgentJsonl(file, needles, deadline, each) {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const chunk = Buffer.allocUnsafe(1 << 20)
+    let pending = [] // the pieces of a line that is not complete yet
+    const line = bytes => {
+      if (!needles.some(n => bytes.includes(n))) return
+      let parsed
+      try { parsed = JSON.parse(bytes.toString('utf-8')) } catch { return }
+      if (parsed && typeof parsed === 'object') each(parsed)
+    }
+    for (;;) {
+      if (Date.now() > deadline) throw new Error('too slow')
+      const n = fs.readSync(fd, chunk, 0, chunk.length, null)
+      if (n === 0) break
+      const read = chunk.subarray(0, n)
+      let from = 0
+      for (let at = read.indexOf(10); at >= 0; at = read.indexOf(10, from)) {
+        const tail = read.subarray(from, at)
+        line(pending.length ? Buffer.concat([...pending, tail]) : tail)
+        pending = []
+        from = at + 1
+      }
+      if (from < n) pending.push(Buffer.from(read.subarray(from)))
+    }
+    if (pending.length) line(Buffer.concat(pending))
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+/** Pure: is this 'user' line of a Claude Code transcript something the person wrote (not a tool's result, a hand-back, a reminder…)? */
+function isAgentHumanLine(o) {
+  if (o.isMeta || o.isCompactSummary || o.isSidechain) return false
+  if (o.origin && typeof o.origin === 'object') return o.origin.kind === 'human'
+  const content = o.message && o.message.content
+  if (Array.isArray(content) && content.some(b => b && b.type === 'tool_result')) return false
+  const first = Array.isArray(content) ? content.find(b => b && b.type === 'text') : null
+  const text = typeof content === 'string' ? content : Array.isArray(content) ? String((first && first.text) ?? '') : null
+  // Without an origin, what the program itself writes as the user only shows in its text.
+  return text !== null && !/^\s*(?:<(?:system-reminder|task-notification|local-command-|bash-std)|\[Request interrupted)/.test(text)
+}
+
+const AGENT_CLAUDE_NEEDLES = ['"type":"assistant"', '"type":"user"'].map(s => Buffer.from(s))
+
+/**
+ * What a Claude Code transcript holds: `messages` (id → { at: its first line,
+ * usage, model } — a response takes several lines with the same usage; the
+ * greatest output wins), the `commands` it ran ({ at, message, text }), the ids
+ * of its tool calls (`tools`) and when the person wrote (`humans`).
+ */
+function scanClaudeTranscript(file, deadline) {
+  const scan = { messages: new Map(), commands: [], tools: new Set(), humans: [] }
+  readAgentJsonl(file, AGENT_CLAUDE_NEEDLES, deadline, o => {
+    const at = Date.parse(o.timestamp)
+    if (!Number.isFinite(at)) return
+    if (o.type === 'user') {
+      if (isAgentHumanLine(o)) scan.humans.push(at)
+      return
+    }
+    const message = o.message
+    if (o.type !== 'assistant' || !message || typeof message !== 'object') return
+    const id = String(message.id || o.requestId || o.uuid || '')
+    for (const b of Array.isArray(message.content) ? message.content : []) {
+      if (!b || b.type !== 'tool_use') continue
+      if (typeof b.id === 'string') scan.tools.add(b.id)
+      const text = b.input && b.input.command // never the prompt of an Agent call, which names the same commands
+      if (typeof text === 'string' && /\btask\s+(?:start|finish|fail)\b/i.test(text)) scan.commands.push({ at, message: id, text })
+    }
+    const usage = message.usage
+    if (!usage || typeof usage !== 'object') return
+    const seen = scan.messages.get(id)
+    if (!seen) {
+      scan.messages.set(id, { at, usage, model: message.model })
+      return
+    }
+    seen.at = Math.min(seen.at, at)
+    if (agentTokenCount(usage.output_tokens) >= agentTokenCount(seen.usage.output_tokens)) Object.assign(seen, { usage, model: message.model })
+  })
+  return scan
+}
+
+/** Pure: a Claude response → the numbers of sumAgentUsage, with its own price (the tier and the mode are the response's, never the total's). */
+function claudeResponseUsage(model, usage) {
+  const split = usage.cache_creation && typeof usage.cache_creation === 'object' ? usage.cache_creation : {}
+  const cacheWrite1h = agentTokenCount(split.ephemeral_1h_input_tokens)
+  const r = {
+    model, input: agentTokenCount(usage.input_tokens), output: agentTokenCount(usage.output_tokens),
+    cacheRead: agentTokenCount(usage.cache_read_input_tokens),
+    // What the breakdown does not tell (none, or a duration this version does not know) counts as 5 minutes.
+    cacheWrite5m: Math.max(agentTokenCount(split.ephemeral_5m_input_tokens), agentTokenCount(usage.cache_creation_input_tokens) - cacheWrite1h),
+    cacheWrite1h,
+    fast: usage.speed === 'fast', us: usage.inference_geo === 'us',
+    webSearches: agentTokenCount(usage.server_tool_use && usage.server_tool_use.web_search_requests),
+  }
+  return { model, input: r.input, output: r.output, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite5m + r.cacheWrite1h, usd: agentClaudeCost(r) }
+}
+
+/** The transcript of a Claude Code session on this machine ({ file, dir: its subagents' folder }) or null. The newest one when several project folders hold it. */
+function claudeTranscriptOf(sessionId) {
+  const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects')
+  let best = null
+  let dirs = []
+  try { dirs = fs.readdirSync(root) } catch { return null }
+  for (const dir of dirs) {
+    const file = path.join(root, dir, `${sessionId}.jsonl`)
+    let mtime
+    try { mtime = fs.statSync(file).mtimeMs } catch { continue }
+    if (!best || mtime > best.mtime) best = { file, dir: path.join(root, dir, sessionId, 'subagents'), mtime }
+  }
+  return best
+}
+
+/** The subagents of a session: [{ file, mtime, tool: the id of the call that launched it, '' when unknown }]. */
+function claudeSubagentsOf(dir, depth = 0) {
+  let entries = []
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return [] }
+  const found = []
+  for (const e of entries) {
+    const full = path.join(dir, e.name)
+    if (e.isDirectory()) {
+      if (depth < 4) found.push(...claudeSubagentsOf(full, depth + 1))
+      continue
+    }
+    if (!/^agent-.+\.jsonl$/.test(e.name)) continue
+    let mtime = 0
+    let tool = ''
+    try { mtime = fs.statSync(full).mtimeMs } catch { continue }
+    try { tool = JSON.parse(fs.readFileSync(full.replace(/\.jsonl$/, '.meta.json'), 'utf-8')).toolUseId } catch { tool = '' }
+    found.push({ file: full, mtime, tool: typeof tool === 'string' ? tool : '' })
+  }
+  return found
+}
+
+/**
+ * What task `id`, started at `startedAtMs`, has spent in a Claude Code session:
+ * the models of sumAgentUsage, or null when this session did not start it (or
+ * has no transcript). The task's OWNER is the transcript — the session's own or
+ * one of its subagents' — that ran its `task start` (agentStartRank: the surest
+ * one, then the nearest to the start); in the `noteflow run` that claimed the
+ * task (`inRun`) nobody has to: the session's own. Its responses count, and those of
+ * the subagents below it, except the ones that started ANOTHER task (and what
+ * hangs from them). Counted from the last thing the person wrote before the
+ * start or the last `task finish` / `fail` before it, whichever is later (in a
+ * subagent only the latter); without either, from the beginning. A response
+ * copied into several transcripts (a fork) counts once, as the session's.
+ */
+function measureClaudeUsage(sessionId, id, startedAtMs, { inRun = false, deadline = Infinity } = {}) {
+  const main = claudeTranscriptOf(sessionId)
+  if (!main) return null
+  const scans = new Map()
+  const scanOf = file => {
+    if (!scans.has(file)) scans.set(file, scanClaudeTranscript(file, deadline))
+    return scans.get(file)
+  }
+  const root = scanOf(main.file)
+  const agents = claudeSubagentsOf(main.dir)
+  // The commands a transcript ran itself: not the ones a fork copied from the session's.
+  const commandsOf = file => scanOf(file).commands.filter(c => file === main.file || !root.messages.has(c.message))
+
+  const startFrom = startedAtMs - AGENT_USAGE_START_SLACK_MS
+  let best = { file: main.file, rank: 0, far: Infinity }
+  for (const { file, mtime } of [{ file: main.file, mtime: Infinity }, ...agents]) {
+    if (mtime < startFrom) continue // nothing in it is as late as the start
+    for (const c of commandsOf(file)) {
+      const rank = agentStartRank(c.text, id, c.at - startedAtMs, inRun)
+      const far = Math.abs(c.at - startedAtMs)
+      if (rank > best.rank || (rank > 0 && rank === best.rank && far < best.far)) best = { file, rank, far }
+    }
+  }
+  if (!best.rank && !inRun) return null
+  const owner = best.file
+
+  let limit = -Infinity
+  if (owner === main.file) {
+    for (const at of root.humans) if (at <= startedAtMs && at > limit) limit = at
+  }
+  for (const c of commandsOf(owner)) {
+    if (c.at <= startedAtMs && c.at > limit && agentTaskIdsInCommand(c.text, 'finish|fail', true).length) limit = c.at
+  }
+
+  // The owner and what hangs from it. A file last written before the limit has
+  // nothing to count: it is only read when it may be the parent of a later one.
+  const counted = [owner]
+  const placed = new Set([main.file, owner])
+  const take = skipOld => {
+    for (let grew = true; grew;) {
+      grew = false
+      for (const a of agents) {
+        if (placed.has(a.file) || (skipOld && a.mtime < limit)) continue
+        if (!(a.tool ? counted.some(f => scanOf(f).tools.has(a.tool)) : owner === main.file)) continue
+        placed.add(a.file)
+        grew = true
+        if (!commandsOf(a.file).some(c => agentTaskIdsInCommand(c.text, 'start', true).some(x => AGENT_ID_RE.test(x) && x !== id))) counted.push(a.file)
+      }
+    }
+  }
+  take(true)
+  if (agents.some(a => !placed.has(a.file) && a.mtime >= limit)) take(false)
+
+  const responses = new Map()
+  for (const file of counted) {
+    for (const [key, m] of scanOf(file).messages) {
+      const copied = file === main.file ? undefined : root.messages.get(key)
+      if (copied && owner !== main.file) continue // the session's, not this fork's
+      if (Math.min(m.at, copied ? copied.at : m.at) <= limit) continue
+      const seen = responses.get(key)
+      if (!seen || agentTokenCount(m.usage.output_tokens) > agentTokenCount(seen.usage.output_tokens)) responses.set(key, m)
+    }
+  }
+  return sumAgentUsage([...responses.values()].map(m => claudeResponseUsage(m.model, m.usage)))
+}
+
+/** The rollout of a Codex thread on this machine (sessions/YYYY/MM/DD/rollout-…-<thread>.jsonl, newest days first), or null. */
+function codexRolloutOf(threadId) {
+  const root = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions')
+  const names = (dir, re) => { try { return fs.readdirSync(dir).filter(n => re.test(n)).sort().reverse() } catch { return [] } }
+  for (const year of names(root, /^\d{4}$/)) {
+    for (const month of names(path.join(root, year), /^\d{2}$/)) {
+      for (const day of names(path.join(root, year, month), /^\d{2}$/)) {
+        const dir = path.join(root, year, month, day)
+        const name = names(dir, /^rollout-.+\.jsonl$/).find(n => n.endsWith(`-${threadId}.jsonl`))
+        if (name) return path.join(dir, name)
+      }
+    }
+  }
+  return null
+}
+
+const AGENT_CODEX_NEEDLES = ['token_count', 'turn_context', 'user_message', 'UserMessage', 'task start', 'task finish', 'task fail'].map(s => Buffer.from(s))
+
+/**
+ * What task `id`, started at `startedAtMs`, has spent in a Codex thread (its
+ * own only: a child thread is another rollout): the models of sumAgentUsage, or
+ * null without its rollout or when the thread did not start the task (as
+ * measureClaudeUsage). Every `token_count` event carries the running
+ * total, so each one counts for what it adds (a repeated one, nothing; the
+ * first — a fork inherits its parent's total — and one where the total goes
+ * back, its `last_token_usage`). Counted from the last thing the person wrote
+ * before the start, or the last `task finish` / `fail` before it — whose own
+ * response is the token_count that follows it.
+ */
+function measureCodexUsage(threadId, id, startedAtMs, { inRun = false, deadline = Infinity } = {}) {
+  const file = codexRolloutOf(threadId)
+  if (!file) return null
+  let responses = []
+  let model = ''
+  let total = null
+  let finishing = false
+  let started = inRun
+  const numbers = u => (u && typeof u === 'object'
+    ? { input: agentTokenCount(u.input_tokens), cached: agentTokenCount(u.cached_input_tokens), write: agentTokenCount(u.cache_write_input_tokens), output: agentTokenCount(u.output_tokens) }
+    : null)
+  readAgentJsonl(file, AGENT_CODEX_NEEDLES, deadline, o => {
+    const p = o.payload
+    if (!p || typeof p !== 'object') return
+    const delta = Date.parse(o.timestamp) - startedAtMs
+    const before = delta <= 0
+    if (o.type === 'turn_context') {
+      if (typeof p.model === 'string') model = p.model
+    } else if (o.type === 'event_msg' && (p.type === 'user_message' || (p.type === 'item_completed' && p.item && p.item.type === 'UserMessage'))) {
+      if (before) { responses = []; finishing = false }
+    } else if (o.type === 'response_item' && (p.type === 'function_call' || p.type === 'custom_tool_call')) {
+      const text = [p.arguments, p.input].map(v => (typeof v === 'string' ? v : v ? JSON.stringify(v) : '')).join('\n')
+      if (!started && agentStartRank(text, id, delta, inRun) > 0) started = true
+      if (before && agentTaskIdsInCommand(text, 'finish|fail', true).length) { responses = []; finishing = true }
+    } else if (o.type === 'event_msg' && p.type === 'token_count' && p.info) {
+      const now = numbers(p.info.total_token_usage)
+      if (!now) return
+      const last = numbers(p.info.last_token_usage)
+      const keys = Object.keys(now)
+      const back = total === null || keys.some(k => now[k] < total[k])
+      const add = back ? last || now : Object.fromEntries(keys.map(k => [k, now[k] - total[k]]))
+      total = now
+      if (keys.every(k => add[k] === 0)) return
+      if (finishing) { finishing = false; return }
+      const r = {
+        model, input: Math.max(0, add.input - add.cached - add.write), output: add.output, cacheRead: add.cached, cacheWrite: add.write,
+        long: (last ? last.input : add.input) > AGENT_OPENAI_LONG_OVER,
+      }
+      responses.push({ ...r, usd: agentOpenaiCost(r) })
+    }
+  })
+  return started ? sumAgentUsage(responses) : null
+}
+
+/**
+ * What the agent running this command has spent on task `t` so far, worked out
+ * BEFORE the note's lock is taken: { startedAt, value } — the `usage` line, for
+ * the start the block records on this (unlocked) reading — or null. Never
+ * throws and prints nothing. Only the session that started the task is
+ * measured — another one may close it, with its own work behind it — unless it
+ * is the agent of the `noteflow run` that holds the task (its block carries that
+ * run's token: another `start` takes it away). Inside a run only
+ * the session of its own agent counts: the variables of the shell the run was
+ * started from are inherited (a Codex run started from inside Claude Code).
+ */
+function agentUsageFor(t) {
+  try {
+    const startedAt = String((t.block && t.block.meta.startedAt) || '')
+    const startedAtMs = Date.parse(startedAt)
+    if (!AGENT_LIVE_STATES.includes(t.state) || !Number.isFinite(startedAtMs)) return null
+    const session = agentRunSession()
+    const sessionOf = (name, agentRe) => {
+      if (session.token && session.agent && !agentRe.test(session.agent)) return ''
+      const value = String(process.env[name] || '').trim()
+      return /^[A-Za-z0-9-]{8,64}$/.test(value) ? value : ''
+    }
+    const claude = sessionOf('CLAUDE_CODE_SESSION_ID', /claude/i)
+    const codex = sessionOf('CODEX_THREAD_ID', /codex/i)
+    const opts = { inRun: Boolean(session.token) && t.block.meta.run === session.token, deadline: Date.now() + AGENT_USAGE_BUDGET_MS }
+    const models = (claude && measureClaudeUsage(claude, t.id, startedAtMs, opts)) || (codex && measureCodexUsage(codex, t.id, startedAtMs, opts))
+    const value = serializeAgentUsage(models || [])
+    return value ? { startedAt, value } : null
+  } catch { return null }
+}
+
+/**
+ * `measured` (agentUsageFor) into a block, with the lock held: dropped if the
+ * task was started again in between, and never less than what is recorded.
+ */
+function applyAgentUsage(block, measured) {
+  if (!measured || String(block.meta.startedAt || '') !== measured.startedAt) return
+  const had = parseAgentUsage(block.meta.usage)
+  const now = parseAgentUsage(measured.value)
+  if (now && (!had || now.tokens >= had.tokens)) block.meta.usage = measured.value
+}
+
 /** After finish / fail: the next task of the batch still queued → 'Next: noteflow task start <id>', else 'Queue complete'. */
 function agentNextLine(ctx, t) {
   const batch = String((t.block && t.block.meta.batch) || '').split(',').map(s => s.trim()).filter(Boolean)
@@ -8990,6 +9573,7 @@ function cmdTaskList(opts) {
       note: t.note.title, dirname: t.note.dirname, section: t.sec.name, text: t.text,
       lastSignal: meta.lastSignal || null, machine: meta.machine || null, agent: meta.agent || null,
       progress: meta.progress || null, percent: parseAgentPercent(meta.percent), question: meta.question || null,
+      ...agentUsageJson(meta),
     }
   }).filter(r => opts.state === undefined || r.state === opts.state)
   if (opts.json) { jsonOut(rows); return }
@@ -9320,7 +9904,7 @@ function claimAgentTasks(ctx, ids, opts) {
   }
   for (const t of others) if (t.state !== 'queued') setAgentTaskState(ctx, t, 'queued')
   const block = setAgentTaskState(ctx, first, 'running')
-  for (const key of ['finishedAt', 'progress', 'percent', 'question', 'failReason', 'gitBranch', 'gitStartHead', 'gitEndHead', 'gitCommits', 'gitFilesChanged', 'agent', 'model', 'effort', 'run', 'desktopSession']) {
+  for (const key of ['finishedAt', 'progress', 'percent', 'question', 'failReason', 'gitBranch', 'gitStartHead', 'gitEndHead', 'gitCommits', 'gitFilesChanged', 'agent', 'model', 'effort', 'run', 'desktopSession', 'usage']) {
     delete block.meta[key]
   }
   const cwd = process.cwd()
@@ -9360,7 +9944,12 @@ async function cmdTaskReport(id, text, opts) {
   }
   if (!progress && percent === null) { err(AGENT_REPORT_USAGE); exit(1) }
   await agentPullIfRepeated(id, opts)
-  const { pushes } = agentTransaction(ctx => [resolveAgentTask(ctx, id, opts).note.dirname], ctx => {
+  let usage = null
+  const { pushes } = agentTransaction(ctx => {
+    const t = resolveAgentTask(ctx, id, opts)
+    usage = agentUsageFor(t) // before the lock: it reads the agent's session
+    return [t.note.dirname]
+  }, ctx => {
     const t = resolveAgentTask(ctx, id, opts)
     requireLiveAgentTask(t, 'report')
     const block = setAgentTaskState(ctx, t, 'running')
@@ -9368,6 +9957,7 @@ async function cmdTaskReport(id, text, opts) {
     if (percent !== null) block.meta.percent = String(percent)
     block.meta.lastSignal = new Date().toISOString()
     delete block.meta.question
+    applyAgentUsage(block, usage)
   })
   out(`  Reported ${id}: ${[percent !== null ? `${percent}%` : '', progress].filter(Boolean).join(' · ')}`)
   await syncAgentWrite(pushes)
@@ -9378,12 +9968,18 @@ async function cmdTaskAsk(id, text, opts) {
   const question = agentOneLine(text)
   if (!question) { err('Usage: noteflow task ask <id> "<question>"'); exit(1) }
   await agentPullIfRepeated(id, opts)
-  const { pushes } = agentTransaction(ctx => [resolveAgentTask(ctx, id, opts).note.dirname], ctx => {
+  let usage = null
+  const { pushes } = agentTransaction(ctx => {
+    const t = resolveAgentTask(ctx, id, opts)
+    usage = agentUsageFor(t)
+    return [t.note.dirname]
+  }, ctx => {
     const t = resolveAgentTask(ctx, id, opts)
     requireLiveAgentTask(t, 'ask about')
     const block = setAgentTaskState(ctx, t, 'waiting')
     block.meta.question = question
     block.meta.lastSignal = new Date().toISOString()
+    applyAgentUsage(block, usage)
   })
   out(`  Task ${id} is waiting for an answer. Ask the user in this terminal; once answered, go on with: noteflow task report ${id} "<what you are doing>"`)
   await syncAgentWrite(pushes)
@@ -9398,15 +9994,19 @@ async function cmdTaskFinish(id, opts) {
   const report = await resolveAgentReport(id, opts)
   await agentPullIfRepeated(id, opts)
   let gitEnd = null
+  let usage = null
   const { ctx, value, pushes } = agentTransaction(ctx => {
-    // Still without the lock: this is where git runs.
+    // Still without the lock: this is where git runs and the agent's session is read.
     const t = resolveAgentTask(ctx, id, opts)
     gitEnd = agentGitEndFor(t)
+    usage = agentUsageFor(t)
     return [t.note.dirname]
   }, ctx => {
     const t = resolveAgentTask(ctx, id, opts)
     requireLiveAgentTask(t, 'finish')
-    return { t, onFinish: finishAgentTask(ctx, t, report, gitEnd) }
+    const onFinish = finishAgentTask(ctx, t, report, gitEnd)
+    applyAgentUsage(t.block, usage)
+    return { t, onFinish }
   })
   out(value.onFinish === 'check'
     ? `  Finished ${id}: done — checked off, report saved`
@@ -9446,10 +10046,16 @@ async function cmdTaskFail(id, text, opts) {
   const reason = agentOneLine(text)
   if (!reason) { err('Usage: noteflow task fail <id> "<reason>"'); exit(1) }
   await agentPullIfRepeated(id, opts)
-  const { ctx, value: t, pushes } = agentTransaction(ctx => [resolveAgentTask(ctx, id, opts).note.dirname], ctx => {
+  let usage = null
+  const { ctx, value: t, pushes } = agentTransaction(ctx => {
+    const task = resolveAgentTask(ctx, id, opts)
+    usage = agentUsageFor(task)
+    return [task.note.dirname]
+  }, ctx => {
     const task = resolveAgentTask(ctx, id, opts)
     requireLiveAgentTask(task, 'fail')
     failAgentTask(ctx, task, reason)
+    applyAgentUsage(task.block, usage)
     return task
   })
   out(`  Task ${id} marked as failed: ${reason}`)
@@ -9481,7 +10087,7 @@ function cmdTaskShow(id, opts) {
   if (opts.json) {
     jsonOut({
       id, state, markerState: lineHere ? t.state : null, checked: lineHere ? t.task.checked : null,
-      note: t.note.title, dirname: t.note.dirname, section, text, percent: parseAgentPercent(meta.percent), meta, report,
+      note: t.note.title, dirname: t.note.dirname, section, text, percent: parseAgentPercent(meta.percent), ...agentUsageJson(meta), meta, report,
     })
     return
   }
@@ -12584,6 +13190,12 @@ function cmdHelp(topic) {
              "Next: noteflow task start <id>" or "Queue complete".
     fail     failed, with the reason; prints the same "Next:" line.
 
+  Usage: 'report', 'ask', 'finish' and 'fail' also record the tokens the task
+  has spent so far, per model, with an estimate at the official API prices (the
+  agent does nothing for it; the app shows it in the report). They come from
+  the session records Claude Code and Codex keep on this machine — only token
+  counts are kept, nothing else; other agents are not measured.
+
   on-finish: 'start --on-finish' wins, then agentTasks.onFinish of settings.json
   ("check" | "review"), then review. A batch keeps the one it was started with.
 
@@ -12595,8 +13207,10 @@ function cmdHelp(topic) {
              --any: none queued → the first unchecked task gets an id.
     list     Every task with a marker (--json: id, state, markerState, checked,
              note, dirname, section, text, lastSignal, machine, agent,
-             progress, percent, question).
-    show     A task's metadata and its report (--json: … percent, meta, report).
+             progress, percent, question — and usage { tokens, usd, models, … }
+             when it is known).
+    show     A task's metadata and its report (--json: … percent, usage, meta,
+             report).
     dismiss  Removes the marker and the report; the checkbox is not touched.
 
   An unknown id fails with "Did you mean". A report whose task line was deleted
@@ -13228,7 +13842,7 @@ if (require.main === module) {
     // Agent tasks (noteflow task …): the marker, the task lines and agent.md
     AGENT_MD, AGENT_TASK_STATES, AGENT_MARKER_RE, parseAgentTaskLine, agentTaskText, withAgentMarker, pickAgentTaskLine,
     withAgentTaskChecked, agentTaskLines, agentTaskContinues, agentTaskChildren, agentDisplayState, parseAgentDoc, serializeAgentDoc,
-    maintainAgentBlocks, reconcileAgentBlocks, agentIdsIn, AGENT_DESKTOP_SESSION_RE, agentDesktopSession, parseAgentPercent, cmdTask, cmdRun, kanbanCheckedCardMove, agentInKanbanBoard, agentTaskMoreCount,
+    maintainAgentBlocks, reconcileAgentBlocks, agentIdsIn, AGENT_DESKTOP_SESSION_RE, agentDesktopSession, parseAgentPercent, parseAgentUsage, serializeAgentUsage, agentClaudeCost, agentOpenaiCost, agentTaskIdsInCommand, measureClaudeUsage, measureCodexUsage, cmdTask, cmdRun, kanbanCheckedCardMove, agentInKanbanBoard, agentTaskMoreCount,
     // noteflow run: the prompt, the agent to launch and how (pure / filesystem only)
     AGENT_RUN_PRESETS, AGENT_RUN_MODEL_FLAGS, AGENT_MODEL_RE, AGENT_RUN_EFFORT_FLAGS, AGENT_EFFORT_LEVELS, AGENT_RUN_PROMPT_TEXT, buildRunPrompt,
     splitCommandTemplate, resolveRunAgent, withRunModel, withRunEffort, runWith,

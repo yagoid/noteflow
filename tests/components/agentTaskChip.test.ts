@@ -248,7 +248,7 @@ function mountReport(props: Partial<ReportProps>) {
 describe('AgentReportPopover', () => {
   afterEach(() => document.querySelectorAll('body > button').forEach((b) => b.remove()))
 
-  it('shows the state, who / where / how long, the task, the timeline and the report as rendered markdown', () => {
+  it('shows the state, where / how long, with which agent, the task, the timeline and the report as rendered markdown', () => {
     setBlocks([{
       id: 'aaaa1',
       meta: { state: 'review', machine: 'laptop', agent: 'claude-code', startedAt: '2026-11-20T10:00:00.000Z', finishedAt: '2026-11-20T11:30:00.000Z', gitBranch: 'fix/login', gitCommits: '2', gitFilesChanged: '5' },
@@ -259,7 +259,7 @@ describe('AgentReportPopover', () => {
     expect(menu.querySelector('.agent-report-title')?.textContent).toBe('Fix the login')
     expect(menu.classList.contains('agent-tone--review')).toBe(true)
     expect(menu.querySelector('.agent-report-head .agent-report-state')?.textContent).toBe('To review')
-    expect(menu.querySelector('.agent-report-sub')?.textContent).toBe('claude-code · laptop · 1h 30m')
+    expect(Array.from(menu.querySelectorAll('.agent-report-sub')).map((e) => e.textContent)).toEqual(['laptop · 1h 30m', 'claude-code'])
     const events = Array.from(menu.querySelectorAll('.agent-report-ev')).map((e) => [e.querySelector('time')?.getAttribute('dateTime'), e.querySelector('p')?.textContent, e.classList.contains('is-now')])
     expect(events).toEqual([
       ['2026-11-20T10:00:00.000Z', 'Started · fix/login', false],
@@ -271,6 +271,39 @@ describe('AgentReportPopover', () => {
     expect(menu.querySelector('.agent-report-empty')).toBeNull()
     expect(labels()).toEqual(['Copy id', 'Discard', 'Back to the queue', 'Mark as done'])
     expect(menu.querySelector('.agent-report-btn--primary')?.textContent).toBe('Mark as done')
+  })
+
+  it('shows what the task has spent; the agent and its model come after it, and only once it is over', () => {
+    const spent = { machine: 'laptop', agent: 'claude', model: 'claude-opus-5-5', effort: 'high', startedAt: '2026-11-20T10:00:00.000Z', usage: 'claude-opus-5-5 in=100000 out=100000 cacheRead=1000000 cacheWrite=0 usd=3.4' }
+    const line = (menu: HTMLElement) => {
+      const el = menu.querySelector('.agent-report-usage')
+      return el && [Array.from(el.childNodes).filter((n) => (n as HTMLElement).className !== 'sr-only').map((n) => n.textContent).join(''), el.getAttribute('title'), el.querySelector('.sr-only')?.textContent] as const
+    }
+    for (const [state, over] of [['running', false], ['waiting', false], ['review', true], ['failed', true], ['interrupted', true]] as const) {
+      setBlocks([{ id: 'aaaa1', meta: { ...spent, state, lastSignal: FRESH }, body: '' }])
+      const { menu } = mountReport({ agentState: state })
+      const [text, title, hidden] = line(menu)!
+      expect(text, state).toBe(`1.2M tokens · ≈ $3.40${over ? ' · claude (Opus 5.5 · high effort)' : ''}`)
+      expect(title?.startsWith('claude (Opus 5.5'), state).toBe(over)
+      expect(title).toContain('Opus 5.5: 100K input · 100K output · 1M cache read · 0 cache written · ≈ $3.40')
+      expect(title?.includes('last update'), state).toBe(!over)
+      expect(hidden, state).toBe(over ? title!.split('\n').slice(1).join('\n') : title) // the line itself already reads the agent
+      expect(menu.querySelector('.agent-report-sub')?.textContent).not.toContain('claude')
+      act(() => root?.unmount())
+    }
+    // No signal: the agent may still be on it.
+    setBlocks([{ id: 'aaaa1', meta: { ...spent, state: 'running', lastSignal: STALE }, body: '' }])
+    expect(line(mountReport({ agentState: 'running' }).menu)![0]).toBe('1.2M tokens · ≈ $3.40')
+    act(() => root?.unmount())
+    // Back in the queue: it is from an earlier attempt.
+    setBlocks([{ id: 'aaaa1', meta: { ...spent, state: 'queued' }, body: '' }])
+    expect(line(mountReport({ agentState: 'queued' }).menu)).toBeNull()
+    act(() => root?.unmount())
+    // No known price: only the tokens.
+    setBlocks([{ id: 'aaaa1', meta: { state: 'review', usage: 'gpt-99 in=950 out=0' }, body: '' }])
+    const [text, title] = line(mountReport({ agentState: 'review' }).menu)!
+    expect(text).toBe('950 tokens')
+    expect(title).toBe('gpt-99: 950 input · 0 output · 0 cache read · 0 cache written · no known price')
   })
 
   it('a waiting task shows the question and where to answer it', () => {
@@ -294,7 +327,7 @@ describe('AgentReportPopover', () => {
     expect(bar()?.getAttribute('title')).toBe('Progress: 40%')
     expect(menu.querySelector<HTMLElement>('.agent-report-meter-fill')?.style.width).toBe('40%')
     expect(menu.querySelector('.agent-report-meter-value')?.textContent).toBe('40%')
-    // On the state's row (the who / where / how long line below keeps the whole width).
+    // On the state's row (the where / how long line below keeps the whole width).
     expect(Array.from(menu.querySelector('.agent-report-line')!.children).map((c) => (c.getAttribute('class') ?? '').split(' ')[0]))
       .toEqual(['agent-report-state', 'agent-report-meter'])
     act(() => setBlocks([{ id: 'aaaa1', meta: { state: 'running', lastSignal: FRESH, percent: '75%' }, body: '' }]))

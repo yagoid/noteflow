@@ -379,7 +379,9 @@ en la web, `docs/src/data/cli.ts`; la skill `cli/noteflow-cli/SKILL.md` **ya no 
 sino la **guía para agentes** (solo lo que el CLI no avisa por sí solo: fallos silenciosos, modelo
 mental, chuleta de una línea por comando, checklist y protocolos de sync). Al revisar la página,
 contrasta con `noteflow help` y el código, no con la skill.
-La cabecera (`data/cli.ts`) y la meta description (`cli.{en,es}.ts`) dicen CLI **v2.25.0** desde el
+La cabecera (`data/cli.ts`) y la meta description (`cli.{en,es}.ts`) dicen CLI **v2.26.0** desde el
+2026-11-24 (tokens y coste que registran los comandos `task`: nota en `#agent-tasks` y `usage` en los campos `--json` de
+`task list` y `task show`). Antes **v2.25.0** desde el
 2026-11-23 (`--on-finish` sin flag ni ajuste cae en `review`, antes `check`: fila del flag en `task start`).
 Antes **v2.24.2** desde el 2026-11-22 (`--tag` repetible en las filas `add`/`list` y `group create --color` validado —nombre exacto o
 hex, si no error— en su fila). Antes **v2.23.0** desde el

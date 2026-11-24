@@ -1,7 +1,7 @@
 ---
 name: noteflow-cli
 description: Guía del CLI de NoteFlow para agentes de IA. Úsala cuando necesites leer, crear, editar u organizar las notas del usuario (secciones, grupos, carpetas) desde la terminal, sincronizarlas con GitHub o NoteFlow Cloud, o integrar NoteFlow en scripts y flujos automatizados.
-version: 2.25.2
+version: 2.26.0
 ---
 
 # NoteFlow CLI — guía para agentes
@@ -199,7 +199,7 @@ en `list`, `get`, `read`, `path`, `sections`, `new`, `add`, `set`, `delete`, `hi
   el pull ellos solos** antes de buscar la tarea.
 - `noteflow task report <id> "<texto>" [--percent <0-100>]` · `noteflow task ask <id> "<pregunta>"` · `noteflow task
   finish <id> (--file f | --stdin | --summary "<texto>")` · `noteflow task fail <id> "<motivo>"`.
-- `noteflow task show <id> [--json]` — metadatos e informe · `noteflow task dismiss <id>` — quita el
+- `noteflow task show <id> [--json]` — metadatos (con los tokens gastados, `usage`) e informe · `noteflow task dismiss <id>` — quita el
   marcador y el informe (no toca la casilla). Los comandos por id (`start`, `report`, `ask`, `finish`,
   `fail`, `show`, `dismiss`) aceptan `--title <nombre de carpeta de la nota>`, que solo hace falta si
   dos notas llevan el mismo id (una copia de conflicto).
@@ -269,7 +269,10 @@ informe en el fichero reservado `agent.md` de la carpeta de la nota.
    señal»). `--percent` es tu estimación de cuánto llevas de la tarea entera (entero 0–100; `40` o
    `40%`; otro valor sale con error sin cambiar nada) y la app lo enseña como una barra mientras
    trabajas. Cada parte puede ir sola: el texto sin `--percent` conserva el porcentaje anterior, y
-   `--percent` sin texto conserva la línea anterior.
+   `--percent` sin texto conserva la línea anterior. **Los tokens gastados no los dices tú:**
+   `report`, `ask`, `finish` y `fail` los miden solos (y estiman su coste a precio oficial de API) en los
+   registros locales de tu sesión de Claude Code o Codex (la que ejecutó el `task start`); solo leen y guardan recuentos de tokens por
+   modelo. Con otro agente no se mide nada.
 4. Si necesitas una respuesta del usuario: **`noteflow task ask <id> "<pregunta>"`**, pregúntale en
    tu terminal y, cuando conteste, sigue con `task report`.
 5. Al terminar, escribe un informe (qué hiciste, cómo, cómo quedó, qué falta y cómo comprobarlo) y **`noteflow task

@@ -1154,9 +1154,14 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   noticias). Cambian solos mientras el agente trabaja. Las animaciones se apagan con "reducir movimiento"
   del sistema.
 - **Informe** (una ficha de 360 px anclada a la casilla o a la etiqueta): arriba el estado (glifo, nombre
-  y `agente · máquina · duración`) y el texto de la tarea; mientras el agente trabaja, a la derecha del
+  y `máquina · duración`) y el texto de la tarea; mientras el agente trabaja, a la derecha del
   estado, una **barra fina con el porcentaje** que el agente estima que lleva (`task report --percent`;
-  en el color del estado). Debajo una **línea de tiempo** con lo que
+  en el color del estado). Bajo esos datos, **los tokens gastados y su coste estimado**
+  (`1,2 M tokens · ≈ 3,40 US$`), en todos los estados menos *Queued* si se conocen: los miden solos los
+  comandos del agente (Claude Code o Codex, CLI 2.26+) y el tooltip los desglosa por modelo. Es una
+  estimación a precio oficial de API: con una suscripción no se paga aparte. Con qué agente y modelo se
+  hizo solo sale cuando ya no trabaja (para revisar, hecha, fallida, interrumpida), detrás del importe
+  (`… · ≈ 0,84 US$ · claude (Opus 5.5 · esfuerzo alto)`), o solo en esa línea si no hay gasto. Debajo una **línea de tiempo** con lo que
   consta: cuándo empezó (y en qué rama), qué está haciendo ahora, su **pregunta** si te necesita (se le
   responde **en su terminal** —o en Claude Desktop—, no en la app), por qué falló, cuándo terminó (con commits y ficheros) o
   que lleva sin señal. Luego el **informe que escribió**, con formato, plegado: *Read the full report* lo
@@ -1288,8 +1293,8 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
     lanzarla). También se cambia en el menú del **▾** de *Run* (y en el popover de la píldora plegada):
     *Model · <agente>*, el campo y, debajo, los modelos como palabras de un clic en dos líneas — *Default*
     (lo vacía) con los «latest», y debajo las versiones fijas; un modelo escrito a mano se ve en el campo
-    sin marcar ninguna. El informe de la tarea lo muestra junto al agente: `claude (Opus 5.5) · equipo ·
-    12m` (un alias, tal cual: `claude (opus)`).
+    sin marcar ninguna. El informe de la tarea, ya terminada, lo muestra con el agente detrás de lo
+    gastado: `… tokens · ≈ … · claude (Opus 5.5)` (un alias, tal cual: `claude (opus)`).
   - **Esfuerzo** (*Effort*, debajo de *Model*; solo con **Claude Code** en terminal): cuánto piensa antes
     de actuar — *Default* (el suyo), *Low*, *Medium*, *High*, *Extra high* o *Max* (más es más lento y
     gasta más del plan). En Ajustes es un desplegable; en el menú del **▾** de *Run*, una escala de cinco
