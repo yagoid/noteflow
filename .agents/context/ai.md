@@ -667,7 +667,15 @@ tests en `tests/lib/chatContext.test.ts`), `AiPanel/AiChatWindowApp.tsx` (ventan
   sabe crear dibujos por `DRAWING_HOWTO` (`tools.ts`): va en la descripción de `add_section`, en la de
   `update_section` (conservar los marcadores) y en la guía de contexto del chat — marcador + fence
   `mermaid` + cierre, en líneas propias y sin indentar; flowchart / sequence / class / ER / state quedan
-  editables; no puede modificar un dibujo hecho a mano. Tests: `tests/electron/drawingAi.test.ts` y la
+  editables; no puede modificar un dibujo hecho a mano. **Color** (`DRAWING_COLORS`, dentro de
+  `DRAWING_HOWTO`): se le pide siempre, con significado y paleta clara + texto oscuro (la vista previa
+  oscura invierte, así que se lee en ambos temas). Solo se le enseña lo que sobrevive a
+  `mermaid-to-excalidraw` 2.2.2 (comprobado convirtiendo cada caso): flowchart / state / ER → `classDef` +
+  `class A,B x`; class → `style A …` (un `classDef` antes de `cssClass` se ignora); sequence → `box rgb(…)`
+  (con hex se ignora; un `classDef` no parsea y rompe el dibujo). Tampoco parsean `class A, B x` con espacio en un
+  flowchart (en state y ER sí) ni `style List~T~ …` (va el nombre sin genérico). Se pierden `linkStyle` y los temas
+  `%%{init}%%`, y `style` sobre un subgraph pinta su etiqueta con el color del borde. Al subir la versión
+  del paquete, volver a comprobarlo. Tests: `tests/electron/drawingAi.test.ts` y la
   paridad en `tests/lib/drawingCollapse.test.ts`.
 - **Imágenes en `update_section`:** el modelo solo ve `[image]`; `restoreStrippedImages` (en `tools.ts`)
   devuelve los data URIs originales a los `![alt]([image])` del contenido nuevo **emparejando por

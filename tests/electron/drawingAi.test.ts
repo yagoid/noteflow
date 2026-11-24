@@ -110,4 +110,45 @@ describe('instructions to the model', () => {
     const example = `Text\n\n<!-- drawing -->\n${F}mermaid\nflowchart LR\n  A --> B\n${F}\n<!-- /drawing -->\n\nMore`
     expect(htmlFromMarkdown(example)).toContain('data-kind="mermaid"')
   })
+
+  it('ask for colour with the syntax chosen for each diagram type', () => {
+    expect(DRAWING_HOWTO).toMatch(/Always give a diagram colour/)
+    // Every full style example sets the text colour too.
+    const styles = DRAWING_HOWTO.match(/(?:classDef|style) \w+ fill:[^`]+`/g) ?? []
+    expect(styles).toHaveLength(2)
+    for (const st of styles) expect(st).toMatch(/fill:#[0-9a-f]{6},stroke:#[0-9a-f]{6},color:#1e1e1e`$/)
+
+    const at = (text: string) => {
+      const i = DRAWING_HOWTO.indexOf(text)
+      expect(i, text).toBeGreaterThan(-1)
+      return i
+    }
+    const classAt = at('In classDiagram use no classDef')
+    const sequenceAt = at('In sequenceDiagram use neither classDef nor style')
+    const nodes = DRAWING_HOWTO.slice(at('In flowchart, stateDiagram and erDiagram'), classAt)
+    const classes = DRAWING_HOWTO.slice(classAt, sequenceAt)
+    const sequence = DRAWING_HOWTO.slice(sequenceAt)
+    expect(nodes).toContain('`classDef info fill:')
+    expect(nodes).toContain('`class A,B info` (no space after the comma)')
+    expect(classes).toContain('`style A fill:')
+    expect(classes).not.toContain('classDef info')
+    expect(classes).toMatch(/bare class name .*List~T~/)
+    expect(sequence).toContain('box rgb(')
+    expect(sequence).not.toMatch(/fill:|box #/)
+  })
+
+  it('offer only light fills, so dark text reads on them', () => {
+    const fills = [
+      ...DRAWING_HOWTO.matchAll(/classDef info fill:(#[0-9a-f]{6})/g),
+      ...DRAWING_HOWTO.matchAll(/`\w+` \((#[0-9a-f]{6}), #[0-9a-f]{6}\)/g),
+    ].map((m) => m[1])
+    expect(fills).toHaveLength(6)
+    for (const fill of fills) {
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const c = parseInt(fill.slice(i, i + 2), 16) / 255
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      })
+      expect(0.2126 * r + 0.7152 * g + 0.0722 * b, fill).toBeGreaterThan(0.5)
+    }
+  })
 })

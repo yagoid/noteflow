@@ -320,16 +320,16 @@ button {
 }
 
 /* Image breakout (Editor/ResizableImage.tsx). An image is an inline node inside
-   its paragraph, so it fits the reading column: unsized, or sized up to the
-   column, it sits left-aligned in it as in Full width. A SIZED image of a
-   top-level paragraph (--img-w = its width attr) wider than the column grows
+   its block, so it fits the reading column: unsized, or sized up to the column,
+   it sits left-aligned in it as in Full width. A SIZED image of a top-level
+   paragraph or heading, also inside a link, bold… there (--img-w = its width attr), wider than the column grows
    centred on it — each side half, into the gutters — up to the editor's full
    content width: 100cqw (the .editor-readable container) minus the ProseMirror
    paddings and the 6px scrollbar (::-webkit-scrollbar), so it never pokes into
    the padding even with the scrollbar shown. The wrapper needs an explicit
    width: shrink-to-fit would cap it to the paragraph. The resize handle's drag
    mirrors this geometry (resizeBounds) so it stays under the cursor. */
-.editor-readable .prose-editor .ProseMirror > p > .node-image > .nf-image.is-sized {
+.editor-readable .prose-editor .ProseMirror > :is(p, h1, h2, h3) .nf-image.is-sized {
   --img-shown: min(var(--img-w), max(100%, 100cqw - var(--pm-pad-l) - var(--pm-pad-r) - 6px));
   width: var(--img-shown);
   margin-left: min(0px, (100% - var(--img-shown)) / 2);
@@ -1657,6 +1657,21 @@ html[data-color-scheme="light"] .task-menu {
   border-top: 1px solid rgb(var(--border));
   margin: 2rem 0;
   border-radius: 1px;
+  position: relative;
+  overflow: visible;
+}
+/* A 1px line is hard to hit: these 6px above and below are the divider too (no layout). */
+.prose-editor .ProseMirror[contenteditable="true"] hr::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+  cursor: default;
+}
+/* Selected as a node (a click on it, or the arrows passing over it). */
+.prose-editor .ProseMirror hr.ProseMirror-selectednode {
+  border-top-color: rgb(var(--accent));
+  box-shadow: 0 1px 0 rgb(var(--accent));
+  outline: none;
 }
 
 /* Sticky note: compact padding override. The bottom padding must exceed the

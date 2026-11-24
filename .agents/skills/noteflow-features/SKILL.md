@@ -1648,7 +1648,7 @@ Texto reutilizable que se inserta en el cursor con un clic, con fecha/hora del m
   la columna** con el tirador, **rompen los márgenes**, creciendo centradas sobre la columna (media
   por cada lado) hasta ocupar **todo el ancho de la nota**. El tirador sigue al cursor en ambos
   tramos y no deja guardar un ancho mayor que el que se puede mostrar. Solo las imágenes de un
-  párrafo de primer nivel (no las de listas, citas o tablas). El ancho de columna se deriva del tamaño de fuente base del cuerpo (no del de
+  párrafo o encabezado de primer nivel (también dentro de un enlace o negrita; no las de listas, citas o tablas). El ancho de columna se deriva del tamaño de fuente base del cuerpo (no del de
   cada elemento), así los headings comparten la misma columna. Aplica a ambos modos (markdown y
   texto); no afecta a los stickies.
 - En `Readable`, las acciones de cada tarea (el botón de importancia + deadline con sus chips) se sacan al margen
@@ -2853,6 +2853,7 @@ Con el cursor o una selección de celdas en una tabla (`Mod` = `Ctrl`, `⌘` en 
 |---|---|
 | `Ctrl+Enter` | Editar el dibujo seleccionado (abre el lienzo; también doble clic o «Edit») |
 | `Enter` / `Shift+Enter` | Con el dibujo seleccionado: línea nueva debajo (cursor en un párrafo vacío bajo el dibujo) |
+| `Enter` / `Shift+Enter` | Con un divider (`---`) seleccionado: línea nueva debajo. Escribir o pegar también va debajo, nunca lo sustituye |
 | `Ctrl+Shift+Enter` | En el lienzo: guardar el dibujo y cerrar |
 
 Dentro del lienzo mandan los atajos de Excalidraw (su diálogo de ayuda los lista); los de NoteFlow

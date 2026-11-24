@@ -17,7 +17,6 @@ import ListItem from '@tiptap/extension-list-item'
 import TaskList from '@tiptap/extension-task-list'
 import Link from '@tiptap/extension-link'
 import HardBreak from '@tiptap/extension-hard-break'
-import HorizontalRule from '@tiptap/extension-horizontal-rule'
 import Table from '@tiptap/extension-table'
 import TableRow from '@tiptap/extension-table-row'
 import TableHeader from '@tiptap/extension-table-header'
@@ -29,6 +28,7 @@ import { ResizableImage } from './ResizableImage'
 import { SectionRelation } from './SectionRelation'
 import { KanbanBoard } from './KanbanBoard'
 import { DrawingBlock } from './DrawingBlock'
+import { Divider } from './Divider'
 import { COLUMN_WIDTH_ATTR, COLUMN_WIDTH_VAR, widthFromAttr, widthOfColwidth } from '../../lib/tableWidth'
 import { withLanguageDetection } from '../../lib/codeLanguage'
 
@@ -209,7 +209,7 @@ export function schemaExtensions(opts: SchemaOptions = {}): Extensions {
       ? Link.configure({ openOnClick: false, autolink: false, isAllowedUri: (url) => !/^\s*(javascript|vbscript|data):/i.test(url) })
       : Link.configure({ openOnClick: false, autolink: false }),
     ResizableImage.configure({ inline: true, allowBase64: true, displaySrc: opts.imageSrc ?? null }),
-    HorizontalRule,
+    Divider,
     // resizable:false — no prosemirror-tables column resizing (its px widths and
     // TableView wrapper): columns fit their content unless the user gives one a
     // width, from the table controls (TableControls.tsx resize strips →

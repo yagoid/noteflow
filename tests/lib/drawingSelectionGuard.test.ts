@@ -12,7 +12,7 @@ import History from '@tiptap/extension-history'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { schemaExtensions } from '../../src/components/Editor/editorExtensions'
 import { DRAWING_NODE_NAME } from '../../src/components/Editor/DrawingBlock'
-import { leaveSelectedDrawing } from '../../src/components/Editor/drawingCommands'
+import { leaveSelectedAtom } from '../../src/components/Editor/selectedAtom'
 import { insertSnippet } from '../../src/components/Editor/snippetCommands'
 import { htmlFromMarkdown, htmlToMarkdown } from '../../src/lib/markdownHtml'
 
@@ -307,7 +307,7 @@ describe('pasting and composing with a drawing selected', () => {
     const insertImageLater = async (e: Editor) => {
       await later() // the FileReader
       await later()
-      leaveSelectedDrawing(e) // what Editor.tsx → insertImageFiles does before setImage
+      leaveSelectedAtom(e) // what Editor.tsx → insertImageFiles does before setImage
       e.chain().setImage({ src: IMG, alt: 'shot' }).run()
     }
     // Files only (a screenshot): the guard leaves the selection alone; the insert moves off.
@@ -341,7 +341,7 @@ describe('pasting and composing with a drawing selected', () => {
 })
 
 // Anything else that inserts at the selection from outside ProseMirror's input steps off
-// a selected drawing first (the rule: leaveSelectedDrawing / stepOffSelectedDrawing).
+// a selected drawing first (the rule: leaveSelectedAtom / stepOffSelectedAtom).
 describe('toolbar inserts with a drawing selected', () => {
   it('a snippet goes below the drawing', () => {
     for (const snippet of ['Regards, me', '## Title\n\n- one\n- two']) {

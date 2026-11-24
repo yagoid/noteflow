@@ -2,7 +2,6 @@ import { Node } from '@tiptap/core'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import { NodeSelection, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { closeHistory } from '@tiptap/pm/history'
 import {
   drawingFromHtmlData,
   drawingHtmlDataFromElement,
@@ -13,6 +12,7 @@ import {
 } from '../../lib/drawing/drawingBlock'
 import { DrawingBlockView } from './DrawingBlockView'
 import { DRAWING_NODE_NAME, caretBesideDrawing, editDrawingAt, selectedDrawingPos } from './drawingCommands'
+import { keepSelectedAtomProps, newLineBelowAtom } from './selectedAtom'
 
 export { DRAWING_NODE_NAME }
 
@@ -35,24 +35,6 @@ function leaveDrawing(editor: import('@tiptap/core').Editor, side: 'after' | 'be
   // Through a command (its own transaction): also right when run inside another command.
   return editor.commands.command(({ tr }) => {
     caretBesideDrawing(tr, pos, side).scrollIntoView()
-    return true
-  })
-}
-
-/**
- * Enter (or Shift+Enter) on the selected drawing: a new line BELOW it — an empty paragraph
- * right after the drawing (the one already there if it is empty) with the caret in it. As
- * the guard's paragraph below, it starts an undo group of its own that the text typed next
- * joins. Always handled while a drawing is selected: the editor's own Enter would put the
- * paragraph ABOVE a drawing that starts the note (when more follows it), and its Shift+Enter would replace the
- * drawing with a line break.
- */
-function newLineBelowDrawing(editor: import('@tiptap/core').Editor): boolean {
-  const pos = selectedDrawingPos(editor.state.selection)
-  if (pos === null) return false
-  if (!editor.isEditable) return true
-  return editor.commands.command(({ tr }) => {
-    closeHistory(caretBesideDrawing(tr, pos, 'after', '', true)).scrollIntoView()
     return true
   })
 }
@@ -133,8 +115,8 @@ export const DrawingBlock = Node.create({
       // opens with the drawing selected (it is its first block) can be written right away.
       // Ctrl/Cmd+Enter opens it (as do a double click and its Edit button); Backspace /
       // Delete remove it, as any atom.
-      Enter: ({ editor }) => newLineBelowDrawing(editor),
-      'Shift-Enter': ({ editor }) => newLineBelowDrawing(editor),
+      Enter: ({ editor }) => newLineBelowAtom(editor, DRAWING_NODE_NAME),
+      'Shift-Enter': ({ editor }) => newLineBelowAtom(editor, DRAWING_NODE_NAME),
       'Mod-Enter': ({ editor }) => {
         const { selection } = editor.state
         if (!(selection instanceof NodeSelection) || selection.node.type.name !== DRAWING_NODE_NAME) return false
@@ -157,31 +139,8 @@ export const DrawingBlock = Node.create({
   },
 
   // A selected drawing is never REPLACED by what is typed, pasted or composed: only
-  // Backspace / Delete remove it. The text goes to a paragraph right below it. (The
-  // default of ProseMirror for a node selection is to replace the node — with a drawing
-  // ending a section, Ctrl+End and typing wiped it.)
-  //
-  // The guard makes that paragraph (or takes an empty one already there) and moves the
-  // SELECTION into it on the DOM events that are certain to insert something — and lets
-  // the input go on from there. It must not wait for handleTextInput: TipTap's input-rules
-  // plugin is always first in that chain, and with a node selection it reads the text of
-  // the blocks ABOVE as "text before the caret" — a key completing a rule (`*` after
-  // "see *note", `#` + space…) replaced that range and the drawing with it. Once the caret
-  // is in a paragraph of its own, rules see only that paragraph.
-  //
-  // There is nothing temporary about the paragraph: making it is an ordinary edit — a root
-  // transaction that changes the document (TipTap emits `update`, so what is saved is
-  // always what the editor shows) and that is in the undo history, as the start of a group
-  // of its own which the input that follows joins: one Ctrl+Z takes back the text and the
-  // paragraph together. Nothing removes it later (no timers, no appended transactions).
+  // Backspace / Delete remove it (the guard is selectedAtom.ts, shared with the divider).
   addProseMirrorPlugins() {
-    type View = import('@tiptap/pm/view').EditorView
-    const moveBelow = (view: View): boolean => {
-      const pos = selectedDrawingPos(view.state.selection)
-      if (pos === null || !view.editable) return false
-      view.dispatch(closeHistory(caretBesideDrawing(view.state.tr, pos, 'after', '', true)))
-      return true
-    }
     return [
       new Plugin({
         key: new PluginKey('drawingBlockGuard'),
@@ -189,40 +148,7 @@ export const DrawingBlock = Node.create({
         // draggable). Dropped back where it was, its move (delete + insert) changes nothing
         // but was still an undo step: such a drop is discarded (isNoopDrop).
         filterTransaction: (tr, state) => !isNoopDrop(tr, state.doc),
-        props: {
-          // ProseMirror only calls this for a keypress it is going to act on (a charCode,
-          // no Ctrl without Alt, no Cmd on macOS — editHandlers.keypress), and with a node
-          // selection it then WRITES the character itself unless it is a line break. Same
-          // condition here, so the paragraph is made exactly when a character follows —
-          // with Alt as well: Option+key on macOS and AltGr elsewhere type [ ] { } # @ | ~.
-          handleKeyPress: (view, event) => {
-            if (/[\r\n]/.test(String.fromCharCode(event.charCode))) return false
-            moveBelow(view)
-            return false
-          },
-          // Text that arrives with no such event (it only runs when no input rule fired).
-          handleTextInput: (view, _from, _to, text) => {
-            const pos = selectedDrawingPos(view.state.selection)
-            if (pos === null || !view.editable) return false
-            view.dispatch(caretBesideDrawing(view.state.tr, pos, 'after', text).scrollIntoView())
-            return true
-          },
-          handleDOMEvents: {
-            // Before the editor's own paste / IME handling, which then act on the caret in
-            // the new paragraph instead of on the selected node. A paste only when it
-            // carries text or HTML (an empty one touches nothing); pasted or dropped FILES
-            // (images) are inserted by Editor.tsx after reading them, which steps off a
-            // selected drawing itself at that moment (leaveSelectedDrawing).
-            paste: (view, event) => {
-              const data = (event as ClipboardEvent).clipboardData
-              if (data && (data.getData('text/plain') || data.getData('text/html'))) moveBelow(view)
-              return false
-            },
-            // A composition that is then cancelled leaves the (empty) paragraph: an
-            // ordinary edit, undoable.
-            compositionstart: (view) => { moveBelow(view); return false },
-          },
-        },
+        props: keepSelectedAtomProps(DRAWING_NODE_NAME),
       }),
     ]
   },

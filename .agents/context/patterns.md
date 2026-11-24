@@ -880,8 +880,7 @@ código extra (estilo por selector `.prose-editor .ProseMirror …` en `index.cs
     de guardar — si no, se guardaría el documento viejo encima. Con el foco en la **raíz** del tablero
     no se difiere (no hay borrador; diferir dejaría que la siguiente operación del tablero guardase lo
     viejo). Los popups portalados a `<body>` no cuentan, pero al aplicar devuelven el foco a la raíz.
-  - **Handlers del wrapper de `Editor.tsx`** (`onPaste`/`onDrop` de imágenes, `onKeyDown` con
-    Enter tras HR) **ignoran** eventos nacidos en widgets de NodeView o sus popups
+  - **Handlers del wrapper de `Editor.tsx`** (`onPaste`/`onDrop` de imágenes) **ignoran** eventos nacidos en widgets de NodeView o sus popups
     (`isEditorWidgetTarget`: `[data-kanban-interactive]`, `.kanban-menu`, pickers de tarea): actúan
     sobre la selección de ProseMirror, que puede ser una NodeSelection del propio tablero (pegar una
     captura la reemplazaba). Un drop de ficheros sobre el tablero solo hace `preventDefault` (que el
@@ -1819,7 +1818,7 @@ trigger en estado (no un ref leído en render). El formato markdown no cambia (`
   listener de `window` de `NoteEditor` que ofrece borrar la nota) + `OWN_KEYS_PROPS` (los
   aceleradores en captura se apartan). `.task-menu` está en `EDITOR_WIDGET_SELECTOR`
   (`lib/editorFocus.ts`): sus eventos, que burbujean por el árbol React hasta `Editor.tsx`, no deben
-  disparar los handlers del wrapper del editor (Enter tras una regla horizontal, pegar imágenes…).
+  disparar los handlers del wrapper del editor (pegar o soltar imágenes).
 - **Estilo** (`.task-menu*` en `index.css`; describe este menú, no es la plantilla de los menús nuevos): superficie como `.cv-menu` (`--bg-2`, anillo `--border`,
   sombra más suave en tema claro), etiquetas de sección en versalitas `--text-muted`, fila segmentada
   como `.cv-seg` donde la opción elegida se tiñe con su color (`--c`: accent-2/accent-3/red). Los
@@ -2975,8 +2974,9 @@ párrafo; el ancho redimensionado es el atributo `width` (`![alt](src){width=N}`
 - **Readable (decisión del usuario):** una imagen pequeña queda alineada a la izquierda **de la
   columna** (como en Full); si se agranda por encima de la columna **rompe sus márgenes**: crece
   centrada sobre la columna (media por lado, hacia los márgenes) hasta todo el ancho de contenido del
-  editor. Solo imágenes **con `width`** en párrafos **de primer nivel** (`.ProseMirror > p`; en listas,
-  citas o tablas siguen acotadas a su bloque); una sin `width` se queda en la columna aunque su tamaño
+  editor. Solo imágenes **con `width`** en párrafos o **encabezados de primer nivel**
+  (`.ProseMirror > :is(p, h1, h2, h3)`, también dentro de un enlace, negrita…: ProseMirror pone la marca
+  entre el bloque y la imagen; en listas, citas o tablas siguen acotadas a su bloque); una sin `width` se queda en la columna aunque su tamaño
   natural sea mayor.
 - **CSS** (`index.css`, `.nf-image.is-sized`): el wrapper recibe `--img-w` y un **ancho explícito**
   `min(--img-w, max(100%, 100cqw - --pm-pad-l - --pm-pad-r - 6px))` (con shrink-to-fit se quedaría en el
@@ -2992,8 +2992,9 @@ párrafo; el ancho redimensionado es el atributo `width` (`![alt](src){width=N}`
   **acota** a lo mostrable: en Readable, con los mismos términos que el tope CSS (ancho de
   `.editor-readable` − paddings del `.ProseMirror` − 6 px, `SCROLLBAR_WIDTH`), así lo guardado coincide
   con lo pintado; en el resto, el párrafo. Sin "zona muerta" al encoger tras pasarse. Para el
-  breakout exige la misma estructura que el selector CSS (`.ProseMirror > p > .node-image > .nf-image`;
-  una imagen dentro de un enlace, p. ej., no rompe la columna). Imágenes antiguas con un `width` mayor
+  breakout exige los mismos bloques que el selector CSS (antes solo `p > .node-image`: una imagen en un
+  encabezado o un enlace no rompía la columna, y en un encabezado `resizeBounds` no tenía tope y guardaba
+  anchos mayores que lo pintado). Imágenes antiguas con un `width` mayor
   que la columna (antes se veían acotadas) ahora rompen la columna al abrirlas en Readable.
 
 ### Editor: tablas (inserción, columnas ajustadas al contenido y ancho de columna)
@@ -3329,6 +3330,27 @@ crean líneas vacías en cadena.
   flechas, `Ctrl+Home/End` y Enter (ver «Bloque de dibujo»). `Ctrl+Home/End` junto a tablas/código/kanban
   no se tocan.
 
+### Editor: dividers (`---`, `components/Editor/Divider.ts`)
+Es el `HorizontalRule` de TipTap (esquema e input rules `---`, `—-`, `___ `, `*** `) con lo que le faltaba a
+un átomo de 1 px; el formato no cambia (`---` solo en su bloque):
+- **Nunca se sustituye al escribir o pegar:** la flecha ↓ o un clic lo dejan seleccionado como nodo y, por
+  defecto, la siguiente tecla lo **borraba** y escribía en su sitio. Comparte el guard del dibujo
+  (`selectedAtom.ts`, ver «Bloque de dibujo»): el texto va a una línea debajo, y `Enter` / `Shift+Enter` /
+  `Ctrl+Enter` la crean (siempre **debajo**: el Enter de ProseMirror la pone encima si el divider abre la
+  sección). `priority: 110`, para ir antes que el `HardBreak`. Backspace / Supr lo borran.
+- **Se ve seleccionado** (`hr.ProseMirror-selectednode`: 2 px de acento; antes, ninguna señal) y se acierta con
+  el clic: `hr::before` amplía 6 px por lado la zona sin mover nada (solo editable).
+- **Clic en sus márgenes** (`clickBesideDivider`): el navegador llevaba el caret al bloque de **abajo** desde
+  los dos lados. Por encima, va al final del texto o lista anterior; entre dos dividers, o en la mitad más
+  próxima al divider si debajo hay algo que no es un párrafo (lista, tabla, encabezado…), **selecciona el
+  divider** para escribir debajo. El clic no inserta nada (un párrafo vacío en medio sí se serializaría). Con
+  un párrafo debajo, el clic es el del navegador; en el borde de la sección, el de `BlockEdges`.
+- `Editor.tsx` ya no tiene su `onKeyDown` de «Enter tras un HR»: solo podía actuar con un nodo seleccionado
+  justo tras un divider, y `Ctrl+Enter` sobre un dibujo ahí lo sustituía por un párrafo.
+- **Sin cambiar (formato):** `---` pegado a texto sin línea en blanco, `***`, `___` o `- - -` escritos en el
+  markdown no se leen como divider.
+- Tests: `tests/lib/divider.test.ts`.
+
 ### Editor: foco al abrir una nota (título de la nota nueva vs autofocus del cuerpo)
 El `Editor` TipTap se autoenfoca al montar (prop `autoFocus`, por defecto `true`): TipTap aplica su
 opción `autofocus` en un `setTimeout(0)` tras crear el editor, y el `focus` en sí cae **un frame
@@ -3502,7 +3524,7 @@ Contenido reutilizable que el usuario configura y se inserta en el cursor desde 
   repiten: dos fragmentos con el mismo nombre, o uno llamado como un comando). El popup tiene
   `max-height` con scroll y la selección se mantiene visible. Como todo `/`, solo en Modo markdown.
 - **Modal portalizado dentro del árbol del editor:** los eventos React burbujean igualmente hasta
-  `Editor.tsx`/`NoteEditor.tsx` (Enter tras un `<hr>`, pegado de imágenes, atajos del panel), así que la
+  `Editor.tsx`/`NoteEditor.tsx` (pegado de imágenes, atajos del panel), así que la
   raíz del modal para `keydown`/`paste`/`drop` y lleva `OWN_KEYS_PROPS`; Escape va por un listener de
   `window` en captura.
 - **Sin siembra inicial:** con la lista vacía el clic principal abre el modal, con las sugerencias a la
@@ -6788,17 +6810,18 @@ a PNG/SVG, salida colapsada en el CLI, la web `docs/` y la app móvil.
   `doc.nodeAt`, nunca un cierre viejo) → una transacción, deshacible, que autoguarda. Un clic selecciona
   (`.drawing-node.is-selected`, borde de acento); `Ctrl/Cmd+Enter` con el nodo seleccionado y la inserción
   llegan a la vista por un evento DOM en su contenedor (`DRAWING_EDIT_EVENT`). **`Enter` (y `Shift+Enter`)
-  con el dibujo seleccionado es una línea nueva DEBAJO** (`newLineBelowDrawing` → `caretBesideDrawing(…,
+  con el dibujo seleccionado es una línea nueva DEBAJO** (`newLineBelowAtom` (`selectedAtom.ts`) → `caretBesideBlock(…,
   'after', '', true)` + `closeHistory`): una nota que empieza por un dibujo se abre con él seleccionado
   (`focus('start')` da `NodeSelection` sobre el primer átomo) y Enter tiene que dejar escribir. Antes Enter
   abría el lienzo; el `Enter` propio del editor (`createParagraphNear`) pondría el párrafo ENCIMA de un
   dibujo inicial seguido de más contenido, y su `Shift/Mod+Enter` (salto de línea) sustituiría el dibujo: por eso los tres se
   consumen siempre con un dibujo seleccionado (también en solo lectura, sin cambiar nada). `stopEvent` solo retiene los
   eventos de `[data-drawing-interactive]` (botón Editar, asa de alto).
-  **Un dibujo seleccionado nunca se sustituye al teclear** (plugin `drawingBlockGuard` del nodo): por
+  **Un dibujo seleccionado nunca se sustituye al teclear** (`keepSelectedAtomProps` de `selectedAtom.ts`, en
+  el plugin `drawingBlockGuard` del nodo; el divider usa el mismo, ver «Editor: dividers»): por
   defecto ProseMirror reemplaza el nodo de una selección de nodo por lo que se escribe o se pega — con un
   dibujo al final de la sección, escribir lo borraba. El guard crea un párrafo justo debajo
-  (`caretBesideDrawing`; reutiliza uno vacío que ya hubiera) y **mueve ahí la selección** solo en los
+  (`caretBesideBlock`; reutiliza uno vacío que ya hubiera) y **mueve ahí la selección** solo en los
   eventos que con seguridad van a insertar algo, y deja que la entrada siga desde ahí; solo Backspace /
   Supr borran el dibujo:
   - `handleKeyPress`, con **la misma condición con la que ProseMirror escribe** (`editHandlers.keypress`
@@ -6826,8 +6849,8 @@ a PNG/SVG, salida colapsada en el CLI, la web `docs/` y la app móvil.
   el párrafo que el editor ya no tenía. Una composición cancelada puede dejar un párrafo vacío: aceptado
   (se deshace; al final de la sección no se serializa).
   **Inserciones que no vienen de la entrada de ProseMirror** (regla general): antes de insertar sobre la
-  selección hay que salir del dibujo seleccionado — `leaveSelectedDrawing(editor)` o, dentro de una
-  transacción / comando, `stepOffSelectedDrawing(tr)` (`drawingCommands.ts`). Lo hacen
+  selección hay que salir del dibujo o divider seleccionado — `leaveSelectedAtom(editor)` o, dentro de una
+  transacción / comando, `stepOffSelectedAtom(tr)` (`selectedAtom.ts`). Lo hacen
   `insertImageFiles` (`Editor.tsx`: imágenes pegadas o soltadas, que se leen de forma asíncrona y por eso
   no pasan por el guard), `insertSnippet` (`snippetCommands.ts`) e `insertSectionRelation`
   (`SectionRelation.ts`). El guard no actúa con el editor en solo lectura. Tests sobre el editor real

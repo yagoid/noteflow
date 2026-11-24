@@ -45,7 +45,8 @@ import { pendingForcedRestore } from '../../lib/sectionRestore'
 import { restoreEditorHistory, snapshotEditorHistory } from '../../lib/editorHistory'
 import { canKeepUndoHistory, richUndoHistory } from './undoHistory'
 import { useT } from '../../i18n/useT'
-import { DRAWING_NODE_NAME, leaveSelectedDrawing } from './drawingCommands'
+import { DRAWING_NODE_NAME } from './drawingCommands'
+import { leaveSelectedAtom } from './selectedAtom'
 
 /**
  * Replaces the editor's document with `doc` (external content) without emitting
@@ -565,50 +566,24 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
         const saved = await window.noteflow.linkedSaveAsset(noteId, file.name, file.type, new Uint8Array(await file.arrayBuffer()))
         if (!saved.ok) { console.warn('[linked] image not saved:', saved.error); continue }
         if (editor.isDestroyed) return
-        leaveSelectedDrawing(editor)
+        leaveSelectedAtom(editor)
         editor.chain().focus().setImage({ src: saved.relPath, alt: file.name.replace(/\.[^.]*$/, '') }).run()
         continue
       }
       const src = await fileToBase64(file)
       if (editor.isDestroyed) return
       // The file was read asynchronously: whatever is selected NOW must not be replaced if
-      // it is a drawing (pasted or dropped with the block selected) — the image goes below.
-      leaveSelectedDrawing(editor)
+      // it is a drawing or a divider (pasted or dropped with the block selected) — the image goes below.
+      leaveSelectedAtom(editor)
       editor.chain().focus().setImage({ src, alt: file.name }).run()
     }
   }, [editor, plain, noteId])
-
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (!editor) return
-      // Keys typed in a NodeView widget (kanban fields) aren't editor input.
-      if (isEditorWidgetTarget(e.target)) return
-      // Intercept Enter to ensure we don't get trapped after a horizontal rule
-      // or lose focus in weird edge cases.
-      if (e.key === 'Enter' && !e.shiftKey) {
-        const { state } = editor
-        const { selection } = state
-        const { $from } = selection
-
-        // Check if we are right after a horizontal rule
-        const nodeBefore = $from.nodeBefore
-        if (nodeBefore && nodeBefore.type.name === 'horizontalRule') {
-          // If we are, explicitly insert a paragraph to prevent getting trapped
-          e.preventDefault()
-          editor.chain().insertContent('<p></p>').focus().run()
-          return
-        }
-      }
-    },
-    [editor]
-  )
 
   if (!editor) return null
 
   return (
     <div
       className="flex flex-col h-full"
-      onKeyDown={handleKeyDown}
       onPaste={(e: React.ClipboardEvent) => {
         // Pastes into a NodeView widget (a kanban card field) are the field's:
         // inserting the image at the ProseMirror selection could replace a

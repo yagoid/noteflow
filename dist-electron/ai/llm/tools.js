@@ -47,6 +47,27 @@ const node_crypto_1 = require("node:crypto");
 const noteFormat = __importStar(require("../../noteFormat"));
 const drawingText_1 = require("../../drawingText");
 /**
+ * How the model colours a drawing (part of DRAWING_HOWTO). Only syntax that survives the conversion
+ * to Excalidraw, checked per diagram type (.agents/context/ai.md § «Dibujos y la IA»): themes, hex
+ * in `box`/`rect` and `linkStyle` are dropped by it, `style` on a subgraph loses the label colour
+ * and a classDiagram ignores a classDef written before its `cssClass`. These don't even parse, and
+ * the whole drawing fails: a classDef in a sequenceDiagram, a generic (`List~T~`) in a `style` line,
+ * a space after the comma of `class A,B` in a flowchart. Light fills with dark text: a dark theme
+ * inverts the preview, so the same pair reads well in both.
+ */
+const DRAWING_COLORS = 'Always give a diagram colour, with meaning: group the nodes by role, use 2 to 4 colours, the same one for ' +
+    'the same role. In flowchart, stateDiagram and erDiagram declare classes inside the Mermaid source, ' +
+    'each on its own line: `classDef info fill:#a5d8ff,stroke:#1971c2,color:#1e1e1e`, and likewise ' +
+    '`ok` (#b2f2bb, #2f9e44), `warn` (#ffec99, #f08c00), `danger` (#ffc9c9, #e03131), `alt` (#d0bfff, #6741d9) ' +
+    'and `muted` (#e9ecef, #868e96), always with `color:#1e1e1e` — light fills with dark text are readable in ' +
+    'both the light and the dark theme. Apply them after the nodes with `class A,B info` (no space after the ' +
+    'comma); a flowchart subgraph takes `class` too, never `style`, in a colour its nodes do not use. ' +
+    'In classDiagram use no classDef: end with one `style A fill:#a5d8ff,stroke:#1971c2,color:#1e1e1e` ' +
+    'line per class, with the bare class name (`style List …` for `List~T~`: a generic there breaks the drawing). ' +
+    'In sequenceDiagram use neither classDef nor style: wrap the participant declarations in ' +
+    '`box rgb(165,216,255) Title` … `end` (rgb() only, a hex value is ignored). Never use `%%{init}%%` themes ' +
+    'or `linkStyle` in these types: they are ignored. When you rewrite a diagram that already has colours, keep them.';
+/**
  * How the model writes a drawing (tool descriptions + the chat's system prompt). Only the
  * Mermaid variant: a scene is made by hand in the app's canvas, and the model never sees its JSON.
  */
@@ -54,7 +75,8 @@ exports.DRAWING_HOWTO = 'To add a diagram or drawing to a note, write a drawing 
     '`<!-- drawing -->`, then a ```mermaid code fence with the Mermaid source, then a line `<!-- /drawing -->` ' +
     '— each on its own line, starting at column 0 (never indented, never inside a list or a quote), with a ' +
     'blank line before and after the block. The app draws it; flowchart, sequenceDiagram, classDiagram, ' +
-    'erDiagram and stateDiagram stay editable as shapes, other Mermaid types are shown as a picture. You may ' +
+    'erDiagram and stateDiagram stay editable as shapes, other Mermaid types are shown as a picture. ' +
+    DRAWING_COLORS + ' You may ' +
     'rewrite a Mermaid drawing block freely. A drawing the user edited by hand is shown to you as a ' +
     '`[drawing #n: …]` line instead: you cannot change nor delete it — keep that line where the drawing should ' +
     'stay (if you leave it out, the app keeps the drawing at the end of the section).';
