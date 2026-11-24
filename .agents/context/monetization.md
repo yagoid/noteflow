@@ -2614,7 +2614,12 @@ login|logout|status|setup|push|pull`), sin dependencias (webcrypto + `fetch` de 
     (sube siempre: si sale `stale` queda pendiente y se fusiona como antes). Como en la app: si alguien
     revierte un fichero por fuera entre que la app lo escribe y persiste sus bases (final de su pull, o
     se cierra antes), la reversión no cuenta como cambio. Con la base de datos restaurada a una seq
-    anterior, el push no manda lo que la app dio por reconciliado (tampoco la app).
+    anterior, el push no manda lo que la app dio por reconciliado (tampoco la app). Con **Cloud pausado**
+    (app y CLI con base R1 y O), si otro canal (GitHub) trae X, X también está en Cloud y el local vuelve
+    exactamente a R1, al reactivar entra X: ninguna base registró que X pasó por este disco (la app
+    hace lo mismo). Y una subida forzada (nota conservada ante un tombstone) cuya base no se pudo
+    guardar sigue en `pendingUpserts` (ya no en `forceUpserts`: llegó, y otra subida sin condición pisaría
+    lo posterior) hasta que el siguiente pull reconcilie su fila.
   - Tests: `tests/cli/cloudAppBases.test.ts`.
 - **Gate de pull inicial:** sin `pullSeq`, `pullCursor` ni `lastSync` (nunca reconciliado), el
   primer push ejecuta antes un pull automático ("First Cloud reconcile…") — un disco viejo no machaca

@@ -2349,9 +2349,11 @@ function holdAppSyncedUploads(relPaths) {
  * section must never go up over a newer remote one — filesNeedingCatchUp);
  * one without a base, as before (always). `alwaysAnchor`: note.md goes up
  * regardless (a command's own edit: it carries the new `updated`, like every
- * save of the app). Files gone from disk are skipped. `catchUp`: not all of
- * them were written by this command — what the desktop app already reconciled
- * does not go up (holdAppSyncedUploads); a command's own write always does.
+ * save of the app). Files gone from disk are skipped. `catchUp`: a
+ * catch-up with what is on disk (push, touch, the upload before a restore), not
+ * a deliberate write of these contents — what the desktop app already
+ * reconciled does not go up (holdAppSyncedUploads). Without it (a command's own
+ * write) every file that differs from its base goes up.
  */
 function cloudFilesToUpload(relPaths, { alwaysAnchor = false, catchUp = false } = {}) {
   const pending = getCliCloud().pendingUpserts
@@ -6386,12 +6388,15 @@ async function cloudPullNow() {
       err(`Kept ${dir}/ (deleted elsewhere, but local changes were never uploaded) — upload failed: ${e.message}. Run 'noteflow push' to retry`)
     }
     // Only what landed leaves the lists (the rest is already recorded above),
-    // once its base is saved as forgotten: with the older one left behind, the
-    // app's version could pass for newer than this upload (appSyncedBase).
+    // and leaves pendingUpserts only once its base is saved as forgotten: with
+    // the older one left behind, the app's version could pass for newer than
+    // this upload (appSyncedBase). Not saved → it stays pending (the next pull
+    // sees its own row and settles it) but no longer FORCED: it did land, and a
+    // second unconditional upload would overwrite whatever came after it.
     if (uploaded.length) {
-      flushCliCloudBasesBestEffort()
+      const saved = flushCliCloudBasesBestEffort()
       patchCliCloud({
-        pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [], uploaded)),
+        ...(saved ? { pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [], uploaded)) } : {}),
         forceUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().forceUpserts, [], uploaded)),
       })
     }

@@ -46,8 +46,12 @@ class Server {
   failUploads = false
   offline = false
   calls: string[] = []
+  versions: Array<Row & { id: number; reason: string; size: number; created_at: string }> = []
+  snapshots = 0
+  /** Runs once a plain (forced) upload has been written. */
+  onPlain: (() => void) | null = null
   v2BaseSeqs: Array<number | null> = []
-  constructor(private cli: Cli, private dek: Uint8Array) {}
+  constructor(private cli: Cli, readonly dek: Uint8Array) {}
 
   private write(r: Omit<Row, 'seq'>): number {
     const seq = ++this.seq
@@ -123,11 +127,20 @@ class Server {
       this.write(this.rowOf(body))
       return { status: 200, json: true }
     }
+    if (p === '/rest/v1/file_versions') {
+      const id = u.searchParams.get('id')
+      return { status: 200, json: this.versions.filter((v) => !id || v.id === Number(id.slice(3))) }
+    }
+    if (p === '/rest/v1/rpc/cloud_snapshot_file') {
+      this.snapshots++
+      return { status: 200, json: true }
+    }
     if (p === '/rest/v1/files' && method === 'POST') {
       this.calls.push(`plain ${body.path_key}`)
       if (this.failUploads) return { status: 400, json: null }
       const { user_id: _u, ...row } = body
       this.write(row)
+      this.onPlain?.()
       return { status: 201, json: null }
     }
     if (p === '/rest/v1/files' && method === 'PATCH') {
@@ -553,6 +566,128 @@ describe('a local change is never discarded', () => {
     await cli.cloudPullNow()
     expect(readLocal(S3)).toBe('mine')
     expect(readLocal(ANCHOR)).toContain('s3.md')
+  })
+})
+
+describe('a forced upload (a note kept over a tombstone) whose base was not saved', () => {
+  const O = 'x\nO\ny\nz', A = 'x\nA\ny\nz', C = 'x\nB\ny\nC'
+  /** Base O here, the app at A, B pending here, the note deleted on the phone. */
+  async function aboutToResurrect() {
+    await phone(note(at(1), { s1: O }))
+    await appPull()
+    await cli.cloudPullNow()
+    await server.put(noteKey, S1, A, at(2))
+    await appPull()
+    writeLocal(S1, 'x\nB\ny\nz')
+    patchJson(cliSettingsPath(), (s) => { s.cliCloud.pendingUpserts = [S1] })
+    for (const rel of [S1, ANCHOR]) await server.tombstone(rel, at(3))
+  }
+  function restart() {
+    delete require.cache[CLI_PATH]
+    cli = require(CLI_PATH)
+  }
+  function failStateWrites() {
+    const write = fs.writeFileSync
+    return vi.spyOn(fs, 'writeFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, d: string, o?: fs.WriteFileOptions) => {
+      if (String(p).includes('cli-cloud-state.json') && server.calls.some((c) => c.startsWith('plain'))) throw new Error('disk full')
+      return write(p, d, o)
+    }) as typeof fs.writeFileSync)
+  }
+  async function flushFails() {
+    await aboutToResurrect()
+    const spy = failStateWrites()
+    await cli.cloudPullNow()
+    spy.mockRestore()
+    expect(await server.content(S1)).toBe('x\nB\ny\nz')
+    expect(cli.readDesktopCloudState(USER).bases[S1].seq).toBeGreaterThan(readJson(cli.CLOUD_BASES_PATH).bases[S1].seq)
+    restart()
+  }
+
+  it('flush failed: stays pending, not forced; a revert to the app’s version is not lost', async () => {
+    await flushFails()
+    expect(cliCloud().pendingUpserts.sort()).toEqual([ANCHOR, S1])
+    expect(cliCloud().forceUpserts).toBeUndefined()
+    writeLocal(S1, A)
+    await server.put(noteKey, S1, C, at(5))
+    await cli.cloudPullNow()
+    expect(readLocal(S1)).toContain('A')
+    expect(readLocal(S1)).toContain('C')
+  })
+
+  for (const first of ['pull', 'push'] as const) {
+    it(`flush failed: no loop — a ${first} next, then nothing left to upload`, async () => {
+      await flushFails()
+      server.calls = []
+      if (first === 'push') await cli.cmdCloudPush()
+      await cli.cloudPullNow()
+      expect(cliCloud().pendingUpserts).toBeUndefined()
+      expect(readLocal(S1)).toBe('x\nB\ny\nz')
+      expect(server.calls.some((c) => c.startsWith('plain'))).toBe(false)
+      server.calls = []
+      await cli.cmdCloudPush()
+      expect(await cli.cloudPullNow()).toMatchObject({ pulled: 0, errors: 0, uploaded: 0 })
+      expect(uploads()).toBe(0)
+    })
+  }
+
+  it('flush failed: a push next does not overwrite a newer edit of the phone', async () => {
+    await flushFails()
+    await server.put(noteKey, S1, 'x\nB\ny\nphone', at(5))
+    await cli.cmdCloudPush()
+    expect(await server.content(S1)).toBe('x\nB\ny\nphone')
+    await cli.cloudPullNow()
+    expect(readLocal(S1)).toContain('phone')
+    expect(readLocal(S1)).toContain('B')
+  })
+
+  it('killed between the forced upload and the flush: the revert is not lost', async () => {
+    await aboutToResurrect()
+    let settings = '', state = ''
+    server.onPlain = () => {
+      settings = fs.readFileSync(cliSettingsPath(), 'utf-8')
+      state = fs.readFileSync(cli.CLOUD_BASES_PATH, 'utf-8')
+    }
+    await cli.cloudPullNow()
+    expect(settings).not.toBe('')
+    fs.writeFileSync(cliSettingsPath(), settings)
+    fs.writeFileSync(cli.CLOUD_BASES_PATH, state)
+    restart()
+    expect(cliCloud().forceUpserts).toContain(S1)
+    writeLocal(S1, A)
+    await server.put(noteKey, S1, C, at(5))
+    await cli.cloudPullNow()
+    expect(readLocal(S1)).toContain('A')
+  })
+})
+
+describe('history --restore over content a push held back', () => {
+  async function heldThen(remote: string) {
+    await staleCliBase('a', 'b', remote)
+    await cli.cmdCloudPush()
+    expect(cliCloud().heldUpserts[S1]).toBeDefined()
+    const row = await cli.buildFileUpsertRow(server.dek, noteKey, S1, 'a', at(1))
+    server.versions.push({ ...row, seq: 1, id: 7, reason: 'edit', size: 10, created_at: at(1), deleted: false })
+    server.calls = []
+  }
+  const restore = () => cli.cmdHistory('NOTEFLOW', 'S1', { restore: '1' })
+
+  it('the server holds that content: snapshot kept, restored', async () => {
+    await heldThen('b')
+    await restore()
+    expect(server.snapshots).toBe(1)
+    expect(readLocal(S1)).toBe('a')
+  })
+
+  it('the server moved on: stops, nothing written', async () => {
+    await heldThen('c')
+    await expect(restore()).rejects.toMatchObject({ exitCode: 1 })
+    process.exitCode = undefined
+    expect(logs.some((l) => l.includes("NoteFlow Cloud has a newer version of it — run 'noteflow pull' first"))).toBe(true)
+    expect(server.snapshots).toBe(0)
+    expect(readLocal(S1)).toBe('b')
+    expect(await server.content(S1)).toBe('c')
+    await cli.cloudPullNow() // what it asks for
+    expect(readLocal(S1)).toBe('c')
   })
 })
 
