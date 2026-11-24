@@ -283,18 +283,20 @@ de su tamaño → texto de la app ilegible; por eso el rediseño.)
   giro/offset y tono). Cada clip es `<base>.{webm,mp4,webp}` (webp = póster) y varía de una de tres formas:
   `theme` = toma dark y light (`<id>-{dark,light}.*`), `single` = una toma para ambos temas, `lang` = una
   toma por idioma de la página (`<id>.{en,es}.*`, igual en claro y oscuro). Orden (= orden DOM y de
-  rotación): `demo` (`public/video/demo-{dark,light}.*`, 1280×820, ~33 s, theme) · `agents`
-  (`public/mosaic/agents.{en,es}.*`, 960×600, ~9,5 s, lang — copia del clip del tour "What's new"
-  `src/assets/whats-new/agents.<lang>.webm`; mp4 H.264 CRF 26 + faststart y póster webp del fotograma
-  de 9 s, generados con ffmpeg) · `sections-tab` 720×540 · `temp-note` 720×540 · `kanban` 800×500 ·
-  `slash-snippets` 576×720 · `sticky` 576×720 · `section-preview` 800×500 (todos theme) · `themes`
-  720×720 (single: ya va cambiando de tema). Copy por clip en `t.intro.clips[id]`: `caption` (chip mono
+  rotación): `demo` (`public/video/demo-{dark,light}.*`, 1280×820, ~33 s, theme) · `agent-tasks`
+  (`public/mosaic/agent-tasks.{en,es}.*`, 960×600, ~19 s, lang) · `sections-tab` 720×540 · `temp-note`
+  720×540 · `kanban` 800×500 · `agents` (`public/mosaic/agents.{en,es}.*`, 960×600, ~9,5 s, lang) ·
+  `sticky` 576×720 · `section-preview` 800×500 (todos theme) · `themes`
+  720×720 (single: ya va cambiando de tema). `agent-tasks` y `agents` son copias de los clips del tour
+  "What's new" (`src/assets/whats-new/<id>.<lang>.webm`; mp4 H.264 CRF 26 + faststart y póster webp del
+  fotograma de 12,5 s y 9 s respectivamente, generados con ffmpeg): si se regraban allí, recopiarlos. Copy por clip en `t.intro.clips[id]`: `caption` (chip mono
   corto de la miniatura y del escenario — en miniaturas de ~120-140 px parte en dos líneas) y `label`
   (aria-label de la miniatura y del vídeo del escenario). El chip de `themes` cita el nº de temas
   (**14**, igual que `/features#personalize`). Si cambia la UI que enseña un clip, regrabarlo (dark y
   light, o por idioma) y revisar su caption/label. El clip `brain-orbit` (grafo 3D del Cerebro) se sacó del mosaico
   y se borraron sus ficheros de `public/mosaic/` (el script de captura aún sabe grabarlo, ver
-  `release.md`).
+  `release.md`). `slash-snippets` (menú `/` + fragmentos) también se sacó (2026-11-24): su hueco lo ocupa
+  `agents`; sus ficheros también se borraron (el script de captura aún sabe grabarlo).
 - **Layout** (CSS en `<style is:global>` de `Home.astro`, `.nf-mosaic`/`.nf-stage*`/`.nf-thumb*`):
   escritorio = grid `miniaturas | escenario | miniaturas` (columnas laterales `clamp(118px, 9.7vw, 140px)`,
   4 miniaturas a la izquierda y 5 a la derecha repartidas con `space-around` sobre la altura del escenario,
@@ -327,6 +329,12 @@ de su tamaño → texto de la app ilegible; por eso el rediseño.)
   entrada (la animación va en el `<button>`; giros y FLIP van en hijos, no chocan). La red de
   seguridad de 2,6 s del script solo revela lo que ya está en (o por encima de) la pantalla — revelarlo
   todo hacía que las entradas de más abajo se reprodujeran fuera de vista.
+
+**Botón de descarga del hero** (`data-hero-dl`): rótulo según el SO del visitante ("Download for Windows" /
+"… for Linux", reutiliza `download.windows`/`download.linux` por `data-label-*`). Lo pone un `<script is:inline>`
+pegado al botón, antes del primer pintado (sin salto de texto ni de ancho). Sin JS, en macOS, móvil o un SO sin
+build queda `hero.download` ("Download for Windows & Linux"). Enlaza a `#get`, no al binario: allí están la
+versión, la Store y el aviso de SmartScreen.
 
 **Descargas del landing (`#get`)** — fila flex con los **dos botones de descarga** (Windows `nf-lift`
 primario + Linux `nf-ghost` con `dlGhost`, 14px), con su `data-dl` (`win`/`linux`) → rótulo de
@@ -460,7 +468,7 @@ app cambia, corregir el *fact* (no volver a añadir prosa).
 | `#views` | 3 tarjetas de una línea (vista de nota / de contenido / cerebro) + dúo de clips `brain` y `floating-sidebar` + nota de una línea del sidebar flotante (Ctrl+' → minimapa → panel al acercar el ratón) | skill (Vista de contenido, Vista de nota, Sidebar fijado / flotante) |
 | `#temp` | Split 3 facts \| clip `quick-capture` (Ctrl+Shift+N → nota temporal, menú *Delete in* → 8 h): Ctrl+Shift+N / botón reloj · borrado también del remoto de sync · chevron de *Deletes …* (1-48 h o permanente) | skill (Notas temporales) |
 | `#history` | Sin clip (no hay grabación del panel). Lede + mini-flujo de **3** tarjetas apiladas (`.nf-flow.is-stacked`: con tres pasos el par lado a lado no cabe junto al TOC): `⋯ → Version history` (también el menú del tab) · `Changes · Preview` · `Restore this version` (antes guarda el texto actual; Ctrl+Z; o como sección nueva), con las etiquetas de la app en ES. Nota de una línea: función de NoteFlow Cloud (enlace a `/pricing#cloud`), cifrado, cualquier dispositivo, y `noteflow history` (enlace a `/cli#commands`) | skill (Historial de versiones) + `src/i18n/{en,es}/versionHistory.ts` (etiquetas) + monetization.md § 4 (30 días) |
-| `#agent-tasks` | Sin clip (no hay grabación de la feature; el clip `agents` del mosaico enseña el CLI escribiendo en una nota, no esto). Lede + split: mini-flujo de **3** tarjetas apiladas (`Settings → AI → Agent tasks` · `Run` (+ *Copy prompt*) · `Queued → Running → Done`, con las etiquetas de la app en ES) \| mock **estático** de una checklist (`.nf-agent`: barra junto al título con el recuento + *Run* / *Copy prompt* y un chip por tarea — hecha `--accent-2`, en curso `--cyan`, te necesita `--orange`, en cola neutro —, colores como `src/components/Editor/agentTasks.css`). 6 facts en 2 columnas (barra junto al título —con varias tareas en serie o en paralelo, un subagente cada una— · seleccionar y enviar · *Run with*: terminal —Claude Code, Codex, Gemini CLI, OpenCode, comando propio— o app de escritorio —Claude Desktop, Codex, enlace propio— · *When finished* · sin señal · el informe) + nota de **límites**: no en notas cifradas ni archivos vinculados; la versión de Microsoft Store no abre terminal (Run solo con app de escritorio; Copy prompt siempre); comando/enlace personalizado pide confirmación la primera vez y al cambiar; el agente informa con el CLI ≥ 2.18 (enlace a `/cli#agent-tasks` vía `%CLI_URL%`) y en otra máquina lo necesita con sync. Supera el objetivo de ~90 palabras por bloque a propósito (los límites deben decirse) | skill (Tareas con agentes) + `src/i18n/{en,es}/editor.ts` (`agentTask`: estados, *Run*, *Copy prompt*) y `settings.ts` (`agentTasks`, `agentBatch*`, `agentRunWith`, `agentRunChoices`: etiquetas y lista de agentes) |
+| `#agent-tasks` | Sin clip (la grabación de la feature es el clip `agent-tasks` del mosaico de la landing; `agents` enseña el CLI escribiendo en una nota, no esto). Lede + split: mini-flujo de **3** tarjetas apiladas (`Settings → AI → Agent tasks` · `Run` (+ *Copy prompt*) · `Queued → Running → Done`, con las etiquetas de la app en ES) \| mock **estático** de una checklist (`.nf-agent`: barra junto al título con el recuento + *Run* / *Copy prompt* y un chip por tarea — hecha `--accent-2`, en curso `--cyan`, te necesita `--orange`, en cola neutro —, colores como `src/components/Editor/agentTasks.css`). 6 facts en 2 columnas (barra junto al título —con varias tareas en serie o en paralelo, un subagente cada una— · seleccionar y enviar · *Run with*: terminal —Claude Code, Codex, Gemini CLI, OpenCode, comando propio— o app de escritorio —Claude Desktop, Codex, enlace propio— · *When finished* · sin señal · el informe) + nota de **límites**: no en notas cifradas ni archivos vinculados; la versión de Microsoft Store no abre terminal (Run solo con app de escritorio; Copy prompt siempre); comando/enlace personalizado pide confirmación la primera vez y al cambiar; el agente informa con el CLI ≥ 2.18 (enlace a `/cli#agent-tasks` vía `%CLI_URL%`) y en otra máquina lo necesita con sync. Supera el objetivo de ~90 palabras por bloque a propósito (los límites deben decirse) | skill (Tareas con agentes) + `src/i18n/{en,es}/editor.ts` (`agentTask`: estados, *Run*, *Copy prompt*) y `settings.ts` (`agentTasks`, `agentBatch*`, `agentRunWith`, `agentRunChoices`: etiquetas y lista de agentes) |
 | `#encryption` | Sin clip. Mock interactivo: nota cuyas líneas se barren a pseudo-cifrado (base64 determinista, decorativo) con botón candado; se bloquea sola una vez al entrar en vista (con reduced-motion/sin JS ya sale bloqueada). Facts: AES-256-GCM + PBKDF2 310k · sin backdoor · CLI e índice de IA no las leen | skill / `noteUtils` |
 | `#ai-hidden` | Sin clip. Mock estático: 3 celdas de sección con tallo hacia una caja "índice · chat · grafo · tools"; la oculta (EyeOff, borde discontinuo) queda cortada con ×. 3 facts (superficies de IA · solo afecta a la IA · enlace a `/ai#privacy`). Va **en pareja con `#encryption`** (`.nf-feat-pair`: dos columnas por container query ≥760px, apiladas si no; ambos `section id` se conservan) | skill |
 | `#personalize` | Swatches de los **14 temas (11 dark + 3 light)** con valores reales + split 3 facts (ajustes de Apariencia · ancho legible · índice flotante del editor) \| clip `themes` (Ajustes → Apariencia cambiando de tema en vivo) | `src/lib/themes.ts` (¡los swatches llevan colores literales!) |

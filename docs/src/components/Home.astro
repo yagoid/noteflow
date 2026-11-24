@@ -62,7 +62,7 @@ const cardP = 'margin:0;font-size:17px;line-height:1.5;color:var(--ink-dim);';
 // order when a clip ends. Material, by how a clip varies:
 //  - 'theme': a dark and a light take, swapped with the site theme (`<dir>/<id>-<theme>.*`);
 //  - 'single': one recording for both themes (`themes`, which already cycles through them);
-//  - 'lang': one take per page language, same in both themes (`agents`, from the app's tour).
+//  - 'lang': one take per page language, same in both themes (`agent-tasks` and `agents`, from the app's tour).
 // Files: <base>.{webm,mp4,webp} (webp = poster). The demo lives in /video, the rest in /mosaic.
 // Structural data only — the caption chip and aria-label of each clip are in t.intro.clips.
 type ClipId = keyof typeof t.intro.clips;
@@ -88,11 +88,11 @@ const clipSrc = (clip: MosaicClip, theme: Theme): ClipSources => {
 // so the two sides interleave. Tablet/phone: one strip below the stage, same order.
 const mosaicClips: MosaicClip[] = [
   { id: 'demo', dir: 'video', vary: 'theme', side: 'left', r: -1.4, dx: 6, dy: 0, tone: 'accent' },
-  { id: 'agents', dir: 'mosaic', vary: 'lang', side: 'left', r: 1.6, dx: -4, dy: 0, tone: 'purple' },
+  { id: 'agent-tasks', dir: 'mosaic', vary: 'lang', side: 'left', r: 1.6, dx: -4, dy: 0, tone: 'purple' },
   { id: 'sections-tab', dir: 'mosaic', vary: 'theme', side: 'left', r: -1, dx: 8, dy: 0, tone: 'accent' },
   { id: 'temp-note', dir: 'mosaic', vary: 'theme', side: 'left', r: 1.8, dx: -2, dy: 0, tone: 'orange' },
   { id: 'kanban', dir: 'mosaic', vary: 'theme', side: 'right', r: 1.2, dx: -6, dy: 0, tone: 'cyan' },
-  { id: 'slash-snippets', dir: 'mosaic', vary: 'theme', side: 'right', r: -1.7, dx: 4, dy: 0, tone: 'pink' },
+  { id: 'agents', dir: 'mosaic', vary: 'lang', side: 'right', r: -1.7, dx: 4, dy: 0, tone: 'purple' },
   { id: 'sticky', dir: 'mosaic', vary: 'theme', side: 'right', r: 1.4, dx: -8, dy: 0, tone: 'accent-2' },
   { id: 'section-preview', dir: 'mosaic', vary: 'theme', side: 'right', r: -1.1, dx: 2, dy: 0, tone: 'cyan' },
   { id: 'themes', dir: 'mosaic', vary: 'single', side: 'right', r: 1.7, dx: -4, dy: 0, tone: 'pink' },
@@ -193,7 +193,21 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
           <span style="display:block;width:76px;height:3px;margin-top:24px;background:var(--detail);border-radius:2px;animation:riseIn .9s .2s both;"></span>
           <p style="margin:28px 0 0;font-style:italic;font-size:clamp(20px,1.8vw,27px);line-height:1.4;color:var(--ink-faint);animation:riseIn .9s .3s both;">{t.hero.tagline}</p>
           <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:40px;animation:riseIn .9s .38s both;">
-            <a href="#get" data-nav="download" class="nf-lift" style="display:inline-flex;align-items:center;gap:9px;font-family:'JetBrains Mono',monospace;font-weight:500;font-size:14px;letter-spacing:.02em;color:var(--bg);background:var(--ink-strong);padding:15px 26px;border-radius:5px;box-shadow:0 12px 36px rgba(0,0,0,.32);">{t.hero.download}</a>
+            <a href="#get" data-nav="download" data-hero-dl data-label-win={t.download.windows} data-label-linux={t.download.linux} class="nf-lift" style="display:inline-flex;align-items:center;gap:9px;font-family:'JetBrains Mono',monospace;font-weight:500;font-size:14px;letter-spacing:.02em;color:var(--bg);background:var(--ink-strong);text-align:center;padding:15px 26px;border-radius:5px;box-shadow:0 12px 36px rgba(0,0,0,.32);">{t.hero.download}</a>
+            {/* Names the visitor's OS. Inline (not in the module script below) so the label is
+                settled before the first paint: no text swap, no width jump. Desktop Linux only
+                ("X11; … Linux"): Android and smart TVs also say Linux. Anything we don't ship
+                for keeps the server-rendered label. It still leads to #get, where the version,
+                the Store option and the SmartScreen note are. */}
+            <script is:inline>
+              (() => {
+                const btn = document.querySelector('[data-hero-dl]');
+                const ua = navigator.userAgent;
+                const os = /Windows NT/.test(ua) ? 'win' : /X11;.*Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : '';
+                const text = os && btn.getAttribute('data-label-' + os);
+                if (text) btn.textContent = text;
+              })();
+            </script>
             <a href="#brain" data-nav="brain" class="nf-ghost" style="display:inline-flex;align-items:center;gap:9px;font-family:'JetBrains Mono',monospace;font-weight:500;font-size:14px;letter-spacing:.02em;color:var(--ink);background:transparent;border:1px solid var(--line-2);padding:15px 24px;border-radius:5px;">{t.hero.cta}</a>
           </div>
         </div>

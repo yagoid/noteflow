@@ -31,7 +31,8 @@ export const en = {
     kicker: 'NoteFlow · The Brain',
     title: `Notes with<br />a <em style="font-style:italic;font-weight:500;">brain.</em>`,
     tagline: 'Streamline the experience',
-    download: 'Download free',
+    // Without JS, on macOS and on phones; on Windows/Linux the label is download.windows / .linux.
+    download: 'Download for Windows & Linux',
     cta: 'Explore the brain ↓',
     scroll: 'Scroll',
   },
@@ -59,11 +60,11 @@ export const en = {
     // the clip shows (thumbnail button + stage video).
     clips: {
       demo: { caption: 'Tour · the whole app', label: 'A tour of the NoteFlow desktop app' },
+      'agent-tasks': { caption: 'Agent tasks', label: 'Handing two tasks of a checklist to an AI agent: it works in its terminal, the note shows its progress live and the finished task opens its report' },
       agents: { caption: 'AI agent · CLI', label: 'Your AI agent writes to your notes: from a terminal it runs noteflow sections and noteflow add, and the task appears live in NoteFlow' },
       'sections-tab': { caption: 'Ctrl+Tab · sections', label: "Ctrl+Tab cycling through a note's sections" },
       'temp-note': { caption: 'Ctrl+Shift+N · temp note', label: 'Ctrl+Shift+N opens a temporary note that cleans itself up after 24 hours' },
       kanban: { caption: '/kanban · drag a card', label: 'A kanban board inside a note, with a card dragged to another column' },
-      'slash-snippets': { caption: '/ menu · snippets', label: "The / menu inserting a snippet with today's date" },
       sticky: { caption: 'Sticky · sections', label: 'A floating sticky note switching section from its title' },
       'section-preview': { caption: 'Hover · section preview', label: "Hovering a note's section map shows a preview of that section" },
       themes: { caption: '14 themes', label: 'Switching through several NoteFlow themes' },
