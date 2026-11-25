@@ -93,7 +93,7 @@ describe('rebasing an encrypted edit on the note.md now on disk', () => {
     expect(rebaseSections(base, ours, theirs).map((s) => s.content)).toEqual(['one!', 'two!', 'three'])
   })
 
-  it('a section both changed: each field from the side that changed it, the content merged by lines', () => {
+  it('a section both changed: each field from the side that changed it, the content merged item by item', () => {
     const b = [sec('a', 'l1\nl2\nl3')]
     const ours = [sec('a', 'l1\nl2\nl3\nl4', { updated: 'T-ours' })]
     const theirs = [sec('a', 'L1\nl2\nl3', { name: 'Renamed', aiHidden: true, updated: 'T-theirs' })]

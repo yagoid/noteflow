@@ -141,9 +141,19 @@ export function sameNoteFileText(disk: string | null, expected: string): boolean
 
 /**
  * The files of `expect` (file → the content the renderer's copy believes is on
- * disk) whose disk text (`read`, null = missing) is another one. Empty = the
- * conditional write may go ahead.
+ * disk) whose disk text is another one. `read`: null = missing, undefined = there but
+ * unreadable (locked) — which is never what was expected. Empty = the conditional write
+ * may go ahead.
  */
-export function changedExpectedFiles(expect: Record<string, string>, read: (file: string) => string | null): string[] {
-  return Object.entries(expect).filter(([file, text]) => !sameNoteFileText(read(file), text)).map(([file]) => file)
+export function changedExpectedFiles(expect: Record<string, string>, read: (file: string) => string | null | undefined): string[] {
+  return Object.entries(expect).filter(([file, text]) => {
+    const disk = read(file)
+    return disk === undefined || !sameNoteFileText(disk, text)
+  }).map(([file]) => file)
+}
+
+/** Did reading a file fail because it isn't there (not because it can't be read now)? */
+export function isMissingFileError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code
+  return code === 'ENOENT' || code === 'ENOTDIR'
 }

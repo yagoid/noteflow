@@ -33,10 +33,12 @@ import { getNoteSearchIndex } from '../lib/searchUtils'
 import { duplicateSectionInList, patchSectionInList, stampSectionEdits } from '../lib/sectionUtils'
 import { clearAgentMarkersInContent } from '../lib/agentTasks'
 import { createKeyedQueue } from '../lib/keyedQueue'
-import { discardPendingEdits, flushPendingEdits, hasPendingEdits } from '../lib/pendingEdits'
+import { createDebouncedSave, discardPendingEdits, flushPendingEdits, hasPendingEdits } from '../lib/pendingEdits'
 import { withoutArchivedNotes } from '../lib/archivedNotes'
 import { hoursFromNow, TEMP_NOTE_DEFAULT_HOURS } from '../lib/dateUtils'
 import { isUnsafeEncryptedSectionsWrite, rebaseNotePatch, redecryptWithSession, relockNotes, sameEncryptionBlob } from '../lib/encryptedSession'
+import { mergeContent, mergeInEditorForm, rebaseContent, sameTextInEditor } from '../lib/contentMerge'
+import type { SectionSave } from '../lib/externalContentSync'
 import { keepNotesChangedDuringLoad } from '../lib/reloadGuard'
 import type { ContentPlace } from '../lib/contentView'
 import {
@@ -90,16 +92,22 @@ export async function settleNoteWrites(noteId?: string): Promise<void> {
   else await noteWriteQueue.idleKey(noteId)
 }
 
+/** Refused conditional writes so far: while it grows, a write is being retried — not stuck. */
+let refusedWrites = 0
+
 /**
  * Close button of a secondary (section / sticky) window: main destroys the window on
  * `window:close`, so the last keystrokes still waiting on an editor debounce are saved
- * first. Bounded wait, so a stuck write can't leave the window impossible to close.
+ * first. Bounded wait, so a stuck write can't leave the window impossible to close; longer
+ * while another window or process keeps getting in first and the save is being retried.
  */
 export async function closeWindowAfterSaving(): Promise<void> {
-  await Promise.race([
-    settleNoteWrites().catch(() => undefined),
-    new Promise((resolve) => setTimeout(resolve, 2000)),
-  ])
+  let settled = false
+  const saves = settleNoteWrites().catch(() => undefined).then(() => { settled = true })
+  for (let waited = 0, refused = -1; !settled && waited < 10_000 && refused !== refusedWrites; waited += 2000) {
+    refused = refusedWrites
+    await Promise.race([saves, new Promise((resolve) => setTimeout(resolve, 2000))])
+  }
   window.noteflow.close()
 }
 
@@ -132,12 +140,15 @@ const alarmsOf = (notes: Note[]) => collectAlarms(notes.filter((n) => !n.linked)
  * `condition`: conditional write — main writes nothing and this returns 'changed' when the
  * disk no longer holds what the write was built from: `{ expectNoteMd }` = that note.md
  * (encrypted notes, see writeEncryptedUpdate); 'files' = the text `prev` has for every
- * file written or deleted (plain notes, see writePlainUpdate).
+ * file written or deleted (plain notes, see writePlainUpdate); 'absent' = no note.md there
+ * at all (an edit that recreates a deleted note: every file of it goes with the write).
  */
-async function writeNoteToDisk(prev: Note | null, next: Note, condition?: { expectNoteMd: string } | 'files'): Promise<'written' | 'changed' | 'gone'> {
+async function writeNoteToDisk(prev: Note | null, next: Note, condition?: { expectNoteMd: string } | 'files' | 'absent'): Promise<'written' | 'changed' | 'gone'> {
   const payload = buildNoteWritePayload(prev, next)
   if (condition === 'files') {
     if (prev) payload.expectFiles = expectedDiskFiles(prev, payload)
+  } else if (condition === 'absent') {
+    payload.expectFiles = { [NOTE_MD]: '' }
   } else if (condition) {
     payload.expectNoteMd = condition.expectNoteMd
   }
@@ -146,7 +157,10 @@ async function writeNoteToDisk(prev: Note | null, next: Note, condition?: { expe
   // the bridge. Surface that here so callers don't silently update memory while disk
   // keeps the old (e.g. empty) note — which would resurface on the next reload.
   const res = await window.noteflow.writeNote(payload)
-  if (!res.ok && res.changed && condition !== undefined) return res.gone ? 'gone' : 'changed'
+  if (!res.ok && res.changed && condition !== undefined) {
+    refusedWrites++
+    return res.gone ? 'gone' : 'changed'
+  }
   if (!res.ok) throw new Error(res.error || 'Failed to write note to disk')
   return 'written'
 }
@@ -207,8 +221,15 @@ interface NotesState {
    * from a render snapshot, which could drop another editor's concurrent edit.
    */
   mutateSections: (noteId: string, fn: (sections: NoteSection[]) => NoteSection[] | null) => Promise<void>
-  /** Patches ONE section (content, name, isRawMode, aiHidden…) on the latest state. No-op if it was deleted. */
-  updateSection: (noteId: string, sectionId: string, patch: Partial<Omit<NoteSection, 'id'>>) => Promise<void>
+  /**
+   * Patches ONE section (content, name, isRawMode, aiHidden…) on the latest state. No-op if it
+   * was deleted. `save`: an editor's save of its content (externalContentSync recordSave). The
+   * write can wait in the note's queue, and a write of somebody else can reach the store
+   * meanwhile (the CLI, an agent, another window): a content the edit was not made on is merged
+   * with it, never replaced by it. Without `save` the content is written as it is (a restored
+   * version).
+   */
+  updateSection: (noteId: string, sectionId: string, patch: Partial<Omit<NoteSection, 'id'>>, save?: SectionSave) => Promise<void>
   /**
    * Copies a section (new id, given name) right after the original — with `content` instead of
    * the original's when given (a restored version). Null if missing or the note is locked.
@@ -315,8 +336,24 @@ async function buildEncryptedUpdate(base: Note, patch: NotePatch, password: stri
   return { ...base, ...patch, sections: newSections, tags, encryption, updated: new Date().toISOString() }
 }
 
-/** Tries of a conditional encrypted write before writing anyway (see writeEncryptedUpdate). */
-export const ENCRYPTED_WRITE_TRIES = 3
+/** Conditional tries of a note write before it fails (NoteBusyError); about 20 s with the pauses below. */
+export const NOTE_WRITE_TRIES = 40
+/** Pause before conditional try n+1 (growing: a burst of CLI writes, an atomic rename, settles). */
+export const noteWriteBackoffMs = (attempt: number) => 25 * attempt
+/** Unreadable this many tries in a row, an encrypted note's folder counts as deleted. */
+const GONE_READS = 5
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+/** The pause after a refused try, spread so that two windows don't keep meeting. */
+const pauseAfterRefusal = (attempt: number) => pause(noteWriteBackoffMs(attempt) + Math.random() * 25)
+
+/**
+ * Every conditional try of a write was refused: somebody else kept getting in first (or
+ * the files can't be read). Nothing was written — a note is never written over a version
+ * the edit doesn't take in. An editor's save is tried again later (updateSection).
+ */
+class NoteBusyError extends Error {
+  constructor(id: string) { super(`Note kept changing on disk, not written: ${id}`) }
+}
 
 /**
  * Writes an edit of an encrypted note made from the store copy `note`, without losing a
@@ -324,37 +361,36 @@ export const ENCRYPTED_WRITE_TRIES = 3
  * a pull lands during the PBKDF2 of the save, or before the reload's decrypt finished).
  * The write is conditional on note.md still being `note.raw`; when main refuses it, the
  * edit is rebased on the disk version — the metadata the edit didn't change come from the
- * disk, the sections are merged three-way — and written again. After ENCRYPTED_WRITE_TRIES
- * refusals (note.md rewritten over and over) the last rebase is written unconditionally.
+ * disk, the sections are merged three-way — and written again, up to NOTE_WRITE_TRIES.
  * Null = nothing written: not allowed, or the disk version can't take this edit — no longer
- * encrypted (an editor merges its edit into it once the store is re-synced), or encrypted
- * with another password (re-encrypting with ours would undo that change and drop the other
- * device's content: the note is re-synced, and locks).
+ * encrypted, or encrypted with another password (re-encrypting with ours would undo that
+ * change and drop the other device's content: the note is re-synced, and locks).
  */
 async function writeEncryptedUpdate(get: StoreGet, note: Note, patch: NotePatch): Promise<{ updated: Note; rebased: boolean } | null> {
   let base = note
   let edit = patch
-  for (let attempt = 1; ; attempt++) {
+  let unreadable = 0
+  for (let attempt = 1; attempt <= NOTE_WRITE_TRIES; attempt++) {
     const password = get().sessionPasswords[note.id]
     const updated = await buildEncryptedUpdate(base, edit, password)
     if (!updated) return null
-    const condition = attempt < ENCRYPTED_WRITE_TRIES ? { expectNoteMd: base.raw } : undefined
+    // Not there any more (or never readable): the edit recreates it, if it is really absent.
+    const condition = unreadable >= GONE_READS ? 'absent' : { expectNoteMd: base.raw }
     if (await writeNoteToDisk(base, updated, condition) === 'written') return { updated, rebased: base !== note }
     const fresh = await readEncryptedFromDisk(base, password)
     if (fresh === 'gone' || fresh === 'otherPassword') {
       if (fresh === 'otherPassword') console.warn('[notes] Encrypted note re-encrypted on disk with another password; edit not written:', note.id)
-      void get().syncNote(note.filePath)
+      await get().syncNote(note.filePath)
       return null
     }
-    if (!fresh) {
-      // Gone from disk (or another note there): written as before — the edit recreates it.
-      console.warn('[notes] Encrypted note changed on disk and cannot be rebased; writing over it:', note.id)
-      await writeNoteToDisk(base, updated)
-      return { updated, rebased: base !== note }
+    unreadable = fresh ? 0 : unreadable + 1
+    if (fresh) {
+      edit = rebaseNotePatch(base, edit, fresh)
+      base = fresh
     }
-    edit = rebaseNotePatch(base, edit, fresh)
-    base = fresh
+    await pauseAfterRefusal(attempt)
   }
+  throw new NoteBusyError(note.id)
 }
 
 /**
@@ -387,12 +423,6 @@ function buildPlainUpdate(base: Note, patch: NotePatch): Note {
   return { ...base, ...patch, sections: newSections, tags, updated: new Date().toISOString() }
 }
 
-/** Conditional tries of a plain-note write before writing anyway (see writePlainUpdate). */
-export const NOTE_WRITE_TRIES = 5
-/** Pause before conditional try n+1 (growing: a burst of CLI writes, an atomic rename, settles). */
-export const noteWriteBackoffMs = (attempt: number) => 25 * attempt
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
 /**
  * Writes an edit of a plain note made from the store copy `note` without overwriting a
  * change another process made to its files meanwhile — the CLI (`noteflow add`), an
@@ -404,30 +434,28 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
  * sections merged three-way, base = `note`, ours = the edit, theirs = the disk), and
  * written again, after a short growing pause (noteWriteBackoffMs). A re-read that fails
  * (an atomic rename of the CLI on Windows can make it fail for an instant) just counts as
- * a try. After NOTE_WRITE_TRIES refused tries the last rebase is written unconditionally
- * (with a warning: the files kept changing). Main's check and write run in one synchronous
- * pass, so a pull of the app can't land in between; another PROCESS still can, in the
- * microseconds between them — not closed here. A folder with no note.md at all (deleted
- * meanwhile: main says `gone`) is written as before: the edit recreates it. Null =
- * nothing written: the note is encrypted on disk now (a plain write would undo that —
- * the store re-syncs it).
+ * a try. After NOTE_WRITE_TRIES refused tries: NoteBusyError, never an unconditional write.
+ * Main's check and write run in one synchronous pass, so a pull of the app can't land in
+ * between; another PROCESS still can, in the microseconds between them — not closed here.
+ * A folder with no note.md at all (deleted meanwhile: main says `gone`) is recreated whole,
+ * if it is still absent by then. Null = nothing written: the note is encrypted on disk now
+ * (a plain write would undo that — the store re-syncs it).
  */
 async function writePlainUpdate(get: StoreGet, note: Note, patch: NotePatch): Promise<{ updated: Note; rebased: boolean } | null> {
   let base = note
   let edit = patch
   for (let attempt = 1; attempt <= NOTE_WRITE_TRIES; attempt++) {
     const updated = buildPlainUpdate(base, edit)
-    const result = await writeNoteToDisk(base, updated, 'files')
-    if (result === 'written') return { updated, rebased: base !== note }
+    let result = await writeNoteToDisk(base, updated, 'files')
     if (result === 'gone') {
       console.warn('[notes] Note folder gone from disk; the edit recreates it:', note.id)
-      await writeNoteToDisk(base, updated)
-      return { updated, rebased: base !== note }
+      result = await writeNoteToDisk(null, updated, 'absent')
     }
+    if (result === 'written') return { updated, rebased: base !== note }
     const fresh = await readPlainFromDisk(base)
     if (fresh === 'encrypted') {
       console.warn('[notes] Note encrypted on disk meanwhile; plain edit not written:', note.id)
-      void get().syncNote(note.filePath)
+      await get().syncNote(note.filePath)
       return null
     }
     // Unreadable right now (or another note there): try again from the same base.
@@ -435,12 +463,9 @@ async function writePlainUpdate(get: StoreGet, note: Note, patch: NotePatch): Pr
       edit = rebaseNotePatch(base, edit, fresh)
       base = fresh
     }
-    if (attempt < NOTE_WRITE_TRIES) await pause(noteWriteBackoffMs(attempt))
+    await pauseAfterRefusal(attempt)
   }
-  console.warn(`[notes] Note kept changing on disk (${NOTE_WRITE_TRIES} conditional writes refused); writing the last rebase unconditionally:`, note.id)
-  const updated = buildPlainUpdate(base, edit)
-  await writeNoteToDisk(base, updated)
-  return { updated, rebased: base !== note }
+  throw new NoteBusyError(note.id)
 }
 
 /** The plain note now on disk; 'encrypted' when it is encrypted there, null when unreadable or another note. */
@@ -455,12 +480,16 @@ async function readPlainFromDisk(base: Note): Promise<Note | 'encrypted' | null>
 /**
  * The actual note write (NOT queued — always call it through noteWriteQueue). Reads the
  * note from the store at call time, so inside the queue it starts from the result of
- * the previous write.
+ * the previous write. False = the note can't take it as it is now (locked, encrypted or
+ * decrypted meanwhile): nothing was written.
  */
-async function applyNoteUpdate(get: StoreGet, set: StoreSet, id: string, patch: NotePatch): Promise<void> {
+async function applyNoteUpdate(get: StoreGet, set: StoreSet, id: string, patch: NotePatch, onWritten?: () => void): Promise<boolean> {
   const note = get().notes.find((n) => n.id === id)
-  if (!note) return
-  if (note.linked) return applyLinkedUpdate(get, set, id, patch)
+  if (!note) return true
+  if (note.linked) {
+    await applyLinkedUpdate(get, set, id, patch, onWritten)
+    return true
+  }
   // Every section write of a regular note funnels through here: stamp the per-section
   // `updated` of the sections whose content or name really changed (see note-format.md).
   if (patch.sections !== undefined) {
@@ -471,7 +500,7 @@ async function applyNoteUpdate(get: StoreGet, set: StoreSet, id: string, patch: 
   let alarmsMayChange = true
   if (note.encryption) {
     const written = await writeEncryptedUpdate(get, note, patch)
-    if (!written) return
+    if (!written) return false
     updated = written.updated
     // A metadata-only edit leaves the alarms as they were — unless it was rebased on a
     // version (pulled) with other content.
@@ -480,29 +509,231 @@ async function applyNoteUpdate(get: StoreGet, set: StoreSet, id: string, patch: 
     // Conditional on the files still being what `note` read: a CLI / agent write the store
     // hasn't loaded yet is merged into the edit, never overwritten (see writePlainUpdate).
     const written = await writePlainUpdate(get, note, patch)
-    if (!written) return
+    if (!written) return false
     updated = written.updated
+  }
+  if (patch.sections !== undefined) {
+    const kept = new Set(patch.sections.map((s) => s.id))
+    for (const s of note.sections) if (!kept.has(s.id)) removedHere.add(`${id}/${s.id}`)
+    for (const sectionId of kept) removedHere.delete(`${id}/${sectionId}`)
   }
 
   // While the write was in flight the note may have been replaced in the store by a
-  // syncNote (another window — a section window or sticky — wrote ANOTHER section of
-  // it). Our `updated` was built from the older copy and would hide that change in
-  // memory. The disk holds both (sections are separate files), so re-read it.
+  // syncNote (another window — a section window or sticky —, the CLI). Our `updated` was
+  // built from the older copy: setting it would take the store (and the editors) back to
+  // before that change for an instant. The disk holds both, so it is re-read instead —
+  // in the note's queue, for the next write to start from it. (A new object all the same:
+  // a re-read started before our write landed must not replace it — see syncNote.)
+  onWritten?.()
   let raced = false
   set((s) => {
     const current = s.notes.find((n) => n.id === id)
     raced = current !== undefined && current !== note
-    return { notes: s.notes.map((n) => (n.id === id ? updated : n)) }
+    return { notes: s.notes.map((n) => (n.id !== id ? n : raced ? { ...n } : updated)) }
   })
   // Every user edit of an existing note (editor, sticky, section window, overviews, menus)
   // funnels through here: log it in the per-device activity log behind Settings → General's
   // chart. Sync pulls, imports, migration and temp-note expiry never come through this path.
   window.noteflow.recordActivityEdit(id)
+  // (Safe for unlocked encrypted notes too: syncNote re-decrypts with the session password.)
+  if (raced) await get().syncNote(updated.filePath)
   if (alarmsMayChange && windowRole !== 'section') {
     window.noteflow.scheduleAlarms(alarmsOf(get().notes))
   }
-  // (Safe for unlocked encrypted notes too: syncNote re-decrypts with the session password.)
-  if (raced) void get().syncNote(updated.filePath)
+  return true
+}
+
+/**
+ * Sections this window deleted ('<note>/<section>'): a late save of one of them does not
+ * bring it back — unlike one deleted elsewhere (an edit beats a deletion).
+ */
+const removedHere = new Set<string>()
+
+/**
+ * mutateSections: a queued rewrite of a note's sections from the latest store state.
+ * `onWritten`: once written (or when there was nothing to write), right before the store changes.
+ * False = not written: the note is locked, or can't take it (applyNoteUpdate).
+ */
+function writeSections(
+  get: StoreGet,
+  set: StoreSet,
+  noteId: string,
+  fn: (sections: NoteSection[]) => NoteSection[] | null,
+  onWritten?: () => void,
+): Promise<boolean> {
+  return noteWriteQueue.run(noteId, async () => {
+    const note = get().notes.find((n) => n.id === noteId)
+    if (!note) return true
+    // A locked note has no decrypted sections to rewrite.
+    if (note.encryption && !get().sessionPasswords[noteId]) return false
+    if (note.encryption && note.sections.length === 0) {
+      console.warn('[notes] Refusing to edit sections of an encrypted note that is not decrypted:', noteId)
+      return false
+    }
+    const next = fn(note.sections)
+    if (!next) {
+      onWritten?.()
+      return true
+    }
+    return applyNoteUpdate(get, set, noteId, { sections: next }, onWritten)
+  })
+}
+
+// ── Editor saves that can't land now ────────────────────────────────────────────
+
+interface HeldSave {
+  sectionId: string
+  patch: Partial<Omit<NoteSection, 'id'>>
+  save: SectionSave
+}
+
+/**
+ * Saves of a note that got locked or encrypted (here or in another window) with them still
+ * on their way, by note id: memory only, never written in the clear. They land — merged, like
+ * any queued save — once this window can write the note again: unlocked (unlockNote), or back
+ * in the clear (the subscription at the end of this file, whoever decrypted it).
+ */
+const heldSaves = new Map<string, HeldSave[]>()
+
+export const hasHeldSaves = (noteId: string): boolean => heldSaves.has(noteId)
+
+function holdSave(noteId: string, held: HeldSave): void {
+  console.warn('[notes] Note locked before its last edit was saved; kept until it is unlocked here:', noteId)
+  const list = heldSaves.get(noteId) ?? []
+  const older = list.find((h) => h.sectionId === held.sectionId)
+  // The newer text of a section takes the older one in; what both were made on stays.
+  const save = older ? { ...held.save, history: [...older.save.history, ...held.save.history] } : held.save
+  heldSaves.set(noteId, [...list.filter((h) => h !== older), { ...held, save }])
+}
+
+function releaseHeldSaves(get: StoreGet, noteId: string): void {
+  const list = heldSaves.get(noteId) ?? []
+  heldSaves.delete(noteId)
+  for (const h of list) void get().updateSection(noteId, h.sectionId, h.patch, h.save)
+}
+
+/** Delay of the next round of an editor's save every try of which was refused, and how many rounds. */
+export const BUSY_SAVE_RETRY_MS = 5000
+const BUSY_SAVE_ROUNDS = 10
+
+/**
+ * An editor's save that found the note busy (NoteBusyError) goes again later, unless the
+ * editor has saved a newer text since. Registered as a pending edit: closing the window or
+ * a note flushes it like any debounced save.
+ */
+function retryBusySave(get: StoreGet, set: StoreSet, noteId: string, held: HeldSave, round: number): void {
+  held.save.onFailed?.()
+  if (round >= BUSY_SAVE_ROUNDS) {
+    console.error('[notes] Giving up on a save refused over and over (the editor still holds the text):', noteId)
+    return
+  }
+  console.warn('[notes] Note kept changing on disk; the save will be tried again:', noteId)
+  createDebouncedSave().schedule(noteId, BUSY_SAVE_RETRY_MS, () => {
+    if (held.save.isLatest?.() === false) return
+    void saveSection(get, set, noteId, held, round + 1)
+  })
+}
+
+/** updateSection of an editor's save (`save`). */
+async function saveSection(get: StoreGet, set: StoreSet, noteId: string, held: HeldSave, round = 1): Promise<void> {
+  const { sectionId, patch, save } = held
+  try {
+    const written = await writeSections(get, set, noteId, (sections) => {
+      const current = sections.find((s) => s.id === sectionId)
+      if (!current) {
+        // Deleted elsewhere with this edit on its way: an edit beats a deletion.
+        if (!save.section || patch.content === undefined || removedHere.has(`${noteId}/${sectionId}`)) return null
+        // …if it is one: typed and taken back, or the same text in the editor's own Markdown.
+        if (sameTextInEditor(save.history.at(-1) ?? '', patch.content)) return null
+        return [...sections, { ...save.section, ...patch }]
+      }
+      if (patch.content === undefined) return patchSectionInList(sections, sectionId, patch)
+      // As typed: a section in text mode, a linked file.
+      const verbatim = !!(patch.isRawMode ?? current.isRawMode) || !!get().notes.find((n) => n.id === noteId)?.linked
+      const { text } = rebaseContent(save.history, patch.content, current.content, verbatim ? mergeContent : mergeInEditorForm)
+      return patchSectionInList(sections, sectionId, { ...patch, content: text })
+    }, save.onLanded)
+    if (written) return
+    holdSave(noteId, held)
+    // Decrypted on disk meanwhile: it can land already.
+    const note = get().notes.find((n) => n.id === noteId)
+    if (note && !note.encryption) releaseHeldSaves(get, noteId)
+  } catch (err) {
+    if (!(err instanceof NoteBusyError)) throw err
+    retryBusySave(get, set, noteId, held, round)
+  }
+}
+
+/**
+ * Runs a queued write again later while it finds the note busy (NoteBusyError), up to
+ * BUSY_SAVE_ROUNDS. The wait is a pending edit: closing the window cuts it short.
+ */
+function retryWhileBusy(noteId: string, run: () => Promise<void>, round = 1): Promise<void> {
+  return run().catch((err) => {
+    if (!(err instanceof NoteBusyError) || round >= BUSY_SAVE_ROUNDS) throw err
+    console.warn('[notes] Note kept changing on disk; the change will be tried again:', noteId)
+    return new Promise<void>((resolve, reject) => {
+      // The write is queued in the callback itself: a flush then waits for it (settleNoteWrites).
+      createDebouncedSave().schedule(noteId, BUSY_SAVE_RETRY_MS, () => {
+        retryWhileBusy(noteId, run, round + 1).then(resolve, reject)
+      })
+    })
+  })
+}
+
+/** Last updateNote to set each field of a note ('<note>/<field>'): a retried one must not undo a newer one. */
+const lastFieldEdit = new Map<string, object>()
+
+/** updateNote: never rejects for a busy note (its callers don't wait); tried again instead. */
+async function updateNoteFields(get: StoreGet, set: StoreSet, id: string, patch: NotePatch): Promise<void> {
+  const token = {}
+  for (const key of Object.keys(patch)) lastFieldEdit.set(`${id}/${key}`, token)
+  let base: Note | undefined
+  let edit = patch
+  try {
+    await retryWhileBusy(id, () => noteWriteQueue.run(id, async () => {
+      const note = get().notes.find((n) => n.id === id)
+      if (!note) return
+      if (base) {
+        // Again, on what the note is by now: only what nobody here has set since.
+        edit = Object.fromEntries(Object.entries(edit).filter(([key]) => lastFieldEdit.get(`${id}/${key}`) === token)) as NotePatch
+        edit = rebaseNotePatch(base, edit, note)
+        if (Object.keys(edit).length === 0) return
+      }
+      base = note
+      await applyNoteUpdate(get, set, id, edit)
+    }))
+  } catch (err) {
+    if (!(err instanceof NoteBusyError)) throw err
+    console.error('[notes] Giving up on a change refused over and over:', id, Object.keys(patch))
+  } finally {
+    for (const key of Object.keys(patch)) if (lastFieldEdit.get(`${id}/${key}`) === token) lastFieldEdit.delete(`${id}/${key}`)
+  }
+}
+
+/**
+ * A change of a note's metadata (note.md alone, `change` of the latest copy; encrypted notes
+ * too, even locked), conditional on the disk still being that copy: refused, the note is
+ * re-read and the change made on it.
+ */
+async function writeMetadata(get: StoreGet, set: StoreSet, id: string, change: (note: Note) => Note): Promise<void> {
+  for (let attempt = 1; attempt <= NOTE_WRITE_TRIES; attempt++) {
+    const note = get().notes.find((n) => n.id === id)
+    if (!note || note.linked) return
+    const updated = change(note)
+    if (await writeNoteToDisk(note, updated, note.encryption ? { expectNoteMd: note.raw } : 'files') === 'written') {
+      let raced = false
+      set((s) => {
+        raced = s.notes.find((n) => n.id === id) !== note
+        return { notes: s.notes.map((n) => (n.id !== id ? n : raced ? { ...n } : updated)) }
+      })
+      if (raced) await get().syncNote(note.filePath)
+      return
+    }
+    await get().syncNote(note.filePath)
+    await pauseAfterRefusal(attempt)
+  }
+  throw new NoteBusyError(id)
 }
 
 // ── Linked notes (an external .md edited in place — lib/linkedNotes.ts) ─────────
@@ -653,7 +884,7 @@ function dropNotes(set: StoreSet, ids: Set<string>): void {
  * edit in memory. Never while read-only (missing / read-only / unreadable file) nor
  * during a conflict. Structural section changes are refused.
  */
-async function applyLinkedUpdate(get: StoreGet, set: StoreSet, id: string, patch: NotePatch): Promise<void> {
+async function applyLinkedUpdate(get: StoreGet, set: StoreSet, id: string, patch: NotePatch, onWritten?: () => void): Promise<void> {
   const note = get().notes.find((n) => n.id === id)
   if (!note?.linked) return
   const current = note.sections[0]
@@ -715,6 +946,7 @@ async function applyLinkedUpdate(get: StoreGet, set: StoreSet, id: string, patch
     ...(contentChanged ? { updated: new Date().toISOString() } : {}),
   }
   if (!updated.group) delete updated.folder
+  onWritten?.()
   let raced = false
   set((s) => {
     const latest = s.notes.find((n) => n.id === id)
@@ -1324,24 +1556,13 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     return note
   },
 
-  updateNote: (id, patch) => noteWriteQueue.run(id, () => applyNoteUpdate(get, set, id, patch)),
+  updateNote: (id, patch) => updateNoteFields(get, set, id, patch),
 
-  mutateSections: (noteId, fn) => noteWriteQueue.run(noteId, async () => {
-    const note = get().notes.find((n) => n.id === noteId)
-    if (!note) return
-    // A locked note has no decrypted sections to rewrite.
-    if (note.encryption && !get().sessionPasswords[noteId]) return
-    if (note.encryption && note.sections.length === 0) {
-      console.warn('[notes] Refusing to edit sections of an encrypted note that is not decrypted:', noteId)
-      return
-    }
-    const next = fn(note.sections)
-    if (!next) return
-    await applyNoteUpdate(get, set, noteId, { sections: next })
-  }),
+  mutateSections: (noteId, fn) => retryWhileBusy(noteId, async () => { await writeSections(get, set, noteId, fn) }),
 
-  updateSection: (noteId, sectionId, patch) =>
-    get().mutateSections(noteId, (sections) => patchSectionInList(sections, sectionId, patch)),
+  updateSection: (noteId, sectionId, patch, save) => (save
+    ? saveSection(get, set, noteId, { sectionId, patch, save })
+    : get().mutateSections(noteId, (sections) => patchSectionInList(sections, sectionId, patch))),
 
   // Persists through the same queued write as updateNote, so encryption, tags and the
   // v2 per-section file diff (one new <id>.md + note.md for the order) are handled in
@@ -1394,9 +1615,8 @@ export const useNotesStore = create<NotesState>((set, get) => ({
       return
     }
 
-    const updated: Note = { ...note, archived: !note.archived, updated: new Date().toISOString() }
-    await writeNoteToDisk(note, updated)
-    set((s) => ({ notes: s.notes.map((n) => (n.id === id ? updated : n)) }))
+    const archived = !note.archived
+    await writeMetadata(get, set, id, (n) => ({ ...n, archived, updated: new Date().toISOString() }))
   }),
 
   // Turns a temporary note into a regular one. The key is destructured OUT (not set to
@@ -1408,10 +1628,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     const note = get().notes.find((n) => n.id === id)
     if (!note?.expiresAt) return
 
-    const { expiresAt: _expiresAt, ...rest } = note
-    const updated: Note = { ...rest, updated: new Date().toISOString() }
-    await writeNoteToDisk(note, updated)
-    set((s) => ({ notes: s.notes.map((n) => (n.id === id ? updated : n)) }))
+    await writeMetadata(get, set, id, ({ expiresAt: _expiresAt, ...rest }) => ({ ...rest, updated: new Date().toISOString() }))
   }),
 
   // Moves a temporary note's deletion to `hours` from now — same metadata-only write as
@@ -1422,9 +1639,8 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     const note = get().notes.find((n) => n.id === id)
     if (!note?.expiresAt || !(hours > 0)) return
 
-    const updated: Note = { ...note, expiresAt: hoursFromNow(hours), updated: new Date().toISOString() }
-    await writeNoteToDisk(note, updated)
-    set((s) => ({ notes: s.notes.map((n) => (n.id === id ? updated : n)) }))
+    const expiresAt = hoursFromNow(hours)
+    await writeMetadata(get, set, id, (n) => ({ ...n, expiresAt, updated: new Date().toISOString() }))
   }),
 
   setActiveNote: (id) => {
@@ -1602,16 +1818,35 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     })
   }),
 
-  encryptNote: (id, password, options) => noteWriteQueue.run(id, async () => {
-    const note = get().notes.find((n) => n.id === id)
-    // Linked notes can't be encrypted: their content is a plain file of the user's project.
-    if (!note || note.encryption || note.linked) return
-    const encryption = await encryptSections(note.sections, password, options)
-    const updated: Note = { ...note, sections: [], encryption, updated: new Date().toISOString() }
-    // buildNoteWritePayload deletes the plaintext section files on encrypt
-    await writeNoteToDisk(note, updated)
-    set((s) => ({ notes: s.notes.map((n) => (n.id === id ? updated : n)) }))
-  }),
+  encryptNote: (id, password, options) => {
+    // What an editor of this window hasn't saved yet goes in first. (Another window's late
+    // save is refused once the note is encrypted, and held there: saveSection.)
+    flushPendingEdits(id)
+    return noteWriteQueue.run(id, async () => {
+      let base = get().notes.find((n) => n.id === id)
+      // Linked notes can't be encrypted: their content is a plain file of the user's project.
+      if (!base || base.encryption || base.linked) return
+      const { filePath } = base
+      // Conditional on every file it writes or deletes (buildNoteWritePayload deletes the
+      // plaintext section files): what the CLI or an agent wrote since the store copy was read
+      // — the encryption itself takes a while — must go into the ciphertext, not be deleted.
+      for (let attempt = 1; attempt <= NOTE_WRITE_TRIES; attempt++) {
+        const encryption = await encryptSections(base.sections, password, options)
+        const updated: Note = { ...base, sections: [], encryption, updated: new Date().toISOString() }
+        const result = await writeNoteToDisk(base, updated, 'files')
+        if (result === 'written') {
+          set((s) => ({ notes: s.notes.map((n) => (n.id === id ? updated : n)) }))
+          return
+        }
+        if (result === 'gone') break
+        const fresh = await readPlainFromDisk(base)
+        if (fresh === 'encrypted') return get().syncNote(filePath)
+        if (fresh) base = fresh
+        await pauseAfterRefusal(attempt)
+      }
+      throw new NoteBusyError(id)
+    })
+  },
 
   unlockNote: async (id, password) => {
     const note = get().notes.find((n) => n.id === id)
@@ -1623,6 +1858,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
       notes: s.notes.map((n) => n.id === id ? { ...n, sections } : n),
       sessionPasswords: { ...s.sessionPasswords, [id]: password },
     }))
+    releaseHeldSaves(get, id)
   },
 
   lockNote: (id) => {
@@ -1635,20 +1871,31 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     })
   },
 
-  removeNoteEncryption: async (id, password) => {
-    const note = get().notes.find((n) => n.id === id)
-    if (!note || !note.encryption) return
-    // Throws on wrong password — caller is responsible for catching
-    const sections = await decryptSections(note.encryption, password)
-    const updated: Note = { ...note, sections, encryption: undefined, updated: new Date().toISOString() }
-    // Recreates the plaintext section files (prev had none — it was encrypted)
-    await writeNoteToDisk(note, updated)
-    set((s) => {
-      const { [id]: _, ...sessionPasswords } = s.sessionPasswords
-      return {
-        notes: s.notes.map((n) => (n.id === id ? updated : n)),
-        sessionPasswords,
+  removeNoteEncryption: (id, password) => {
+    flushPendingEdits(id)
+    return noteWriteQueue.run(id, async () => {
+      for (let attempt = 1; attempt <= NOTE_WRITE_TRIES; attempt++) {
+        const note = get().notes.find((n) => n.id === id)
+        if (!note || !note.encryption) return
+        // Throws on wrong password — caller is responsible for catching
+        const sections = await decryptSections(note.encryption, password)
+        const updated: Note = { ...note, sections, encryption: undefined, updated: new Date().toISOString() }
+        // Recreates the plaintext section files (prev had none — it was encrypted). Conditional
+        // on note.md: a version pulled meanwhile is read and decrypted instead.
+        if (await writeNoteToDisk(note, updated, { expectNoteMd: note.raw }) === 'written') {
+          set((s) => {
+            const { [id]: _, ...sessionPasswords } = s.sessionPasswords
+            return {
+              notes: s.notes.map((n) => (n.id === id ? updated : n)),
+              sessionPasswords,
+            }
+          })
+          return
+        }
+        await get().syncNote(note.filePath)
+        await pauseAfterRefusal(attempt)
       }
+      throw new NoteBusyError(id)
     })
   },
 
@@ -1701,3 +1948,12 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     return [...new Set(all)].sort()
   },
 }))
+
+// A note in the clear again (decrypted here, in another window, or by a pull): its held saves land.
+useNotesStore.subscribe((state, prev) => {
+  if (heldSaves.size === 0 || state.notes === prev.notes) return
+  for (const id of [...heldSaves.keys()]) {
+    const note = state.notes.find((n) => n.id === id)
+    if (note && !note.encryption) releaseHeldSaves(useNotesStore.getState, id)
+  }
+})

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   changedExpectedFiles,
+  isMissingFileError,
   GROUPS_METADATA_FILES,
   isGroupsMetadataFile,
   OWN_WRITE_TTL_MS,
@@ -135,6 +136,10 @@ describe('changedExpectedFiles — conditional note writes', () => {
     expect(changedExpectedFiles({ 'b.md': '' }, () => null)).toEqual([])
     expect(changedExpectedFiles({ 'b.md': '' }, () => 'created elsewhere')).toEqual(['b.md'])
     expect(changedExpectedFiles({ 'note.md': 'meta' }, () => null)).toEqual(['note.md'])
+    // Locked is not missing: an edit that recreates a deleted note must not take it for one.
+    expect(changedExpectedFiles({ 'note.md': '' }, () => undefined)).toEqual(['note.md'])
+    expect(isMissingFileError(Object.assign(new Error(), { code: 'ENOENT' }))).toBe(true)
+    for (const code of ['EBUSY', 'EPERM', 'EACCES', undefined]) expect(isMissingFileError(Object.assign(new Error(), { code }))).toBe(false)
   })
 
   it('compares like the renderer reads: BOM and CRLF do not count', () => {

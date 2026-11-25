@@ -2661,8 +2661,8 @@ function applyNoteWrite(payload, senderId, opts) {
             try {
                 return fs_1.default.readFileSync(path_1.default.join(dirPath, f), 'utf-8');
             }
-            catch {
-                return null;
+            catch (err) {
+                return (0, notesWatchFilter_1.isMissingFileError)(err) ? null : undefined;
             }
         };
         if ((0, notesWatchFilter_1.changedExpectedFiles)(expect, readText).length > 0) {
