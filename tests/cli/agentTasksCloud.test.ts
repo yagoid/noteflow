@@ -431,11 +431,11 @@ describe('a task command whose upload NoteFlow Cloud rejects (another device syn
       return handle(url, init)
     }
     await cli.cmdTask(['report', id, 'working'], {})
-    expect(attempts).toBe(5) // over what it read, then four times over what is there
+    expect(attempts).toBe(15) // over what it read, then WRITE_ATTEMPTS times over what is there
     expect(logs.filter((l) => l.startsWith('  1 file(s) not uploaded: a newer version is on NoteFlow Cloud'))).toHaveLength(1)
     expect(logs.some((l) => l.includes('Synced to NoteFlow Cloud'))).toBe(false)
     expect(pending()).toEqual([AGENT])
-  })
+  }, 60_000)
 
   it('the other commands are the same: a version that moved is no longer left for the user to pull', async () => {
     await queueFirst()

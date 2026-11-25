@@ -376,10 +376,7 @@ describe('deletions', () => {
 
   it('a delete that fails is not taken for "already gone": it is said', async () => {
     await synced(two(at(1), 'old'))
-    let gets = 0
-    before = (method, rel) => {
-      if (method === 'GET' && rel === S2 && ++gets === 2) fail.set(`GET ${S2}`, 502)
-    }
+    fail.set(`DELETE ${S2}`, 502)
     await run('section', 'delete', 'Plans', 'S2', '--yes')
     expect(files.has(S2)).toBe(true)
     expect(logs.join('\n')).toContain("Section not deleted on GitHub: Server Error — run 'noteflow push' to retry")
