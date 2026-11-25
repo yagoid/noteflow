@@ -17,7 +17,14 @@ import yaml from 'js-yaml'
 import { createHash } from 'node:crypto'
 import { NOTE_MD, noteDirname, splitFrontmatter } from './noteFormat'
 import type { CloudBase } from './syncState'
-import { AGENT_MARKER_RE, parseAgentTaskLine, pickAgentTaskLine, withAgentMarker, type AgentMarker } from './agentTasks'
+import { isAgentFilePath } from './agentTasks'
+import {
+  DEFAULT_SECTION_CONFLICT_LABELS,
+  mergeAgentDoc,
+  mergeSectionText,
+  type SectionConflictLabels,
+  type SectionMergeResult,
+} from './sectionMerge'
 import {
   derivePathKeyHmac,
   wrapKey,
@@ -1393,30 +1400,17 @@ export function relistAnchorSections(
   return dumpAnchor({ ...fm.data, sections: [...sections, ...extras], updated: nowIso }, fm.body)
 }
 
-// ── Line merge of a section both sides changed ───────────────────────────────
+// ── Merge of a section both sides changed ────────────────────────────────────
 // A section file changed here AND on the server since its base used to leave
 // the remote in the note and the local version in a separate conflict copy,
-// even when the two edits did not touch the same lines (typically: one side
-// appended a line). mergeSectionText merges them line by line instead: diff3
-// against the base content when it is known (the content-addressed base store
-// of each client), a two-way union otherwise. Overlapping, different edits
-// stay IN the note, both versions, between readable markers. Pure, mirrored
-// in cli/noteflow.js (parity in tests/cli/cloudThreeWay.test.ts).
+// even when the two edits had nothing to do with each other. mergeSectionText
+// (sectionMerge.ts: item by item, against the base content when it is known —
+// the content-addressed base store of each client) merges them instead; one
+// text written differently on both sides stays IN the note, both versions,
+// between readable markers. agent.md merges by its blocks (mergeAgentDoc).
 
-/**
- * Texts of the marker lines around a conflict block (rendered as `> <text>`).
- * The merged text is SYNCED, so they must read the same on every device:
- * never "this device" — the merging device is named, with the merge time
- * (sectionConflictLabels), and the other side is the version already synced.
- */
-export interface SectionConflictLabels {
-  /** Opens the block; the merging device's lines follow. */
-  local: string
-  /** Separates them from the lines of the version already synced (the remote). */
-  remote: string
-  /** Closes the block. */
-  end: string
-}
+export { DEFAULT_SECTION_CONFLICT_LABELS, mergeAgentDoc, mergeSectionText }
+export type { SectionConflictLabels, SectionMergeResult }
 
 /** Localized templates of the markers: `{time}` (local 'YYYY-MM-DD HH:mm') and `{device}` in `local`. */
 export type SectionConflictLabelTemplates = SectionConflictLabels
@@ -1440,344 +1434,6 @@ export function sectionConflictLabels(
   return { local: fill(templates.local), remote: fill(templates.remote), end: fill(templates.end) }
 }
 
-/** Fallback when the caller passes no labels (tests, before main injects them): device-neutral. */
-export const DEFAULT_SECTION_CONFLICT_LABELS: SectionConflictLabels = {
-  local: '⚠️ Sync conflict — version from the merging device:',
-  remote: '⚠️ Sync conflict — version already synced:',
-  end: '⚠️ End of sync conflict',
-}
-
-export interface SectionMergeResult {
-  content: string
-  /** Conflict blocks written (0 = clean merge). */
-  conflicts: number
-}
-
-/** Above this many differing lines the middle of a diff is one changed hunk (bounded time and memory). */
-const MERGE_MAX_EDIT_DISTANCE = 1500
-
-interface SplitText {
-  lines: string[]
-  eol: string | null
-  finalNewline: boolean
-}
-
-/** Lines WITHOUT their terminators (LF or CRLF), its line ending and whether it ends with one. */
-function splitLines(text: string): SplitText {
-  if (text === '') return { lines: [], eol: null, finalNewline: false }
-  const eol = text.includes('\r\n') ? '\r\n' : text.includes('\n') ? '\n' : null
-  const lines = text.split(/\r?\n/)
-  const finalNewline = lines[lines.length - 1] === ''
-  if (finalNewline) lines.pop()
-  return { lines, eol, finalNewline }
-}
-
-/** Myers diff of the middle (no common prefix/suffix): matched index pairs, ascending. */
-function myersMatches(a: readonly string[], b: readonly string[]): Array<[number, number]> {
-  const n = a.length
-  const m = b.length
-  if (n === 0 || m === 0) return []
-  const max = n + m
-  const off = max + 1
-  const v = new Int32Array(2 * max + 3)
-  const trace: Int32Array[] = []
-  let found = -1
-  for (let d = 0; d <= max && found < 0; d++) {
-    if (d > MERGE_MAX_EDIT_DISTANCE) return []
-    // State before step d, window k ∈ [-d-1, d+1] (what the backtrack reads).
-    trace.push(v.slice(off - d - 1, off + d + 2))
-    for (let k = -d; k <= d; k += 2) {
-      let x = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1
-      let y = x - k
-      while (x < n && y < m && a[x] === b[y]) {
-        x++
-        y++
-      }
-      v[off + k] = x
-      if (x >= n && y >= m) {
-        found = d
-        break
-      }
-    }
-  }
-  const out: Array<[number, number]> = []
-  let x = n
-  let y = m
-  for (let d = found; d >= 0; d--) {
-    const w = trace[d]
-    const at = (k: number) => w[k + d + 1]
-    const k = x - y
-    const prevK = k === -d || (k !== d && at(k - 1) < at(k + 1)) ? k + 1 : k - 1
-    const prevX = at(prevK)
-    const prevY = prevX - prevK
-    while (x > prevX && y > prevY) {
-      out.push([x - 1, y - 1])
-      x--
-      y--
-    }
-    x = prevX
-    y = prevY
-  }
-  return out.reverse()
-}
-
-/** Longest-common-subsequence matches of two line arrays (index pairs, ascending). */
-function lineMatches(a: readonly string[], b: readonly string[]): Array<[number, number]> {
-  let start = 0
-  while (start < a.length && start < b.length && a[start] === b[start]) start++
-  let endA = a.length
-  let endB = b.length
-  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
-    endA--
-    endB--
-  }
-  const out: Array<[number, number]> = []
-  for (let i = 0; i < start; i++) out.push([i, i])
-  for (const [i, j] of myersMatches(a.slice(start, endA), b.slice(start, endB))) out.push([i + start, j + start])
-  for (let i = 0; i < a.length - endA; i++) out.push([endA + i, endB + i])
-  return out
-}
-
-type MergePiece =
-  | { line: string; side: 'both' | 'local' | 'remote' }
-  | { local: string[]; remote: string[] }
-
-function sameLines(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((l, i) => l === b[i])
-}
-
-/**
- * A hunk with lines of both sides that is only the SAME agent tasks in two
- * states (a checklist line with a 🤖 marker: one device wrote 'running', the
- * other 'done' and checked the box) → the lines to keep, one per pair: the
- * side that changed it wins — `base`: the base lines of the diff3 chunk the hunk
- * comes from — and, when both did (or the base is unknown), the state further
- * along; whole line (pickAgentTaskLine). A line with a marker against the same
- * checklist line with no marker (same text and box) is the same task too: the
- * base decides as above, else the marked line wins — one side's marker must
- * not turn ten identical lines into a conflict. The same task with its TEXT
- * edited on one side and its state changed on the other is settled too
- * (settleAgentTaskEdit). Only when the two
- * sides pair up line by line — same number of lines, every pair identical or
- * the same task; anything else → null (the hunk is handled as before). Both
- * versions between ⚠️ markers would leave the task id on two lines, which no
- * `noteflow task` command accepts.
- */
-function settleAgentTaskHunk(local: readonly string[], remote: readonly string[], base: readonly string[]): string[] | null {
-  if (local.length !== remote.length) return null
-  const out: string[] = []
-  for (let k = 0; k < local.length; k++) {
-    const line = pickAgentTaskLine(local[k], remote[k], base) ?? settleAgentTaskEdit(local[k], remote[k], base)
-    if (line === null) return null
-    out.push(line)
-  }
-  return out
-}
-
-const TASK_BOX_RE = /^([ \t]*[-*+] \[)([ xX])(\])/
-const AGENT_MARKER_EVERY_RE = new RegExp(AGENT_MARKER_RE.source, 'gu')
-
-interface AgentTaskParts {
-  /** The line with its box blank and no 🤖 marker (as withAgentMarker removes it): what a text edit changes. */
-  text: string
-  /** Its box and marker: what a task command changes. */
-  state: string
-  marker: AgentMarker | null
-}
-
-/** A checklist line split into its text and its state, or null when it isn't one. */
-function agentTaskParts(line: string): AgentTaskParts | null {
-  const p = parseAgentTaskLine(line)
-  if (!p) return null
-  return {
-    text: withAgentMarker(line.replace(TASK_BOX_RE, '$1 $3'), '', null),
-    state: `${p.checked ? 'x' : ' '}|${p.marker ? `${p.marker.id}:${p.marker.state}` : ''}`,
-    marker: p.marker,
-  }
-}
-
-/** `textLine` (a task line) with the box and the marker of `stateLine`: the marker's state is replaced where it stands, added at the end, or removed. */
-function withAgentTaskStateOf(textLine: string, stateLine: string): string {
-  const box = (TASK_BOX_RE.exec(stateLine) as RegExpExecArray)[2]
-  const line = textLine.replace(TASK_BOX_RE, (_m, open: string, _b: string, close: string) => `${open}${box}${close}`)
-  const want = (agentTaskParts(stateLine) as AgentTaskParts).marker
-  const own = (agentTaskParts(line) as AgentTaskParts).marker
-  if (!want) return own ? withAgentMarker(line, '', null) : line
-  if (!own || own.id !== want.id) return withAgentMarker(line, want.id, want.state)
-  return line.replace(AGENT_MARKER_EVERY_RE, (m: string, sp: string, id: string) => (id === want.id ? `${sp}🤖${id}:${want.state}` : m))
-}
-
-/**
- * Two versions of ONE agent task line whose TEXT differs (pickAgentTaskLine
- * already said null): one side edited the task's text — a person in the app —
- * while the other changed its state — an agent's `task ask` / `finish`. Both
- * checklist lines, a marker on at least one, the same id when both have one,
- * and the base lines of the chunk (`base`) hold the task: the line with that
- * marker id, else the same checklist line with no marker whose text is one of
- * the two. Then the line kept has the text of the side that changed it and
- * the box + marker of the side that changed THOSE (neither → as they are;
- * both → as two versions of one line are judged, pickAgentTaskLine with no
- * base: rank, marked line, local on a tie). Both sides changed the text, the
- * task is not in the base, or no base is known (two-way union: who edited
- * the text can't be told) → null: a conflict, both versions between ⚠️ markers.
- */
-function settleAgentTaskEdit(local: string, remote: string, base: readonly string[]): string | null {
-  const l = agentTaskParts(local)
-  const r = agentTaskParts(remote)
-  if (!l || !r || (!l.marker && !r.marker) || l.text === r.text) return null
-  if (l.marker && r.marker && l.marker.id !== r.marker.id) return null
-  const id = ((l.marker ?? r.marker) as AgentMarker).id
-  const parts = base.map(agentTaskParts)
-  const b = parts.find((p) => p?.marker?.id === id) ?? parts.find((p) => p && !p.marker && (p.text === l.text || p.text === r.text))
-  if (!b) return null
-  const localEdited = l.text !== b.text
-  if (localEdited && r.text !== b.text) return null
-  const textLine = localEdited ? local : remote
-  if (l.state === r.state || r.state === b.state) return withAgentTaskStateOf(textLine, local)
-  if (l.state === b.state) return withAgentTaskStateOf(textLine, remote)
-  return pickAgentTaskLine(withAgentTaskStateOf(textLine, local), withAgentTaskStateOf(textLine, remote))
-}
-
-/**
- * Two-way union of local × remote: common lines once; a hunk with lines of
- * only one side is kept (an addition — never lose a line; a deletion on one
- * side comes back); a hunk with lines of both sides is a conflict — unless
- * it is the same agent tasks in two states (settleAgentTaskHunk: one line per
- * task, no conflict), or `insertsOnly` (both sides only ADDED lines there, per
- * the base): then both are kept, the remote's first, no conflict (nothing was
- * overwritten). `base`: the base lines of the chunk (diff3 only).
- */
-function unionPieces(
-  a: readonly string[],
-  b: readonly string[],
-  out: MergePiece[],
-  insertsOnly = false,
-  base: readonly string[] = [],
-): void {
-  let i = 0
-  let j = 0
-  const hunk = (ei: number, ej: number) => {
-    const la = a.slice(i, ei)
-    const lb = b.slice(j, ej)
-    if (la.length > 0 && lb.length > 0) {
-      const settled = settleAgentTaskHunk(la, lb, base)
-      if (settled) {
-        for (const line of settled) out.push({ line, side: 'both' })
-        return
-      }
-      if (!insertsOnly) {
-        out.push({ local: la, remote: lb })
-        return
-      }
-    }
-    for (const line of lb) out.push({ line, side: 'remote' })
-    for (const line of la) out.push({ line, side: 'local' })
-  }
-  for (const [x, y] of lineMatches(a, b)) {
-    hunk(x, y)
-    out.push({ line: a[x], side: 'both' })
-    i = x + 1
-    j = y + 1
-  }
-  hunk(a.length, b.length)
-}
-
-/**
- * diff3 of base × local × remote: the base lines both sides kept are stable;
- * between them, a chunk only one side changed takes that side, the same change
- * on both sides is taken once, and a chunk both changed differently is refined
- * with the two-way union (lines common to both versions are not a conflict —
- * e.g. this device appended a line on top of a remote addition it already had;
- * where the base had nothing, both sides only inserted: both kept, remote first).
- */
-function diff3Pieces(o: readonly string[], a: readonly string[], b: readonly string[], out: MergePiece[]): void {
-  const ma = new Map(lineMatches(o, a))
-  const mb = new Map(lineMatches(o, b))
-  let io = 0
-  let ia = 0
-  let ib = 0
-  const chunk = (eo: number, ea: number, eb: number) => {
-    const co = o.slice(io, eo)
-    const ca = a.slice(ia, ea)
-    const cb = b.slice(ib, eb)
-    if (sameLines(ca, co)) for (const line of cb) out.push({ line, side: sameLines(cb, co) ? 'both' : 'remote' })
-    else if (sameLines(cb, co)) for (const line of ca) out.push({ line, side: 'local' })
-    else if (sameLines(ca, cb)) for (const line of ca) out.push({ line, side: 'both' })
-    else unionPieces(ca, cb, out, co.length === 0, co)
-  }
-  for (let k = 0; k < o.length; k++) {
-    const x = ma.get(k)
-    const y = mb.get(k)
-    if (x === undefined || y === undefined || x < ia || y < ib) continue
-    chunk(k, x, y)
-    out.push({ line: o[k], side: 'both' })
-    io = k + 1
-    ia = x + 1
-    ib = y + 1
-  }
-  chunk(o.length, a.length, b.length)
-}
-
-/**
- * Line merge of a section file both sides changed since `base` (null = its
- * content is unknown → two-way union). Lines compare without their
- * terminators: the result uses the remote's line ending (else the local's,
- * else LF) and ends with one when the merged ending says so. A conflict block
- * is surrounded by blank lines (separate markdown blocks) and reads:
- *   > <labels.local>
- *   (the merging device's lines)
- *   > <labels.remote>
- *   (the lines of the version already synced)
- *   > <labels.end>
- */
-export function mergeSectionText(
-  base: string | null,
-  local: string,
-  remote: string,
-  labels: SectionConflictLabels = DEFAULT_SECTION_CONFLICT_LABELS,
-): SectionMergeResult {
-  const l = splitLines(local)
-  const r = splitLines(remote)
-  const o = base === null ? null : splitLines(base)
-  const pieces: MergePiece[] = []
-  if (o) diff3Pieces(o.lines, l.lines, r.lines, pieces)
-  else unionPieces(l.lines, r.lines, pieces)
-
-  const lines: string[] = []
-  let conflicts = 0
-  let padNext = false
-  for (const p of pieces) {
-    if ('line' in p) {
-      if (padNext && p.line.trim() !== '') lines.push('')
-      padNext = false
-      lines.push(p.line)
-      continue
-    }
-    conflicts++
-    if (lines.length > 0 && lines[lines.length - 1].trim() !== '') lines.push('')
-    lines.push(`> ${labels.local}`, '', ...p.local, '', `> ${labels.remote}`, '', ...p.remote, '', `> ${labels.end}`)
-    padNext = true
-  }
-
-  let finalNewline: boolean
-  const last = pieces[pieces.length - 1]
-  if (o) {
-    if (l.finalNewline === o.finalNewline) finalNewline = r.finalNewline
-    else if (r.finalNewline === o.finalNewline) finalNewline = l.finalNewline
-    else finalNewline = l.finalNewline || r.finalNewline
-  } else if (last && 'line' in last && last.side === 'local') {
-    finalNewline = l.finalNewline
-  } else if (last && 'line' in last && last.side === 'remote') {
-    finalNewline = r.finalNewline
-  } else {
-    finalNewline = l.finalNewline || r.finalNewline
-  }
-  const eol = r.eol ?? l.eol ?? o?.eol ?? '\n'
-  const content = lines.length === 0 ? '' : lines.join(eol) + (finalNewline ? eol : '')
-  return { content, conflicts }
-}
-
-/** An encrypted note's anchor (top-level `encryption:` key): its sections are never merged. */
 function anchorLooksEncrypted(content: string): boolean {
   return /^encryption:/m.test(content)
 }
@@ -2035,16 +1691,17 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
   // content lives in the anchor's ciphertext) — the conflict copy, as before.
   const mergeable = !anchorLooksEncrypted(localAnchor) && !(anchorRow && anchorLooksEncrypted(anchorRow.content as string))
   const labels = input.conflictLabels ?? DEFAULT_SECTION_CONFLICT_LABELS
-  /** The line merge of a section both sides changed, or null → the conflict copy (safety net: never lose data). */
+  /** The merge of a section (or agent.md) both sides changed, or null → the conflict copy (safety net: never lose data). */
   const mergeSection = (rel: string, base: CloudBase | undefined, local: string, remote: string): SectionMergeResult | null => {
-    if (!mergeable) return null
+    const agent = isAgentFilePath(rel) // never encrypted
+    if (!mergeable && !agent) return null
     try {
       let baseText: string | null = null
       if (base && base.hash !== TOMBSTONE_BASE_HASH && base.hash !== UNKNOWN_BASE_HASH && input.baseContent) {
         const text = input.baseContent(rel, base.hash)
         if (typeof text === 'string' && hashForBase(rel, text) === base.hash) baseText = text
       }
-      const merged = mergeSectionText(baseText, local, remote, labels)
+      const merged = agent ? mergeAgentDoc(baseText, local, remote) : mergeSectionText(baseText, local, remote, labels)
       if (typeof merged?.content !== 'string' || !Number.isSafeInteger(merged.conflicts) || merged.conflicts < 0) return null
       return merged
     } catch {
@@ -2110,9 +1767,9 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
         break
       }
       case 'conflict': {
-        // Both changed, differently: merged line by line into the note (base =
-        // the remote, the result goes up on top of its seq); conflicting lines
-        // keep both versions between markers. Not mergeable → the remote goes
+        // Both changed, differently: merged into the note (base = the remote,
+        // the result goes up on top of its seq); a text written differently on
+        // both keeps the two versions between markers. Not mergeable → the remote goes
         // into the note and the local version into a copy (the old behaviour).
         const remoteText = row.content as string
         const merged = local === null ? null : mergeSection(rel, base, local, remoteText)

@@ -437,10 +437,10 @@ describe('countDrawingMatches (Ctrl+F)', () => {
   })
 })
 
-// A section with a drawing edited on two devices, through the line merge the
-// sync engines use (mergeSectionText). One element per line is what lets it
-// work per element; when it can't, the conflict block lands inside the fence,
-// the block stops being a drawing and both versions stay in the note as text.
+// A section with a drawing edited on two devices, through the merge the sync
+// engines use (mergeSectionText). One element per line is what lets it work per
+// element; when one element changed on both sides, the two drawings stay in the
+// note, whole, between markers (never a marker inside one).
 describe('line merge of a section with a scene (mergeSectionText)', () => {
   const section = (lines: string[]) => `# Plan\n\n${sceneBlock(lines)}\n\n- [ ] ship it\n`
   const move = (line: string, x: number) => line.replace(/"x":\d+/, `"x":${x}`)
@@ -458,58 +458,51 @@ describe('line merge of a section with a scene (mergeSectionText)', () => {
     expect(`${roundTrip(merged.content)}\n`).toBe(merged.content)
   })
 
-  it('keeps the elements both sides added at the end (remote first)', () => {
+  it('keeps the elements both sides added at the end (in one order on every device)', () => {
     const one = '{"id":"l1","type":"diamond","x":1,"y":1,"width":10,"height":10}'
     const two = '{"id":"r1","type":"diamond","x":2,"y":2,"width":10,"height":10}'
     const merged = mergeSectionText(base, section([...SCENE_LINES, one]), section([...SCENE_LINES, two]))
     expect(merged.conflicts).toBe(0)
-    expect(merged.content).toBe(section([...SCENE_LINES, two, one]))
+    expect(merged.content).toBe(section([...SCENE_LINES, one, two]))
     expect(countDrawings(htmlFromMarkdown(merged.content))).toBe(1)
   })
 
-  it('the same element edited on both sides: the block becomes text, with both versions intact', () => {
-    const local = section([HEADER, move(EL_A, 111), EL_TA, EL_B, EL_TB, EL_AR, EL_NOTE])
-    const remote = section([HEADER, move(EL_A, 222), EL_TA, EL_B, EL_TB, EL_AR, EL_NOTE])
-    const merged = mergeSectionText(base, local, remote)
+  it('the same element edited on both sides: the two drawings, whole, between markers', () => {
+    const lines = (x: number) => [HEADER, move(EL_A, x), EL_TA, EL_B, EL_TB, EL_AR, EL_NOTE]
+    const merged = mergeSectionText(base, section(lines(111)), section(lines(222)))
     expect(merged.conflicts).toBe(1)
-    expect(merged.content).toContain(move(EL_A, 111))
-    expect(merged.content).toContain(move(EL_A, 222))
+    expect(merged.content).toContain(sceneBlock(lines(111)))
+    expect(merged.content).toContain(sceneBlock(lines(222)))
     expect(merged.content).toContain(`> ${L.local}`)
-
-    // Not a drawing any more: rendered and saved as the plain markdown it is.
     const md = merged.content.replace(/\n$/, '')
-    expectAsBefore(md)
-    const html = htmlFromMarkdown(md)
-    expect(html).toContain('language-excalidraw')
-    // Saving keeps every line of both versions, and it is stable.
-    const saved = roundTrip(md)
-    for (const line of [HEADER, move(EL_A, 111), move(EL_A, 222), EL_TA, EL_B, EL_TB, EL_AR, EL_NOTE, `> ${L.local}`, `> ${L.remote}`, `> ${L.end}`]) {
-      expect(saved.split('\n'), line).toContain(line)
-    }
-    expectStable(saved)
-
-    // Resolving it by hand (deleting the markers and one version) brings the drawing back.
-    const resolved = saved.split('\n').filter((l) => !l.startsWith('> ') && l !== move(EL_A, 222)).join('\n')
+    expect(countDrawings(htmlFromMarkdown(md))).toBe(2)
+    expectStable(roundTrip(md))
+    // Resolving it by hand (deleting the markers and one version) leaves one.
+    const resolved = md.split('\n').filter((l) => !l.startsWith('> ')).join('\n').replace(`${sceneBlock(lines(222))}\n\n`, '')
     expect(countDrawings(htmlFromMarkdown(resolved))).toBe(1)
-    expect(roundTrip(resolved)).toBe(section([HEADER, move(EL_A, 111), EL_TA, EL_B, EL_TB, EL_AR, EL_NOTE]).replace(/\n$/, ''))
   })
 
-  it('adjacent elements edited on different sides also conflict (a known limit of the line merge)', () => {
-    const local = section([HEADER, move(EL_A, 111), EL_TA, EL_B, EL_TB, EL_AR, EL_NOTE])
-    const remote = section([HEADER, EL_A, move(EL_TA, 333), EL_B, EL_TB, EL_AR, EL_NOTE])
-    const merged = mergeSectionText(base, local, remote)
-    expect(merged.conflicts).toBe(1)
-    expectAsBefore(merged.content.replace(/\n$/, ''))
-    expect(merged.content).toContain(move(EL_A, 111))
-    expect(merged.content).toContain(move(EL_TA, 333))
+  it('adjacent elements edited on different sides merge cleanly', () => {
+    const merged = mergeSectionText(
+      base,
+      section([HEADER, move(EL_A, 111), EL_TA, EL_B, EL_TB, EL_AR, EL_NOTE]),
+      section([HEADER, EL_A, move(EL_TA, 333), EL_B, EL_TB, EL_AR, EL_NOTE]),
+    )
+    expect(merged).toEqual({ content: section([HEADER, move(EL_A, 111), move(EL_TA, 333), EL_B, EL_TB, EL_AR, EL_NOTE]), conflicts: 0 })
   })
 
-  it('a Mermaid source edited on both sides at the same line is not read as a diagram', () => {
+  it('a drawing new on each side in one place: two drawings', () => {
+    const merged = mergeSectionText('# Plan\n', `# Plan\n\n${sceneBlock([HEADER, EL_A])}\n`, `# Plan\n\n${sceneBlock([HEADER, EL_B])}\n`)
+    expect(merged.conflicts).toBe(0)
+    expect(countDrawings(htmlFromMarkdown(merged.content))).toBe(2)
+  })
+
+  it('a Mermaid source edited on both sides at the same line: the two diagrams', () => {
     const src = (line: string) => `intro\n\n<!-- drawing -->\n${F}mermaid\nflowchart TD\n  ${line}\n${F}\n<!-- /drawing -->\n`
     const merged = mergeSectionText(src('A --> B'), src('A --> C'), src('A --> D'))
     expect(merged.conflicts).toBe(1)
     const md = merged.content.replace(/\n$/, '')
-    expectAsBefore(md)
+    expect(countDrawings(htmlFromMarkdown(md))).toBe(2)
     expect(roundTrip(md)).toContain('A --> C')
     expect(roundTrip(md)).toContain('A --> D')
   })

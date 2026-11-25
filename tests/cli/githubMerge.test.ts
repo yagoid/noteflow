@@ -222,7 +222,7 @@ describe('CLI GitHub push of a note changed there since the last pull', () => {
     expect(otherDirs()).toEqual([])
     const merged = readLocal(`${DIR}/s2.md`)
     expect(untimed(merged)).toBe([
-      LABEL_LOCAL, '', 'call grandma', '', '> ⚠️ Sync conflict — version already synced:', '', 'call dad', '',
+      '> ⚠️ Sync conflict — version already synced:', '', 'call dad', '', LABEL_LOCAL, '', 'call grandma', '',
       '> ⚠️ End of sync conflict',
     ].join('\n'))
     expect(gh.files.get(`${DIR}/s2.md`)).toBe(merged)

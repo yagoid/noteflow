@@ -1,5 +1,5 @@
-// Line merge of a section both sides changed (mergeSectionText,
-// electron/cloudSyncLogic.ts) — what the Cloud three-way pull does instead of a
+// Merge of a section both sides changed (mergeSectionText,
+// electron/sectionMerge.ts) — what the Cloud three-way pull does instead of a
 // conflict copy. The bug it fixes (2026-11-06): the CLI appended a line to a
 // section (`noteflow add … --section "Improvements"`) whose remote version
 // the desktop app had already written to disk; the CLI's base was older, so
@@ -59,13 +59,12 @@ describe('mergeSectionText — diff3 with the base', () => {
     expect(mergeSectionText(base, 'a\nb\nC\nd\ne', 'a\nb\nC\nd\ne\nR')).toEqual({ content: 'a\nb\nC\nd\ne\nR', conflicts: 0 })
   })
 
-  it('both sides appended different lines at the same spot: both kept (remote first), no conflict', () => {
-    expect(mergeSectionText('- [ ] a', '- [ ] a\n- [ ] mine', '- [ ] a\n- [ ] theirs')).toEqual({
-      content: '- [ ] a\n- [ ] theirs\n- [ ] mine',
-      conflicts: 0,
-    })
-    // …while without the base the same texts can't be told from an edit: markers.
-    expect(mergeSectionText(null, '- [ ] a\n- [ ] mine', '- [ ] a\n- [ ] theirs').conflicts).toBe(1)
+  it('both sides appended different lines at the same spot: both kept (in one order on every device), no conflict', () => {
+    const merged = { content: '- [ ] a\n- [ ] mine\n- [ ] theirs', conflicts: 0 }
+    expect(mergeSectionText('- [ ] a', '- [ ] a\n- [ ] mine', '- [ ] a\n- [ ] theirs')).toEqual(merged)
+    expect(mergeSectionText('- [ ] a', '- [ ] a\n- [ ] theirs', '- [ ] a\n- [ ] mine')).toEqual(merged)
+    // …also without the base: two tasks that have nothing in common are two tasks.
+    expect(mergeSectionText(null, '- [ ] a\n- [ ] mine', '- [ ] a\n- [ ] theirs')).toEqual(merged)
   })
 
   it('a deletion on one side is applied', () => {

@@ -21,22 +21,7 @@ function record(name: string, text: string): void {
 }
 
 /** `<case> <backend>` → why it fails today. Remove the entry when the fix lands. */
-export const KNOWN_FAILURES: Record<string, string> = {
-  'case3 github': 'line merge (diff3): a moved line + the state of ANOTHER task end in one ⚠️ block with the three ids duplicated',
-  'case3 cloud': 'same merge, same block',
-  'case3-app github': 'the app\'s pull runs the same line merge',
-  'case3-app cloud': 'the app\'s pull runs the same line merge',
-  'case2 github': 'the CLI resolves the whole folder and merges the section the app has just saved against the app\'s own previous upload',
-  'case2 cloud': 'cloudPullNow has no scope: `task report` reconciles and uploads the section the app is saving',
-  'lost-answer-app-restart github': 'the memory of doubtful uploads (ownVersions) dies with the process: the app merges against its own upload',
-  'lost-answer-app-restart cloud': 'the same (unconfirmedUploads)',
-  'lost-answer-cli github': 'the CLI does not know its PUT landed: its next command merges against its own upload',
-  'lost-answer-cli cloud': 'the same; the block is written by the app of that computer',
-  'contiguous-lines github': 'diff3 by lines: two changes on contiguous lines fall in one hunk',
-  'contiguous-lines cloud': 'the same',
-  'same-pc-cli-then-app github': 'two bases on one disk: the app merges its save against what the CLI of the same computer uploaded — a line twice, no markers',
-  'same-pc-cli-then-app cloud': 'the same',
-}
+export const KNOWN_FAILURES: Record<string, string> = {}
 
 const S2 = ['nota k7', 'nota k8', 'nota k9'].join('\n')
 
@@ -136,7 +121,8 @@ const cases: Record<string, Omit<Scenario, 'backend' | 'seed'>> = {
   },
 }
 
-// Findings of the audit's parts, as scenarios (each fails today on the backends listed in KNOWN_FAILURES).
+// Findings of the audit's parts, as scenarios. Their cause (a base older than what the disk holds) is not
+// gone: the section merge no longer turns it into marks or a line twice when one text is the other, typed further.
 const SMALL = { s1: ['- [ ] item k1', `- [ ] item k2 ${ROBOT}aaaaa:running`, '- [ ] item k3'].join('\n'), s2: S2 }
 const findings: Record<string, (backend: Backend) => Omit<Scenario, 'backend' | 'seed'>> = {
   // The upload of a save lands, its answer is lost, the user fixes the same line and the app restarts.

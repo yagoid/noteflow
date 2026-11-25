@@ -74,10 +74,11 @@ function folder(n: DiskNote): Record<string, string> {
   return out
 }
 
-/** A section merged two-way/diff3 where both sides changed the same (only) line: both versions between markers. */
+/** A section where both sides changed the same (only) line: both versions between markers, in an order that does not depend on the sides. */
 function markers(local: string, remote: string): string {
   const L = DEFAULT_SECTION_CONFLICT_LABELS
-  return [`> ${L.local}`, '', local, '', `> ${L.remote}`, '', remote, '', `> ${L.end}`].join('\n')
+  const halves = [[`> ${L.local}`, '', local, ''], [`> ${L.remote}`, '', remote, '']]
+  return [...(local <= remote ? halves : halves.reverse()).flat(), `> ${L.end}`].join('\n')
 }
 
 function frontmatterOf(anchor: string): Record<string, unknown> {

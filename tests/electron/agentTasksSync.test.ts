@@ -147,7 +147,7 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
     expect(listed(m.final[ANCHOR])).toEqual(['s1.md'])
   })
 
-  it('both wrote the SAME header line → marks inside agent.md only: nothing to announce, the reader resolves it', () => {
+  it('both wrote the SAME header line → one value, no marks, nothing to announce', () => {
     const remoteDoc = doc(block('k3f9a', { state: 'running', progress: 'from the server' }))
     const localDoc = doc(block('k3f9a', { state: 'running', progress: 'from here' }))
     const m = planGithubDirMerge({
@@ -155,16 +155,15 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
       files: filesOf(folder(T1, { s1: TASK }, A0), folder(T2, { s1: TASK }, remoteDoc), folder(T3, { s1: TASK }, localDoc)),
       nowIso: NOW,
     })!
-    expect(m.conflictMarkerSections).toEqual([AGENT_MD])
-    expect(userFacingSectionFiles(m.conflictMarkerSections)).toEqual([]) // → no "merged with conflicts" notice
+    expect(m.conflictMarkerSections).toEqual([])
     expect(m.copySections).toEqual([])
-    expect(m.final[AGENT]).toContain('> ⚠')
-    // Deterministic on every machine: of a repeated key the LAST value wins (the already-synced version).
+    expect(m.final[AGENT]).not.toContain('⚠')
+    // Deterministic on every machine (neither side has a later `lastSignal`: the greater text).
     expect(parseAgentDoc(m.final[AGENT])[0].meta.progress).toBe('from the server')
     expect(listed(m.final[ANCHOR])).toEqual(['s1.md'])
   })
 
-  it('a conflict in a section AND in agent.md is announced for the section only', () => {
+  it('a conflict in a section and a clash in agent.md: only the section has one', () => {
     const m = planGithubDirMerge({
       dir: DIR,
       files: filesOf(
@@ -174,7 +173,8 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
       ),
       nowIso: NOW,
     })!
-    expect([...m.conflictMarkerSections].sort()).toEqual([AGENT_MD, 's1.md'])
+    expect(m.conflictMarkerSections).toEqual(['s1.md'])
+    expect(m.final[AGENT]).not.toContain('⚠')
     expect(userFacingSectionFiles(m.conflictMarkerSections)).toEqual(['s1.md'])
   })
 
@@ -285,7 +285,7 @@ describe('Cloud pull: agent.md through the three-way planner (planThreeWayDir)',
     expect(anchor).toContain('Tasks renamed')
   })
 
-  it('both changed → merged line by line and uploaded; marks only inside agent.md are not a user-facing conflict', () => {
+  it('both changed → merged key by key and uploaded; the same key on both sides is no conflict', () => {
     const merged = planThreeWayDir(input({
       local: { ...F1, [AGENT]: doc(block('k3f9a', { state: 'running', progress: 'starting', machine: 'laptop' })) },
       remote: [row(AGENT, 9, doc(block('k3f9a', { state: 'running', progress: 'starting', lastSignal: T2 })))],
@@ -302,21 +302,20 @@ describe('Cloud pull: agent.md through the three-way planner (planThreeWayDir)',
       bases: basesOf({ ...F1, [AGENT]: A0 }),
       baseContent: () => A0,
     }))
-    expect(clash.conflictMarkerSections).toEqual([AGENT_MD])
-    expect(userFacingSectionFiles(clash.conflictMarkerSections)).toEqual([])
+    expect(clash.conflictMarkerSections).toEqual([])
+    expect(parseAgentDoc(clash.writes.find((w) => w.relPath === AGENT)!.content)[0].meta.progress).toBe('server')
     expect(clash.copySections).toEqual([])
     expect(clash.copyWhole).toBe(false)
   })
 
-  it('the line merge is impossible (encrypted note) → the planner asks for a copy of agent.md; the caller never makes one of only it', () => {
+  it('in an encrypted note too: agent.md is not encrypted and merges as everywhere, no copy', () => {
     const encrypted = folder(T1, {})[ANCHOR].replace('formatVersion: 2', 'formatVersion: 2\nencryption:\n  alg: x')
     const plan = planThreeWayDir(input({
       local: { [ANCHOR]: encrypted, [AGENT]: doc(block('k3f9a', { state: 'running', progress: 'here' })) },
       remote: [row(AGENT, 9, doc(block('k3f9a', { state: 'running', progress: 'server' })))],
       bases: { [ANCHOR]: base(ANCHOR, encrypted, 5), [AGENT]: base(AGENT, A0, 5) },
     }))
-    expect(plan.copySections).toEqual([AGENT_MD])
-    expect(userFacingSectionFiles(plan.copySections)).toEqual([]) // cloudSync: no conflict copy, the server's agent.md is written
+    expect(plan.copySections).toEqual([])
     expect(plan.writes.find((w) => w.relPath === AGENT)?.content).toContain('server')
   })
 

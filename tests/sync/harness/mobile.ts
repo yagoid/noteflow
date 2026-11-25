@@ -21,13 +21,15 @@
 // note.md conflicts take the remote anchor (no section is ever added here);
 // no deletions, no encrypted notes, no editor-side merge3.
 //
-// The Cloud section merge is the desktop's mergeSectionText: the phone's copy
-// was measured identical on 30.000 seeded inputs (movil.md § 3.2). `merge` can
-// be replaced (e.g. by the phone's own function) through the options.
+// The Cloud section merge is the line merge the desktop had before
+// electron/sectionMerge.ts (lib/legacyLineMerge.ts): the phone's copy was measured
+// identical on 30.000 seeded inputs (movil.md § 3.2) and it is not ported yet.
+// `merge` can be replaced (e.g. by the new one) through the options.
 import { NetFault, type ArmOptions, type NetResponse, type Op, type Proc, type World } from './world'
 import { OWNER, REPO, gitBlobSha } from './github'
 import type { Backend, Sim } from './sim'
-import { buildFileUpsertRow, decryptFileRow, mergeSectionText, hashForBase } from '../../../electron/cloudSyncLogic'
+import { buildFileUpsertRow, decryptFileRow, hashForBase } from '../../../electron/cloudSyncLogic'
+import { legacyLineMerge } from '../lib/legacyLineMerge'
 import { unwrapKey, generateNoteKey, derivePathKeyHmac } from '../../../electron/cloudCrypto'
 import type { CloudRow } from './cloud'
 
@@ -72,7 +74,7 @@ export class Mobile {
     this.world = sim.world
     this.backend = sim.backend
     this.proc = this.world.newProc('mobile', name, {}, this.world.root, 0)
-    this.merge = opts.merge ?? mergeSectionText
+    this.merge = opts.merge ?? legacyLineMerge
   }
 
   setSkew(ms: number): void {
