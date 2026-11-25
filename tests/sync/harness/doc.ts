@@ -202,27 +202,31 @@ export interface BlockScan {
 
 export function scanBlocks(text: string): BlockScan {
   const out: BlockScan = { blocks: 0, malformed: [], outside: [], halves: [] }
-  let state: 'out' | 'local' | 'remote' = 'out'
+  // The two versions come in an order of their own (the same on every device), so either label may open the block.
+  let state: 'out' | 'first' | 'second' = 'out'
+  let opened: 'local' | 'remote' = 'local'
   let a: string[] = []
   let b: string[] = []
   for (const l of lines(text)) {
-    if (OPEN_RE.test(l)) {
-      if (state !== 'out') out.malformed.push(`block opened inside a block: ${l}`)
-      state = 'local'
-      a = []
-      b = []
-    } else if (MID_RE.test(l)) {
-      if (state !== 'local') out.malformed.push(`"already synced" marker out of place: ${l}`)
-      state = 'remote'
+    const label = OPEN_RE.test(l) ? 'local' : MID_RE.test(l) ? 'remote' : null
+    if (label) {
+      if (state === 'first' && label !== opened) state = 'second'
+      else {
+        if (state !== 'out') out.malformed.push(`block opened inside a block: ${l}`)
+        state = 'first'
+        opened = label
+        a = []
+        b = []
+      }
     } else if (END_RE.test(l)) {
-      if (state !== 'remote') out.malformed.push(`end marker out of place: ${l}`)
+      if (state !== 'second') out.malformed.push(`end marker out of place: ${l}`)
       else {
         out.blocks++
         out.halves.push([a, b])
       }
       state = 'out'
     } else if (state === 'out') out.outside.push(l)
-    else if (state === 'local') a.push(l)
+    else if (state === 'first') a.push(l)
     else b.push(l)
   }
   if (state !== 'out') out.malformed.push('block never closed')

@@ -221,8 +221,11 @@ const LABELS = {
   remote: '⚠️ Sync conflict — version already synced:',
   end: '⚠️ End of sync conflict',
 }
-const markers = (local: string, remote: string) =>
-  [`> ${LABELS.local}`, '', local, '', `> ${LABELS.remote}`, '', remote, '', `> ${LABELS.end}`].join('\n')
+/** Both versions between markers, in an order that does not depend on the sides. */
+const markers = (local: string, remote: string) => {
+  const halves = [[`> ${LABELS.local}`, '', local, ''], [`> ${LABELS.remote}`, '', remote, '']]
+  return [...(local <= remote ? halves : halves.reverse()).flat(), `> ${LABELS.end}`].join('\n')
+}
 const untimed = (s: string | null | undefined) => (s ?? '').replace(/\(\d{4}-\d\d-\d\d \d\d:\d\d\)/g, '(T)')
 const blobNames = () => (fs.existsSync(cli.CLOUD_BASE_CONTENT_DIR) ? fs.readdirSync(cli.CLOUD_BASE_CONTENT_DIR).sort() : [])
 const otherDirs = () => fs.readdirSync(notesDir).filter((d) => d !== DIR && fs.statSync(path.join(notesDir, d)).isDirectory())
@@ -760,8 +763,8 @@ describe('two CLI processes: a slower one never puts a section base back to an o
   const OTHER = 'noteflow-zzz99999'
   const B = `${DIR}/b.md`
   const L = 'b v1\n- [ ] cli' // this machine's offline edit (pending)
-  const R = '- [ ] pc\nb v1' // the PC's edit of the same section
-  const M = '- [ ] pc\nb v1\n- [ ] cli' // the merge
+  const R = '- [ ] pc\n\nb v1' // the PC's edit of the same section
+  const M = '- [ ] pc\n\nb v1\n- [ ] cli' // the merge
 
   /** Holds the response of the first request whose URL matches until `release`. */
   function gateFirst(match: (url: string) => boolean) {

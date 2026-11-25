@@ -1274,22 +1274,16 @@ describe('agent.md travels with the note (GitHub)', () => {
       noCopy()
     })
 
-    it('the same header line: the ⚠️ markers stay inside agent.md, are NOT announced, and the reader resolves them', async () => {
+    it('the same header line: one value on every machine, no marks and nothing announced', async () => {
       remoteSave(note('2099-02-01T00:00:00.000Z', LINES), { [AGENT_MD]: serializeAgentDoc([one('remote progress')]) })
       fs.writeFileSync(local(AGENT_MD), serializeAgentDoc([one('local progress')]))
       await mod.syncPushNoteFiles(DIR, [NOTE_MD, AGENT_MD])
       const merged = fs.readFileSync(local(AGENT_MD), 'utf-8')
-      expect(merged).toContain('⚠️')
+      expect(merged).toBe(serializeAgentDoc([one('remote progress')]))
       expect(remote.get(`${DIR}/${AGENT_MD}`)).toBe(merged)
-      expect(announced()).toBe(false) // the user never sees that file
+      expect(announced()).toBe(false)
       expect(logs).toContain('  Synced to GitHub')
-      expect(parseAgentDoc(merged)).toEqual([one('remote progress')]) // the synced version wins, on every machine
       noCopy()
-      // The next write of the note leaves the file clean again.
-      process.argv = [savedArgv[0], CLI, 'touch', 'Plan']
-      await mod.main()
-      expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(serializeAgentDoc([one('remote progress')]))
-      expect(remote.get(`${DIR}/${AGENT_MD}`)).toBe(serializeAgentDoc([one('remote progress')]))
     })
 
     it('no base blob to be had (two-way union): both blocks survive, still no copy and no notice', async () => {

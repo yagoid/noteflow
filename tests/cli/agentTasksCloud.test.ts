@@ -299,7 +299,7 @@ describe('pull (three-way) with agent.md', () => {
     expect(otherDirs()).toEqual([])
   })
 
-  it('the same header line on both sides → markers inside agent.md only: not announced, read as the synced version', async () => {
+  it('the same header line on both sides → one value, no marks, nothing announced', async () => {
     const id = await queueFirst()
     const withProgress = (p: string) => doc(parse(readLocal(AGENT)).map((b) => ({ ...b, meta: { ...b.meta, progress: p } })))
     fs.writeFileSync(localPath(AGENT), withProgress('p0'))
@@ -309,7 +309,7 @@ describe('pull (three-way) with agent.md', () => {
     await server.put(noteKey, AGENT, theirs, T_PC)
     fs.writeFileSync(localPath(AGENT), mine)
     await cli.cloudPullNow()
-    expect(readLocal(AGENT)).toContain('⚠️')
+    expect(readLocal(AGENT)).not.toContain('⚠️')
     expect(logs.some((l) => l.includes('Merged with conflicts'))).toBe(false)
     expect(parse(readLocal(AGENT)).find((b) => b.id === id)!.meta.progress).toBe('remote')
     expect(otherDirs()).toEqual([])
