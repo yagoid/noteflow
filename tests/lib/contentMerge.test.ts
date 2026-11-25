@@ -60,9 +60,7 @@ describe('the same task on both sides (user here, agent there)', () => {
     expect(m).toEqual({ text: text('- [ ] beta 🤖k3f9a:running', '- [ ] gamma', '- [x] alpha'), conflict: false })
   })
 
-  // Not closed by electron/sectionMerge.ts (not this module's to fix): a task half a word long
-  // when the CLI marks it and the user finishes the word. Two lines, none lost, no mark.
-  it.fails('known limit of the engine: the word being typed when the marker lands', () => {
+  it('one line even for the word being typed when the marker lands', () => {
     const m = mergeContent('- [ ] Repro', '- [ ] Reproducir', '- [ ] Repro 🤖k3f9a:queued')
     expect(m).toEqual({ text: '- [ ] Reproducir 🤖k3f9a:queued', conflict: false })
   })
