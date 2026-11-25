@@ -57,8 +57,8 @@ export interface SyncJournalOp {
    */
   disk?: Record<string, string>
   /**
-   * NoteFlow Cloud `delete` of a section of a note encrypted here: hashForBase of
-   * the other device's edit already kept as a note of its own — its row could
+   * `delete` of a section of a note encrypted here: version (Cloud: hashForBase,
+   * GitHub: blob sha) of the other device's edit already kept as a note of its own — its row could
    * not be deleted yet, and must not make another copy on every retry.
    */
   recovered?: string

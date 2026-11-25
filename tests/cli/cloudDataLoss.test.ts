@@ -288,6 +288,34 @@ describe('deletions are conditional on the version they were decided on', () => 
       expect(cliCloud().pendingDirDeletes).toBeUndefined()
     })
 
+    it('…or a section was put back exactly as it was: what is there is no longer what was to be deleted', async () => {
+      await cut()
+      await write(S1, 'a\nb\nc\nd') // same text, another seq
+      await run('push')
+      expect(await server(S1)).toBe('a\nb\nc\nd')
+      expect(await server(S2)).toBe('old')
+      expect(logs.join('\n')).toContain('Not deleted on NoteFlow Cloud')
+      expect(cliCloud().pendingDirDeletes).toBeUndefined()
+    })
+
+    it('…or that happened right under the retry', async () => {
+      await cut()
+      beforeDelete = async () => { await write(S1, 'a\nb\nc\nd'); await write(S2, 'old') }
+      await run('push')
+      expect([await server(S1), await server(S2)]).toEqual(['a\nb\nc\nd', 'old'])
+    })
+
+    it('nothing deleted, and the note restored exactly as it was: it stays, and the pull brings it back', async () => {
+      failDeletes = () => 400
+      await run('delete', 'Plan', '--yes')
+      failDeletes = () => null
+      for (const rel of [S1, S2, ANCHOR]) await write(rel, (await server(rel))!)
+      await run('push')
+      expect(await server(S1)).toBe('a\nb\nc\nd')
+      await run('pull')
+      expect(readLocal(S1)).toBe('a\nb\nc\nd')
+    })
+
     it('not even the listing: `push` does it all', async () => {
       failListing = true
       await run('delete', 'Plan', '--yes')

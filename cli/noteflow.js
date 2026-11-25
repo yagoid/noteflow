@@ -4492,35 +4492,67 @@ function patchGithubPendingDeletes(sync, { files = {}, dirs = {} }) {
   } catch { return false }
 }
 
+/** The blob sha of a file on GitHub right now, or null when it is not there. Throws on any other failure. */
+async function githubFileSha(token, sync, rel) {
+  try {
+    return (await githubRequest(token, 'GET', `/repos/${sync.owner}/${sync.repo}/contents/${encodeRemotePath(rel)}`)).sha
+  } catch (e) {
+    if (e.status === 404) return null
+    throw e
+  }
+}
+
+/** Deletes a file while GitHub holds exactly `sha` → 'deleted' | 'gone' | 'changed'. */
+async function githubDeleteBlob(token, sync, { path: rel, sha }, message, retrying = false) {
+  try {
+    await githubRequest(token, 'DELETE', `/repos/${sync.owner}/${sync.repo}/contents/${encodeRemotePath(rel)}`, { message, sha })
+    return 'deleted'
+  } catch (e) {
+    if (e.status === 404) return 'gone'
+    if (e.status !== 409 && e.status !== 422) throw e
+    // Another commit landing is answered the same way as a file that changed.
+    const now = await githubFileSha(token, sync, rel)
+    if (now === null) return 'gone'
+    if (now !== sha) return 'changed'
+    if (retrying) throw e
+    return githubDeleteBlob(token, sync, { path: rel, sha }, message, true)
+  }
+}
+
 /**
  * Deletes the blobs of a note folder, note.md first, each one only while GitHub
- * still holds exactly it (its sha goes in the request). Returns {} = all gone;
- * { changed: true } = one was written meanwhile: what had been deleted is put
- * back (its blobs outlive it) — half a note is worse; { error, left } = a
- * request failed (`left`: path → sha of what remains).
+ * still holds exactly it. Returns {} = all gone; { changed: true } = one was
+ * written meanwhile, or note.md (deleted by an earlier run) was put back: what
+ * had been deleted is put back too (its blobs outlive it) — half a note is
+ * worse; { error, left } = a request failed (`left`: path → sha of what remains).
  */
-async function githubDeleteBlobs(token, sync, blobs, message) {
-  const targets = [...blobs].sort((a, b) => Number(b.path.endsWith(`/${NOTE_MD}`)) - Number(a.path.endsWith(`/${NOTE_MD}`)))
+async function githubDeleteBlobs(token, sync, dir, blobs, message) {
+  const anchorRel = `${dir}/${NOTE_MD}`
+  const targets = [...blobs].sort((a, b) => Number(b.path === anchorRel) - Number(a.path === anchorRel))
   const removed = []
+  let changed = false
   for (const b of targets) {
     try {
-      await githubRequest(token, 'DELETE', `/repos/${sync.owner}/${sync.repo}/contents/${encodeRemotePath(b.path)}`, { message, sha: b.sha })
-      removed.push(b)
+      const res = await githubDeleteBlob(token, sync, b, message)
+      if (res === 'deleted') removed.push(b)
+      changed = res === 'changed'
     } catch (e) {
-      if (e.status === 404) continue
-      if (e.status !== 409 && e.status !== 422) {
-        return { error: e, left: Object.fromEntries(targets.slice(targets.indexOf(b)).map(t => [t.path, t.sha])) }
-      }
-      for (const r of removed.reverse()) {
-        try {
-          const blob = await readRemoteBlob(token, sync.owner, sync.repo, r.sha)
-          if (blob.kind === 'ok') await upsertRemoteFile(token, sync.owner, sync.repo, r.path, blob.content)
-        } catch { /* another device put its own there */ }
-      }
-      return { changed: true }
+      return { error: e, left: Object.fromEntries(targets.slice(targets.indexOf(b)).map(t => [t.path, t.sha])) }
     }
+    if (changed) break
   }
-  return {}
+  if (!changed && removed.length > 0 && !targets.some(t => t.path === anchorRel)) {
+    try { changed = (await githubFileSha(token, sync, anchorRel)) !== null }
+    catch (e) { return { error: e, left: {} } }
+  }
+  if (!changed) return {}
+  for (const r of removed.reverse()) {
+    try {
+      const blob = await readRemoteBlob(token, sync.owner, sync.repo, r.sha)
+      if (blob.kind === 'ok') await upsertRemoteFile(token, sync.owner, sync.repo, r.path, blob.content)
+    } catch { /* another device put its own there */ }
+  }
+  return { changed: true }
 }
 
 /**
@@ -4546,7 +4578,7 @@ async function drainGithubDeletes(token, sync, skipDirs) {
         done.dirs[dir] = null
         continue
       }
-      const res = await githubDeleteBlobs(token, sync, there, `delete: ${dir}`)
+      const res = await githubDeleteBlobs(token, sync, dir, there, `delete: ${dir}`)
       if (res.error) {
         failed++
         console.error(`\n  Failed: delete ${dir}/ — ${res.error.message}`)
@@ -6190,7 +6222,8 @@ async function cloudTombstoneIfUnchanged(relPath, content) {
  * deleteRemoteDirNow. `op` = { hashes (what the disk held), rows (rel → seq
  * already checked), anchorGone (note.md was deleted by this very operation) },
  * updated as it goes: a request that fails (throws) leaves what is needed to go
- * on later (cliCloud.pendingDirDeletes).
+ * on later (cliCloud.pendingDirDeletes). `resumed` = that later run: only the
+ * very rows recorded go — the same text under another seq was put back since.
  */
 async function cloudTombstoneDir(dir, op) {
   const dek = await getCliDek()
@@ -6202,10 +6235,10 @@ async function cloudTombstoneDir(dir, op) {
   const anchorThere = targets.some(t => isAnchorPath(t.relPath))
   for (const t of targets) {
     const base = cliCloudBase(t.relPath)
-    if (t.seq !== null && ((base && t.seq === base.seq) || t.seq === op.rows[t.relPath])) { checked.push(t); continue }
+    if (t.seq !== null && (t.seq === op.rows[t.relPath] || (!op.resumed && base && t.seq === base.seq))) { checked.push(t); continue }
     const row = await cloudReadLiveRow(dek, t.pathKey)
     if (row === null) continue
-    if (row.seq === null || !cloudRowHeldHere(t.relPath, row, hashes[t.relPath])) foreign.push(t.pathKey)
+    if (op.resumed || row.seq === null || !cloudRowHeldHere(t.relPath, row, hashes[t.relPath])) foreign.push(t.pathKey)
     else checked.push({ ...t, seq: row.seq })
   }
   const changed = async () => {
@@ -6221,7 +6254,10 @@ async function cloudTombstoneDir(dir, op) {
   checked.sort((a, b) => Number(isAnchorPath(b.relPath)) - Number(isAnchorPath(a.relPath)))
   let deleted = 0
   for (const t of checked) {
-    if ((await cloudDeleteRowIfHeldHere(dek, t.relPath, t.pathKey, t.seq, hashes[t.relPath])) === 'deleted') {
+    const gone = op.resumed
+      ? (await cloudDeleteRowAt(t.pathKey, t.seq)) || (await cloudReadLiveRow(dek, t.pathKey)) === null
+      : (await cloudDeleteRowIfHeldHere(dek, t.relPath, t.pathKey, t.seq, hashes[t.relPath])) === 'deleted'
+    if (gone) {
       deleted++
       if (isAnchorPath(t.relPath)) op.anchorGone = true
     } else if (deleted === 0) return changed()
@@ -6308,7 +6344,7 @@ async function cloudTouchRow(pathKey) {
 function setCloudPendingDirDelete(dir, op) {
   patchCliCloud(() => {
     const pending = { ...(isPlainObject(getCliCloud().pendingDirDeletes) ? getCliCloud().pendingDirDeletes : {}) }
-    if (op) pending[dir] = op
+    if (op) pending[dir] = { rows: op.rows, ...(op.anchorGone ? { anchorGone: true } : {}) }
     else delete pending[dir]
     return { pendingDirDeletes: Object.keys(pending).length > 0 ? pending : undefined }
   })
@@ -6322,7 +6358,8 @@ async function drainCloudDirDeletes() {
   let failed = 0
   for (const [dir, raw] of isPlainObject(pending) ? Object.entries(pending) : []) {
     const op = {
-      hashes: isPlainObject(raw) && isPlainObject(raw.hashes) ? raw.hashes : {},
+      resumed: true,
+      hashes: {},
       rows: isPlainObject(raw) && isPlainObject(raw.rows) ? raw.rows : {},
       anchorGone: isPlainObject(raw) && raw.anchorGone === true,
     }
@@ -6331,6 +6368,8 @@ async function drainCloudDirDeletes() {
       if ((await cloudTombstoneDir(dir, op)) === 'deleted') out(`  Deleted ${dir}/ from NoteFlow Cloud`)
       else out(`  ${dir}/: ${CLOUD_NOT_DELETED}`)
       setCloudPendingDirDelete(dir, null)
+      dropCliCloudBasesUnder(dir) // as `delete` itself does: gone, or about to come back whole
+      flushCliCloudBasesBestEffort()
     } catch (e) {
       failed++
       setCloudPendingDirDelete(dir, op)
@@ -7873,7 +7912,7 @@ async function cmdDelete(titleQuery, opts) {
           }
         }
         if (!changed) {
-          const res = await githubDeleteBlobs(token, sync, targets, `delete: ${note.title}`)
+          const res = await githubDeleteBlobs(token, sync, note.dirname, targets, `delete: ${note.title}`)
           changed = res.changed === true
           if (res.error) {
             failed = true

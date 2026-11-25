@@ -448,6 +448,37 @@ describe('deletions', () => {
     }
   })
 
+  it('`push` finishing a deletion while another device puts note.md back: what it had deleted is put back', async () => {
+    await synced(two(at(1), 'old'))
+    for (const rel of [S1, S2]) fail.set(`DELETE ${rel}`, 500)
+    const anchor = files.get(ANCHOR)!
+    await run('delete', 'Plans', '--yes')
+    fail.clear()
+    expect(files.has(ANCHOR)).toBe(false)
+    before = (method, rel) => {
+      if (method !== 'DELETE' || rel !== S2) return
+      before = null
+      put(ANCHOR, anchor)
+    }
+    await run('push')
+    expect([...files.keys()].filter((k) => k.startsWith(`${DIR}/`)).sort()).toEqual([ANCHOR, S1, S2])
+    expect(logs.join('\n')).toMatch(/not deleted on GitHub/i)
+    expect(cliState().pendingDirDeletes).toBeUndefined()
+  })
+
+  it('a conflict GitHub answers although the file is still the same (another commit landing) is retried once', async () => {
+    await synced(two(at(1), 'old'))
+    let n = 0
+    before = (method, rel) => {
+      if (method !== 'DELETE' || rel !== S2) return
+      if (++n === 1) fail.set(`DELETE ${S2}`, 409)
+      else fail.clear()
+    }
+    await run('delete', 'Plans', '--yes')
+    expect([...files.keys()].filter((k) => k.startsWith(`${DIR}/`))).toEqual([])
+    expect(logs.join('\n')).not.toMatch(/not deleted on GitHub/i)
+  })
+
   it('a pending section delete is dropped when GitHub’s note.md lists the section', async () => {
     await synced(two(at(1), 'old'))
     fail.set(`DELETE ${S2}`, 500)

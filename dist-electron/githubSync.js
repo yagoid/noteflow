@@ -13,6 +13,7 @@ exports.getSyncStatus = getSyncStatus;
 exports.getConnectionForCli = getConnectionForCli;
 exports.setNotesDir = setNotesDir;
 exports.setConflictCopyLabel = setConflictCopyLabel;
+exports.setUnencryptedCopyLabel = setUnencryptedCopyLabel;
 exports.setConflictMarkerLabels = setConflictMarkerLabels;
 exports.dismissConflictCopies = dismissConflictCopies;
 exports.onRemoteConflict = onRemoteConflict;
@@ -730,6 +731,9 @@ let notesDirPath = null;
 // import main), English until then. Same notice as NoteFlow Cloud's.
 let conflictCopies;
 let conflictCopyLabel = () => 'conflict copy';
+// The same for recoverSectionOfEncryptedNote (the copy is NOT encrypted).
+let unencryptedCopies;
+let unencryptedCopyLabel = () => 'unencrypted copy';
 // Notes merged with conflict blocks this session, and the localized marker
 // lines of those blocks (injected by main.ts, same as Cloud's).
 let conflictMerges;
@@ -1071,6 +1075,7 @@ function getSyncStatus() {
         error: syncError,
         initialPullStatus,
         conflictCopies,
+        unencryptedCopies,
         conflictMerges,
         ...(originGate?.state === 'ask' && originGate.choice ? { originChoice: originGate.choice } : {}),
     };
@@ -1101,6 +1106,10 @@ function setNotesDir(notesDir) {
 function setConflictCopyLabel(label) {
     conflictCopyLabel = label;
 }
+/** main.ts injects the localized label of the title of an unencrypted copy (electron/i18n.ts). */
+function setUnencryptedCopyLabel(label) {
+    unencryptedCopyLabel = label;
+}
 /** main.ts injects the localized marker lines of the conflict blocks a merge writes (electron/i18n.ts). */
 function setConflictMarkerLabels(labels) {
     conflictMarkerLabels = labels;
@@ -1108,6 +1117,7 @@ function setConflictMarkerLabels(labels) {
 /** The user dismissed the conflict notice of the sync status card (copies and merges with markers). */
 function dismissConflictCopies() {
     conflictCopies = undefined;
+    unencryptedCopies = undefined;
     conflictMerges = undefined;
 }
 /**
@@ -1276,6 +1286,7 @@ function resetStateStrict(remote) {
     pushTimers.forEach((t) => clearTimeout(t));
     pushTimers.clear();
     conflictCopies = undefined;
+    unencryptedCopies = undefined;
     conflictMerges = undefined;
     invalidateSeenHead();
     return true;
@@ -1665,6 +1676,7 @@ function disconnectGitHub() {
     syncSettings = { enabled: false };
     syncError = undefined;
     conflictCopies = undefined; // the notice belongs to the repo we disconnect from
+    unencryptedCopies = undefined;
     conflictMerges = undefined;
     cachedRepoInfo = null;
     invalidateSeenHead();
@@ -2388,7 +2400,7 @@ async function pullNotesNow(notesDir) {
         // Pull each remote note directory. The note dir is the unit of conflict
         // resolution: note.md's `updated:` decides, and a newer remote wins
         // WHOLESALE (all its section files mirrored, stale local sections removed).
-        for (const [dir, remoteFilesInDir] of remoteNoteDirs) {
+        for (const [dir, allRemoteFilesInDir] of remoteNoteDirs) {
             try {
                 // Journal guard: a pending remote deleteDir means this dir was deleted
                 // locally but the remote delete hasn't landed — pulling it would
@@ -2397,6 +2409,14 @@ async function pullNotesNow(notesDir) {
                     continue;
                 const anchorRel = `${dir}/${noteFormat_1.NOTE_MD}`;
                 const anchorTreeSha = treeShaByPath.get(anchorRel);
+                // Encrypted here and, the same, on GitHub: the plain sections still to
+                // be deleted there are the journal's (recoverSectionOfEncryptedNote),
+                // never brought back next to the ciphertext.
+                const leftToDelete = new Set([...allRemoteFilesInDir].map((f) => `${dir}/${f}`).filter((rel) => {
+                    const op = rel === anchorRel ? undefined : state.ops[rel];
+                    return op?.op === 'delete' && !op.stale && isEncryptedNoteDir(notesDir, rel) && localBlobSha(notesDir, anchorRel) === anchorTreeSha;
+                }));
+                const remoteFilesInDir = new Set([...allRemoteFilesInDir].filter((f) => !leftToDelete.has(`${dir}/${f}`)));
                 const localDirPath = path_1.default.join(notesDir, dir);
                 const localAnchorPath = path_1.default.join(localDirPath, noteFormat_1.NOTE_MD);
                 const sectionBlobs = [];
@@ -2445,7 +2465,7 @@ async function pullNotesNow(notesDir) {
                 // Skipped for a folder this device mutated after the listing: its tree
                 // shas are older than its cached bases (the push side guards it).
                 if (conflictsAllowed && anchorTreeSha && !dirMutatedSince(dir, treeSeq)) {
-                    const cachedPaths = cachedPathsByDir.get(dir) ?? [];
+                    const cachedPaths = (cachedPathsByDir.get(dir) ?? []).filter((p) => !leftToDelete.has(p));
                     // The listing still shows what this device's own PUT has just
                     // replaced (or lacks what it created): not a change made there.
                     if ([anchorRel, ...sectionBlobs.map((b) => b.path), ...cachedPaths].some((p) => maybeLaggingRead(p, treeShaByPath.get(p) ?? null))) {
@@ -3590,6 +3610,72 @@ async function deletePlainSections(anchorRel) {
         }
     }
 }
+/**
+ * A section of a note encrypted here was edited on another device, its note.md
+ * on GitHub already being the encrypted one: no note lists that edit any more,
+ * and it is in plain text. It is kept as a note of its own — NOT encrypted, and
+ * said so (notice, title) — and the file deleted while it is still that version.
+ * True = done (or its retry journaled); false = not this case, nothing was done.
+ * Mirror of cloudSync's.
+ */
+async function recoverSectionOfEncryptedNote(token, owner, repo, relPath) {
+    const notesDir = notesDirPath;
+    if (!notesDir || !isEncryptedNoteDir(notesDir, relPath))
+        return false;
+    const anchorRel = `${relPath.slice(0, relPath.indexOf('/'))}/${noteFormat_1.NOTE_MD}`;
+    const anchor = await getRemoteFile(token, owner, repo, anchorRel);
+    if (anchor && !/^encryption:/m.test(anchor.content))
+        return false; // the pull resolves the note
+    if (!anchor && !(await remoteNoteExists(token, owner, repo, relPath)))
+        return false;
+    const file = anchor && (await getRemoteFile(token, owner, repo, relPath));
+    if (!file)
+        throw new Error(`could not be read on GitHub: ${relPath}`);
+    const op = getState().ops[relPath];
+    if (op?.recovered !== file.sha) {
+        const now = new Date();
+        const title = (0, cloudSyncLogic_1.conflictCopyTitle)((0, cloudSyncLogic_1.anchorTitle)(fs_1.default.readFileSync(path_1.default.join(notesDir, anchorRel), 'utf-8')), unencryptedCopyLabel(), now);
+        const copy = (0, conflictCopy_1.writeRecoveredNote)(notesDir, title, file.content, now);
+        if (op?.op === 'delete')
+            op.recovered = file.sha; // before anything else can fail: one copy of each version
+        persistState();
+        for (const [name, content] of Object.entries(copy.files))
+            schedulePushUnguarded(`${copy.dir}/${name}`, content);
+        unencryptedCopies = (0, conflictCopy_1.appendConflictCopyNotice)(unencryptedCopies, copy.title, now.toISOString());
+        statusListener?.();
+    }
+    try {
+        await removeRemoteFile(token, owner, repo, relPath, { diskSha: file.sha });
+        (0, syncState_1.journalComplete)(getState(), relPath, 'delete');
+    }
+    catch (err) {
+        if (!(err instanceof RemoteChangedError))
+            throw err;
+        (0, syncState_1.journalFail)(getState(), relPath, 'delete'); // written again meanwhile: the next drain keeps that version too
+    }
+    persistState();
+    return true;
+}
+/**
+ * The journaled `delete` of one file, now. A version of it this disk never held
+ * is not deleted: held back (stale) — the pull this requests restores the remote
+ * folder (local version kept as a conflict copy) — unless it has no note to go
+ * back to (recoverSectionOfEncryptedNote). Throws on any other failure.
+ */
+async function deleteJournaledFile(token, owner, repo, relPath) {
+    try {
+        await removeRemoteFile(token, owner, repo, relPath, { diskSha: getState().ops[relPath]?.disk?.[relPath] });
+        if ((0, syncState_1.journalComplete)(getState(), relPath, 'delete'))
+            persistState();
+    }
+    catch (err) {
+        if (!(err instanceof RemoteChangedError))
+            throw err;
+        if (await recoverSectionOfEncryptedNote(token, owner, repo, relPath))
+            return;
+        holdBackForRemoteChange(relPath, 'delete');
+    }
+}
 /** Runs the journaled `delete` of one file now. */
 async function runScheduledDelete(relPath) {
     const s = syncSettings ?? loadSyncSettings();
@@ -3597,18 +3683,9 @@ async function runScheduledDelete(relPath) {
         return;
     try {
         const token = decryptToken(s.encryptedToken);
-        await removeRemoteFile(token, s.owner, s.repo, relPath, { diskSha: getState().ops[relPath]?.disk?.[relPath] });
-        if ((0, syncState_1.journalComplete)(getState(), relPath, 'delete'))
-            persistState();
+        await deleteJournaledFile(token, s.owner, s.repo, relPath);
     }
     catch (err) {
-        if (err instanceof RemoteChangedError) {
-            // The section changed on GitHub since this device last saw it: deleting
-            // it would erase that edit. Held back (stale) — the pull this requests
-            // restores the remote folder (local version kept as a conflict copy).
-            holdBackForRemoteChange(relPath, 'delete');
-            return;
-        }
         (0, syncState_1.journalFail)(getState(), relPath, 'delete');
         persistState();
         syncError = `Failed to delete ${relPath} on GitHub: ${String(err)}`;
@@ -3682,6 +3759,13 @@ async function deleteRemoteDirNow(token, owner, repo, dir) {
     }
     if (failures > 0)
         throw new Error(`${failures} file(s) could not be deleted (${lastError})`);
+    // note.md had been deleted by an earlier run: put back by another device
+    // while the rest went? The deletion is undone, as above.
+    if (deleted.length > 0 && !targets.some((t) => t.path === `${dir}/${noteFormat_1.NOTE_MD}`) &&
+        (await remoteNoteExists(token, owner, repo, deleted[0].path))) {
+        await undoRemoteDirDelete(token, owner, repo, deleted);
+        throw new RemoteChangedError(dir);
+    }
 }
 /** Puts back the files a folder deletion had already removed from GitHub (its blobs outlive them), note.md last. Best effort. */
 async function undoRemoteDirDelete(token, owner, repo, deleted) {
@@ -3884,7 +3968,8 @@ async function retrySyncJournal(notesDir) {
                         continue;
                 }
                 else if (action === 'delete') {
-                    await removeRemoteFile(token, owner, repo, key, { diskSha: entry.disk?.[key] });
+                    await deleteJournaledFile(token, owner, repo, key);
+                    continue;
                 }
                 else {
                     await deleteRemoteDirNow(token, owner, repo, key);

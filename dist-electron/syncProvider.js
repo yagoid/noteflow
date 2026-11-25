@@ -133,6 +133,7 @@ function getActiveSyncStatus(pendingUploads) {
             history: githubSync.getSyncHistory(),
             filesToday: githubSync.getSyncFilesToday(),
             conflictCopies: g.conflictCopies,
+            unencryptedCopies: g.unencryptedCopies,
             conflictMerges: g.conflictMerges,
             ...(g.originChoice ? { originChoice: githubOriginLabels(g.originChoice) } : {}),
             github: { owner: g.owner, repo: g.repo },

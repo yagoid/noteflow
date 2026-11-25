@@ -268,9 +268,9 @@ export interface CloudSyncStatus {
    * until the user dismisses the notice (dismissConflictCopies) — shown in the
    * titlebar sync status card.
    */
+  conflictCopies?: ConflictCopiesNotice
   /** Edits of another device to a note encrypted here, kept as notes that are NOT encrypted (same dismissal). */
   unencryptedCopies?: ConflictCopiesNotice
-  conflictCopies?: ConflictCopiesNotice
   /**
    * Notes the pull merged line by line WITH conflict blocks this session (both
    * versions kept in the note, between ⚠️ markers), same shape and lifetime as

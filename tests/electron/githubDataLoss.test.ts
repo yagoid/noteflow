@@ -26,6 +26,8 @@ const fake = {
   /** Date of the last commit of a path (none = the endpoint has nothing). */
   commitDates: new Map<string, string>(),
   onRequest: null as null | ((method: string, rel: string) => void),
+  /** Status a request is refused with (null = served). */
+  refuse: null as null | ((method: string, rel: string) => number | null),
 }
 
 function remotePut(rel: string, content: string) {
@@ -52,6 +54,8 @@ function answer(method: string, url: string, body: Record<string, unknown> | und
   if (!url.startsWith(`${base}/contents/`)) return [404, { message: 'Not Found' }]
   const rel = url.slice(`${base}/contents/`.length).split('/').map(decodeURIComponent).join('/')
   fake.onRequest?.(method, rel)
+  const refused = fake.refuse?.(method, rel)
+  if (refused) return [refused, { message: 'Refused' }]
   const current = remote.get(rel)
   if (method === 'GET') {
     return current === undefined
@@ -174,6 +178,7 @@ beforeEach(async () => {
   fake.lostBlobs.clear()
   fake.commitDates.clear()
   fake.onRequest = null
+  fake.refuse = null
   fs.writeFileSync(path.join(env.userData, 'settings.json'), JSON.stringify({
     githubSync: { enabled: true, encryptedToken: Buffer.from('tok').toString('base64'), owner: 'me', repo: 'notes', lastSync: '2026-10-01T12:00:00.000Z' },
   }))
@@ -606,6 +611,24 @@ describe('a folder GitHub holds only in part (no note.md)', () => {
   })
 })
 
+describe('a deletion cut half way (note.md deleted, sections there)', () => {
+  it('another device puts note.md back while the rest is deleted: undone, the note comes back', async () => {
+    const note = noteFiles(T1, { s1: 'milk', s2: 'eggs' })
+    await synced(note)
+    remote.delete(ANCHOR)
+    fake.onRequest = (method, rel) => {
+      if (method !== 'DELETE' || rel !== `${DIR}/s2.md`) return
+      fake.onRequest = null
+      remotePut(ANCHOR, note['note.md'])
+    }
+    await deleteNote()
+    expect(remoteUnder()).toEqual([ANCHOR, REL, `${DIR}/s2.md`])
+    await settle()
+    expect(readLocal(REL)).toBe('milk')
+    expect(state().ops).toEqual({})
+  })
+})
+
 describe('the copy of sync-state.json', () => {
   it('a deletion it holds, carried out long ago, is not run again over the note another device put back', async () => {
     await synced(noteFiles(T1, 'milk'))
@@ -703,6 +726,65 @@ describe('a note encrypted here while another device edits it', () => {
     await settle()
     expect(remoteUnder()).toEqual([ANCHOR])
     expect(remote.get(ANCHOR)).toContain('LOCAL')
+  })
+
+  const copies = () => fs.readdirSync(notesDir).filter((d) => d !== DIR)
+
+  it('only a section edited there (note.md untouched): kept as an unencrypted copy, said so, and gone from GitHub', async () => {
+    await synced(noteFiles(T1, { s1: 'milk', s2: 'eggs' }))
+    await encrypt()
+    remotePut(REL, 'milk, phone')
+    await fire()
+    expect(remoteUnder()).toEqual([ANCHOR])
+    expect(gh.getSyncStatus().unencryptedCopies).toMatchObject({ count: 1, titles: [expect.stringContaining('unencrypted copy')] })
+    expect(gh.getSyncStatus().conflictCopies).toBeUndefined()
+    await fire()
+    await settle()
+    expect(copies().length).toBe(1)
+    expect(readLocal(`${copies()[0]}/s1.md`)).toBe('milk, phone')
+    expect(remote.get(`${copies()[0]}/s1.md`)).toBe('milk, phone')
+    expect(remoteUnder()).toEqual([ANCHOR])
+    expect(remote.get(ANCHOR)).toContain('LOCAL')
+    expect(fs.readdirSync(path.join(notesDir, DIR))).toEqual(['note.md'])
+    expect(state().ops).toEqual({})
+    gh.dismissConflictCopies()
+    expect(gh.getSyncStatus().unencryptedCopies).toBeUndefined()
+  })
+
+  it('…also when it can’t be deleted at first: one copy, retried, the copy of a later edit apart', async () => {
+    await synced(noteFiles(T1, { s1: 'milk', s2: 'eggs' }))
+    await encrypt()
+    remotePut(REL, 'milk, phone')
+    fake.refuse = (method, rel) => (method === 'DELETE' && rel === REL ? 400 : null)
+    await fire()
+    await settle()
+    await load()
+    await settle()
+    expect(copies().length).toBe(1)
+    expect(remote.get(REL)).toBe('milk, phone')
+    remotePut(REL, 'milk, phone again')
+    fake.refuse = null
+    await settle()
+    expect(remoteUnder()).toEqual([ANCHOR])
+    expect(copies().map((d) => readLocal(`${d}/s1.md`)).sort()).toEqual(['milk, phone', 'milk, phone again'])
+    expect(fs.readdirSync(path.join(notesDir, DIR))).toEqual(['note.md'])
+    expect(state().ops).toEqual({})
+  })
+
+  it('a file edited under the deletion itself is not deleted: that version is kept too', async () => {
+    await synced(noteFiles(T1, { s1: 'milk', s2: 'eggs' }))
+    await encrypt()
+    remotePut(REL, 'milk, phone')
+    fake.onRequest = (method, rel) => {
+      if (method !== 'DELETE' || rel !== REL) return
+      fake.onRequest = null
+      remotePut(REL, 'milk, phone again')
+    }
+    await fire()
+    await settle()
+    expect(remoteUnder()).toEqual([ANCHOR])
+    expect(copies().map((d) => readLocal(`${d}/s1.md`)).sort()).toEqual(['milk, phone', 'milk, phone again'])
+    expect(state().ops).toEqual({})
   })
 
   it('the other side wins: every section its note.md lists is there', async () => {

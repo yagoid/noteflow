@@ -6680,6 +6680,7 @@ app.whenReady().then(async () => {
   githubSync.onRemoteConflict(() => scheduleGithubConflictPull())
   // Title suffix of the conflict copies the GitHub pull makes (same as Cloud's).
   githubSync.setConflictCopyLabel(() => mainMessages().sync.conflictCopy)
+  githubSync.setUnencryptedCopyLabel(() => mainMessages().sync.unencryptedCopy)
   // Marker lines of the conflict blocks a line merge writes: named after THIS
   // computer and the merge time (the merged text syncs everywhere).
   githubSync.setConflictMarkerLabels(() => sectionConflictLabels(mainMessages().sync.conflictMarkers, os.hostname(), new Date()))

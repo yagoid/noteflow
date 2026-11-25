@@ -640,7 +640,7 @@ export interface CloudSyncStatus {
   realtimeConnected: boolean
   /** Conflict copies the Cloud pull made this session, until dismissed — mirror of ConflictCopiesNotice in electron/conflictCopy.ts. */
   conflictCopies?: ConflictCopiesNotice
-  /** NoteFlow Cloud: edits of another device to a note encrypted here, kept as notes that are NOT encrypted (same dismissal). */
+  /** Edits of another device to a note encrypted here, kept as notes that are NOT encrypted (same dismissal). */
   unencryptedCopies?: ConflictCopiesNotice
   /** Notes the Cloud pull merged WITH conflict blocks (both versions kept in the note, between ⚠️ markers), until dismissed. */
   conflictMerges?: ConflictCopiesNotice
@@ -747,7 +747,7 @@ export interface ActiveSyncStatus {
   filesToday?: number
   /** Conflict copies the live backend's pulls made this session, until dismissed. */
   conflictCopies?: ConflictCopiesNotice
-  /** NoteFlow Cloud: edits of another device to a note encrypted here, kept as notes that are NOT encrypted (same dismissal). */
+  /** Edits of another device to a note encrypted here, kept as notes that are NOT encrypted (same dismissal). */
   unencryptedCopies?: ConflictCopiesNotice
   /** Notes the live backend's pulls merged WITH conflict blocks (either backend), until dismissed with `conflictCopies`. */
   conflictMerges?: ConflictCopiesNotice
@@ -1007,7 +1007,7 @@ declare global {
       parseExternalImport: (source: ImportSource) => Promise<{ ok: boolean; source?: ImportSource; notes?: ExternalNote[]; error?: string; canceled?: boolean }>
       writeImportedNotes: (entries: NoteflowExportEntry[]) => Promise<{ written: string[]; errors: string[] }>
       // GitHub Sync
-      getSyncStatus: () => Promise<{ enabled: boolean; connected: boolean; owner?: string; repo?: string; lastSync?: string; error?: string; initialPullStatus: 'pending' | 'ok' | 'failed'; conflictCopies?: ConflictCopiesNotice; conflictMerges?: ConflictCopiesNotice; originChoice?: { previous: { owner: string; repo: string }; next: { owner: string; repo: string }; stale?: true; staleFrom?: { email?: string } } }>
+      getSyncStatus: () => Promise<{ enabled: boolean; connected: boolean; owner?: string; repo?: string; lastSync?: string; error?: string; initialPullStatus: 'pending' | 'ok' | 'failed'; conflictCopies?: ConflictCopiesNotice; unencryptedCopies?: ConflictCopiesNotice; conflictMerges?: ConflictCopiesNotice; originChoice?: { previous: { owner: string; repo: string }; next: { owner: string; repo: string }; stale?: true; staleFrom?: { email?: string } } }>
       // Backend-tagged status of the live sync provider — drives the titlebar sync button.
       getActiveSyncStatus: () => Promise<ActiveSyncStatus>
       // Clears the session notice of conflict copies made by either backend's pull (titlebar sync card).
