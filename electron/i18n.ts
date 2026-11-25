@@ -73,6 +73,9 @@ export interface SyncMessages {
   // Suffix of the title of a conflict copy made by the NoteFlow Cloud pull:
   // '<title> (<conflictCopy> YYYY-MM-DD HH:mm)'.
   conflictCopy: string
+  // The same for an edit of another device to a note encrypted here: it is kept
+  // as a note of its own, which is NOT encrypted.
+  unencryptedCopy: string
   // Marker lines around a conflict block the pull (NoteFlow Cloud or GitHub)
   // writes INTO a section both devices changed on the same lines (rendered as
   // `> <text>`). The merged text syncs to every device, so they never say
@@ -141,6 +144,7 @@ const en: Messages = {
   },
   sync: {
     conflictCopy: 'conflict copy',
+    unencryptedCopy: 'unencrypted copy',
     conflictMarkers: {
       local: '⚠️ Sync conflict ({time}) — version from {device}:',
       remote: '⚠️ Sync conflict — version already synced:',
@@ -201,6 +205,7 @@ const es: Messages = {
   },
   sync: {
     conflictCopy: 'copia en conflicto',
+    unencryptedCopy: 'copia sin cifrar',
     conflictMarkers: {
       local: '⚠️ Conflicto de sincronización ({time}) — versión de {device}:',
       remote: '⚠️ Conflicto de sincronización — versión ya sincronizada:',

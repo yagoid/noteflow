@@ -6694,6 +6694,7 @@ app.whenReady().then(async () => {
   cloudSync.onRemoteConflict(() => scheduleCloudStalePull())
   // Title suffix of the conflict copies the pull makes, in the live UI language.
   cloudSync.setConflictCopyLabel(() => mainMessages().sync.conflictCopy)
+  cloudSync.setUnencryptedCopyLabel(() => mainMessages().sync.unencryptedCopy)
   // Marker lines of the conflict blocks a line merge writes into a section (see GitHub's above).
   cloudSync.setConflictMarkerLabels(() => sectionConflictLabels(mainMessages().sync.conflictMarkers, os.hostname(), new Date()))
   const cloudEnabled = cloudSync.isCloudSyncEnabled()

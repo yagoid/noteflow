@@ -640,6 +640,8 @@ export interface CloudSyncStatus {
   realtimeConnected: boolean
   /** Conflict copies the Cloud pull made this session, until dismissed — mirror of ConflictCopiesNotice in electron/conflictCopy.ts. */
   conflictCopies?: ConflictCopiesNotice
+  /** NoteFlow Cloud: edits of another device to a note encrypted here, kept as notes that are NOT encrypted (same dismissal). */
+  unencryptedCopies?: ConflictCopiesNotice
   /** Notes the Cloud pull merged WITH conflict blocks (both versions kept in the note, between ⚠️ markers), until dismissed. */
   conflictMerges?: ConflictCopiesNotice
   /**
@@ -745,6 +747,8 @@ export interface ActiveSyncStatus {
   filesToday?: number
   /** Conflict copies the live backend's pulls made this session, until dismissed. */
   conflictCopies?: ConflictCopiesNotice
+  /** NoteFlow Cloud: edits of another device to a note encrypted here, kept as notes that are NOT encrypted (same dismissal). */
+  unencryptedCopies?: ConflictCopiesNotice
   /** Notes the live backend's pulls merged WITH conflict blocks (either backend), until dismissed with `conflictCopies`. */
   conflictMerges?: ConflictCopiesNotice
   /**

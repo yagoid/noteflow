@@ -506,6 +506,7 @@ function cliCloudReset(c, userId) {
   delete next.pullRetry // the other account's failed rows don't exist in this one
   delete next.forceUpserts
   delete next.heldUpserts
+  delete next.pendingDirDeletes // the other account's unfinished deletions
   // The bases (cli-cloud-state.json) are dropped by bindCliCloudToAccount; the
   // bootstrap flags describe them — a fresh account starts with a first sync.
   delete next.basesBootstrapped
@@ -4343,11 +4344,14 @@ function githubEffectiveBases(sync, dir, bases, remote, localFiles) {
 
 /** cli-github-state.json as { shas, appShas } for the connected repo (empty for no cache / another repo / unreadable file). */
 function readGithubBasesFile(sync) {
-  const out = { shas: {}, appShas: {}, pendingDeletes: {} }
+  const out = { shas: {}, appShas: {}, pendingDeletes: {}, pendingDirDeletes: {} }
   const { data, fromCopy } = readStateJson(GITHUB_BASES_PATH)
   if (data && data.owner === sync.owner && data.repo === sync.repo && isPlainObject(data.shas)) {
     if (isPlainObject(data.pendingDeletes) && !fromCopy) {
       for (const [k, v] of Object.entries(data.pendingDeletes)) if (typeof v === 'string') out.pendingDeletes[k] = v
+    }
+    if (isPlainObject(data.pendingDirDeletes) && !fromCopy) {
+      for (const [k, v] of Object.entries(data.pendingDirDeletes)) if (isPlainObject(v)) out.pendingDirDeletes[k] = v
     }
     for (const [k, v] of Object.entries(data.shas)) if (typeof v === 'string') out.shas[k] = v
     if (isPlainObject(data.appShas)) {
@@ -4439,14 +4443,14 @@ function saveGithubBases(sync, shas, emptyFileRepairDone = githubEmptyRepairDone
       const next = withBaseChanges(saved.shas, before, shas)
       const appShas = nextAppShaStamps(saved, next, confirmedGithubBases, app)
       confirmedGithubBases.clear()
-      writeGithubState(sync, { shas: next, appShas, pendingDeletes: saved.pendingDeletes, emptyFileRepairDone })
+      writeGithubState(sync, { ...saved, shas: next, appShas, emptyFileRepairDone })
     })
     githubBasesAsRead.set(shas, { ...shas })
   } catch { /* best effort: a lost cache only means "unknown base" next time */ }
 }
 
 /** The whole cli-github-state.json (under its lock). Throws. */
-function writeGithubState(sync, { shas, appShas, pendingDeletes, emptyFileRepairDone }) {
+function writeGithubState(sync, { shas, appShas, pendingDeletes, pendingDirDeletes, emptyFileRepairDone }) {
   const { data } = readStateJson(GITHUB_BASES_PATH)
   const sameRepo = data && data.owner === sync.owner && data.repo === sync.repo
   const notesDir = normalizeNotesDir(NOTES_DIR)
@@ -4455,52 +4459,124 @@ function writeGithubState(sync, { shas, appShas, pendingDeletes, emptyFileRepair
     owner: sync.owner, repo: sync.repo, notesDir: mixed ? null : notesDir, shas,
     ...(Object.keys(appShas).length > 0 ? { appShas } : {}), ...(emptyFileRepairDone ? { emptyFileRepairDone: true } : {}),
     ...(Object.keys(pendingDeletes).length > 0 ? { pendingDeletes } : {}),
+    ...(Object.keys(pendingDirDeletes).length > 0 ? { pendingDirDeletes } : {}),
   })
 }
 
 /**
- * Deletions on GitHub that could not be carried out (no network, a 5xx):
- * rel → the blob that may be deleted there (its base, or what the disk held).
- * `noteflow push` retries them (drainGithubDeletes). `patch`: rel → sha, null =
- * done. Returns whether it was saved.
+ * Deletions on GitHub that could not be carried out (no network, a 5xx), which
+ * `noteflow push` retries (drainGithubDeletes):
+ *  - `pendingDeletes`: a section (or agent.md) → the blob that may be deleted;
+ *  - `pendingDirDeletes`: a note → ONE operation: what was left to delete of it,
+ *    path → blob. Nothing else may be there any more.
+ * `patch`: entries to set, null = done. Returns whether it was saved.
  */
-function patchGithubPendingDeletes(sync, patch) {
+function patchGithubPendingDeletes(sync, { files = {}, dirs = {} }) {
   try {
     withStateLock('github-state', () => {
       const saved = readGithubBasesFile(sync)
-      const pendingDeletes = { ...saved.pendingDeletes }
-      for (const [rel, sha] of Object.entries(patch)) {
-        if (sha === null) delete pendingDeletes[rel]
-        else pendingDeletes[rel] = sha
+      const apply = (current, patch) => {
+        const next = { ...current }
+        for (const [key, v] of Object.entries(patch)) {
+          if (v === null) delete next[key]
+          else next[key] = v
+        }
+        return next
       }
-      writeGithubState(sync, { ...saved, pendingDeletes, emptyFileRepairDone: githubEmptyRepairDone(sync) })
+      writeGithubState(sync, {
+        ...saved, emptyFileRepairDone: githubEmptyRepairDone(sync),
+        pendingDeletes: apply(saved.pendingDeletes, files), pendingDirDeletes: apply(saved.pendingDirDeletes, dirs),
+      })
     })
     return true
   } catch { return false }
 }
 
 /**
- * Retries the pending deletions: each one only while GitHub still holds the blob
- * it was decided on, and not if the file is back here (a pull restored it) or
- * its folder's push failed (`skipDirs`). Returns { deleted, failed }.
+ * Deletes the blobs of a note folder, note.md first, each one only while GitHub
+ * still holds exactly it (its sha goes in the request). Returns {} = all gone;
+ * { changed: true } = one was written meanwhile: what had been deleted is put
+ * back (its blobs outlive it) — half a note is worse; { error, left } = a
+ * request failed (`left`: path → sha of what remains).
  */
-async function drainGithubDeletes(token, sync, bases, skipDirs) {
-  const pending = readGithubBasesFile(sync).pendingDeletes
-  // note.md first, like every deletion of a note.
-  const rels = Object.keys(pending).sort((a, b) => Number(b.endsWith(`/${NOTE_MD}`)) - Number(a.endsWith(`/${NOTE_MD}`)))
-  const done = {}
-  let deleted = 0, failed = 0
-  for (const rel of rels) {
-    if (skipDirs.has(rel.slice(0, rel.indexOf('/')))) continue
-    if (fs.existsSync(path.join(NOTES_DIR, rel))) { done[rel] = null; continue }
+async function githubDeleteBlobs(token, sync, blobs, message) {
+  const targets = [...blobs].sort((a, b) => Number(b.path.endsWith(`/${NOTE_MD}`)) - Number(a.path.endsWith(`/${NOTE_MD}`)))
+  const removed = []
+  for (const b of targets) {
     try {
-      const res = await removeRemoteFile(token, sync.owner, sync.repo, rel, `delete: ${rel}`, bases, pending[rel])
+      await githubRequest(token, 'DELETE', `/repos/${sync.owner}/${sync.repo}/contents/${encodeRemotePath(b.path)}`, { message, sha: b.sha })
+      removed.push(b)
+    } catch (e) {
+      if (e.status === 404) continue
+      if (e.status !== 409 && e.status !== 422) {
+        return { error: e, left: Object.fromEntries(targets.slice(targets.indexOf(b)).map(t => [t.path, t.sha])) }
+      }
+      for (const r of removed.reverse()) {
+        try {
+          const blob = await readRemoteBlob(token, sync.owner, sync.repo, r.sha)
+          if (blob.kind === 'ok') await upsertRemoteFile(token, sync.owner, sync.repo, r.path, blob.content)
+        } catch { /* another device put its own there */ }
+      }
+      return { changed: true }
+    }
+  }
+  return {}
+}
+
+/**
+ * Retries the pending deletions. A note: all or nothing, as `noteflow delete`
+ * itself — only if what is on GitHub is exactly what was left to delete; with
+ * anything else there (restored, renamed, edited, a section added) or the note
+ * back here, it is dropped and said. A section: only if GitHub's note.md is
+ * there and does not list it. Returns { deleted, failed }.
+ */
+async function drainGithubDeletes(token, sync, skipDirs) {
+  const { pendingDeletes, pendingDirDeletes } = readGithubBasesFile(sync)
+  const done = { files: {}, dirs: {} }
+  let deleted = 0, failed = 0
+  const kept = what => out(`\n  ${what} not deleted on GitHub: it changed or came back there meanwhile — 'noteflow pull' brings it back`)
+  if (Object.keys(pendingDirDeletes).length > 0) {
+    let blobs = null
+    try { blobs = await listRemoteTree(token, sync.owner, sync.repo) }
+    catch (e) { failed++; console.error(`\n  Failed: pending deletions — ${e.message}`) }
+    for (const [dir, left] of blobs ? Object.entries(pendingDirDeletes) : []) {
+      const there = blobs.filter(b => b.path.startsWith(`${dir}/`))
+      if (fs.existsSync(path.join(NOTES_DIR, dir)) || there.some(b => left[b.path] !== b.sha)) {
+        kept(`${dir}/`)
+        done.dirs[dir] = null
+        continue
+      }
+      const res = await githubDeleteBlobs(token, sync, there, `delete: ${dir}`)
+      if (res.error) {
+        failed++
+        console.error(`\n  Failed: delete ${dir}/ — ${res.error.message}`)
+        done.dirs[dir] = res.left
+        continue
+      }
+      if (res.changed) kept(`${dir}/`)
+      else deleted += there.length
+      done.dirs[dir] = null
+    }
+  }
+  for (const [rel, sha] of Object.entries(pendingDeletes)) {
+    const dir = rel.slice(0, rel.indexOf('/'))
+    if (skipDirs.has(dir)) continue
+    if (fs.existsSync(path.join(NOTES_DIR, rel))) { done.files[rel] = null; continue }
+    try {
+      let listed = null // what GitHub's note.md lists (null = can't be told, or there is none)
+      try {
+        const anchor = await githubRequest(token, 'GET', `/repos/${sync.owner}/${sync.repo}/contents/${encodeRemotePath(`${dir}/${NOTE_MD}`)}`)
+        listed = trustedAnchorSections(decodeContentsApiFile(anchor))
+      } catch (e) { if (e.status !== 404) throw e }
+      const res = listed && !listed.includes(rel.slice(dir.length + 1))
+        ? await removeRemoteFile(token, sync.owner, sync.repo, rel, `delete: ${rel}`, {}, sha)
+        : 'conflict'
       if (res === 'deleted') deleted++
-      else if (res === 'conflict') out(`\n  ${rel} not deleted on GitHub: it changed there meanwhile — 'noteflow pull' brings it back`)
-      done[rel] = null
+      else if (res === 'conflict') kept(rel)
+      done.files[rel] = null
     } catch (e) { failed++; console.error(`\n  Failed: delete ${rel} — ${e.message}`) }
   }
-  if (Object.keys(done).length > 0) patchGithubPendingDeletes(sync, done)
+  if (Object.keys(done.files).length + Object.keys(done.dirs).length > 0) patchGithubPendingDeletes(sync, done)
   return { deleted, failed }
 }
 
@@ -5040,7 +5116,7 @@ async function syncRemoveNoteFile(dirname, file, conflicted, content) {
 /** A deletion that failed on GitHub: recorded for `noteflow push` (patchGithubPendingDeletes) and said. */
 function reportGithubDeleteFailure(sync, what, e, shas) {
   const known = Object.fromEntries(Object.entries(shas).filter(([, sha]) => typeof sha === 'string'))
-  const saved = Object.keys(known).length > 0 && patchGithubPendingDeletes(sync, known)
+  const saved = Object.keys(known).length > 0 && patchGithubPendingDeletes(sync, { files: known })
   err(`${what} not deleted on GitHub: ${e.message}${saved ? " — run 'noteflow push' to retry" : ' — it is still there'}`)
 }
 
@@ -6111,36 +6187,44 @@ async function cloudTombstoneIfUnchanged(relPath, content) {
  * before the first one goes, each with its own condition; note.md first. A row
  * another device writes between the check and its delete stays alive and is
  * touched (cloudTouchRow): the note comes back whole. Mirror of the app's
- * deleteRemoteDirNow.
+ * deleteRemoteDirNow. `op` = { hashes (what the disk held), rows (rel → seq
+ * already checked), anchorGone (note.md was deleted by this very operation) },
+ * updated as it goes: a request that fails (throws) leaves what is needed to go
+ * on later (cliCloud.pendingDirDeletes).
  */
-async function cloudTombstoneDir(dir, contents) {
+async function cloudTombstoneDir(dir, op) {
   const dek = await getCliDek()
-  const hashes = {}
-  for (const [rel, text] of Object.entries(contents)) hashes[rel] = hashForBase(rel, text)
+  const { hashes } = op
   // path_key is opaque by design — list + decrypt to find the dir's rows.
   const targets = (await cloudListRemotePaths(dek)).filter(r => r.relPath.startsWith(`${dir}/`))
   const checked = []
-  const held = async () => {
-    for (const t of targets) {
-      const base = cliCloudBase(t.relPath)
-      if (base && t.seq !== null && t.seq === base.seq) { checked.push(t); continue }
-      const row = await cloudReadLiveRow(dek, t.pathKey)
-      if (row === null) continue
-      if (row.seq === null || !cloudRowHeldHere(t.relPath, row, hashes[t.relPath])) return false
-      checked.push({ ...t, seq: row.seq })
-    }
-    return true
+  const foreign = [] // path keys of what this disk never had
+  const anchorThere = targets.some(t => isAnchorPath(t.relPath))
+  for (const t of targets) {
+    const base = cliCloudBase(t.relPath)
+    if (t.seq !== null && ((base && t.seq === base.seq) || t.seq === op.rows[t.relPath])) { checked.push(t); continue }
+    const row = await cloudReadLiveRow(dek, t.pathKey)
+    if (row === null) continue
+    if (row.seq === null || !cloudRowHeldHere(t.relPath, row, hashes[t.relPath])) foreign.push(t.pathKey)
+    else checked.push({ ...t, seq: row.seq })
   }
   const changed = async () => {
     await cloudRequestRows(targets.map(t => t.relPath))
     return 'changed'
   }
-  if (!(await held())) return changed()
+  if (op.anchorGone && anchorThere) return changed() // it came back meanwhile
+  if (foreign.length > 0) {
+    if (!anchorThere) for (const key of foreign) await cloudTouchRow(key)
+    return changed()
+  }
+  for (const t of checked) op.rows[t.relPath] = t.seq
   checked.sort((a, b) => Number(isAnchorPath(b.relPath)) - Number(isAnchorPath(a.relPath)))
   let deleted = 0
   for (const t of checked) {
-    if ((await cloudDeleteRowIfHeldHere(dek, t.relPath, t.pathKey, t.seq, hashes[t.relPath])) === 'deleted') deleted++
-    else if (deleted === 0) return changed()
+    if ((await cloudDeleteRowIfHeldHere(dek, t.relPath, t.pathKey, t.seq, hashes[t.relPath])) === 'deleted') {
+      deleted++
+      if (isAnchorPath(t.relPath)) op.anchorGone = true
+    } else if (deleted === 0) return changed()
     else await cloudTouchRow(t.pathKey)
   }
   return 'deleted'
@@ -6209,14 +6293,51 @@ async function cloudLiveRowsAfter(dek, dir, group, tombstone, fetchedForDir) {
   return [...group, ...fetched.entries].filter(e => !e.deleted && isSeq(e.seq) && e.seq > tombstone.seq)
 }
 
-/** Mirror of touchRow: an edit that crossed the deletion of its note gets a seq above the note.md tombstone's. Best effort. */
+/** Mirror of touchRow: an edit that crossed the deletion of its note gets a seq above the note.md tombstone's. Throws when it can't. */
 async function cloudTouchRow(pathKey) {
   const row = (await cloudFetchRowsByPathKeys([pathKey]))[0]
   const seq = row && !row.deleted ? parseRowSeq(row.seq) : null
   if (seq === null) return
-  await cloudRest(`/rest/v1/files?path_key=eq.${encodeURIComponent(pathKey)}&seq=eq.${seq}&select=path_key`, {
+  const res = await cloudRestWithRetry(() => cloudRest(`/rest/v1/files?path_key=eq.${encodeURIComponent(pathKey)}&seq=eq.${seq}&select=path_key`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { updated_at: new Date().toISOString() },
+  }))
+  if (res.status >= 400) throw new Error(`Cloud delete failed (HTTP ${res.status})`)
+}
+
+/** Sets (or, with null, drops) the unfinished deletion of a note (cliCloud.pendingDirDeletes). */
+function setCloudPendingDirDelete(dir, op) {
+  patchCliCloud(() => {
+    const pending = { ...(isPlainObject(getCliCloud().pendingDirDeletes) ? getCliCloud().pendingDirDeletes : {}) }
+    if (op) pending[dir] = op
+    else delete pending[dir]
+    return { pendingDirDeletes: Object.keys(pending).length > 0 ? pending : undefined }
   })
+}
+
+const CLOUD_NOT_DELETED = "Not deleted on NoteFlow Cloud: the note changed there since your last sync — 'noteflow pull' brings it back"
+
+/** `noteflow push`: goes on with the deletions of notes that failed, unless the note is back (here or there) or changed. Returns the failures. */
+async function drainCloudDirDeletes() {
+  const pending = getCliCloud().pendingDirDeletes
+  let failed = 0
+  for (const [dir, raw] of isPlainObject(pending) ? Object.entries(pending) : []) {
+    const op = {
+      hashes: isPlainObject(raw) && isPlainObject(raw.hashes) ? raw.hashes : {},
+      rows: isPlainObject(raw) && isPlainObject(raw.rows) ? raw.rows : {},
+      anchorGone: isPlainObject(raw) && raw.anchorGone === true,
+    }
+    if (fs.existsSync(path.join(NOTES_DIR, dir))) { setCloudPendingDirDelete(dir, null); continue }
+    try {
+      if ((await cloudTombstoneDir(dir, op)) === 'deleted') out(`  Deleted ${dir}/ from NoteFlow Cloud`)
+      else out(`  ${dir}/: ${CLOUD_NOT_DELETED}`)
+      setCloudPendingDirDelete(dir, null)
+    } catch (e) {
+      failed++
+      setCloudPendingDirDelete(dir, op)
+      console.error(`  Failed: delete ${dir}/ — ${e.message}`)
+    }
+  }
+  return failed
 }
 
 // Push gate: never push before the first reconcile — a fresh machine pushing
@@ -7290,6 +7411,7 @@ async function cmdCloudPush() {
   requireCloudOrigin()
   await cloudEnsureReconciled()
   const dek = await getCliDek()
+  const undeleted = await drainCloudDirDeletes()
 
   // Folders whose remote version failed to apply here may be half-written:
   // pushing them would send old sections with the new anchor's timestamp.
@@ -7313,7 +7435,7 @@ async function cmdCloudPush() {
   }
 
   out(`  Pushing ${relPaths.length} files to NoteFlow Cloud...${unchanged ? ` (${unchanged} unchanged since the last sync)` : ''}`)
-  let pushed = 0, errors = 0
+  let pushed = 0, errors = undeleted
   const uploaded = [], failed = [], stale = []
   const forced = getCliCloud().forceUpserts
   // Stale (rejected: newer on the server) uploads stay pending like failures.
@@ -7708,14 +7830,21 @@ async function cmdDelete(titleQuery, opts) {
   if (cloudActive()) {
     const gate = remoteGate
     if (gate.state !== 'clear') { out(originSkipNotice('cloud', gate).replace('Not synced to', 'Not deleted on')); return }
+    const op = { hashes: {}, rows: {}, anchorGone: false }
+    for (const [rel, text] of Object.entries(contents)) op.hashes[rel] = hashForBase(rel, text)
+    for (const rel of Object.keys(contents)) { const base = cliCloudBase(rel); if (base) op.rows[rel] = base.seq }
     try {
-      const outcome = await cloudTombstoneDir(note.dirname, contents)
+      const outcome = await cloudTombstoneDir(note.dirname, op)
       // Gone here, and everywhere or about to come back whole: its bases are moot.
       dropCliCloudBasesUnder(note.dirname)
       flushCliCloudBasesBestEffort()
       if (outcome === 'deleted') out('  Deleted from NoteFlow Cloud')
-      else out("  Not deleted on NoteFlow Cloud: the note changed there since your last sync — 'noteflow pull' brings it back")
-    } catch (e) { err(`Cloud delete failed: ${e.message}`) }
+      else out(`  ${CLOUD_NOT_DELETED}`)
+    } catch (e) {
+      let saved = false
+      try { setCloudPendingDirDelete(note.dirname, op); saved = true } catch { /* said below */ }
+      err(`Cloud delete failed: ${e.message}${saved ? " — run 'noteflow push' to retry" : ''}`)
+    }
     return
   }
 
@@ -7744,30 +7873,12 @@ async function cmdDelete(titleQuery, opts) {
           }
         }
         if (!changed) {
-          // note.md first: if it changed since the check, nothing has been deleted yet.
-          targets.sort((a, b) => Number(b.path.endsWith(`/${NOTE_MD}`)) - Number(a.path.endsWith(`/${NOTE_MD}`)))
-          const removed = []
-          for (const b of targets) {
-            let res
-            try {
-              res = await removeRemoteFile(token, sync.owner, sync.repo, b.path, `delete: ${note.title}`, bases, diskShas[b.path])
-            } catch (e) {
-              // What was checked and is left of it: `noteflow push` goes on.
-              reportGithubDeleteFailure(sync, `"${note.title}"`, e, Object.fromEntries(targets.slice(targets.indexOf(b)).map(t => [t.path, t.sha])))
-              failed = true
-              break
-            }
-            if (res !== 'conflict') { removed.push(b); continue }
-            // Another device wrote it since the check: what had been deleted of
-            // the note is put back (its blobs outlive it) — half a note is worse.
-            changed = true
-            for (const r of removed.reverse()) {
-              try {
-                const blob = await readRemoteBlob(token, sync.owner, sync.repo, r.sha)
-                if (blob.kind === 'ok') await upsertRemoteFile(token, sync.owner, sync.repo, r.path, blob.content)
-              } catch { /* another device put its own there */ }
-            }
-            break
+          const res = await githubDeleteBlobs(token, sync, targets, `delete: ${note.title}`)
+          changed = res.changed === true
+          if (res.error) {
+            failed = true
+            const saved = patchGithubPendingDeletes(sync, { dirs: { [note.dirname]: res.left } })
+            err(`"${note.title}" not deleted on GitHub: ${res.error.message}${saved ? " — run 'noteflow push' to retry" : ' — part of it may still be there'}`)
           }
         }
         // Changed on GitHub since this machine last saw it: the remote edit
@@ -12538,7 +12649,7 @@ async function cmdPush() {
   // in a folder resolved below (its merge does it) nor in one whose upload
   // failed (GitHub's note.md may still list them).
   const deletions = await githubPushLocalDeletions(token, sync, bases, basesBefore, new Set([...conflictDirs, ...failedDirs]))
-  const retried = await drainGithubDeletes(token, sync, bases, new Set([...conflictDirs, ...failedDirs]))
+  const retried = await drainGithubDeletes(token, sync, new Set([...conflictDirs, ...failedDirs]))
   pushed += deletions.deleted + retried.deleted
   errors += deletions.failed + retried.failed
   if (conflictDirs.size) out('')

@@ -975,8 +975,9 @@ function getState() {
         // Missing or unusable (main file and its copy) → empty: every base unknown.
         const { raw, fromCopy } = (0, syncStateFile_1.readStateFile)(getSyncStatePath());
         syncState = (0, syncState_1.parseSyncState)(raw);
+        const dir = notesDirPath;
         if (fromCopy)
-            (0, syncState_1.journalDropDeletes)(syncState);
+            (0, syncState_1.journalDropDeletes)(syncState, (rel) => dir !== null && isEncryptedNoteDir(dir, rel));
     }
     return syncState;
 }
@@ -3287,6 +3288,7 @@ async function pushPathsNow(notesDir, relPaths) {
             pushed++;
             if ((0, syncState_1.journalComplete)(getState(), relPath, 'upsert'))
                 stateChanged = true;
+            await deletePlainSections(relPath);
         }
         catch (err) {
             if (err instanceof RemoteChangedError) {
@@ -3379,6 +3381,7 @@ function schedulePushUnguarded(relPath, content, onStart, onComplete) {
             }
             if ((0, syncState_1.journalComplete)(getState(), relPath, 'upsert'))
                 persistState();
+            await deletePlainSections(relPath);
             // Rebase on the CURRENT settings, never on the `s` captured when the timer
             // was armed: this closure can outlive it by minutes (5s debounce + the
             // serialized mutation queue), and spreading the stale snapshot would drop
@@ -3570,6 +3573,27 @@ async function scheduleDelete(relPath, contents) {
     // is up (the drain, sectionDeleteWaitsForAnchor) — if GitHub's note wins
     // instead, they must still be there.
     if (notesDirPath && isEncryptedNoteDir(notesDirPath, relPath))
+        return;
+    await runScheduledDelete(relPath);
+}
+/**
+ * The encrypted note.md of a note is up: the plain sections of it that its
+ * encryption is waiting to delete (scheduleDelete) go now, not at the next tick.
+ */
+async function deletePlainSections(anchorRel) {
+    if (!anchorRel.endsWith(`/${noteFormat_1.NOTE_MD}`) || !notesDirPath || !isEncryptedNoteDir(notesDirPath, anchorRel))
+        return;
+    const prefix = anchorRel.slice(0, -noteFormat_1.NOTE_MD.length);
+    for (const [key, op] of Object.entries(getState().ops)) {
+        if (op.op === 'delete' && !op.stale && key.startsWith(prefix) && !(0, syncState_1.sectionDeleteWaitsForAnchor)(getState(), key)) {
+            await runScheduledDelete(key);
+        }
+    }
+}
+/** Runs the journaled `delete` of one file now. */
+async function runScheduledDelete(relPath) {
+    const s = syncSettings ?? loadSyncSettings();
+    if (!s.enabled || !s.encryptedToken || !s.owner || !s.repo)
         return;
     try {
         const token = decryptToken(s.encryptedToken);
@@ -3867,6 +3891,8 @@ async function retrySyncJournal(notesDir) {
                 }
                 if ((0, syncState_1.journalComplete)(state, key, entry.op))
                     persistState();
+                if (action === 'upsert')
+                    await deletePlainSections(key);
             }
             catch (err) {
                 if (err instanceof RemoteChangedError) {

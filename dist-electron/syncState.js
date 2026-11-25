@@ -101,6 +101,8 @@ function parseSyncState(raw) {
                 op.force = true;
             if (op.op === 'upsert' && entry.conflictCopied === true)
                 op.conflictCopied = true;
+            if (op.op === 'delete' && typeof entry.recovered === 'string')
+                op.recovered = entry.recovered;
             if (op.op !== 'upsert' && typeof entry.disk === 'object' && entry.disk !== null && !Array.isArray(entry.disk)) {
                 const disk = Object.entries(entry.disk).filter((e) => typeof e[1] === 'string');
                 if (disk.length > 0)
@@ -324,14 +326,22 @@ function journalComplete(state, key, op) {
  * Drops every pending deletion (section and note): the journal was read from
  * the copy of the state file, which may hold deletions carried out long ago —
  * running one again would delete what came back since. A deletion lost this way
- * only means the note or section comes back.
+ * only means the note or section comes back: the bases of what it would have
+ * deleted go too, or the pull would take it for already reconciled and never
+ * download it. `keep`: section deletions to keep all the same — the plain
+ * sections of a note that is encrypted here must not stay up.
  */
-function journalDropDeletes(state) {
+function journalDropDeletes(state, keep = () => false) {
     let changed = false;
     for (const [key, entry] of Object.entries(state.ops)) {
-        if (entry.op === 'upsert')
+        if (entry.op === 'upsert' || (entry.op === 'delete' && keep(key)))
             continue;
         delete state.ops[key];
+        for (const known of [state.shas, state.bases ?? {}]) {
+            for (const rel of Object.keys(known))
+                if (rel === key || rel.startsWith(`${key}/`))
+                    delete known[rel];
+        }
         changed = true;
     }
     return changed;

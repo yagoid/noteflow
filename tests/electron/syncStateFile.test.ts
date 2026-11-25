@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { emptySyncState, journalRecord, localDirIsAtBase, parseSyncState, pruneShas, serializeSyncState } from '../../electron/syncState'
+import { emptySyncState, journalDropDeletes, journalRecord, localDirIsAtBase, parseSyncState, pruneShas, serializeSyncState } from '../../electron/syncState'
 
 let dir: string
 let file: string
@@ -70,6 +70,22 @@ describe('what the disk held (SyncJournalOp.disk)', () => {
     expect(back.ops.d.disk).toEqual({ 'd/note.md': 'N' })
     expect(back.ops['e/s1.md'].disk).toBeUndefined()
     expect(parseSyncState('{"ops":{"d":{"op":"deleteDir","disk":{"a":1,"b":"B"}}}}').ops.d.disk).toEqual({ b: 'B' })
+  })
+})
+
+describe('journalDropDeletes (the journal comes from the copy)', () => {
+  it('drops the deletions with the bases of what they would delete, so that it is downloaded again; keeps uploads and what it is told', () => {
+    const state = emptySyncState()
+    journalRecord(state, 'a', 'deleteDir', 't')
+    journalRecord(state, 'b/s1.md', 'delete', 't')
+    journalRecord(state, 'c/s1.md', 'delete', 't')
+    journalRecord(state, 'd/s1.md', 'upsert', 't')
+    state.shas = { 'a/note.md': '1', 'a/s1.md': '2', 'ab/note.md': '3', 'b/note.md': '4', 'b/s1.md': '5', 'c/s1.md': '6' }
+    state.bases = { 'a/note.md': { seq: 1, hash: 'h' }, 'b/s1.md': { seq: 2, hash: 'h' }, 'c/s1.md': { seq: 3, hash: 'h' } }
+    expect(journalDropDeletes(state, (rel) => rel === 'c/s1.md')).toBe(true)
+    expect(Object.keys(state.ops)).toEqual(['c/s1.md', 'd/s1.md'])
+    expect(Object.keys(state.shas)).toEqual(['ab/note.md', 'b/note.md', 'c/s1.md'])
+    expect(Object.keys(state.bases)).toEqual(['c/s1.md'])
   })
 })
 

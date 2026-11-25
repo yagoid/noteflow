@@ -109,6 +109,7 @@ function getActiveSyncStatus(pendingUploads) {
             history: cloudSync.getSyncHistory(),
             filesToday: cloudSync.getSyncFilesToday(),
             conflictCopies: c.conflictCopies,
+            unencryptedCopies: c.unencryptedCopies,
             conflictMerges: c.conflictMerges,
             ...(c.originChoice ? { originChoice: cloudOriginLabels(c.originChoice) } : {}),
             cloud: {

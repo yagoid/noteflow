@@ -491,6 +491,23 @@ describe('a note deleted on another device', () => {
     expect(state().ops).toEqual({})
   })
 
+  it('…even if it could not at first: the deletion stays pending until the edit is marked', async () => {
+    beforeDelete = () => otherDevice(S1, `${ONE}crossed\n`)
+    const rest = env.rest!
+    let refused = 0
+    env.rest = async (endpoint, opts) => {
+      if (opts?.method === 'PATCH' && !(opts.body as { deleted?: boolean }).deleted && ++refused <= 2) return { status: 500, json: null }
+      return rest(endpoint, opts)
+    }
+    await settled(deleteNote())
+    expect((await rowOf(S1)).seq).toBeLessThan((await rowOf(ANCHOR)).seq)
+    expect(Object.keys(state().ops)).toContain(DIR)
+    await cloud.retrySyncJournal(notesDir)
+    expect((await rowOf(S1)).seq).toBeGreaterThan((await rowOf(ANCHOR)).seq)
+    expect(await server(S1)).toContain('crossed')
+    expect(state().ops).toEqual({})
+  })
+
   it('the device that deletes marks such an edit, so that the others can tell', async () => {
     // The hard case: it lands after this device has checked every row, yet
     // before note.md's tombstone in the order of seqs.
@@ -618,6 +635,52 @@ describe('a note encrypted here while another device edits it', () => {
     expect(state().ops).toEqual({})
   })
 
+  it('the plain sections go as soon as the encrypted note.md is confirmed, not at the next cycle', async () => {
+    await encrypt()
+    await vi.advanceTimersByTimeAsync(6000)
+    await idle()
+    expect(await server(ANCHOR)).toContain('LOCAL')
+    expect([await server(S1), await server(S2)]).toEqual([null, null])
+    expect(state().ops).toEqual({})
+  })
+
+  it('that deletion survives in the copy of the state: plain text must not stay up', async () => {
+    await encrypt()
+    const st = state()
+    vi.clearAllTimers()
+    fs.writeFileSync(`${statePath()}.bak`, JSON.stringify(st))
+    fs.writeFileSync(statePath(), '{"ver')
+    await load()
+    await cycles(4)
+    expect(await server(ANCHOR)).toContain('LOCAL')
+    expect([await server(S1), await server(S2)]).toEqual([null, null])
+  })
+
+  it('the row of a kept edit that can’t be deleted yet does not make a copy at every drain', async () => {
+    await otherDevice(S1, `${ONE}phone\n`)
+    await otherDevice(ANCHOR, withUpdated(disk(ANCHOR), later(1000)))
+    await encrypt()
+    const rest = env.rest!
+    let refuse = true
+    env.rest = async (endpoint, opts) => {
+      if (refuse && opts?.method === 'PATCH' && (opts.body as { deleted?: boolean }).deleted) {
+        const row = [...rows.values()].find((r) => endpoint.includes(encodeURIComponent(r.path_key)))
+        // Only against the row as it is now: one against an older seq matches nothing, as usual.
+        if (row && endpoint.includes(`seq=eq.${row.seq}`) && (await nameOf(row)) === S1) return { status: 400, json: null }
+      }
+      return rest(endpoint, opts)
+    }
+    await cycles(4)
+    await load() // not even after a restart
+    await cycles(3)
+    expect(others().length).toBe(1)
+    refuse = false
+    await cycles(2)
+    expect(others().length).toBe(1)
+    expect(await server(S1)).toBeNull()
+    expect(state().ops).toEqual({})
+  })
+
   it('a section edited there (its note.md only moved its date): encrypted here, and that edit is kept as a note', async () => {
     await otherDevice(S1, `${ONE}phone\n`)
     await otherDevice(ANCHOR, withUpdated(disk(ANCHOR), later(1000)))
@@ -628,7 +691,11 @@ describe('a note encrypted here while another device edits it', () => {
     expect(fs.readdirSync(path.join(notesDir, DIR))).toEqual(['note.md'])
     expect(allText()).toContain('phone')
     expect(others().length).toBe(1)
-    expect(cloud.getCloudSyncStatus().conflictCopies?.count).toBe(1)
+    // Said as what it is: a copy that is NOT encrypted.
+    expect(cloud.getCloudSyncStatus().unencryptedCopies).toMatchObject({ count: 1, titles: [expect.stringContaining('unencrypted copy')] })
+    expect(cloud.getCloudSyncStatus().conflictCopies).toBeUndefined()
+    cloud.dismissConflictCopies()
+    expect(cloud.getCloudSyncStatus().unencryptedCopies).toBeUndefined()
     expect(state().ops).toEqual({})
   })
 

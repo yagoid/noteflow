@@ -115,7 +115,9 @@ el JSON (y, si la nota o la sección no existe, el error también en JSON: `{ er
   también del remoto (y de los demás dispositivos), salvo que allí haya una versión que este equipo
   nunca tuvo: `Not deleted on …: the note changed there …` (la nota vuelve con `noteflow pull`) o
   `Section "…" not deleted: it changed …` (la sección sigue aquí). Haz `noteflow pull`, mira el
-  cambio y, si aún procede, repite el borrado.
+  cambio y, si aún procede, repite el borrado. Si el borrado remoto falló (sin red…) y el aviso dice
+  `run 'noteflow push'…`, queda pendiente y lo completa el siguiente `push`; si entretanto la nota
+  volvió o cambió allí, no borra nada y lo dice.
 - **Las notas con `localOnly: true` en su `note.md` nunca se sincronizan** (hoy solo la nota de
   bienvenida que crea la app de escritorio en la primera ejecución): escribir en ellas imprime
   `Local-only note — not synced`, `push` no las sube y `delete` no las borra del remoto. Lo que tenga que

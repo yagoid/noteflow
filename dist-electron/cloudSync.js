@@ -80,6 +80,7 @@ exports.initCloudSync = initCloudSync;
 exports.isCloudSyncEnabled = isCloudSyncEnabled;
 exports.getCloudSyncStatus = getCloudSyncStatus;
 exports.setConflictCopyLabel = setConflictCopyLabel;
+exports.setUnencryptedCopyLabel = setUnencryptedCopyLabel;
 exports.setConflictMarkerLabels = setConflictMarkerLabels;
 exports.dismissConflictCopies = dismissConflictCopies;
 exports.onStatusChanged = onStatusChanged;
@@ -180,6 +181,10 @@ let statusListener = null;
 // import main), English until then.
 let conflictCopies;
 let conflictCopyLabel = () => 'conflict copy';
+// The same, for an edit of another device to a note encrypted here: kept as a
+// note of its own that is NOT encrypted (recoverSectionOfEncryptedNote).
+let unencryptedCopies;
+let unencryptedCopyLabel = () => 'unencrypted copy';
 // Notes merged with conflict blocks this session, and the localized marker
 // lines of those blocks (injected by main.ts like the copy label).
 let conflictMerges;
@@ -357,7 +362,7 @@ function getState() {
         const { raw, fromCopy } = (0, syncStateFile_1.readStateFile)(getSyncStatePath());
         syncState = (0, syncState_1.parseSyncState)(raw);
         if (fromCopy) {
-            (0, syncState_1.journalDropDeletes)(syncState);
+            (0, syncState_1.journalDropDeletes)(syncState, (rel) => notesDirPath !== null && !(0, agentTasks_1.isAgentFilePath)(rel) && isEncryptedOnDisk(rel));
             // The copy may lack bases: rebuilt by content (the bases bootstrap) before
             // anything is uploaded. Recorded now — the next write of the state makes
             // it look whole again.
@@ -451,6 +456,7 @@ function getCloudSyncStatus() {
         pendingChanges: (0, syncState_1.countPendingChanges)(getState(), (key) => pushTimers.has(key)),
         realtimeConnected: cloudRealtime.isCloudRealtimeConnected(),
         conflictCopies,
+        unencryptedCopies,
         conflictMerges,
         ...(originChoice ? { originChoice } : {}),
     };
@@ -459,6 +465,10 @@ function getCloudSyncStatus() {
 function setConflictCopyLabel(label) {
     conflictCopyLabel = label;
 }
+/** main.ts injects the localized label of the title of an unencrypted copy (electron/i18n.ts). */
+function setUnencryptedCopyLabel(label) {
+    unencryptedCopyLabel = label;
+}
 /** main.ts injects the localized marker lines of the conflict blocks a merge writes (electron/i18n.ts). */
 function setConflictMarkerLabels(labels) {
     conflictMarkerLabels = labels;
@@ -466,6 +476,7 @@ function setConflictMarkerLabels(labels) {
 /** The user dismissed the conflict notice of the sync status card (copies and merges with markers). */
 function dismissConflictCopies() {
     conflictCopies = undefined;
+    unencryptedCopies = undefined;
     conflictMerges = undefined;
 }
 function onStatusChanged(cb) {
@@ -603,6 +614,7 @@ function resetCloudSyncState(userId) {
     entitlementBlocked = false;
     syncError = undefined;
     conflictCopies = undefined; // the previous account's notice
+    unencryptedCopies = undefined;
     conflictMerges = undefined;
     (0, cloudBaseStore_1.clearBaseBlobs)(getBaseStoreDir()); // the previous account's base contents
     patchSettings({
@@ -719,6 +731,7 @@ function adoptCloudOrigin(id, opts) {
         entitlementBlocked = false;
         syncError = undefined;
         conflictCopies = undefined;
+        unencryptedCopies = undefined;
         conflictMerges = undefined;
         try {
             (0, cloudBaseStore_1.clearBaseBlobs)(getBaseStoreDir());
@@ -1447,14 +1460,18 @@ async function readLiveRow(dek, pathKey) {
 /**
  * A row of a note whose deletion has begun holds an edit that crossed it: it
  * gets a new seq, above the note.md tombstone's — that is how every device that
- * has the note knows to bring it back whole (liveRowsAfter). Best effort.
+ * has the note knows to bring it back whole (liveRowsAfter). Throws when it
+ * could not be done: the deletion stays pending. (Written again meanwhile: that
+ * write has such a seq already.)
  */
 async function touchRow(pathKey) {
     const row = (await fetchRowsByPathKeys([pathKey]))[0];
     const query = row && !row.deleted ? (0, cloudSyncLogic_1.conditionalDeleteQuery)(pathKey, { seq: (0, cloudSyncLogic_1.parseRowSeq)(row.seq) ?? NaN }) : null;
     if (query === null)
         return;
-    await (0, cloudKeys_1.supabaseRest)(query, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { updated_at: new Date().toISOString() } });
+    const res = await restWithRetry(() => (0, cloudKeys_1.supabaseRest)(query, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { updated_at: new Date().toISOString() } }));
+    if (res.status >= 400)
+        throw new Error(`Cloud delete failed (HTTP ${res.status})`);
 }
 const DELETE_ATTEMPTS = 3;
 /**
@@ -1545,7 +1562,7 @@ function isEncryptedOnDisk(relPath) {
 /**
  * A section of a note encrypted here was edited on another device: that edit
  * can't go back next to the ciphertext, nor be lost. It is kept as a note of
- * its own (a conflict copy, with its notice) and its row is deleted then.
+ * its own — NOT encrypted, and said so (notice, title) — and its row is deleted then.
  * False = not this case (or the row can't be read: nothing was done).
  */
 async function recoverSectionOfEncryptedNote(relPath, gen) {
@@ -1557,13 +1574,19 @@ async function recoverSectionOfEncryptedNote(relPath, gen) {
     if (!row || row.content === null || row.seq === null || gen !== stateGeneration)
         return false;
     const notesDir = requireNotesDir();
-    const now = new Date();
-    const title = (0, cloudSyncLogic_1.conflictCopyTitle)((0, cloudSyncLogic_1.anchorTitle)(fs_1.default.readFileSync(path_1.default.join(notesDir, `${(0, cloudSyncLogic_1.noteDirOf)(relPath)}/${noteFormat_1.NOTE_MD}`), 'utf-8')), conflictCopyLabel(), now);
-    const copy = (0, conflictCopy_1.writeRecoveredNote)(notesDir, title, row.content, now);
-    for (const [name, content] of Object.entries(copy.files))
-        schedulePushUnguarded(`${copy.dir}/${name}`, content);
-    conflictCopies = (0, conflictCopy_1.appendConflictCopyNotice)(conflictCopies, copy.title, now.toISOString());
-    statusListener?.();
+    const op = getState().ops[relPath];
+    if (op?.recovered !== row.hash) {
+        const now = new Date();
+        const title = (0, cloudSyncLogic_1.conflictCopyTitle)((0, cloudSyncLogic_1.anchorTitle)(fs_1.default.readFileSync(path_1.default.join(notesDir, `${(0, cloudSyncLogic_1.noteDirOf)(relPath)}/${noteFormat_1.NOTE_MD}`), 'utf-8')), unencryptedCopyLabel(), now);
+        const copy = (0, conflictCopy_1.writeRecoveredNote)(notesDir, title, row.content, now);
+        if (op?.op === 'delete')
+            op.recovered = row.hash; // before anything else can fail: one copy of each version
+        persistState();
+        for (const [name, content] of Object.entries(copy.files))
+            schedulePushUnguarded(`${copy.dir}/${name}`, content);
+        unencryptedCopies = (0, conflictCopy_1.appendConflictCopyNotice)(unencryptedCopies, copy.title, now.toISOString());
+        statusListener?.();
+    }
     await deleteRowAt(pathKey, row.seq); // written again meanwhile: the next drain keeps that version too
     if (gen !== stateGeneration)
         return true;
@@ -1707,6 +1730,11 @@ function schedulePushUnguarded(relPath, content, onStart, onComplete, opts) {
             }
             if ((0, syncState_1.journalComplete)(getState(), relPath, 'upsert'))
                 persistState();
+            await deletePlainSections(relPath);
+            if (gen !== stateGeneration) {
+                onComplete?.();
+                return;
+            }
             patchSettings({ lastSync: new Date().toISOString() });
             syncError = undefined;
             onComplete?.();
@@ -1789,6 +1817,9 @@ async function pushPathsNow(notesDir, relPaths) {
                 pushed++;
                 if ((0, syncState_1.journalComplete)(getState(), relPath, 'upsert'))
                     stateChanged = true;
+                await deletePlainSections(relPath);
+                if (gen !== stateGeneration)
+                    break;
             }
         }
         catch (err) {
@@ -1867,6 +1898,23 @@ async function scheduleDelete(relPath, contents) {
     // is up (the drain) — if the server's note wins instead, they must still be there.
     if (!(0, agentTasks_1.isAgentFilePath)(relPath) && isEncryptedOnDisk(relPath))
         return;
+    await runScheduledDelete(relPath);
+}
+/**
+ * The encrypted note.md of a note is up: the plain sections of it that its
+ * encryption is waiting to delete (scheduleDelete) go now, not at the next cycle.
+ */
+async function deletePlainSections(anchorRel) {
+    if (!(0, cloudSyncLogic_1.isAnchorPath)(anchorRel) || !isEncryptedOnDisk(anchorRel))
+        return;
+    const prefix = `${(0, cloudSyncLogic_1.noteDirOf)(anchorRel)}/`;
+    for (const [key, op] of Object.entries(getState().ops)) {
+        if (op.op === 'delete' && key.startsWith(prefix) && !(0, syncState_1.sectionDeleteWaitsForAnchor)(getState(), key))
+            await runScheduledDelete(key);
+    }
+}
+/** Runs the journaled `delete` of one file now. */
+async function runScheduledDelete(relPath) {
     const gen = stateGeneration;
     pendingMutations++;
     try {
@@ -1940,7 +1988,8 @@ async function scheduleDeleteDir(dir, contents) {
  * and each delete is conditional on the seq that was checked. A row another
  * device writes between the check and its delete, with note.md already deleted,
  * stays alive and is touched (touchRow): every device that has the note sees an
- * edit made after the deletion and brings the note back whole.
+ * edit made after the deletion and brings the note back whole. So is one found
+ * when a deletion cut half way (note.md already a tombstone) is resumed.
  */
 async function deleteRemoteDirNow(dir, disk) {
     let outcome = 'deleted';
@@ -1952,6 +2001,7 @@ async function deleteRemoteDirNow(dir, disk) {
         await Promise.all([...uploadQueues].filter(([rel]) => rel.startsWith(prefix)).map(([, settled]) => settled));
         const targets = (await listRemotePaths(dek)).filter((r) => r.relPath.startsWith(prefix));
         const checked = [];
+        const held = []; // path keys of what this disk never had
         for (const t of targets) {
             const base = (0, syncState_1.getCloudBase)(getState(), t.relPath);
             if (base && t.seq === base.seq) {
@@ -1961,12 +2011,18 @@ async function deleteRemoteDirNow(dir, disk) {
             const row = await readLiveRow(dek, t.pathKey);
             if (row === null)
                 continue; // deleted meanwhile
-            if (row.seq === null || !(0, cloudSyncLogic_1.deletableRow)(row, base, disk?.[t.relPath], ownVersionHashes(t.relPath))) {
-                outcome = 'changed';
-                await requestRows(targets.map((x) => x.relPath));
-                return 0;
-            }
-            checked.push({ ...t, seq: row.seq });
+            if (row.seq === null || !(0, cloudSyncLogic_1.deletableRow)(row, base, disk?.[t.relPath], ownVersionHashes(t.relPath)))
+                held.push(t.pathKey);
+            else
+                checked.push({ ...t, seq: row.seq });
+        }
+        if (held.length > 0) {
+            if (!targets.some((t) => (0, cloudSyncLogic_1.isAnchorPath)(t.relPath)))
+                for (const key of held)
+                    await touchRow(key);
+            outcome = 'changed';
+            await requestRows(targets.map((x) => x.relPath));
+            return 0;
         }
         noteKeyCache.delete(dir);
         // note.md first: if it changed since the check, nothing has been deleted yet.
@@ -3320,6 +3376,8 @@ async function retrySyncJournal(notesDir) {
         for (const [key, entry] of entries) {
             if (gen !== stateGeneration)
                 break;
+            if (state.ops[key] !== entry)
+                continue; // completed or replaced meanwhile
             if (entry.op === 'upsert' && pushTimers.has(key))
                 continue; // live timer will handle it
             const action = (0, syncState_1.resolveRetryAction)(entry.op, fs_1.default.existsSync(path_1.default.join(notesDir, key)));
@@ -3369,6 +3427,10 @@ async function retrySyncJournal(notesDir) {
                     break;
                 if ((0, syncState_1.journalComplete)(state, key, entry.op))
                     persistState();
+                if (action === 'upsert')
+                    await deletePlainSections(key);
+                if (gen !== stateGeneration)
+                    break;
                 syncError = undefined;
             }
             catch (err) {

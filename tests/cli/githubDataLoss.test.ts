@@ -419,6 +419,47 @@ describe('deletions', () => {
     expect([...files.keys()].filter((k) => k.startsWith(`${DIR}/`))).toEqual([])
   })
 
+  describe('`delete` that failed, and the note came back or changed meanwhile: `push` deletes nothing and says so', () => {
+    const note = (u: string, s1: string, extra: Record<string, unknown> = {}) => noteFiles(u, { s1, s2: 'old' }, extra)
+    const all = [ANCHOR, S1, S2]
+    const cases: Array<[string, string[], () => void]> = [
+      ['half done; restored elsewhere with an edit', [S2], () => remoteSave(note(at(3), 'one, edited there'))],
+      ['half done; put back elsewhere exactly as it was', [S2], () => remoteSave(note(at(1), 'one'))],
+      ['nothing done; a section edited elsewhere', all, () => remoteSave(note(at(3), 'one, edited there'))],
+      ['nothing done; only renamed elsewhere', all, () => remoteSave(note(at(3), 'one', { title: 'Renamed' }))],
+      ['nothing done; a section added elsewhere', all, () => remoteSave(noteFiles(at(3), { s1: 'one', s2: 'old', s3: 'new' }))],
+    ]
+    for (const [name, failing, meanwhile] of cases) {
+      it(name, async () => {
+        await synced(note(at(1), 'one'))
+        for (const rel of failing) fail.set(`DELETE ${rel}`, 500)
+        await run('delete', 'Plans', '--yes')
+        expect(logs.join('\n')).toContain("run 'noteflow push' to retry")
+        fail.clear()
+        meanwhile()
+        const there = new Map(files)
+        await run('push')
+        expect([...files].filter(([k]) => k.startsWith(`${DIR}/`))).toEqual([...there].filter(([k]) => k.startsWith(`${DIR}/`)))
+        expect(logs.join('\n')).toMatch(/not deleted on GitHub/i)
+        expect(cliState().pendingDirDeletes).toBeUndefined()
+        await run('pull')
+        expect(readLocal(S2)).toBe('old')
+      })
+    }
+  })
+
+  it('a pending section delete is dropped when GitHub’s note.md lists the section', async () => {
+    await synced(two(at(1), 'old'))
+    fail.set(`DELETE ${S2}`, 500)
+    await run('section', 'delete', 'Plans', 'S2', '--yes')
+    fail.clear()
+    remoteSave(two(at(5), 'old')) // another device put the section back
+    fs.rmSync(path.join(notesDir, DIR), { recursive: true }) // (nothing of the note here: the push has no say)
+    await run('push')
+    expect(files.get(S2)).toBe('old')
+    expect(cliState().pendingDeletes).toBeUndefined()
+  })
+
   it('`delete` with a file written on the phone in the middle: undone, the pull brings the note back', async () => {
     await synced(two(at(1), 'old'))
     before = (method, rel) => {

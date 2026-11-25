@@ -110,12 +110,14 @@ export function SyncStatusButton({
   const ariaVars = { backend: backendName, status: syncStateLabel(state, s) }
   const hint = clickHint(state, s)
   const copyCount = status.conflictCopies?.count ?? 0
+  const unencryptedCount = status.unencryptedCopies?.count ?? 0
   const mergeCount = status.conflictMerges?.count ?? 0
   const conflictCount = copyCount + mergeCount
   const baseAriaLabel = hint ? tf(s.ariaLabelWithHint, { ...ariaVars, hint }) : tf(s.ariaLabel, ariaVars)
   const ariaLabel = [
     baseAriaLabel,
     ...(copyCount > 0 ? [plural(s.conflictCopiesAria, copyCount)] : []),
+    ...(unencryptedCount > 0 ? [plural(s.unencryptedCopiesAria, unencryptedCount)] : []),
     ...(mergeCount > 0 ? [plural(s.conflictMergesAria, mergeCount)] : []),
   ].join('. ')
 
@@ -301,6 +303,7 @@ function SyncStatusCard({ status, state, backendName, now, onOpenSettings, onDis
   const realtimeOn = status.cloud?.realtimeConnected === true
   const pendingCount = pendingChangeCount(status)
   const conflicts = status.conflictCopies
+  const unencrypted = status.unencryptedCopies
   const merges = status.conflictMerges
   const realtimeTip = tf(s.realtimeTooltip, { state: realtimeOn ? s.realtimeConnected : s.realtimeDisconnected })
   const cadence = autoSyncCadence(status.autoSyncIntervalMs)
@@ -348,13 +351,14 @@ function SyncStatusCard({ status, state, backendName, now, onOpenSettings, onDis
 
       {/* Conflict notice: copies (either backend) — local edits kept as new
           notes — and merges with markers (either backend) — both versions kept IN the note */}
-      {((conflicts && conflicts.count > 0) || (merges && merges.count > 0)) && (
+      {((conflicts && conflicts.count > 0) || (unencrypted && unencrypted.count > 0) || (merges && merges.count > 0)) && (
         <div
           className="mx-3 mb-2 px-2 py-1.5 rounded border border-solid border-amber-400/30 bg-amber-400/10
                      text-amber-400 leading-snug break-words"
         >
           {[
             { key: 'copies', notice: conflicts, text: s.conflictCopiesNotice },
+            { key: 'unencrypted', notice: unencrypted, text: s.unencryptedCopiesNotice },
             { key: 'merges', notice: merges, text: s.conflictMergesNotice },
           ]
             .filter((part) => part.notice && part.notice.count > 0)

@@ -611,8 +611,6 @@ describe('the copy of sync-state.json', () => {
     await synced(noteFiles(T1, 'milk'))
     const st = state()
     fs.rmSync(path.join(notesDir, DIR), { recursive: true })
-    delete st.shas[ANCHOR]
-    delete st.shas[REL]
     st.ops = { [DIR]: { op: 'deleteDir', queuedAt: T1, attempts: 0, disk: { [REL]: blobSha('milk'), [ANCHOR]: blobSha(remote.get(ANCHOR)!) } } }
     fs.writeFileSync(`${statePath()}.bak`, JSON.stringify(st))
     fs.writeFileSync(statePath(), '{"ver')
@@ -683,6 +681,28 @@ describe('a note encrypted here while another device edits it', () => {
     expect(remoteUnder()).toEqual([ANCHOR])
     expect(remote.get(ANCHOR)).toContain('LOCAL')
     expect(state().ops).toEqual({})
+  })
+
+  it('the plain sections go as soon as the encrypted note.md is confirmed, not at the next tick', async () => {
+    await synced(noteFiles(T1, { s1: 'milk', s2: 'eggs' }))
+    await encrypt()
+    await fire()
+    expect(remoteUnder()).toEqual([ANCHOR])
+    expect(state().ops).toEqual({})
+  })
+
+  it('that deletion survives in the copy of the state: plain text must not stay up', async () => {
+    await synced(noteFiles(T1, { s1: 'milk', s2: 'eggs' }))
+    await encrypt()
+    const st = state()
+    vi.clearAllTimers()
+    fs.writeFileSync(`${statePath()}.bak`, JSON.stringify(st))
+    fs.writeFileSync(statePath(), '{"ver')
+    await load()
+    await settle()
+    await settle()
+    expect(remoteUnder()).toEqual([ANCHOR])
+    expect(remote.get(ANCHOR)).toContain('LOCAL')
   })
 
   it('the other side wins: every section its note.md lists is there', async () => {

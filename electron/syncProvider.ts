@@ -164,6 +164,8 @@ export interface ActiveSyncStatus {
    * never saw, kept as new notes. Same shape for both backends.
    */
   conflictCopies?: ConflictCopiesNotice
+  /** NoteFlow Cloud only: edits of another device to a note encrypted here, kept as notes that are NOT encrypted. */
+  unencryptedCopies?: ConflictCopiesNotice
   /**
    * Notes the live backend's pulls merged WITH conflict blocks this session
    * (both versions kept in the note, between ⚠️ markers) — either backend;
@@ -210,6 +212,7 @@ export function getActiveSyncStatus(pendingUploads: number): ActiveSyncStatus {
       history: cloudSync.getSyncHistory(),
       filesToday: cloudSync.getSyncFilesToday(),
       conflictCopies: c.conflictCopies,
+      unencryptedCopies: c.unencryptedCopies,
       conflictMerges: c.conflictMerges,
       ...(c.originChoice ? { originChoice: cloudOriginLabels(c.originChoice) } : {}),
       cloud: {

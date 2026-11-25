@@ -33,6 +33,9 @@ let seq: number
 let dek: Uint8Array
 let noteKey: Uint8Array
 let failUpload: ((rel: string) => boolean) | null
+/** Status of each conditional delete / listing, in order (missing = normal). */
+let failDeletes: (n: number) => number | null
+let failListing: boolean
 /** Runs before the next conditional delete. */
 let beforeDelete: null | (() => Promise<void>)
 let deletes: string[]
@@ -88,6 +91,8 @@ async function handle(url: string, init: { method?: string; body?: string } = {}
   }
   if (method === 'PATCH' || method === 'DELETE') {
     deletes.push(`${u.pathname}${u.search}`)
+    const status = failDeletes(deletes.length)
+    if (status !== null) return { status, json: null }
     const race = beforeDelete
     beforeDelete = null
     if (race) await race()
@@ -96,6 +101,7 @@ async function handle(url: string, init: { method?: string; body?: string } = {}
     for (const k of hit) put({ ...rows.get(k)!, ...body })
     return { status: 200, json: hit.map((k) => ({ path_key: k })) }
   }
+  if (failListing && u.searchParams.get('deleted') === 'eq.false') return { status: 400, json: null }
   let out = [...rows.values()].sort((a, b) => a.seq - b.seq)
   if (wanted) out = out.filter((r) => wanted.includes(r.path_key))
   else {
@@ -146,6 +152,8 @@ beforeEach(async () => {
   rows = new Map()
   seq = 0
   failUpload = null
+  failDeletes = () => null
+  failListing = false
   beforeDelete = null
   deletes = []
   logs = []
@@ -241,6 +249,69 @@ describe('deletions are conditional on the version they were decided on', () => 
     expect(await server(S1)).toBe('a\nb\nc\nd')
     await run('pull')
     expect(readLocal(ANCHOR)).toContain('Renamed')
+  })
+
+  describe('`delete` cut half way (note.md deleted, sections alive)', () => {
+    const cut = async () => {
+      failDeletes = (n) => (n >= 2 ? 400 : null)
+      await run('delete', 'Plan', '--yes')
+      expect(await server(ANCHOR)).toBeNull()
+      expect(await server(S2)).toBe('old')
+      expect(logs.join('\n')).toContain("run 'noteflow push'")
+      failDeletes = () => null
+    }
+
+    it('`push` finishes it', async () => {
+      await cut()
+      await run('push')
+      expect([await server(S1), await server(S2)]).toEqual([null, null])
+      expect(cliCloud().pendingDirDeletes).toBeUndefined()
+    })
+
+    it('…unless the note came back meanwhile', async () => {
+      await cut()
+      await write(ANCHOR, serializeNoteFolder({
+        id: 'abc12345', title: 'Plan', tags: [], created: T0, updated: later(0), sections: [{ id: 's1', name: 'Tasks', content: 'x' }, { id: 's2', name: 'Notes', content: 'x' }],
+      }, { preserveUpdated: true }).files[NOTE_MD])
+      await run('push')
+      expect([await server(S1), await server(S2)]).toEqual(['a\nb\nc\nd', 'old'])
+      expect(cliCloud().pendingDirDeletes).toBeUndefined()
+      expect(logs.join('\n')).toContain('Not deleted on NoteFlow Cloud')
+    })
+
+    it('…or a section was edited: it stays, marked, and the rest is deleted only by whoever brings the note back', async () => {
+      await cut()
+      await write(S1, 'a\nb\nc\nd\nphone')
+      await run('push')
+      expect(await server(S1)).toContain('phone')
+      expect(rows.get(await keyOf(S1))!.seq).toBeGreaterThan(rows.get(await keyOf(ANCHOR))!.seq)
+      expect(cliCloud().pendingDirDeletes).toBeUndefined()
+    })
+
+    it('not even the listing: `push` does it all', async () => {
+      failListing = true
+      await run('delete', 'Plan', '--yes')
+      expect(logs.join('\n')).toContain("run 'noteflow push'")
+      failListing = false
+      await run('push')
+      expect([await server(ANCHOR), await server(S1), await server(S2)]).toEqual([null, null, null])
+    })
+
+    it('a row that could not be marked keeps it pending', async () => {
+      beforeDelete = () => write(S1, 'a\nb\nc\nd\ncrossed')
+      let touches = 0
+      const wrapped = globalThis.fetch
+      globalThis.fetch = (async (url: string, init?: { method?: string; body?: string }) => {
+        if (init?.method === 'PATCH' && !JSON.parse(init.body!).deleted && ++touches <= 2) return { status: 500, json: async () => null }
+        return wrapped(url, init)
+      }) as unknown as typeof fetch
+      await run('delete', 'Plan', '--yes')
+      expect(logs.join('\n')).toContain("run 'noteflow push'")
+      globalThis.fetch = wrapped
+      await run('push')
+      expect(rows.get(await keyOf(S1))!.seq).toBeGreaterThan(rows.get(await keyOf(ANCHOR))!.seq)
+      expect(cliCloud().pendingDirDeletes).toBeUndefined()
+    })
   })
 
   it('`delete` of a note never uploaded sends nothing and fails nothing', async () => {
