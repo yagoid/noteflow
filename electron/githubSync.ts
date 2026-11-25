@@ -2,7 +2,7 @@ import { app, safeStorage } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import https from 'https'
-import { readSettingsFile, writeSettingsFile } from './settingsFile'
+import { onlyLastSyncMoved, readSettingsFile, writeSettingsFile } from './settingsFile'
 import { readStateFile, writeStateFile } from './syncStateFile'
 import { cliGithubBaseSha, cliGithubShas } from './cliSyncState'
 import {
@@ -66,8 +66,12 @@ import { type MirrorFile, gitBlobSha, planMirror, remoteHasContent } from './mir
 import { type LiveCatchUpPlan, githubLiveCatchUpGate, selectLiveCatchUpFiles } from './liveCatchUpLogic'
 import { type GithubFileAnswer, decodeContentsApiFile, decodeGitBlob, githubRequestTimeoutMs } from './githubContents'
 import {
+  type AnchorUploadSettlement,
+  hashForBase,
+  isAnchorPath,
   listAnchorSectionFiles,
   planConflictCopy,
+  planRefusedAnchorUpload,
   anchorTitle,
   conflictCopyTitle,
   type SectionConflictLabels,
@@ -211,6 +215,14 @@ function readSettings(): Record<string, unknown> {
 
 function writeSettings(data: Record<string, unknown>): void {
   writeSettingsFile(getSettingsPath(), data) // owner-only (0600) on POSIX
+}
+
+/** Saves the live sync settings — not when only `lastSync` moved a little since the saved ones (onlyLastSyncMoved). */
+function saveSyncSettings(): void {
+  const settings = readSettings()
+  if (!syncSettings || onlyLastSyncMoved(settings.githubSync, syncSettings)) return
+  settings.githubSync = syncSettings
+  writeSettings(settings)
 }
 
 /**
@@ -761,14 +773,15 @@ function baseShaOf(relPath: string): string | undefined {
 }
 
 /**
- * Does this mutation go through the three-way check? Note files only, never
- * forced, and only while GitHub is the ACTIVE provider: with NoteFlow Cloud on
+ * Does this mutation go through the three-way check? Note files and root
+ * metadata, never forced, and only while GitHub is the ACTIVE provider: with NoteFlow Cloud on
  * (read fail-closed — unreadable settings answer "Cloud on") GitHub is a
  * write-only mirror of Cloud's truth, and its uploads stay unconditional.
  * Evaluated when the queued mutation RUNS, not when it was scheduled.
  */
 function isConditionalMutation(relPath: string, opts: MutationOptions): boolean {
-  return opts.force !== true && isNoteFilePath(relPath) && !isCloudSyncEnabledFailClosed()
+  const checked = isNoteFilePath(relPath) || (METADATA_FILENAMES as readonly string[]).includes(relPath)
+  return opts.force !== true && checked && !isCloudSyncEnabledFailClosed()
 }
 
 /** Does GitHub still have the note.md of the note `relPath` (just found absent) belongs to? Throws when it can't be told. */
@@ -791,7 +804,7 @@ async function upsertRemoteFileNow(
   relPath: string,
   content: string,
   opts: MutationOptions = {},
-  _retrying = false
+  attempt = 0
 ): Promise<UpsertOutcome> {
   const conditional = isConditionalMutation(relPath, opts)
 
@@ -801,27 +814,31 @@ async function upsertRemoteFileNow(
   // its own push, a pull's resolution of the folder wrote the remote version —
   // so sending this one would at best be a wasted commit and at worst revert
   // the remote. No PUT, no journal change, no error.
-  if (conditional && opts.notesDir) {
-    let onDisk: string | null
+  const superseded = (): boolean => {
+    if (!conditional || !opts.notesDir) return false
     try {
-      onDisk = fs.readFileSync(path.join(opts.notesDir, relPath), 'utf-8')
+      return fs.readFileSync(path.join(opts.notesDir, relPath), 'utf-8') !== content
     } catch {
-      onDisk = null
+      return true
     }
-    if (onDisk !== content) return 'superseded'
   }
+  if (superseded()) return 'superseded'
 
   let sha: string | undefined
+  let remoteText: string | null = null
   const hadBase = conditional && getCachedSha(getState(), relPath) !== undefined
   try {
     const existing = (await githubRequest(
       token,
       'GET',
       `/repos/${owner}/${repo}/contents/${encodeRemotePath(relPath)}`
-    )) as { sha?: unknown }
+    )) as GithubFileAnswer
     // Anything that isn't a plain file (a directory answers with an array) has no
     // usable sha — fall through and let the PUT decide, never skip on ambiguity.
-    if (typeof existing.sha === 'string') sha = existing.sha
+    if (typeof existing.sha === 'string') {
+      sha = existing.sha
+      remoteText = decodeContentsApiFile(existing)
+    }
   } catch (err) {
     // File doesn't exist yet — will be created. (Any GET failure lands here: a
     // PUT without `sha` can only CREATE — GitHub rejects it when the file
@@ -832,7 +849,7 @@ async function upsertRemoteFileNow(
     // were deleted. Held back: the pull uploads the folder (restoreRemoteDir).
     const gone = err instanceof GitHubApiError && err.status === 404
     if (hadBase && !gone) throw err
-    if (hadBase && !(await remoteNoteExists(token, owner, repo, relPath))) throw new RemoteChangedError(relPath)
+    if (hadBase && isNoteFilePath(relPath) && !(await remoteNoteExists(token, owner, repo, relPath))) throw new RemoteChangedError(relPath)
   }
 
   const readAt = serverNow()
@@ -857,8 +874,23 @@ async function upsertRemoteFileNow(
   // the blob this device last reconciled (sha cache); if the remote moved away
   // from it, the PUT is held back and the pull resolves the folder.
   if (conditional && sha !== undefined) await adoptOwnVersion(token, owner, repo, relPath, sha)
+  let putting = content
+  let holds = true
   if (conditional && planConditionalUpsert(baseShaOf(relPath), sha ?? null, localSha) === 'conflict') {
-    throw new RemoteChangedError(relPath)
+    const settled = sha !== undefined && remoteText !== null && opts.notesDir && isAnchorPath(relPath)
+      ? await settleRefusedAnchor(token, owner, repo, relPath, content, remoteText)
+      : null
+    if (superseded()) return 'superseded'
+    if (!settled) throw new RemoteChangedError(relPath)
+    if (settled.kind === 'done') {
+      if (settled.holds) {
+        recordPushedBase(relPath, sha as string)
+        writeSettledAnchor(opts.notesDir, relPath, content, settled.content)
+      }
+      return 'identical'
+    }
+    putting = settled.content
+    holds = settled.holds
   }
   // Until the one-time repair of files emptied by the 1 MB Contents API bug
   // has run (planEmptyFileRepair, in the pull): never send EMPTY content over
@@ -868,6 +900,10 @@ async function upsertRemoteFileNow(
   if (conditional && shouldHoldBackEmptyUpload(getState(), getCachedSha(getState(), relPath), sha ?? null, content)) {
     throw new RemoteChangedError(relPath)
   }
+
+  // …nor by what happened during the requests above: a pull that wrote another
+  // device's version meanwhile also moved the base, so the check would pass.
+  if (superseded()) return 'superseded'
 
   // note.md carries the title; section files fall back to '<dir>/<file>' label
   const titleMatch = content.match(/^title:\s*['"]?(.+?)['"]?\s*$/m)
@@ -880,20 +916,23 @@ async function upsertRemoteFileNow(
       `/repos/${owner}/${repo}/contents/${encodeRemotePath(relPath)}`,
       {
         message: sha ? `update: ${label}` : `add: ${label}`,
-        content: Buffer.from(content).toString('base64'),
+        content: Buffer.from(putting).toString('base64'),
         ...(sha ? { sha } : {}),
       }
     )
   } catch (err: unknown) {
     // SHA conflict: another push updated the file between our GET and PUT.
-    // Re-fetch the current SHA and retry once (re-evaluating the three-way check).
+    // Re-fetch the current SHA and retry (re-evaluating the three-way check):
+    // once, a note.md — which every save of every device rewrites — a few times.
     const msg = err instanceof Error ? err.message : String(err)
-    if (!_retrying && isConflictError(msg)) {
-      return upsertRemoteFileNow(token, owner, repo, relPath, content, opts, true)
+    if (attempt < (isAnchorPath(relPath) ? 3 : 1) && isConflictError(msg)) {
+      return upsertRemoteFileNow(token, owner, repo, relPath, content, opts, attempt + 1)
     }
+    if (putting !== content && isConflictError(msg)) throw new RemoteChangedError(relPath) // it keeps moving: the pull
     // No answer, a 5xx or an unreadable one: GitHub may have committed it. Not
-    // after a 4xx (a definite refusal).
-    if (conditional && !(err instanceof GitHubApiError && err.status >= 400 && err.status < 500)) {
+    // after a 4xx (a definite refusal). (A settled note.md needs no memory of
+    // it: read again, only stamps differ.)
+    if (conditional && putting === content && !(err instanceof GitHubApiError && err.status >= 400 && err.status < 500)) {
       rememberUnconfirmedUpload(relPath, {
         repoKey: repoCacheKey(owner, repo),
         sha: localSha,
@@ -904,9 +943,45 @@ async function upsertRemoteFileNow(
     }
     throw err
   }
-  recordPushedBase(relPath, localSha)
+  if (holds) recordPushedBase(relPath, gitBlobSha(putting))
+  else noteOwnRemoteMutation(relPath) // the base stays: the pull still has to bring what changed there
   if (conditional) rememberReplacedSha(relPath, sha ?? null)
+  if (holds) writeSettledAnchor(opts.notesDir, relPath, content, putting)
   return 'written'
+}
+
+/**
+ * A note.md that GitHub holds in another version than this device's base. When
+ * only `updated` stamps are at stake (planRefusedAnchorUpload) there is nothing
+ * to reconcile. Null = a real conflict, for the pull.
+ */
+async function settleRefusedAnchor(
+  token: string,
+  owner: string,
+  repo: string,
+  relPath: string,
+  local: string,
+  remote: string,
+): Promise<Exclude<AnchorUploadSettlement, { kind: 'conflict' }> | null> {
+  const nowIso = new Date().toISOString()
+  let settled = planRefusedAnchorUpload({ local, remote, baseHash: null, nowIso })
+  const base = baseShaOf(relPath)
+  if (settled.kind === 'conflict' && base !== undefined) {
+    const blob = await readRemoteBlob(token, owner, repo, base)
+    if (blob.kind === 'ok') {
+      settled = planRefusedAnchorUpload({ local, remote, baseHash: hashForBase(relPath, blob.content), baseContent: blob.content, nowIso })
+    }
+  }
+  return settled.kind === 'conflict' ? null : settled
+}
+
+/** The settled note.md on disk, unless something newer took the place of the uploaded one meanwhile. Synchronous. */
+function writeSettledAnchor(notesDir: string | undefined, relPath: string, uploaded: string, settled: string): void {
+  if (!notesDir || settled === uploaded) return
+  try {
+    const file = path.join(notesDir, relPath)
+    if (fs.readFileSync(file, 'utf-8') === uploaded) fs.writeFileSync(file, settled, 'utf-8')
+  } catch { /* gone or unreadable: the next pull reconciles it */ }
 }
 
 async function removeRemoteFileNow(
@@ -3176,7 +3251,8 @@ async function pullNotesNow(notesDir: string): Promise<{
     }
 
     // Pull optional metadata JSON files used by non-note features. Remote wins
-    // once this device has reconciled the file (cached sha); a file it never
+    // once this device has reconciled the file (cached sha) — both edits are
+    // merged when it was also edited here since; a file it never
     // reconciled with this repo (first connect, lost sync-state.json) follows
     // Cloud's first-pull rule instead — backup + union by id, then upload the
     // result (planGithubMetadataPull).
@@ -3199,12 +3275,24 @@ async function pullNotesNow(notesDir: string): Promise<{
         const remoteMetadata = await getRemoteFile(token, s.owner, s.repo, metadataFilename)
         if (!remoteMetadata) continue
 
+        // Edited here too since the base: the merge needs its content.
+        const localSha = localBlobSha(notesDir, metadataFilename)
+        const both = conflictsAllowed && cachedMetadataSha !== undefined && localSha !== null &&
+          localSha !== cachedMetadataSha && localSha !== remoteMetadata.sha && remoteMetadata.sha !== cachedMetadataSha
+        const base = both ? await readRemoteBlob(token, s.owner, s.repo, cachedMetadataSha) : null
+        // An own push, or a save, since: the next pull decides on fresh data.
+        if (base?.kind === 'failed' || mutatedSince(metadataFilename, treeSeq) || (both && localBlobSha(notesDir, metadataFilename) !== localSha)) {
+          incomplete = true
+          continue
+        }
         const localContent = fs.existsSync(metadataPath)
           ? fs.readFileSync(metadataPath, 'utf-8')
           : null
 
         const decision = planGithubMetadataPull(metadataFilename, localContent, remoteMetadata.content, {
           reconciled: cachedMetadataSha !== undefined,
+          edited: both,
+          base: base?.kind === 'ok' ? base.content : null,
         })
         if (decision.action === 'write') {
           if (decision.backup && localContent !== null) {
@@ -3233,7 +3321,7 @@ async function pullNotesNow(notesDir: string): Promise<{
         // The remote blob is reconciled either way: if the push below hasn't
         // landed by the next pull, that pull skips the file instead of merging
         // (and backing it up) again; the push then caches its own sha.
-        cachePulled(metadataFilename, metadataTreeSha)
+        cachePulled(metadataFilename, remoteMetadata.sha)
         if (decision.push) {
           // Local entries the repo lacks: upload the file as it now is on disk
           // (journaled — survives a restart; the gate is bypassed like the
@@ -3257,11 +3345,14 @@ async function pullNotesNow(notesDir: string): Promise<{
     const keepShas = new Set(blobs.map((b) => b.path))
     for (const [p, seq] of lastMutationByPath) if (seq > treeSeq) keepShas.add(p)
     for (const p of recentlyCreated()) keepShas.add(p)
-    // …nor of a folder that is still on disk and not on GitHub (kept above, or
-    // the rule did not run), nor from an incomplete listing.
+    // …nor of a file that is still on disk (its folder was kept above, or put off
+    // by this pull): without its base, what GitHub deleted would pass for new here
+    // and go up again. Nor from an incomplete listing.
     const onDiskOnly = (p: string): boolean => {
       const slash = p.indexOf('/')
-      return slash > 0 && !remoteNoteDirs.has(p.slice(0, slash)) && fs.existsSync(path.join(notesDir, p.slice(0, slash), NOTE_MD))
+      if (slash <= 0) return false
+      return fs.existsSync(path.join(notesDir, p)) ||
+        (!remoteNoteDirs.has(p.slice(0, slash)) && fs.existsSync(path.join(notesDir, p.slice(0, slash), NOTE_MD)))
     }
     if (!truncated && pruneShas(state, keepShas, onDiskOnly)) stateChanged = true
     if (conflictCopiesMade > 0) {
@@ -3283,9 +3374,7 @@ async function pullNotesNow(notesDir: string): Promise<{
       lastSync: new Date().toISOString(),
       needsFullReconcile: needsFullReconcile ? false : latest.needsFullReconcile === true,
     }
-    const settings = readSettings()
-    settings.githubSync = syncSettings
-    writeSettings(settings)
+    saveSyncSettings()
     syncError = undefined
     const wasNotOk = initialPullStatus !== 'ok'
     if (wasNotOk) setInitialPullStatus('ok')
@@ -3671,9 +3760,7 @@ export async function mirrorToGitHub(notesDir: string): Promise<MirrorResult> {
         lastSync: startedAt,
         needsFullReconcile: observedNeedsFullReconcile ? false : latest.needsFullReconcile === true,
       }
-      const settings = readSettings()
-      settings.githubSync = syncSettings
-      writeSettings(settings)
+      saveSyncSettings()
       syncError = undefined
     }
   } catch (err: unknown) {
@@ -3834,9 +3921,7 @@ function schedulePushUnguarded(relPath: string, content: string, onStart?: () =>
       // re-arming the deletion rule. Same pattern as persistMigratedAt.
       const latest = syncSettings ?? s
       syncSettings = { ...latest, lastSync: new Date().toISOString() }
-      const settings = readSettings()
-      settings.githubSync = syncSettings
-      writeSettings(settings)
+      saveSyncSettings()
       syncError = undefined
       onComplete?.()
     } catch (err: unknown) {

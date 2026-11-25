@@ -64,6 +64,8 @@ exports.hashForBase = hashForBase;
 exports.planFileReconcile = planFileReconcile;
 exports.mergeAnchors = mergeAnchors;
 exports.relistAnchorSections = relistAnchorSections;
+exports.planRefusedAnchorUpload = planRefusedAnchorUpload;
+exports.baseStoreText = baseStoreText;
 exports.sectionConflictLabels = sectionConflictLabels;
 exports.ownEchoHashes = ownEchoHashes;
 exports.queuedUploadBaseSeq = queuedUploadBaseSeq;
@@ -81,6 +83,7 @@ const sectionMerge_1 = require("./sectionMerge");
 Object.defineProperty(exports, "DEFAULT_SECTION_CONFLICT_LABELS", { enumerable: true, get: function () { return sectionMerge_1.DEFAULT_SECTION_CONFLICT_LABELS; } });
 Object.defineProperty(exports, "mergeAgentDoc", { enumerable: true, get: function () { return sectionMerge_1.mergeAgentDoc; } });
 Object.defineProperty(exports, "mergeSectionText", { enumerable: true, get: function () { return sectionMerge_1.mergeSectionText; } });
+const anchorMerge_1 = require("./anchorMerge");
 const cloudCrypto_1 = require("./cloudCrypto");
 // Root-level JSON files that sync alongside the note folders.
 // ⚠️ Keep in sync with METADATA_FILENAMES in githubSync.ts (private there).
@@ -968,186 +971,71 @@ function anchorHashOf(content) {
 function updatedMsOf(content) {
     return parseUpdatedTimestamp(extractUpdatedTimestamp(content));
 }
-/** `content` with the value of its first top-level `updated:` line replaced (rest of the text untouched). */
-function withUpdated(content, value) {
-    return content.replace(/^updated:[^\r\n]*/m, `updated: ${JSON.stringify(value)}`);
+/** The YAML of a note.md with its dates left as the text they are. */
+const ANCHOR_YAML = js_yaml_1.default.CORE_SCHEMA.extend({
+    implicit: [new js_yaml_1.default.Type('tag:yaml.org,2002:merge', { kind: 'scalar', resolve: (v) => v === '<<' || v === null })],
+});
+/** A note.md this device can read although its frontmatter is not written the way clients do (edited by hand): re-dumped. */
+function redumpAnchor(content) {
+    const { frontmatter, body } = (0, noteFormat_1.splitFrontmatter)(content);
+    let data;
+    try {
+        data = js_yaml_1.default.load(frontmatter, { schema: ANCHOR_YAML });
+    }
+    catch {
+        return null;
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data))
+        return null;
+    return `---\n${js_yaml_1.default.dump(data, { lineWidth: -1, quotingType: '"', noRefs: true })}---\n${body}`;
 }
-/**
- * Can't merge two changed anchors field by field: either is encrypted (the
- * frontmatter only holds the ciphertext of the whole note) or unreadable.
- */
-function anchorsNeedWholeCopy(local, remote, baseHash) {
-    const lh = anchorHashOf(local);
-    const rh = anchorHashOf(remote);
-    if (lh === rh || lh === baseHash || rh === baseHash)
-        return false;
-    const l = loadAnchorFrontmatter(local);
-    const r = loadAnchorFrontmatter(remote);
-    return !l || !r || Boolean(l.data.encryption) || Boolean(r.data.encryption);
-}
-/**
- * Frontmatter merge of note.md (compared WITHOUT `updated:` against the base hash):
- *   - same content both sides → the remote, or the local when the folder keeps
- *     newer local edits (its later `updated` must reach the server);
- *   - only the remote changed → the remote (carrying the later local `updated`
- *     when the folder keeps newer local edits — the server's anchor must say
- *     when the note last changed);
- *   - only the local changed → the local (its `updated` becomes now when the
- *     remote's is not older — the server's `updated` never moves backwards);
- *   - both changed → BASE = the remote anchor (title, group, folder, sections
- *     metadata… from the remote) plus the local sections it lacks whose file
- *     exists here (created on this device since the base); a section listed
- *     only remotely is dropped when it is missing here and was known (deleted
- *     on this device since the base); `aiHidden` of a section and `favorited`
- *     are OR-ed, `tags` united; `updated` = now (a new local edit, uploaded
- *     with the remote seq as its base).
- * In EVERY case the sections whose local change is kept on disk
- * (`keptLocalSectionFiles`) stay listed (withKeptLocalSections).
- * Encrypted or unreadable anchors that both changed → 'whole'.
- */
-function mergeAnchors(m) {
-    const chosen = chooseAnchor(m);
-    return chosen.source === 'whole' ? chosen : withKeptLocalSections(chosen, m);
-}
-function dumpAnchor(data, body) {
-    return `---\n${js_yaml_1.default.dump(data, { lineWidth: -1, quotingType: '"' })}---\n${body}`;
+/** The base version of a note.md: the content kept behind its hash or, when one side still is at the base, that side. */
+function anchorBaseOf(m) {
+    const kept = m.baseContent;
+    if (typeof kept === 'string' && anchorHashOf(kept) === m.baseHash)
+        return kept;
+    if (anchorHashOf(m.local) === m.baseHash)
+        return m.local;
+    return anchorHashOf(m.remote) === m.baseHash ? m.remote : null;
 }
 function stringArray(value) {
     return Array.isArray(value) ? value.filter((v) => typeof v === 'string') : [];
 }
-function chooseAnchor(m) {
-    const lh = anchorHashOf(m.local);
-    const rh = anchorHashOf(m.remote);
-    const localMs = updatedMsOf(m.local);
-    const remoteMs = updatedMsOf(m.remote);
-    const bumpToLocal = m.folderKeepsLocalChanges && localMs !== null && (remoteMs === null || localMs > remoteMs);
-    if (lh === rh)
-        return bumpToLocal ? { content: m.local, source: 'local' } : { content: m.remote, source: 'remote' };
-    if (lh === m.baseHash) {
-        if (!bumpToLocal)
-            return { content: m.remote, source: 'remote' };
-        const content = withUpdated(m.remote, extractUpdatedTimestamp(m.local) ?? m.nowIso);
-        return content === m.remote ? { content, source: 'remote' } : { content, source: 'merged' };
-    }
-    if (rh === m.baseHash) {
-        // Only the local changed — but its `updated` may be OLDER than the remote's
-        // (a remote save that only bumped it): never move the server's `updated`
-        // backwards (clients still on the LWW rule — CLI, older builds — would
-        // ignore this version), so it becomes "now".
-        if (remoteMs !== null && (localMs === null || remoteMs >= localMs)) {
-            const content = withUpdated(m.local, m.nowIso);
-            return content === m.local ? { content, source: 'local' } : { content, source: 'merged' };
-        }
-        return { content: m.local, source: 'local' };
-    }
-    const l = loadAnchorFrontmatter(m.local);
-    const r = loadAnchorFrontmatter(m.remote);
-    if (!l || !r || l.data.encryption || r.data.encryption)
-        return { content: m.remote, source: 'whole' };
-    const remoteSections = Array.isArray(r.data.sections) ? r.data.sections : [];
-    const localSections = Array.isArray(l.data.sections) ? l.data.sections : [];
-    const localByFile = new Map();
-    for (const sec of localSections) {
-        const file = sectionFileOf(sec);
-        if (file !== null)
-            localByFile.set(file, sec);
-    }
-    const remoteListed = new Set(remoteSections.map(sectionFileOf).filter((f) => f !== null));
-    const kept = remoteSections
-        .filter((sec) => {
-        const file = sectionFileOf(sec);
-        if (file === null || localByFile.has(file) || m.sectionFilesOnDisk.has(file))
-            return true;
-        // Listed only remotely and missing here: deleted on this device since the
-        // base when it was known; otherwise added remotely (its row may still be on its way).
-        return !m.knownSectionFiles.has(file);
-    })
-        .map((sec) => {
-        // Hidden from the AI on EITHER side stays hidden (privacy beats a lost
-        // un-hide: there is no base content to tell which side changed it).
-        const file = sectionFileOf(sec);
-        const mine = file === null ? undefined : localByFile.get(file);
-        const theirs = sec;
-        return mine?.aiHidden === true && theirs.aiHidden !== true ? { ...theirs, aiHidden: true } : sec;
-    });
-    const added = localSections.filter((sec) => {
-        const file = sectionFileOf(sec);
-        return file !== null && !remoteListed.has(file) && m.sectionFilesOnDisk.has(file);
-    });
-    const data = { ...r.data, sections: [...kept, ...added], updated: m.nowIso };
-    // Cheap, safe field merges: tags are derived from the sections' content
-    // (both sides' content survives → union), and a favorite on either side stays.
-    const tags = [...new Set([...stringArray(r.data.tags), ...stringArray(l.data.tags)])];
-    if (Array.isArray(r.data.tags) || Array.isArray(l.data.tags))
-        data.tags = tags;
-    if (l.data.favorited === true || l.data.pinned === true)
-        data.favorited = true;
-    return { content: dumpAnchor(data, r.body), source: 'merged' };
-}
 /**
- * Whatever side won, the sections whose LOCAL changes the plan keeps on disk
- * (`keptLocalSectionFiles`: kept over an unchanged remote, or over a remote
- * tombstone) must stay listed — otherwise the edit would live in a file no
- * anchor references (an invisible orphan, re-uploaded as such). Appended with
- * their local metadata; the result is a new version (`updated` = now).
+ * Merge of note.md against its base (anchorMerge.ts: field by field). Only one
+ * side changed more than its `updated` stamps → that side; both → each field
+ * from whoever changed it. ⚠️ Mirror in cli/noteflow.js (same generated module).
  */
-function withKeptLocalSections(chosen, m) {
-    const restored = m.restoredRemoteSectionFiles ?? new Set();
-    if (m.keptLocalSectionFiles.size === 0 && restored.size === 0)
-        return chosen;
-    const fm = loadAnchorFrontmatter(chosen.content);
-    if (!fm || fm.data.encryption)
-        return chosen;
-    const sections = Array.isArray(fm.data.sections) ? fm.data.sections : [];
-    const listed = new Set(sections.map(sectionFileOf).filter((f) => f !== null));
-    const extras = [];
-    // Local sections whose change is kept, and remote sections written back over
-    // a file missing here (a remote edit beats a local deletion — their file is
-    // on disk again, so they must be visible too).
-    for (const [side, files] of [[m.local, m.keptLocalSectionFiles], [m.remote, restored]]) {
-        if (files.size === 0)
-            continue;
-        const other = loadAnchorFrontmatter(side);
-        if (!other || !Array.isArray(other.data.sections))
-            continue;
-        for (const sec of other.data.sections) {
-            const file = sectionFileOf(sec);
-            if (file === null || listed.has(file) || !files.has(file))
-                continue;
-            listed.add(file);
-            extras.push(sec);
-        }
-    }
-    if (extras.length === 0)
-        return chosen;
-    return { content: dumpAnchor({ ...fm.data, sections: [...sections, ...extras], updated: m.nowIso }, fm.body), source: 'merged' };
+function mergeAnchors(m) {
+    return (0, anchorMerge_1.mergeAnchorTexts)({
+        local: m.local,
+        remote: m.remote,
+        base: anchorBaseOf(m),
+        sectionFilesOnDisk: m.sectionFilesOnDisk,
+        knownSectionFiles: m.knownSectionFiles,
+        keepLocalUpdated: m.folderKeepsLocalChanges,
+        keptLocalSectionFiles: m.keptLocalSectionFiles,
+        restoredRemoteSectionFiles: m.restoredRemoteSectionFiles,
+        nowIso: m.nowIso,
+        normalize: redumpAnchor,
+    });
 }
-/**
- * `anchor` (a note.md) with the `sections` entries of `from` whose file is in
- * `files` and that `anchor` does not list appended (`updated` = nowIso; unchanged
- * when none) — or null when either anchor is
- * unreadable or encrypted (the caller must not guess). Used by the GitHub
- * merge so a section whose file stays on disk never ends unlisted (an orphan
- * the next folder write deletes). Mirrored in cli/noteflow.js.
- */
+/** relistAnchorSections (anchorMerge.ts), also for a note.md written by hand. */
 function relistAnchorSections(anchor, from, files, nowIso) {
-    const fm = loadAnchorFrontmatter(anchor);
-    const src = loadAnchorFrontmatter(from);
-    if (!fm || !src || fm.data.encryption || src.data.encryption)
-        return null;
-    const sections = Array.isArray(fm.data.sections) ? fm.data.sections : [];
-    const listed = new Set(sections.map(sectionFileOf).filter((f) => f !== null));
-    const extras = [];
-    for (const sec of Array.isArray(src.data.sections) ? src.data.sections : []) {
-        const file = sectionFileOf(sec);
-        if (file === null || listed.has(file) || !files.has(file))
-            continue;
-        listed.add(file);
-        extras.push(sec);
-    }
-    if (extras.length === 0)
-        return anchor;
-    return dumpAnchor({ ...fm.data, sections: [...sections, ...extras], updated: nowIso }, fm.body);
+    return (0, anchorMerge_1.relistAnchorSections)(anchor, from, files, nowIso, redumpAnchor);
+}
+/**
+ * What to do with the upload of a note.md the remote refused (settleAnchorUpload
+ * of anchorMerge.ts): nothing or one more upload when only `updated` stamps are
+ * at stake, 'conflict' when the folder has to be reconciled.
+ */
+function planRefusedAnchorUpload(o) {
+    const base = o.baseHash === null ? null : anchorBaseOf({ ...o, baseHash: o.baseHash });
+    return (0, anchorMerge_1.settleAnchorUpload)({ local: o.local, remote: o.remote, base, nowIso: o.nowIso, normalize: redumpAnchor });
+}
+/** The text kept behind the base of a file (cloudBaseStore.ts): its hash is exactly hashForBase — note.md goes without its stamps. */
+function baseStoreText(relPath, content) {
+    return isAnchorPath(relPath) ? anchorWithoutUpdated(content) : content;
 }
 exports.SECTION_CONFLICT_LABEL_TEMPLATES_EN = {
     local: '⚠️ Sync conflict ({time}) — version from {device}:',
@@ -1303,11 +1191,18 @@ function planThreeWayDir(input) {
         if (input.inFlightHashes?.get(rel) !== hash)
             return base;
         plan.bases[rel] = { seq: row.seq, hash };
-        if (rel !== anchorRel)
-            plan.baseContents[rel] = row.content;
+        plan.baseContents[rel] = row.content;
         return plan.bases[rel];
     };
     const anchorBase = anchorRow ? echoBase(anchorRel, anchorRow) : input.bases[anchorRel];
+    const anchorBaseText = (() => {
+        try {
+            return (anchorBase && input.baseContent?.(anchorRel, anchorBase.hash)) ?? null;
+        }
+        catch {
+            return null; // unknown: the merge without a base
+        }
+    })();
     // 1. The anchor's verdict first: an unmergeable conflict turns the whole folder remote.
     let anchorAction = 'keep';
     let whole = false;
@@ -1319,8 +1214,12 @@ function planThreeWayDir(input) {
             remoteSeq: anchorRow.seq,
             remoteHash: hashForBase(anchorRel, anchorRow.content),
         });
-        whole = anchorAction === 'conflict' && anchorBase !== undefined &&
-            anchorsNeedWholeCopy(localAnchor, anchorRow.content, anchorBase.hash);
+        whole = anchorAction === 'conflict' && anchorBase !== undefined && (0, anchorMerge_1.anchorsUnmergeable)({
+            local: localAnchor,
+            remote: anchorRow.content,
+            base: anchorBaseOf({ local: localAnchor, remote: anchorRow.content, baseHash: anchorBase.hash, baseContent: anchorBaseText }),
+            normalize: redumpAnchor,
+        });
         // Encrypted here (its sections deleted) while a section of it was edited
         // there: that edit can't live next to the ciphertext.
         whole || (whole = anchorAction === 'keep' && anchorLooksEncrypted(localAnchor) && !anchorLooksEncrypted(anchorRow.content) &&
@@ -1338,8 +1237,7 @@ function planThreeWayDir(input) {
             plan.bases[rel] = null;
         else if (seq !== null) {
             plan.bases[rel] = { seq, hash: hashForBase(rel, content) };
-            if (rel !== anchorRel)
-                plan.baseContents[rel] = content;
+            plan.baseContents[rel] = content;
         }
     };
     // Sections of an encrypted note are never merged (nor would they exist: its
@@ -1504,9 +1402,10 @@ function planThreeWayDir(input) {
                 local: localAnchor,
                 remote,
                 baseHash: anchorBase.hash,
+                baseContent: anchorBaseText,
                 sectionFilesOnDisk: onDisk,
                 knownSectionFiles: known,
-                folderKeepsLocalChanges: keptLocal.size > 0,
+                folderKeepsLocalChanges: keptLocal.size > 0 || (input.keepLocalUpdated ?? input.pendingUpserts.has(anchorRel)),
                 keptLocalSectionFiles: keptLocal,
                 restoredRemoteSectionFiles: restored,
                 nowIso: input.nowIso,

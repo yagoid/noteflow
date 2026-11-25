@@ -15,6 +15,15 @@
 //
 // Pure (no DOM, no TipTap): components/Editor/Editor.tsx, NoteEditor.tsx (raw
 // mode) and StickyApp.tsx (raw textarea) drive it. Tests: tests/lib/externalContentSync.test.ts.
+//
+// Contents are compared exactly — whitespace included (lib/contentMerge sameContent): v2
+// section files are written verbatim, so an edit that only indents the first line or adds a
+// leading blank line is a real change that must be saved.
+
+import { mergeContent, newestHeld, sameContent } from './contentMerge'
+import type { NoteSection } from '../types'
+
+export { sameContent }
 
 /**
  * How many unconfirmed saves an editor remembers. Every editor debounces its saves
@@ -34,36 +43,38 @@ export interface ContentSync {
   base: string
   /** Contents handed to the store whose echo hasn't come back yet, oldest first. */
   outbox: string[]
+  /**
+   * For each of them, what the store will hold once it lands: the save itself, or — external
+   * content having reached the editor meanwhile — that content with the save merged in, which
+   * is what the store makes of it (notesStore.updateSection, rebaseSections).
+   */
+  expected: string[]
 }
 
-/**
- * Contents are compared exactly — whitespace included: v2 section files are written
- * verbatim, so an edit that only indents the first line or adds a leading blank line
- * is a real change that must be saved. The only normalization is the one a re-read
- * from disk applies (parseNoteFolder: BOM stripped, CRLF → LF), so an echo that
- * comes back through a full reload still matches.
- */
-function normalizeNewlines(s: string): string {
-  return s.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+/** Forgets every save in flight (a restored version replaced the text). */
+export function resetContentSync(sync: ContentSync, content: string): void {
+  sync.base = content
+  dropSaves(sync, sync.outbox.length)
 }
 
-export function sameContent(a: string, b: string): boolean {
-  return a === b || normalizeNewlines(a) === normalizeNewlines(b)
+function dropSaves(sync: ContentSync, count: number): void {
+  sync.outbox.splice(0, count)
+  sync.expected.splice(0, count)
 }
 
 export function createContentSync(initial: string): ContentSync {
-  return { base: initial, outbox: [] }
+  return { base: initial, outbox: [], expected: [] }
 }
 
 /**
- * What the store will hold once our writes in flight land: the last content
- * handed off, or the store's content when nothing is in flight. "Equal to the
+ * What the store will hold once our writes in flight land, or the store's content
+ * when nothing is in flight. "Equal to the
  * store" is NOT "nothing to write" while saves are in flight: typing "b" then
  * Backspace returns to the store's "a" while the write of "ab" is still queued —
  * skipping the "a" write would leave "ab" in the store and on disk.
  */
 export function lastHandedOff(sync: ContentSync, storeContent: string): string {
-  return sync.outbox.at(-1) ?? storeContent
+  return sync.expected.at(-1) ?? storeContent
 }
 
 /**
@@ -79,17 +90,74 @@ export function needsSave(sync: ContentSync, content: string, storeContent: stri
  * the store will hold anyway (lastHandedOff): that write changes nothing, so no
  * echo will ever come back — and a stale entry would later swallow a genuine
  * update that happens to revert to it.
+ * → what goes with the write (notesStore.updateSection).
  */
-export function recordSave(sync: ContentSync, saved: string, storeContent: string): void {
-  if (!needsSave(sync, saved, storeContent)) return
+export function recordSave(sync: ContentSync, saved: string, storeContent: string): SectionSave {
+  const save: SectionSave = {
+    history: [sync.base, ...sync.expected],
+    onLanded: () => noteLanded(sync, saved),
+    onFailed: () => noteFailed(sync, saved),
+    isLatest: () => latestSave.get(sync) === save,
+  }
+  latestSave.set(sync, save)
+  if (!needsSave(sync, saved, storeContent)) return save
   sync.outbox.push(saved)
-  if (sync.outbox.length > OUTBOX_LIMIT) sync.outbox.splice(0, sync.outbox.length - OUTBOX_LIMIT)
+  sync.expected.push(saved)
+  if (sync.outbox.length > OUTBOX_LIMIT) dropSaves(sync, sync.outbox.length - OUTBOX_LIMIT)
+  return save
+}
+
+const latestSave = new WeakMap<ContentSync, SectionSave>()
+
+/** What an editor's save of a section's content takes to the store with it. */
+export interface SectionSave {
+  /**
+   * The versions the store may hold that this content already takes in, oldest first (the
+   * last confirmed one and the saves in flight): a queued write that finds the store with any
+   * OTHER text merges it in instead of replacing it (contentMerge rebaseContent).
+   */
+  history: readonly string[]
+  /** Called once the write has landed, right before the store changes. */
+  onLanded: () => void
+  /** Called when it was given up for now (refused over and over): the text is unsaved again. */
+  onFailed?: () => void
+  /** Whether the editor hasn't saved anything newer since. */
+  isLatest?: () => boolean
+  /** The section as the editor knew it: what brings it back if it was deleted elsewhere meanwhile. */
+  section?: NoteSection
+}
+
+/**
+ * A save of ours has landed: what comes from the store from now on was written on top of it.
+ * The editor hears it from the write itself, not from its echo — which may never be seen as
+ * such (the store already holds something newer, the editor can't take content right now) and
+ * would leave the text already sent to meet itself as somebody else's.
+ */
+function noteLanded(sync: ContentSync, saved: string): void {
+  const index = sync.outbox.indexOf(saved)
+  if (index < 0) return
+  sync.base = sync.expected[index]
+  dropSaves(sync, index + 1)
+}
+
+/** The save of ours `incoming` is (-1: none). The OLDEST match: echoes come back in order, so
+ *  a content saved twice (typed away and back) is most likely the first one still in flight. */
+function echoIndex(sync: ContentSync, incoming: string): number {
+  return sync.outbox.findIndex((saved, i) => sameContent(saved, incoming) || sameContent(sync.expected[i], incoming))
+}
+
+/** A save of ours won't land: what is on screen needs saving again. */
+function noteFailed(sync: ContentSync, saved: string): void {
+  const index = sync.outbox.lastIndexOf(saved)
+  if (index < 0) return
+  sync.outbox.splice(index, 1)
+  sync.expected.splice(index, 1)
 }
 
 export type ExternalContentDecision =
   /** One of our saves coming back (`index` in the outbox): ignore it. */
   | { kind: 'echo'; index: number }
-  /** The editor already shows it: nothing to do. */
+  /** The editor already shows it, or what it shows was made on it: nothing to do. */
   | { kind: 'same' }
   /** Genuine external content and no local edit in flight: show it as is. */
   | { kind: 'apply' }
@@ -111,17 +179,15 @@ export interface ExternalContentInput {
   isEquivalent?: () => boolean
 }
 
-export function decideExternalContent(input: ExternalContentInput & { outbox: readonly string[] }): ExternalContentDecision {
-  const { incoming, current, outbox, pending, isEquivalent } = input
-  // The OLDEST match: echoes come back in order, so a content saved twice (typed
-  // away and back) is most likely the first one still in flight.
-  const index = outbox.findIndex((saved) => sameContent(saved, incoming))
+export function decideExternalContent(input: ExternalContentInput & { sync: ContentSync }): ExternalContentDecision {
+  const { incoming, current, sync, pending, isEquivalent } = input
+  const index = echoIndex(sync, incoming)
   if (index >= 0) return { kind: 'echo', index }
-  if (sameContent(current, incoming) || isEquivalent?.()) return { kind: 'same' }
+  if (sameContent(sync.base, incoming) || sameContent(current, incoming) || isEquivalent?.()) return { kind: 'same' }
   // A save of ours still on its way to the store counts as a local edit too:
   // showing the external content as is would drop it from the editor, and it
   // would then land in the store over the external one.
-  return pending || outbox.length > 0 ? { kind: 'merge' } : { kind: 'apply' }
+  return pending || sync.outbox.length > 0 ? { kind: 'merge' } : { kind: 'apply' }
 }
 
 export type ExternalContentResolution =
@@ -134,10 +200,12 @@ export type ExternalContentResolution =
  * Decides what to do with `incoming` and updates `sync` accordingly:
  *   - echo  → that entry and every older one leave the outbox;
  *   - apply → only reached with an empty outbox (no save of ours in flight);
- *   - merge → `merged` = merge3(base, current, incoming), the new local content the
- *             caller shows and saves. The outbox is kept: the late echoes of our
- *             in-flight saves must still be recognised — except the saves `incoming`
- *             already contains (the newest of them is then the merge base).
+ *   - merge → `merged` = the local text with `incoming` merged in, the new local content the
+ *             caller shows and saves (with a ⚠️ block where both wrote one text differently:
+ *             `conflict`).
+ * The saves in flight that `incoming` already holds leave the outbox; the others stay, and
+ * what is expected back of each is worked out again, as the store will: on top of `incoming`.
+ * Either way the text the editor already sent is never taken for somebody else's.
  * In every case the base becomes `incoming`: it's what the store holds now.
  * `normalize` maps base and incoming into the editor's serialization before
  * merging (the rich editor's markdown may differ from the stored one).
@@ -146,44 +214,46 @@ export function resolveExternalContent(
   sync: ContentSync,
   input: ExternalContentInput & { normalize?: (content: string) => string },
 ): ExternalContentResolution {
-  const decision = decideExternalContent({ ...input, outbox: sync.outbox })
+  const decision = decideExternalContent({ ...input, sync })
   const previousBase = sync.base
   sync.base = input.incoming
-  switch (decision.kind) {
-    case 'echo':
-      sync.outbox.splice(0, decision.index + 1)
-      return { kind: 'echo' }
-    case 'same':
-      return { kind: 'same' }
-    case 'apply':
-      return { kind: 'apply' }
-    case 'merge': {
-      const normalize = input.normalize ?? ((content: string) => content)
-      const incoming = normalize(input.incoming)
-      let base = normalize(previousBase)
-      // The store may hand back one of our saves already combined with an external
-      // change (a write refused by main and rebased on the disk version — a pull of an
-      // encrypted note, a CLI write to a plain one; see lib/encryptedSession
-      // rebaseSections): not an echo, but it contains that save.
-      // Merging against the old base would then repeat the lines typed since. So the
-      // newest save that `incoming` already holds becomes the base, and it and the
-      // older ones leave the outbox (their echoes won't come back as such).
-      for (let i = sync.outbox.length - 1; i >= 0; i--) {
-        const saved = sync.outbox[i]
-        if (sameContent(saved, base)) continue
-        const withIncoming = merge3(base, saved, incoming)
-        if (withIncoming.conflict || !sameContent(withIncoming.text, incoming)) continue
-        base = saved
-        sync.outbox.splice(0, i + 1)
-        break
-      }
-      const { text, conflict } = merge3(base, input.current, incoming)
-      return { kind: 'merge', merged: text, conflict }
-    }
+  if (decision.kind === 'echo') {
+    dropSaves(sync, decision.index + 1)
+    return { kind: 'echo' }
   }
+  if (decision.kind === 'apply' || (decision.kind === 'same' && sync.outbox.length === 0)) return { kind: decision.kind }
+  if (decision.kind === 'same' && sameContent(previousBase, input.incoming)) return { kind: 'same' }
+  const normalize = input.normalize ?? ((content: string) => content)
+  // `from` → `to`: what the texts below were made on, and what they are put on now.
+  let from = normalize(previousBase)
+  const incoming = normalize(input.incoming)
+  let to = incoming
+  // The store may hand back one of our saves already combined with an external change (a
+  // queued save merged with it, or a write refused by main and rebased on the disk version):
+  // not an echo, but it contains that save. Its own won't come back: it leaves the outbox.
+  const held = newestHeld(from, sync.expected, incoming)
+  if (held >= 0) {
+    from = sync.expected[held]
+    dropSaves(sync, held + 1)
+  }
+  let conflict = false
+  const put = (text: string) => {
+    const m = mergeContent(from, text, to)
+    conflict ||= m.conflict
+    return m.text
+  }
+  sync.expected = sync.expected.map((save) => {
+    to = put(save)
+    from = save
+    return to
+  })
+  if (decision.kind === 'same') return { kind: 'same' }
+  return { kind: 'merge', merged: put(input.current), conflict }
 }
 
-// ── Three-way merge (line based) ─────────────────────────────────────────────
+// ── Line diff ────────────────────────────────────────────────────────────────
+// Not a merge: what changed between two texts, for the caret mapping below, linked
+// notes (lib/linkedMarkdown.ts, their compare view) and the version history.
 
 /** A changed range: base lines [baseStart, baseEnd) became side lines [sideStart, sideEnd). */
 interface Hunk {
@@ -199,11 +269,7 @@ interface Hunk {
  */
 const MAX_EDIT_DISTANCE = 2000
 
-function diffLines(a: readonly string[], b: readonly string[]): Hunk[] {
-  return diffLinesDetailed(a, b).hunks
-}
-
-/** diffLines, also saying whether it fell back to one hunk past MAX_EDIT_DISTANCE. */
+/** The hunks, and whether the search fell back to one hunk past MAX_EDIT_DISTANCE. */
 function diffLinesDetailed(a: readonly string[], b: readonly string[]): { hunks: Hunk[]; truncated: boolean } {
   // Edits are usually local: strip the common prefix/suffix first.
   let start = 0
@@ -285,7 +351,7 @@ function myersOps(a: readonly string[], b: readonly string[]): ('match' | 'del' 
 /**
  * Changed ranges between two sequences of strings (lines, blocks…): each hunk is
  * a[aStart, aEnd) replaced by b[bStart, bEnd); everything outside the hunks is
- * equal. Same diff as merge3 (Myers; one hunk past MAX_EDIT_DISTANCE). Used by
+ * equal (Myers; one hunk past MAX_EDIT_DISTANCE). Used by
  * linked notes (lib/linkedMarkdown.ts) and their compare view.
  */
 export function diffSequences(a: readonly string[], b: readonly string[]): Array<{ aStart: number; aEnd: number; bStart: number; bEnd: number }> {
@@ -305,113 +371,81 @@ export function diffSequencesWithStatus(a: readonly string[], b: readonly string
   return { hunks: hunks.map((h) => ({ aStart: h.baseStart, aEnd: h.baseEnd, bStart: h.sideStart, bEnd: h.sideEnd })), truncated }
 }
 
-/** base[from, to) with one side's hunks (all inside that range) applied. */
-function sideVersion(base: readonly string[], side: readonly string[], hunks: Hunk[], from: number, to: number): string[] {
-  const out: string[] = []
-  let pos = from
-  for (const h of hunks) {
-    out.push(...base.slice(pos, h.baseStart), ...side.slice(h.sideStart, h.sideEnd))
-    pos = h.baseEnd
+// ── Caret mapping ────────────────────────────────────────────────────────────
+
+/** Words two lines share, 0–1, plus (half as much) the start and end they share — all there is
+ *  of a line with one word half typed. */
+function lineLikeness(a: string, b: string): number {
+  const max = Math.min(a.length, b.length)
+  let prefix = 0
+  while (prefix < max && a[prefix] === b[prefix]) prefix++
+  let suffix = 0
+  while (suffix < max - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++
+  const words = (s: string) => s.match(/[\p{L}\p{N}_]+/gu) ?? []
+  const [x, y] = [words(a), words(b)]
+  const left = new Map<string, number>()
+  for (const w of x) left.set(w, (left.get(w) ?? 0) + 1)
+  let shared = 0
+  for (const w of y) {
+    const n = left.get(w) ?? 0
+    if (n > 0) { shared++; left.set(w, n - 1) }
   }
-  out.push(...base.slice(pos, to))
-  return out
+  return (2 * shared) / (x.length + y.length || 1) + (prefix + suffix) / (a.length + b.length || 1)
 }
 
-export interface MergeResult {
-  text: string
-  /** Both sides changed the same lines differently: both versions are kept, local first. */
-  conflict: boolean
-}
-
-/** Whether `big` holds every line of `small` (non-empty), in order and contiguous. */
-function containsBlock(big: readonly string[], small: readonly string[]): boolean {
-  if (small.length === 0 || small.length > big.length) return false
-  outer: for (let i = 0; i + small.length <= big.length; i++) {
-    for (let j = 0; j < small.length; j++) if (big[i + j] !== small[j]) continue outer
-    return true
+/** Maps an offset of one line to another version of it: what is before a changed span stays,
+ *  what is after it shifts, what is inside goes to its start. */
+export function mapOffsetInLine(before: string, after: string, offset: number): number {
+  let shift = 0
+  for (const h of diffSequences(before.split(''), after.split(''))) {
+    if (offset <= h.aStart) break
+    if (offset < h.aEnd) return h.bStart
+    shift = h.bEnd - h.aEnd
   }
-  return false
+  return Math.max(0, Math.min(after.length, offset + shift))
 }
 
 /**
- * Line-based three-way merge. Changes to different lines (adjacent ones too)
- * merge cleanly; the same change on both sides appears once, and so does one
- * side's change already held by the other's (the larger kept). Overlapping
- * different changes never drop either side: the local version of the region is
- * followed by the remote one, and `conflict` is reported.
+ * Where line `index` of `before` is in `after`: the same line where the change left it, or
+ * else the one among the lines that replaced it most like it (a ⚠️ block put around the line
+ * being typed, its box ticked by an agent…). `like: false` = nothing there is that line any
+ * more; `index` is then the place it was (possibly after.length).
  */
-export function merge3(base: string, local: string, remote: string): MergeResult {
-  if (local === remote || remote === base) return { text: local, conflict: false }
-  if (local === base) return { text: remote, conflict: false }
-  const b = base.split('\n')
-  const l = local.split('\n')
-  const r = remote.split('\n')
-  type SideHunk = Hunk & { side: 'local' | 'remote' }
-  const hunks: SideHunk[] = [
-    ...diffLines(b, l).map((h): SideHunk => ({ ...h, side: 'local' })),
-    ...diffLines(b, r).map((h): SideHunk => ({ ...h, side: 'remote' })),
-  ].sort((x, y) => x.baseStart - y.baseStart || x.baseEnd - y.baseEnd)
-
-  const out: string[] = []
-  let conflict = false
-  let pos = 0
-  let k = 0
-  while (k < hunks.length) {
-    const region = [hunks[k]]
-    const regionStart = hunks[k].baseStart
-    let regionEnd = hunks[k].baseEnd
-    k++
-    // A hunk joins the region when their base ranges overlap, or when both are
-    // insertions at the same point. Touching ranges don't: an insertion right
-    // before/after a change, or changes to adjacent lines, merge cleanly.
-    while (k < hunks.length) {
-      const h = hunks[k]
-      const overlaps = h.baseStart < regionEnd
-      const sameInsertionPoint = regionStart === regionEnd && h.baseStart === regionEnd && h.baseEnd === h.baseStart
-      if (!overlaps && !sameInsertionPoint) break
-      region.push(h)
-      regionEnd = Math.max(regionEnd, h.baseEnd)
-      k++
+export function mapLineThroughChange(before: readonly string[], after: readonly string[], index: number): { index: number; like: boolean } {
+  let shift = 0
+  for (const h of diffSequences(before, after)) {
+    if (index < h.aStart) break
+    if (index < h.aEnd) {
+      let best = -1
+      let bestScore = 0
+      for (let j = h.bStart; j < h.bEnd; j++) {
+        const score = lineLikeness(before[index], after[j])
+        if (score > bestScore) { best = j; bestScore = score }
+      }
+      return best < 0 ? { index: h.bStart, like: false } : { index: best, like: true }
     }
-    out.push(...b.slice(pos, regionStart))
-    const localHunks = region.filter((h) => h.side === 'local')
-    const remoteHunks = region.filter((h) => h.side === 'remote')
-    const localLines = sideVersion(b, l, localHunks, regionStart, regionEnd)
-    const remoteLines = sideVersion(b, r, remoteHunks, regionStart, regionEnd)
-    if (localHunks.length === 0) out.push(...remoteLines)
-    else if (remoteHunks.length === 0) out.push(...localLines)
-    else if (localLines.join('\n') === remoteLines.join('\n')) out.push(...localLines)
-    // One side's version already holds the other's lines as a block (both inserted
-    // "x" at the same point, one also "y"): the larger one loses nothing, and both
-    // would repeat "x". A save rebased on a CLI write comes back like this
-    // (notesStore.writePlainUpdate), and so does a save already merged with it.
-    else if (containsBlock(remoteLines, localLines)) out.push(...remoteLines)
-    else if (containsBlock(localLines, remoteLines)) out.push(...localLines)
-    else {
-      out.push(...localLines, ...remoteLines)
-      conflict = true
-    }
-    pos = regionEnd
+    shift = h.bEnd - h.aEnd
   }
-  out.push(...b.slice(pos))
-  return { text: out.join('\n'), conflict }
+  return { index: index + shift, like: true }
 }
 
-// ── Caret mapping for plain-text editors ─────────────────────────────────────
-
 /**
- * Maps a caret offset in `before` to `after` when the text is replaced from
- * outside: offsets before the changed span stay, offsets after it shift by the
- * size delta, offsets inside it go to the span's start.
+ * Maps a caret offset in `before` to `after` when the text is replaced from outside: it
+ * stays in its line, wherever the change left it (mapLineThroughChange). In a line that is
+ * gone, it goes to where the line was.
  */
 export function mapOffsetThroughChange(before: string, after: string, offset: number): number {
-  const max = Math.min(before.length, after.length)
-  let prefix = 0
-  while (prefix < max && before[prefix] === after[prefix]) prefix++
-  let suffix = 0
-  while (suffix < max - prefix && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) suffix++
-  const mapped = offset <= prefix ? offset
-    : offset >= before.length - suffix ? offset + after.length - before.length
-    : prefix
-  return Math.max(0, Math.min(after.length, mapped))
+  if (before === after) return offset
+  const a = before.split('\n')
+  const b = after.split('\n')
+  const startOf = (lines: readonly string[], index: number) => {
+    let start = 0
+    for (let i = 0; i < index; i++) start += lines[i].length + 1
+    return start
+  }
+  const line = before.slice(0, offset).split('\n').length - 1
+  const to = mapLineThroughChange(a, b, line)
+  if (to.index >= b.length) return after.length
+  const start = startOf(b, to.index)
+  return to.like ? start + mapOffsetInLine(a[line], b[to.index], offset - startOf(a, line)) : start
 }

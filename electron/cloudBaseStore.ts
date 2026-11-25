@@ -1,10 +1,10 @@
-// Content of the Cloud sync BASES of section files (see SyncState.bases), so
-// the three-way pull can merge a section both sides changed line by line
-// against the version this device last reconciled (diff3 —
-// mergeSectionText). A base only remembers {seq, hash}; this store keeps the
-// text behind the hash: one file per hash (content-addressed — the name IS
-// sha-256 of the content, which is hashForBase of a section), in a directory
-// next to the sync state (userData/cloud-base-content/). A missing or corrupt
+// Content of the Cloud sync BASES of note files (see SyncState.bases), so the
+// three-way pull can merge a section or a note.md both sides changed against
+// the version this device last reconciled (mergeSectionText, mergeAnchors). A
+// base only remembers {seq, hash}; this store keeps the text behind the hash:
+// one file per hash (content-addressed — the name IS sha-256 of the content,
+// which is hashForBase of the file; note.md goes in without its `updated`
+// stamps, which its hash leaves out — baseStoreText), in a directory next to the sync state (userData/cloud-base-content/). A missing or corrupt
 // blob only means "base content unknown" → the merge falls back to the
 // two-way union; nothing here can lose a note. No Electron imports (the
 // caller passes the directory), so it is testable on its own.
@@ -43,6 +43,11 @@ export function readBaseBlob(dir: string, hash: string): string | null {
   } catch {
     return null
   }
+}
+
+/** Is there a file for `hash` (its content is not checked)? */
+export function hasBaseBlob(dir: string, hash: string): boolean {
+  return HASH_RE.test(hash) && fs.existsSync(path.join(dir, hash))
 }
 
 /** Removes every blob (and leftover temp file) whose hash is not in `keep`. Returns how many went. */

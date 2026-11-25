@@ -273,18 +273,20 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     vi.advanceTimersByTime(5000) // debounce fires
     await flush()
 
-    // Nothing was overwritten on GitHub; the ops stay journaled as stale; a pull was asked for.
+    // The section was not overwritten on GitHub: its op stays journaled as stale and a pull was asked
+    // for. note.md only differs in `updated` (the later one went up): nothing to resolve in it.
     expect(remote.get(`${DIR}/s1.md`)).toBe(noteFiles(T2, 'milk, eggs (other device)')['s1.md'])
-    expect(puts).toEqual([])
+    expect(puts).toEqual([`${DIR}/note.md`])
+    expect(remote.get(`${DIR}/note.md`)).toBe(readLocal(`${DIR}/note.md`))
     const ops = syncState().ops
-    expect(ops[`${DIR}/note.md`]).toMatchObject({ op: 'upsert', stale: true })
+    expect(ops[`${DIR}/note.md`]).toBeUndefined()
     expect(ops[`${DIR}/s1.md`]).toMatchObject({ op: 'upsert', stale: true })
     expect(onConflict).toHaveBeenCalled()
     expect(gh.getSyncStatus().error).toBeUndefined() // not an error
 
     // The drain skips stale ops (would be held back again).
     await gh.retrySyncJournal(notesDir)
-    expect(puts).toEqual([])
+    expect(puts).toEqual([`${DIR}/note.md`])
 
     // The pull resolves: the same line changed on both sides → both versions
     // in the note between markers (diff3 against the base blob, fetched by sha).
@@ -302,9 +304,9 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     expect(fs.readdirSync(notesDir)).toEqual([DIR]) // no conflict copy
     expect(gh.getSyncStatus().conflictCopies).toBeUndefined()
     expect(gh.getSyncStatus().conflictMerges).toMatchObject({ count: 1, titles: ['Groceries'] })
-    // The merged files are journaled for upload (on top of the remote shas).
+    // The merged section is journaled for upload (on top of the remote sha).
     const after = syncState().ops
-    expect(Object.keys(after).filter((k) => k.startsWith(`${DIR}/`)).sort()).toEqual([`${DIR}/note.md`, `${DIR}/s1.md`])
+    expect(Object.keys(after).filter((k) => k.startsWith(`${DIR}/`)).sort()).toEqual([`${DIR}/s1.md`])
     expect(Object.values(after).every((o) => !(o as { stale?: boolean }).stale)).toBe(true)
 
     // They go up through the normal (conditional) path: accepted (base = remote sha).
@@ -329,7 +331,7 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     localEdit('milk\nflour\nbread')
     vi.advanceTimersByTime(5000)
     await flush()
-    expect(puts).toEqual([]) // held back
+    expect(puts).toEqual([`${DIR}/note.md`]) // the section, held back
     const res = await gh.pullNotes(notesDir)
     expect(res.errors).toEqual([])
     expect(readLocal(`${DIR}/s1.md`)).toBe(noteFiles(T3, 'MILK\nflour\nbread')['s1.md'])

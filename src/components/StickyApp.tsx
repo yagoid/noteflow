@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { closeWindowAfterSaving, useNotesStore } from '../stores/notesStore'
+import { closeWindowAfterSaving, hasHeldSaves, settleNoteWrites, useNotesStore } from '../stores/notesStore'
 import { useSectionTagColorsStore } from '../stores/sectionTagColorsStore'
 import { useThemeStore } from '../stores/themeStore'
 import { useEditorSettingsStore } from '../stores/editorSettingsStore'
@@ -24,7 +24,7 @@ import {
   stickyHashWithSection,
 } from '../lib/stickySectionMenu'
 import {
-  createContentSync, mapOffsetThroughChange, needsSave, recordSave, resolveExternalContent, type ContentSync,
+  createContentSync, mapOffsetThroughChange, needsSave, recordSave, resolveExternalContent, type ContentSync, type SectionSave,
 } from '../lib/externalContentSync'
 import { useT } from '../i18n/useT'
 import type { GroupColor, NoteSection } from '../types'
@@ -449,17 +449,19 @@ export function StickyApp() {
     if (unlockedSections || !noteId || !sectionId) return
     const targetNoteId = noteId
     const targetSectionId = sectionId
+    const target = section
     rawSave.schedule(targetNoteId, 600, () => {
+      // (Switching sections flushes this first: the sync is still its own.)
+      const sync = rawSyncRef.current?.key === targetSectionId ? rawSyncRef.current.sync : null
+      // (A section deleted elsewhere: what this text was made on — no edit, no save.)
       const stored = useNotesStore.getState().notes.find((n) => n.id === targetNoteId)
-        ?.sections.find((s) => s.id === targetSectionId)?.content ?? ''
-      const tracked = rawSyncRef.current
-      if (tracked?.key === targetSectionId) {
-        if (!needsSave(tracked.sync, content, stored)) return
-        recordSave(tracked.sync, content, stored)
-      } else if (stored === content) {
+        ?.sections.find((s) => s.id === targetSectionId)?.content ?? sync?.base ?? ''
+      if (!sync) {
+        if (stored !== content) void updateSection(targetNoteId, targetSectionId, { content })
         return
       }
-      void updateSection(targetNoteId, targetSectionId, { content })
+      if (!needsSave(sync, content, stored)) return
+      void updateSection(targetNoteId, targetSectionId, { content }, { ...recordSave(sync, content, stored), section: target })
     }, `${targetNoteId}/${targetSectionId}`)
   }
 
@@ -475,7 +477,17 @@ export function StickyApp() {
     setUnlockLoading(true)
     setUnlockError('')
     try {
-      const sections = await decryptSections(note.encryption, unlockPassword)
+      let { encryption } = note
+      let sections = await decryptSections(encryption, unlockPassword)
+      // An edit of this window that the note was locked over: it lands now.
+      if (hasHeldSaves(note.id)) {
+        const store = useNotesStore.getState()
+        await store.unlockNote(note.id, unlockPassword)
+        await settleNoteWrites(note.id)
+        encryption = useNotesStore.getState().notes.find((n) => n.id === note.id)?.encryption ?? encryption
+        store.lockNote(note.id)
+        sections = await decryptSections(encryption, unlockPassword)
+      }
       setUnlockedSections(sections)
     } catch {
       setUnlockError(t.encryption.wrongPassword)
@@ -597,10 +609,10 @@ export function StickyApp() {
   // landed after this render must not be overwritten with our stale copy of it.
   // No "same as the store" check: Editor only calls this for a real change (see
   // its saveContent — the store may not show its last save in flight yet).
-  const handleContentChange = (content: string) => {
+  const handleContentChange = (content: string, save: SectionSave) => {
     // A read-only linked note still takes the last flushed edit (the store keeps it unsaved).
     if (isReadOnly) return
-    void updateSection(note.id, section.id, { content })
+    void updateSection(note.id, section.id, { content }, { ...save, section })
   }
 
   const handleRawChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {

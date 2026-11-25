@@ -156,6 +156,8 @@ export function planGithubDirMerge(o: {
       return text !== undefined && hashForBase(rel, text) === hash ? text : null
     },
     conflictLabels: o.labels,
+    // Its stamp differs from the base's: it has not been uploaded.
+    keepLocalUpdated: anchor.base !== undefined && anchor.localSha !== anchor.base,
     nowIso: o.nowIso,
   })
   if (plan.copyWhole || plan.copySections.length > 0) return null

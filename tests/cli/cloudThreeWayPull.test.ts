@@ -305,11 +305,11 @@ describe('the real case: the CLI edits a section offline while the PC edited ano
     expect(readLocal(`${DIR}/b.md`)).toBe('b PC #pc')
     expect(await server.content(`${DIR}/a.md`)).toBe('a CLI')
     expect(await server.content(`${DIR}/b.md`)).toBe('b PC #pc') // the PC's edit survives
-    // note.md: the PC's metadata, the CLI's later `updated` (its edit is the newest).
+    // note.md: the PC's metadata, just after the CLI's later `updated` (its edit is the newest).
     const anchor = (await server.content(ANCHOR)) as string
     expect(anchor).toBe(readLocal(ANCHOR))
     expect(fmOf(anchor).tags).toEqual(['dev', 'pc'])
-    expect(fmOf(anchor).updated).toBe(T_CLI)
+    expect(fmOf(anchor).updated).toBe(new Date(Date.parse(T_CLI) + 1).toISOString())
     // Uploaded through the v2 with base = the PC's seq (compare-and-swap).
     expect(server.v2BaseSeqs.at(-1)).toBe(pcAnchorSeq)
     expect(readSettings().cliCloud.pendingUpserts).toBeUndefined()
@@ -450,9 +450,12 @@ describe('`noteflow pull` reports the pending local changes it re-uploads', () =
 })
 
 describe('base content store (cli-cloud-base-content/)', () => {
-  it('the first pull stores the content of every section base (note.md excluded)', () => {
+  it('the first pull stores the content of every base (note.md without its stamps, as its hash)', () => {
     const bases = cli.cliCloudBasesSnapshot()
-    expect(blobNames()).toEqual(['a.md', 'b.md', 'c.md'].map((f) => bases[`${DIR}/${f}`].hash).sort())
+    expect(blobNames()).toEqual(['a.md', 'b.md', 'c.md', NOTE_MD].map((f) => bases[`${DIR}/${f}`].hash).sort())
+    const anchor = fs.readFileSync(path.join(cli.CLOUD_BASE_CONTENT_DIR, bases[ANCHOR].hash), 'utf-8')
+    expect(cli.hashForBase(ANCHOR, anchor)).toBe(bases[ANCHOR].hash)
+    expect(anchor).not.toContain('updated:')
     expect(fs.readFileSync(path.join(cli.CLOUD_BASE_CONTENT_DIR, bases[`${DIR}/a.md`].hash), 'utf-8')).toBe('a v1')
   })
 
@@ -470,7 +473,7 @@ describe('base content store (cli-cloud-base-content/)', () => {
     await pcSave(note(T_PC, { ...BASE, a: 'a PC' }), ['a'])
     await cli.cloudPullNow()
     const bases = cli.cliCloudBasesSnapshot()
-    const referenced = ['a.md', 'b.md', 'c.md'].map((f) => bases[`${DIR}/${f}`].hash)
+    const referenced = ['a.md', 'b.md', 'c.md', NOTE_MD].map((f) => bases[`${DIR}/${f}`].hash)
     // Gone: the orphan and the content of a.md's previous base. Kept: the young one.
     expect(blobNames()).toEqual([...referenced, 'e'.repeat(64)].sort())
     expect(blobNames()).not.toContain(oldBaseOfA)
@@ -479,6 +482,14 @@ describe('base content store (cli-cloud-base-content/)', () => {
     fs.writeFileSync(settingsPath(), JSON.stringify(s))
     cli.bindCliCloudToAccount()
     expect(fs.existsSync(cli.CLOUD_BASE_CONTENT_DIR)).toBe(false)
+  })
+
+  it('a note.md base recorded by a CLI that did not keep its text gets it at the next pull, while the disk still is that base', async () => {
+    const blob = path.join(cli.CLOUD_BASE_CONTENT_DIR, cli.cliCloudBasesSnapshot()[ANCHOR].hash)
+    const text = fs.readFileSync(blob, 'utf-8')
+    fs.unlinkSync(blob)
+    await cli.cloudPullNow()
+    expect(fs.readFileSync(blob, 'utf-8')).toBe(text)
   })
 })
 

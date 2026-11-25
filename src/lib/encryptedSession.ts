@@ -1,5 +1,5 @@
 import type { Note, NoteSection } from '../types'
-import { merge3 } from './externalContentSync'
+import { mergeContent, mergeInEditorForm } from './contentMerge'
 
 /**
  * In-session unlock of encrypted notes (pure helpers, covered by tests/lib/encryptedSession.test.ts).
@@ -90,15 +90,15 @@ function sameSection(a: NoteSection, b: NoteSection): boolean {
     && !!a.aiHidden === !!b.aiHidden && a.created === b.created && a.updated === b.updated
 }
 
-/** A section changed on both sides: each field from the side that changed it, the content merged by lines. */
+/** A section changed on both sides: each field from the side that changed it, the content merged item by item. */
 function mergeBothChanged(base: NoteSection, ours: NoteSection, theirs: NoteSection): NoteSection {
   const pick = <K extends keyof NoteSection>(key: K): NoteSection[K] =>
     (sameValue(ours[key], base[key]) ? theirs[key] : ours[key])
   const merged: NoteSection = {
     id: ours.id,
     name: pick('name'),
-    // Overlapping changes keep both versions (ours first), like an editor merging a pull.
-    content: merge3(base.content, ours.content, theirs.content).text,
+    // One text written differently on both sides keeps both versions, between ⚠️ markers.
+    content: (ours.isRawMode ? mergeContent : mergeInEditorForm)(base.content, ours.content, theirs.content).text,
   }
   if (pick('isRawMode')) merged.isRawMode = true
   if (pick('aiHidden')) merged.aiHidden = true
@@ -112,7 +112,7 @@ function mergeBothChanged(base: NoteSection, ours: NoteSection, theirs: NoteSect
 /**
  * Three-way merge of a note's section list: `ours` (the edit) was made from `base`, the
  * disk now holds `theirs`. A section only one side changed takes that side; one both
- * changed is merged (content by lines). Never drops an edit: a section deleted on one
+ * changed is merged (content item by item, lib/contentMerge). Never drops an edit: a section deleted on one
  * side and changed on the other is kept. The order is ours, with the sections only
  * `theirs` has placed after the section that precedes them there.
  */

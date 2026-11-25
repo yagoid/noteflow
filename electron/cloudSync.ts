@@ -46,7 +46,7 @@ import * as githubSync from './githubSync'
 import { supabaseRest } from './cloudKeys'
 import { cloudAccessErrorMessage, CLOUD_UNREACHABLE_ERROR, CLOUD_SESSION_LOCKED_ERROR } from './cloudAccessErrors'
 import { isCloudConfigured } from './cloudConfig'
-import { readSettingsFile, writeSettingsFile } from './settingsFile'
+import { onlyLastSyncMoved, readSettingsFile, writeSettingsFile } from './settingsFile'
 import { readStateFile, writeStateFile } from './syncStateFile'
 import { cliCloudBaseHashes } from './cliSyncState'
 import { NOTE_MD, listNoteDirs } from './noteFormat'
@@ -82,6 +82,8 @@ import {
   parseRowSeq,
   hashForBase,
   planThreeWayDir,
+  planRefusedAnchorUpload,
+  baseStoreText,
   conditionalDeleteQuery,
   conditionalDeleteOutcome,
   deletableRow,
@@ -119,8 +121,9 @@ import {
   DEFAULT_SECTION_CONFLICT_LABELS,
 } from './cloudSyncLogic'
 import { type ConflictCopiesNotice, appendConflictCopyNotice, writeConflictCopy, writeRecoveredNote } from './conflictCopy'
-import { writeBaseBlob, readBaseBlob, pruneBaseBlobs, clearBaseBlobs } from './cloudBaseStore'
+import { writeBaseBlob, readBaseBlob, hasBaseBlob, pruneBaseBlobs, clearBaseBlobs } from './cloudBaseStore'
 import {
+  type CloudBase,
   type SyncState,
   emptySyncState,
   parseSyncState,
@@ -354,8 +357,11 @@ function patchSettings(patch: Partial<CloudSyncSettings>): void {
   for (const key of Object.keys(section)) {
     if ((section as Record<string, unknown>)[key] === undefined) delete (section as Record<string, unknown>)[key]
   }
-  settings.cloudSync = section
-  writeSettings(settings)
+  const saved = settings.cloudSync
+  if (!onlyLastSyncMoved(saved, section)) {
+    settings.cloudSync = section
+    writeSettings(settings)
+  }
   cloudSettings = section as unknown as CloudSyncSettings
 }
 
@@ -601,27 +607,33 @@ function persistState(opts: { fresh?: boolean } = {}): void {
 }
 
 // ── Base contents (cloudBaseStore.ts) ─────────────────────────────────────────
-// The text behind the base hash of each SECTION file, for the line merge of a
-// section both sides changed (diff3). note.md is merged field by field
-// (mergeAnchors) and needs none.
+// The text behind the base hash of each note file, for the merge of one both
+// sides changed (mergeSectionText, mergeAnchors). note.md is kept without its
+// `updated` stamps, which its hash leaves out (baseStoreText).
 
 function getBaseStoreDir(): string {
   return path.join(app.getPath('userData'), 'cloud-base-content')
 }
 
-function isSectionRelPath(relPath: string): boolean {
-  return noteDirOf(relPath) !== null && !isAnchorPath(relPath)
-}
-
-/** A section's base was just recorded with this content: keep the text behind its hash. */
+/** The base of a note file was just recorded with this content: keep the text behind its hash. */
 function storeBaseContent(relPath: string, content: string): void {
-  if (isSectionRelPath(relPath)) writeBaseBlob(getBaseStoreDir(), content)
+  if (noteDirOf(relPath) !== null) writeBaseBlob(getBaseStoreDir(), baseStoreText(relPath, content))
 }
 
-/** End of a correct pull: drop the base contents no section base references any more. */
+/** End of a correct pull: drop the base contents no base references any more. */
 function pruneBaseContents(): void {
   const keep = new Set<string>()
-  for (const [rel, base] of Object.entries(getState().bases)) if (isSectionRelPath(rel)) keep.add(base.hash)
+  for (const [rel, base] of Object.entries(getState().bases)) {
+    if (noteDirOf(rel) === null) continue
+    keep.add(base.hash)
+    // A base recorded by a build that did not keep note.md's text: kept from
+    // now on, while the file on disk still is that base.
+    if (!isAnchorPath(rel) || !notesDirPath || hasBaseBlob(getBaseStoreDir(), base.hash)) continue
+    try {
+      const onDisk = fs.readFileSync(path.join(notesDirPath, rel), 'utf-8')
+      if (hashForBase(rel, onDisk) === base.hash) storeBaseContent(rel, onDisk)
+    } catch { /* not here */ }
+  }
   pruneBaseBlobs(getBaseStoreDir(), keep)
 }
 
@@ -1407,22 +1419,20 @@ async function uploadFileRow(relPath: string, content: string, force = false): P
     // The base this content was written on — read now, not after the awaits of
     // building the row: a pull that reconciles the file in between must make
     // this upload stale, not let it overwrite what the pull just merged.
-    let baseSeq: number | null = baseAtQueue?.seq ?? null
+    let baseSeq: number | null | 'stale' = baseAtQueue?.seq ?? null
     if (previous) {
       await previous
       assertGeneration(gen)
-      if (!force) {
-        const next = queuedUploadBaseSeq(baseAtQueue, getCloudBase(getState(), relPath), ownBaseSeqs.get(relPath))
-        if (next === 'stale') {
-          // A pull reconciled another device's version of the file while this
-          // one waited: same outcome as the server's rejection, without the request.
-          notifyStaleUpload(gen)
-          return 'stale'
-        }
-        baseSeq = next
+      // 'stale': a pull reconciled another device's version of the file while this
+      // one waited — same outcome as the server's rejection, without the request.
+      if (!force) baseSeq = queuedUploadBaseSeq(baseAtQueue, getCloudBase(getState(), relPath), ownBaseSeqs.get(relPath))
+      if (baseSeq === 'stale') {
+        notifyStaleUpload(gen)
+        return 'stale'
       }
     }
-    const outcome = await uploadFileRowNow(relPath, content, force, gen, baseSeq, {
+    const writtenOn = getCloudBase(getState(), relPath)
+    let outcome: UploadOutcome = await uploadFileRowNow(relPath, content, force, gen, baseSeq, {
       sent: (updatedAt) => {
         const updatedAtMs = Date.parse(updatedAt)
         if (wire.version || !Number.isFinite(updatedAtMs) || gen !== stateGeneration) return
@@ -1432,6 +1442,8 @@ async function uploadFileRow(relPath: string, content: string, force = false): P
       },
       doubtful: () => { doubtful = true },
     })
+    if (outcome === 'stale' && !force && isAnchorPath(relPath) && !baseUpsertMissing) outcome = await settleStaleAnchor(relPath, content, gen, writtenOn)
+    if (outcome === 'stale') notifyStaleUpload(gen)
     confirmed = outcome === 'uploaded'
     // Cleanly rejected: the server's row had moved. To a version of this device
     // another process uploaded (often these very bytes: the CLI went first) →
@@ -1464,6 +1476,73 @@ async function uploadFileRow(relPath: string, content: string, force = false): P
   }
 }
 
+const ANCHOR_SETTLE_ATTEMPTS = 3
+
+/**
+ * The server refused a note.md: its row is not the version this device's base
+ * names. When only `updated` stamps are at stake (planRefusedAnchorUpload) there
+ * is nothing to reconcile: the later one goes up on top of the row just read, or
+ * nothing does. 'stale' = a real conflict, for the pull. Judged only against
+ * `writtenOn`, the base this content was written on: once a pull has reconciled
+ * another device's version meanwhile, this content is older than what the disk
+ * holds and would go up over it as if the other one were just a stamp.
+ */
+async function settleStaleAnchor(relPath: string, content: string, gen: number, writtenOn: CloudBase | undefined): Promise<UploadOutcome> {
+  const base = writtenOn
+  const moved = (): boolean => {
+    const now = getCloudBase(getState(), relPath)
+    return now?.seq !== base?.seq && (now === undefined || ownBaseSeqs.get(relPath) !== now.seq)
+  }
+  for (let i = 0; i < ANCHOR_SETTLE_ATTEMPTS; i++) {
+    if (moved()) return 'stale'
+    let row: PulledEntry | undefined
+    try {
+      row = (await fetchRemoteRows(requireDek(), [relPath])).entries[0]
+    } catch {
+      return 'stale' // it can't be told now: the pull will
+    }
+    assertGeneration(gen)
+    if (!row || row.deleted || row.seq === null || moved()) return 'stale'
+    const settled = planRefusedAnchorUpload({
+      local: content,
+      remote: row.content,
+      baseHash: base?.hash ?? null,
+      baseContent: base ? readBaseBlob(getBaseStoreDir(), base.hash) : null,
+      nowIso: new Date().toISOString(),
+    })
+    if (settled.kind === 'conflict') return 'stale'
+    let seq: number | null = row.seq
+    if (settled.kind === 'upload') {
+      let landed: number | null = null
+      const outcome = await uploadFileRowNow(relPath, settled.content, false, gen, row.seq, undefined, (s) => { landed = s })
+      assertGeneration(gen)
+      if (outcome === 'stale') continue // it moved again
+      seq = landed
+    }
+    if (settled.holds) holdSettledAnchor(relPath, content, settled, seq)
+    return 'uploaded'
+  }
+  return 'stale'
+}
+
+/** The base and the disk take the settled note.md, unless a pull or a newer save went further meanwhile. Synchronous. */
+function holdSettledAnchor(relPath: string, uploaded: string, settled: { kind: 'done' | 'upload'; content: string }, seq: number | null): void {
+  const base = getCloudBase(getState(), relPath)
+  if (seq !== null && (!base || base.seq < seq)) {
+    unconfirmedUploads.delete(relPath)
+    dropSavesUpTo(relPath, hashForBase(relPath, uploaded))
+    if (settled.kind === 'upload') ownBaseSeqs.set(relPath, seq)
+    else ownBaseSeqs.delete(relPath)
+    storeBaseContent(relPath, settled.content)
+    if (setCloudBase(getState(), relPath, { seq, hash: hashForBase(relPath, settled.content) })) persistState()
+  }
+  if (settled.content === uploaded) return
+  try {
+    const file = path.join(requireNotesDir(), relPath)
+    if (fs.readFileSync(file, 'utf-8') === uploaded) fs.writeFileSync(file, settled.content, 'utf-8')
+  } catch { /* gone or unreadable: the next pull reconciles it */ }
+}
+
 /** What uploadFileRow needs to know about the requests of one upload. */
 interface UploadTrack {
   /** The row is built and about to be sent, with this `updated_at`. */
@@ -1475,7 +1554,8 @@ interface UploadTrack {
 /**
  * `baseSeq`: the base seq a note row sends (cloud_upsert_file_v2), decided by
  * uploadFileRow when the upload was queued; null = no base known. Unused for
- * root metadata files and forced uploads.
+ * root metadata files and forced uploads. `landed`: takes the new seq instead
+ * of it being recorded as the file's base (the caller decides).
  */
 async function uploadFileRowNow(
   relPath: string,
@@ -1483,7 +1563,8 @@ async function uploadFileRowNow(
   force: boolean,
   gen: number,
   baseSeq: number | null = null,
-  track?: UploadTrack
+  track?: UploadTrack,
+  landed?: (seq: number | null) => void
 ): Promise<UploadOutcome> {
   // `gen` was captured with the content: if the account switches while the
   // row is being built, nothing is sent (it would be encrypted for the old account).
@@ -1551,12 +1632,13 @@ async function uploadFileRowNow(
         throw new Error(SUBSCRIPTION_ERROR)
       }
       if (res.outcome === 'error') throw new Error(`Cloud upload failed (HTTP ${v2.status})`)
-      if (res.outcome === 'stale') {
-        notifyStaleUpload(gen)
-        return 'stale'
-      }
+      if (res.outcome === 'stale') return 'stale'
       if (res.outcome === 'uploaded') {
         entitlementBlocked = false
+        if (landed) {
+          landed(res.seq)
+          return 'uploaded'
+        }
         // The new base: the seq the server just gave this content (unknown → forgotten).
         recordUploadedBase(gen, relPath, res.seq === null ? null : { seq: res.seq, hash: hashForBase(relPath, content) }, content)
         return 'uploaded'
@@ -1593,10 +1675,7 @@ async function uploadFileRowNow(
       return 'uploaded'
     }
     // Rejected before any write: says nothing about the entitlement.
-    if (outcome === 'stale') {
-      notifyStaleUpload(gen)
-      return 'stale'
-    }
+    if (outcome === 'stale') return 'stale'
     // 'missing': deploy-order safety — no regression vs the unconditional upsert.
     if (!conditionalFallbackLogged) {
       conditionalFallbackLogged = true
@@ -3412,7 +3491,7 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
       lostBasesRebuilt = true
       console.log('[CloudSync] bases bootstrap pull done')
     }
-    // Base contents no section base references any more (replaced, dropped).
+    // Base contents no base references any more (replaced, dropped).
     pruneBaseContents()
     // Errors stay visible (a later successful push clears syncError, but the
     // status still reports a non-empty retry set — see getCloudSyncStatus).
