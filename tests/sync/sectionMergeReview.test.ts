@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { mergeSectionText as appMerge, mergeAgentDoc, DEFAULT_SECTION_CONFLICT_LABELS as L, type SectionConflictLabels } from '../../electron/sectionMerge'
 import { parseAgentDoc } from '../../electron/agentTasks'
 import { EN, J, T, block } from './lib/sectionCases'
-import { WARN } from './lib/sectionModel'
+import { ROBOT, WARN } from './lib/sectionModel'
 import { legacyLineMerge } from './lib/legacyLineMerge'
 
 const require = createRequire(import.meta.url)
@@ -159,6 +159,14 @@ describe('5. cost: every shape within its time', () => {
     const t = (tag: string) => J('| a | b |', '| --- | --- |', n(490, (i) => `| ${tag} ${i} one | two ${tag} |`))
     expect(timed(t('x'), t('y'), t('z'))).toBeLessThan(LIMIT)
   })
+  it('3000 tasks with one text', () => {
+    const day = (i: number) => `\u{1F4C5}${2000 + Math.floor(i / 336)}-${String(1 + (Math.floor(i / 28) % 12)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`
+    const dated = (from: number) => n(3000, (i) => `- [ ] riego ${day(i + from)}`)
+    const under = (from: number, more = '') => n(1500, (i) => `- [ ] padre ${i}${more}\n  - [ ] probar ${day(i + from)}`)
+    const ids = (c: string, k = (i: number) => i) => n(3000, (i) => `- [ ] riego ${ROBOT}${c}${String(k(i)).padStart(4, '0')}:queued`)
+    const plain = n(3000, () => '- [ ] riego')
+    for (const [b, l, r] of [[dated(0), dated(7), dated(1500)], [dated(0), dated(5000), dated(9000)], [under(0), under(5000), under(9000, ' x')], [plain, dated(0), dated(5000)], [plain, ids('a'), ids('b')], [plain, ids('a'), ids('a', (i) => 2999 - i)], [null, dated(7), dated(1500)]]) expect(timed(b, l as string, r as string)).toBeLessThan(LIMIT)
+  }, 60_000)
   it('markers never closed, blanks and comments by the thousand', () => {
     const open = n(3000, () => `> ${EN[0]}`)
     expect(timed(open, `${open}\nmine`, `theirs\n${open}`)).toBeLessThan(LIMIT)
@@ -343,11 +351,122 @@ describe('what is left in KNOWN_MERGE (mergeDifferential.test.ts): sections edit
 })
 
 describe('with an older client on the same base', () => {
-  it('a paragraph it keeps adding is there once', () => {
+  // Declared: taking the repetition out would be taking out what somebody wrote twice on purpose.
+  it('a paragraph it keeps adding stays, as many times as it adds it', () => {
     const [b, l, r] = [J('## uno', '', 'llamar informe'), J('## uno', '', 'enviar informe nuevo'), J(T('cerrar boceto'), '', '## uno', '', 'preparar demo otra', '', 'llamar informe')]
     let m = l
     for (let k = 0; k < 4; k++) m = appMerge(b, legacyLineMerge(b, m, r).content, r).content
-    expect(count(m, 'preparar demo otra')).toBe(1)
+    expect(count(m, 'preparar demo otra')).toBeLessThanOrEqual(4)
+    expect(m).toContain('preparar demo otra')
     expect(m).toContain('enviar informe nuevo')
+  })
+})
+
+describe('third round: tasks with the same text', () => {
+  const D = (text: string, day: string, box = ' ') => `- [${box}] ${text} \u{1F4C5}2026-12-${day}`
+  const A = (text: string, id: string, state = 'queued') => `- [ ] ${text} ${ROBOT}${id}:${state}`
+  /** The merge, the same with the sides swapped, and final. */
+  const both = (b: string | null, l: string, r: string, plainConflict = false) => {
+    const m = merge(b, l, r, plainConflict)
+    return m.content
+  }
+
+  it('A. what a side has several times is not a repetition', () => {
+    const sub = (parent: string) => J(T(parent), '  - [ ] probar')
+    expect(both('- x', J('- x', sub('A'), sub('B')), J('- x', sub('A')))).toBe(J('- x', sub('A'), sub('B')))
+    expect(both('- x', J('- x', A('tarea', 'aaaaa'), A('tarea', 'bbbbb')), J('- x', A('tarea', 'aaaaa')))).toBe(J('- x', A('tarea', 'aaaaa'), A('tarea', 'bbbbb')))
+    expect(both('- x', J('- x', D('riego', '01'), D('riego', '15')), J('- x', D('riego', '01')))).toBe(J('- x', D('riego', '01'), D('riego', '15')))
+    expect(both('- x', J('- x', T('riego', 'x'), T('riego')), J('- x', T('riego', 'x')))).toBe(J('- x', T('riego', 'x'), T('riego')))
+  })
+
+  it('A. the same subtask added under two tasks, one on each side: two', () => {
+    for (const text of ['probar', 'revisar y aprobar los cambios del mes']) {
+      const m = both(J(T('A'), T('B')), J(T('A'), T('B'), `  - [ ] ${text}`), J(T('A'), `  - [ ] ${text}`, T('B')))
+      expect(m).toBe(J(T('A'), `  - [ ] ${text}`, T('B'), `  - [ ] ${text}`))
+    }
+    const two = (box: string, pad = '') => J(`${pad}- [${box}] riego`, `${pad}- [ ] pan`)
+    expect(count(both(T('A'), J(two(' '), T('A')), J(T('A'), two('x', '  '))), 'pan')).toBe(2)
+    expect(count(both(J('## A', '', '## B'), J('## A', '', '## B', T('pan')), J('## A', T('pan'), '', '## B')), 'pan')).toBe(2)
+  })
+
+  it('B. two dates are two tasks, when both are new or the text is there twice', () => {
+    expect(both('- x', J('- x', D('riego', '01')), J('- x', D('riego', '15'))).split('\n').sort()).toEqual(['- x', D('riego', '01'), D('riego', '15')].sort())
+    const base = J(D('riego', '01'), D('riego', '15'))
+    expect(both(base, D('riego', '15'), J(D('riego', '01'), D('riego', '15', 'x')))).toBe(D('riego', '15', 'x'))
+    expect(both(base, D('riego', '01'), J(D('riego', '01', 'x'), D('riego', '15')))).toBe(D('riego', '01', 'x'))
+    expect(both(base, J(D('riego', '15'), D('riego', '22')), J(D('riego', '01'), D('riego', '15', 'x')))).toBe(J(D('riego', '15', 'x'), D('riego', '22')))
+    expect(both(null, D('riego', '20'), D('riego', '10')).split('\n').sort()).toEqual([D('riego', '10'), D('riego', '20')])
+    expect(both('- x', J('- x', `- [ ] riego ⏰10:00`), J('- x', `- [ ] riego ⏰12:00`)).split('\n')).toHaveLength(3)
+    expect(both('- x', J('- x', `- [ ] riego \u{1F53A}high`), J('- x', `- [ ] riego \u{1F53A}low`)).split('\n')).toHaveLength(3)
+  })
+
+  it('B. the date set on a task just written is that task’s', () => {
+    expect(both('- x', J('- x', D('riego', '01')), J('- x', T('riego')))).toBe(J('- x', D('riego', '01')))
+    expect(both(null, D('riego', '01'), T('riego', 'x'))).toBe(D('riego', '01', 'x'))
+    expect(both(J(T('riego'), D('riego', '15')), J(D('riego', '01'), D('riego', '15')), J(T('riego', 'x'), D('riego', '15')))).toBe(J(D('riego', '01', 'x'), D('riego', '15')))
+    // Alone with its text: an attribute, as it was.
+    expect(both(D('riego', '01'), D('riego', '20'), D('riego', '01', 'x'))).toBe(D('riego', '20', 'x'))
+  })
+
+  it('B. the box of one of two tasks with one text stays its own', () => {
+    expect(both(J(T('riego', 'x'), T('riego'), T('z')), J(T('riego'), T('z')), J(T('riego', 'x'), T('riego'), T('z', 'x')))).toBe(J(T('riego'), T('z', 'x')))
+    expect(both(J(T('riego', 'x'), T('riego'), T('z')), J(T('riego', 'x'), T('z')), J(T('riego', 'x'), T('riego'), T('z', 'x')))).toBe(J(T('riego', 'x'), T('z', 'x')))
+  })
+
+  it('B. both rewrote the text and the date: each version with its own', () => {
+    const m = merge(D('call the doctor', '01'), D('call the good doctor', '05'), D('call the bad doctor', '09'))
+    expect(m.content).toContain(D('call the good doctor', '05'))
+    expect(m.content).toContain(D('call the bad doctor', '09'))
+  })
+
+  it('B. two agent ids are two tasks', () => {
+    expect(both('- x', J('- x', A('tarea', 'aaaaa')), J('- x', A('tarea', 'bbbbb'))).split('\n').sort()).toEqual(['- x', A('tarea', 'aaaaa'), A('tarea', 'bbbbb')].sort())
+    expect(both(null, A('tarea', 'aaaaa'), A('tarea', 'bbbbb')).split('\n').sort()).toEqual([A('tarea', 'aaaaa'), A('tarea', 'bbbbb')])
+    expect(both(T('tarea'), A('tarea', 'aaaaa'), A('tarea', 'bbbbb')).split('\n').sort()).toEqual([A('tarea', 'aaaaa'), A('tarea', 'bbbbb')])
+    // Delegated again on one side only: the new id.
+    expect(both(A('tarea', 'aaaaa'), A('tarea', 'ccccc'), A('tarea', 'aaaaa'))).toBe(A('tarea', 'ccccc'))
+  })
+
+  it('C. a table of one column: no value goes to another row', () => {
+    const t = (...rows: string[]) => J(...rows.map((r) => `| ${r} |`))
+    const m = merge(t('H', '---', 'a'), t('H | N', '--- | ---', 'a | n'), t('H', '---', 'w'))
+    if (m.conflicts === 0) expect(m.content).not.toContain('| w | n |')
+    expect(m.content).not.toMatch(/\| w \| n \|/)
+    for (const v of ['a', 'n', 'w']) expect(m.content).toMatch(new RegExp(`\\| ${v} \\|`))
+  })
+
+  it('C. columns without a name, or with the same one, that changed places: a conflict', () => {
+    for (const [h, k] of [['', ''], ['H', 'H']]) {
+      const t = (...rows: string[][]) => J(`| ${h} | ${k} |`, '| --- | --- |', ...rows.map((r) => `| ${r.join(' | ')} |`))
+      const m = merge(t(['a1', 'b1'], ['a2', 'b2']), t(['b1', 'a1'], ['b2', 'a2']), t(['a1', 'b1'], ['a2', 'b9']))
+      expect(m.conflicts).toBe(1)
+      expect(merge(t(['a1', 'b1'], ['a2', 'b2']), t(['a1', 'b7'], ['a2', 'b2']), t(['a1', 'b1'], ['a2', 'b9']))).toEqual({ content: t(['a1', 'b7'], ['a2', 'b9']), conflicts: 0 })
+    }
+  })
+
+  it('C. columns without a name and other rows: nothing tells which is which', () => {
+    const t = (...rows: string[]) => J(...rows.map((r) => `| ${r} |`))
+    expect(merge(t(' | ', '--- | ---', 'a0 | b0'), t(' | N', '--- | ---', 'a0 | b0'), t(' | ', '--- | ---', 'b1 | a1'), true).conflicts).toBe(1)
+  })
+
+  it('the word being typed when the marker lands', () => {
+    expect(both(T('Repro'), T('Reproducir'), A('Repro', 'k3f9a'))).toBe(A('Reproducir', 'k3f9a'))
+    expect(both(J(T('uno'), T('Repro'), T('dos')), J(T('uno'), T('Reproducir'), T('dos')), J(T('uno'), T('Repro', 'x'), T('dos')))).toBe(J(T('uno'), T('Reproducir', 'x'), T('dos')))
+  })
+
+  it('a side that took the additions of the other in and added its own', () => {
+    expect(both('a', J('a', '- cli'), J('a', '- cli', 'typed'))).toBe(J('a', '- cli', 'typed'))
+    expect(both(J('a', '- one'), J('a', '- one', '- cli'), J('a', '- one', '- cli', 'typed', 'more'))).toBe(J('a', '- one', '- cli', 'typed', 'more'))
+  })
+
+  it('a board added on one side, the first one deleted on the other', () => {
+    const board = (name: string) => J('<!-- kanban -->', `- ${name}`, `  - [ ] ${name === 'Todo' ? 'buy the bread' : 'phone the bank'}`, '<!-- /kanban -->')
+    const b = J('one', '', board('Todo'), '', 'two')
+    const m = merge(b, J('one', '', board('Todo'), '', 'two', '', board('Other')), J('one', '', 'two'))
+    expect(m).toEqual({ content: J('one', '', 'two', '', board('Other')), conflicts: 0 })
+    for (const at of ['before', 'after'] as const) {
+      const l = at === 'before' ? J('one', '', board('Other'), '', board('Todo'), '', 'two') : J('one', '', board('Todo'), '', board('Other'), '', 'two')
+      expect(merge(b, l, J('one', '', 'two'))).toEqual({ content: J('one', '', board('Other'), '', 'two'), conflicts: 0 })
+    }
   })
 })

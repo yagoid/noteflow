@@ -439,6 +439,8 @@ interface Block {
   rank: string
   /** Kind and key in one string. */
   id: string
+  /** Its text does not tell which task it is (markTwins): its annotations do, with it. `new`: both sides wrote it anew. */
+  twin?: 'new' | 'several' | ''
   words?: Int32Array
   headWords?: Int32Array
   inside?: Inside
@@ -855,7 +857,56 @@ function compareBlocks(a: Block, b: Block): Likeness {
 }
 
 /** Can one be the other, edited? (Comments and ⚠️ are only told by their whole text.) */
-const comparable = (a: Block, b: Block) => a.kind === b.kind && a.kind !== 'conflict' && a.kind !== 'warn' && a.kind !== 'mark'
+const comparable = (a: Block, b: Block) => a.kind === b.kind && a.kind !== 'conflict' && a.kind !== 'warn' && a.kind !== 'mark' && !apart(a, b)
+
+/** What a task carries besides its text: date, time, importance and agent task. */
+const notesOf = (b: Block) => [b.due, b.alarm, b.rank, markerId(b)]
+const NOTHING = notesOf({ due: '', alarm: '', rank: '', marker: '' } as Block).join(' ')
+
+/**
+ * Two tasks of which the text is not enough to tell them, that carry something
+ * different (one that only carries more may be the same one): never one and the same.
+ */
+function apart(a: Block, b: Block): boolean {
+  if (a.kind !== 'item' || b.kind !== 'item') return false
+  // (Two new texts may both be what their sides made of one task of the base.)
+  if (a.twin !== 'several' && b.twin !== 'several' && !(a.twin === 'new' && b.twin === 'new')) return false
+  if (a.marker && markerId(a) === markerId(b)) return false
+  let more = 0
+  for (const k of ['due', 'alarm', 'rank', 'marker'] as const) {
+    if (a[k] === b[k]) continue
+    if (a[k] !== '' && b[k] !== '') return true
+    more |= a[k] !== '' ? 1 : 2
+  }
+  return more === 3
+}
+
+/**
+ * The annotations of a task (date, time, importance) are attributes of it only
+ * when its text says which task it is: there once at most in each text. When it
+ * is there twice somewhere, or both sides wrote it anew (or nobody knows: no
+ * base), two dates are two tasks.
+ */
+function markTwins(B: readonly Block[] | null, X: readonly Block[], Y: readonly Block[]): void {
+  const count = (blocks: readonly Block[]) => {
+    const c = new Map<string, number>()
+    for (const b of blocks) if (b.kind === 'item') c.set(headOf(b), (c.get(headOf(b)) ?? 0) + 1)
+    return c
+  }
+  const [cb, cx, cy] = [count(B ?? []), count(X), count(Y)]
+  const n = (c: ReadonlyMap<string, number>, text: string) => c.get(text) ?? 0
+  for (const blocks of [B ?? [], X, Y]) {
+    for (const b of blocks) {
+      if (b.kind !== 'item') continue
+      const text = headOf(b)
+      const several = n(cb, text) > 1 || n(cx, text) > 1 || n(cy, text) > 1
+      b.twin = several ? 'several' : n(cb, text) === 0 && n(cx, text) > 0 && n(cy, text) > 0 ? 'new' : ''
+    }
+  }
+}
+
+/** Who a block is: its kind and text, and the annotations when they are part of it. */
+const tokenOf = (b: Block) => (b.twin && notesOf(b).join(' ') !== NOTHING ? `${b.id}\n${notesOf(b).join(' ')}` : b.id)
 
 /** Likeness of two versions wherever they are: 0 unless they are almost the same text. */
 function nearness(a: Block, b: Block): number {
@@ -889,6 +940,8 @@ function likeness(a: Block, b: Block, other?: Block): number {
         budget -= p + q
         if (p + q >= 0.75 * max) s = IN_PLACE
       }
+      // The same word, typed further.
+      if (min >= 3 && !odd && (x.startsWith(y) || y.startsWith(x)) && !/\d$/.test(min === x.length ? x : y)) s = IN_PLACE
     }
   }
   // An item rewritten that keeps a continuation line of its own.
@@ -964,19 +1017,45 @@ const pairUp = (m: Match, s: number, b: number) => {
   m.toSide[b] = s
 }
 
+/** Of several with one text, how many are looked at for each one. */
+const MAX_ALIKE = 100
+
 /** Exact identities: what stayed in order (by 🤖 id or text), then the id, the lines and the text anywhere. */
 function matchExact(base: readonly Block[], side: readonly Block[]): Match {
   const m: Match = { toBase: new Int32Array(side.length).fill(-1), toSide: new Int32Array(base.length).fill(-1) }
   const cb = idCounts(base)
   const cs = idCounts(side)
   const sure = (b: Block) => b.marker !== '' && cb.get(markerId(b)) === 1 && cs.get(markerId(b)) === 1
-  const tok = (b: Block) => (sure(b) ? `id ${markerId(b)}` : keyOf(b))
-  for (const [b, s] of lcs(base.map(tok), side.map(tok))) pairUp(m, s, b)
-  const by = (of: (b: Block) => string | null) => {
+  const tok = (b: Block) => (sure(b) ? `id ${markerId(b)}` : tokenOf(b))
+  // Of tasks with one text, only those that are not in two places.
+  const placeB = placesOf(base, null)
+  let placeS = placesOf(side, m)
+  const elsewhere = (b: number, s: number) => {
+    const p = placeB[b]
+    const q = placeS[s]
+    const differ = (i: number, k: number) => (i < 0 || m.toSide[i] >= 0) && k !== -1 && i !== k
+    return differ(p.parent, q.parent) || differ(p.head, q.head)
+  }
+  const twins = base.some((b) => b.twin === 'several')
+  // Tasks with one text and not one box: the box tells them apart as well.
+  const boxes = new Map<string, string>()
+  for (const b of base) if (b.twin === 'several') boxes.set(tokenOf(b), (boxes.get(tokenOf(b)) ?? b.box) === b.box ? b.box : 'both')
+  const mixed = (b: Block) => boxes.get(tokenOf(b)) === 'both'
+  /** What is in the same order on both sides: blocks of which the text tells which they are, or (`several`) those of one text, each in its place. */
+  const align = (of: (b: Block) => string, several: boolean) => {
+    const tb = base.map((b, i) => (m.toSide[i] >= 0 ? `#${i}` : of(b)))
+    const ts = side.map((b, i) => (m.toBase[i] >= 0 ? `#${m.toBase[i]}` : of(b)))
+    for (const [b, s] of lcs(tb, ts)) {
+      if (m.toSide[b] >= 0 || m.toBase[s] >= 0 || (base[b].twin === 'several') !== several) continue
+      if (!several || (!apart(base[b], side[s]) && !elsewhere(b, s))) pairUp(m, s, b)
+    }
+  }
+  align(tok, false)
+  const by = (of: (b: Block, p?: Place) => string | null, ok: (b: number, s: number) => boolean = () => true) => {
     const free = new Map<string, number[]>()
     base.forEach((b, i) => {
       if (m.toSide[i] >= 0) return
-      const k = of(b)
+      const k = of(b, placeB[i])
       if (k === null) return
       const list = free.get(k)
       if (list) list.push(i)
@@ -985,18 +1064,39 @@ function matchExact(base: readonly Block[], side: readonly Block[]): Match {
     if (free.size === 0) return
     side.forEach((b, s) => {
       if (m.toBase[s] >= 0) return
-      const k = of(b)
+      const k = of(b, placeS[s])
       const list = k === null ? undefined : free.get(k)
-      if (list && list.length) pairUp(m, s, list.shift() as number)
+      if (!list) return
+      for (let n = 0; n < list.length && n < MAX_ALIKE; n++) {
+        if (apart(base[list[n]], b) || !ok(list[n], s)) continue
+        pairUp(m, s, list.splice(n, 1)[0])
+        break
+      }
     })
   }
   by((b) => (sure(b) ? markerId(b) : null))
   // An empty item is only the same one in its place.
-  const texted = (b: Block) => b.key !== '' && b.kind !== 'mark' && !sure(b)
+  const texted = (b: Block) => b.key !== '' && b.kind !== 'mark' && b.twin !== 'several' && !sure(b)
   by((b) => (texted(b) ? `${b.kind}\n${b.lines.join('\n')}` : null))
-  by((b) => (texted(b) ? keyOf(b) : null))
+  by((b) => (texted(b) ? tokenOf(b) : null))
   // The first line of an item is the item: the lines under it may have come or gone.
-  by((b) => (b.kind === 'item' && !sure(b) ? headOf(b) || null : null))
+  by((b) => (b.kind === 'item' && b.twin !== 'several' && !sure(b) && headOf(b) ? headKeyOf(b) : null))
+  if (twins) {
+    const twin = (b: Block) => b.twin === 'several' && !sure(b) && headOf(b) !== ''
+    placeS = placesOf(side, m)
+    if (base.some(mixed)) align((b) => (mixed(b) && !sure(b) ? `${tokenOf(b)}\n[${b.box}]` : tok(b)), true)
+    align(tok, true)
+    // Under the same item and heading; then, where one of them is not in both.
+    for (const here of [true, false]) {
+      placeS = placesOf(side, m)
+      const at = (p?: Place) => (here && p ? `${p.head} ${p.parent}\n` : '')
+      const ok = (b: number, s: number) => here || !elsewhere(b, s)
+      by((b, p) => (twin(b) ? `${at(p)}${headKeyOf(b)}\n[${b.box}]` : null), ok)
+      by((b, p) => (twin(b) ? at(p) + headKeyOf(b) : null), ok)
+      // One that only got or lost an annotation.
+      by((b, p) => (twin(b) ? at(p) + headOf(b) : null), ok)
+    }
+  }
   matchBoards(base, side, m)
   return m
 }
@@ -1060,26 +1160,62 @@ function matchBoards(base: readonly Block[], side: readonly Block[], m: Match): 
 }
 
 /** An item by its first line (the others come and go); anything else, whole. */
-const headKeyOf = (b: Block) => (b.kind === 'item' && b.lines.length > 1 ? `item\n${headOf(b)}` : b.id)
+const headKeyOf = (b: Block) => (b.kind !== 'item' ? b.id : b.twin && notesOf(b).join(' ') !== NOTHING ? `item\n${headOf(b)}\n${notesOf(b).join(' ')}` : `item\n${headOf(b)}`)
 const headOf = (b: Block) => (b.lines.length > 1 ? b.key.split('\n', 1)[0] : b.key)
 
-/** Where a block is: the heading above it and the item it hangs from. */
-function placesOf(blocks: readonly Block[]): string[] {
-  const out: string[] = []
+/** Where a block is: the heading above it and the item it hangs from (their text, and their place in the base: -1 = not there, -2 = there is none). */
+interface Place {
+  key: string
+  head: number
+  parent: number
+}
+
+function placesOf(blocks: readonly Block[], m: Match | null): Place[] {
+  const out: Place[] = []
   let head = ''
-  const open: Block[] = []
-  for (const b of blocks) {
-    if (b.kind === 'head' || b.kind === 'mark') head = b.key
-    if (b.kind === 'item') {
-      while (open.length && open[open.length - 1].level >= b.level) open.pop()
-      out.push(`${head}\n${open.length ? open[open.length - 1].key : ''}`)
-      open.push(b)
-    } else {
-      open.length = 0
-      out.push(head)
+  let headAt = -2
+  const open: number[] = []
+  blocks.forEach((b, i) => {
+    if (b.kind === 'head' || b.kind === 'mark') {
+      head = b.key
+      headAt = m ? m.toBase[i] : i
     }
-  }
+    if (b.kind !== 'item') open.length = 0
+    while (open.length && blocks[open[open.length - 1]].level >= b.level) open.pop()
+    const parent = open.length ? open[open.length - 1] : -1
+    out.push({ key: b.kind === 'item' ? `${head}\n${parent >= 0 ? blocks[parent].key : ''}` : head, head: headAt, parent: parent < 0 ? -2 : m ? m.toBase[parent] : parent })
+    if (b.kind === 'item') open.push(i)
+  })
   return out
+}
+
+/** The item block `i` hangs from and the heading above it (-2 = none). */
+function under(blocks: readonly Block[], i: number): { parent: number; head: number } {
+  let k = i - 1
+  while (k >= 0 && blocks[k].kind === 'item' && blocks[k].level >= blocks[i].level) k--
+  const parent = blocks[i].kind === 'item' && k >= 0 && blocks[k].kind === 'item' ? k : -2
+  while (k >= 0 && blocks[k].kind !== 'head' && blocks[k].kind !== 'mark') k--
+  return { parent, head: k >= 0 ? k : -2 }
+}
+
+/** Is `s`, of a text that is there several times, in another place than `b`? */
+function movedTwin(B: readonly Block[], b: number, S: readonly Block[], s: number, m: Match): boolean {
+  if ((B[b].twin !== 'several' && S[s].twin !== 'several') || headOf(B[b]) !== headOf(S[s])) return false
+  if (B[b].marker && markerId(B[b]) === markerId(S[s])) return false
+  const [p, q] = [under(B, b), under(S, s)]
+  const differ = (i: number, k: number) => {
+    const to = k < 0 ? k : m.toBase[k]
+    return to !== i && (i < 0 || m.toSide[i] >= 0) && to !== -1
+  }
+  return differ(p.parent, q.parent) || differ(p.head, q.head)
+}
+
+/** Two new blocks under two headings, or two items, that both sides have: two blocks (but for one agent task, which is one wherever it is). */
+function farApart(p: Place, q: Place, a: Block, b: Block, inBoth: (i: number) => boolean): boolean {
+  if (a.marker && markerId(a) === markerId(b)) return false
+  const known = (i: number) => i === -2 || (i >= 0 && inBoth(i))
+  const differ = (i: number, k: number) => i !== k && known(i) && known(k)
+  return a.kind !== 'conflict' && (differ(p.head, q.head) || differ(p.parent, q.parent))
 }
 
 /** Matches of a block that stay in base order (the others moved) bound the holes. */
@@ -1244,6 +1380,18 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
   if (!B) return identifyTwo(L, R)
   const ml = matchExact(B, L)
   const mr = matchExact(B, R)
+  // Of several with one text, one taken for a task of the base that got an annotation — and the other side has that very one besides the base's: a new one.
+  for (const [m, S, o, O] of [[ml, L, mr, R], [mr, R, ml, L]] as const) {
+    const fresh = new Set<string>()
+    O.forEach((x, i) => { if (x.twin === 'several' && o.toBase[i] < 0) fresh.add(tokenOf(x)) })
+    if (fresh.size === 0) continue
+    S.forEach((x, s) => {
+      const b = m.toBase[s]
+      if (b < 0 || x.twin !== 'several' || tokenOf(x) === tokenOf(B[b]) || !fresh.has(tokenOf(x)) || o.toSide[b] < 0 || tokenOf(O[o.toSide[b]]) === tokenOf(x)) return
+      m.toBase[s] = -1
+      m.toSide[b] = -1
+    })
+  }
   // The same new block on both sides (one took it from the other, or both wrote it).
   const tieL = new Int32Array(L.length).fill(-1)
   const tieR = new Int32Array(R.length).fill(-1)
@@ -1252,15 +1400,23 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
     tieR[r] = l
   }
   {
-    const tl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : keyOf(b)))
-    const tr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : keyOf(b)))
-    for (const [l, r] of lcs(tl, tr)) if (ml.toBase[l] < 0 && mr.toBase[r] < 0) tie(l, r)
+    const placeL = placesOf(L, ml)
+    const placeR = placesOf(R, mr)
+    const [il, ir] = [idCounts(L), idCounts(R)]
+    const tok = (b: Block) => (b.marker && il.get(markerId(b)) === 1 && ir.get(markerId(b)) === 1 ? `id ${markerId(b)}` : tokenOf(b))
+    // (Next to the same block on both sides it is one, wherever that block went.)
+    const inBoth = (b: number) => ml.toSide[b] >= 0 && mr.toSide[b] >= 0
+    const beside = (l: number, r: number) => [-1, 1].some((d) => L[l + d] && R[r + d] && (tieL[l + d] === r + d || (ml.toBase[l + d] >= 0 && ml.toBase[l + d] === mr.toBase[r + d])))
+    const same = (l: number, r: number) => ml.toBase[l] < 0 && mr.toBase[r] < 0 && tieL[l] < 0 && tieR[r] < 0 && !apart(L[l], R[r]) && (!farApart(placeL[l], placeR[r], L[l], R[r], inBoth) || beside(l, r))
+    const tl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : tok(b)))
+    const tr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : tok(b)))
+    for (const [l, r] of lcs(tl, tr)) if (same(l, r)) tie(l, r)
     if (L.some((b) => b.kind === 'item' && b.lines.length > 1) || R.some((b) => b.kind === 'item' && b.lines.length > 1)) {
       const hl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : tieL[i] >= 0 ? `=${i}` : headKeyOf(b)))
       const hr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : tieR[i] >= 0 ? `=${tieR[i]}` : headKeyOf(b)))
-      for (const [l, r] of lcs(hl, hr)) if (ml.toBase[l] < 0 && mr.toBase[r] < 0 && tieL[l] < 0 && tieR[r] < 0 && headOf(L[l]) !== '') tie(l, r)
+      for (const [l, r] of lcs(hl, hr)) if (same(l, r) && headOf(L[l]) !== '') tie(l, r)
     }
-    tieLeftovers(L, R, (l) => ml.toBase[l] < 0 && tieL[l] < 0, (r) => mr.toBase[r] < 0 && tieR[r] < 0, tie)
+    tieLeftovers(L, R, placeL, placeR, same, tie)
   }
   /** Base blocks a ⚠️ block of a side holds: nothing else there is one of them. */
   const held = { L: new Set<number>(), R: new Set<number>() }
@@ -1296,7 +1452,7 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
   // A base block one side has, edited, and the other side has no more — but there is exactly that edited text: it took the edit.
   const takenEdits = () => {
     for (const [m, S, o, O] of [[ml, L, mr, R], [mr, R, ml, L]] as const) {
-      for (const of of [keyOf, headKeyOf]) {
+      for (const of of [tokenOf, headKeyOf]) {
         const byKey = new Map<string, number[]>()
         S.forEach((b, i) => {
           if (m.toBase[i] >= 0) return
@@ -1311,7 +1467,8 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
           const ob = O[o.toSide[b]]
           if (of(ob) === of(B[b]) || ob.key === '') continue
           const list = byKey.get(of(ob))
-          if (list && list.length) pairUp(m, list.shift() as number, b)
+          const at = list ? list.slice(0, MAX_ALIKE).findIndex((i) => !apart(B[b], S[i]) && !movedTwin(B, b, S, i, m)) : -1
+          if (list && at >= 0) pairUp(m, list.splice(at, 1)[0], b)
         }
       }
     }
@@ -1325,7 +1482,7 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
   const pair = (side: 'L' | 'R', s: number, b: number): boolean => {
     const m = side === 'L' ? ml : mr
     const o = side === 'L' ? mr : ml
-    if (m.toSide[b] >= 0 || m.toBase[s] >= 0 || held[side].has(b)) return false
+    if (m.toSide[b] >= 0 || m.toBase[s] >= 0 || held[side].has(b) || movedTwin(B, b, side === 'L' ? L : R, s, m)) return false
     const t = side === 'L' ? tieL[s] : tieR[s]
     if (t >= 0) {
       // The same new text on both sides: an edit of this block on both, or of none.
@@ -1391,6 +1548,61 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
   settleTwins(B, R, L, mr, ml)
   bind('L', true)
   bind('R', true)
+  ownBoards(B, L, ml, R, mr, tieL, tieR)
+  ownBoards(B, R, mr, L, ml, tieR, tieL)
+  // One task of the base that each side made another one of — a new agent task on each side, or (its text
+  // does not tell) another date —: two tasks. The base's is the one that carries what reads first.
+  const sig = (x: Block) => notesOf(x).join(' ')
+  const byWhole = new Map<readonly Block[], Map<string, number[]>>()
+  /** A new line of `S` (not `not`) that is what block `t` of the other side is, in the same place. */
+  const own = (S: readonly Block[], m: Match, not: number, O: readonly Block[], o: Match, t: number) => {
+    const x = O[t]
+    let by = byWhole.get(S)
+    if (!by) {
+      by = new Map()
+      for (let i = 0; i < S.length; i++) {
+        if (S[i].kind !== 'item') continue
+        const k = `${headOf(S[i])}\n${sig(S[i])}`
+        const list = by.get(k)
+        if (list) list.push(i)
+        else by.set(k, [i])
+      }
+      byWhole.set(S, by)
+    }
+    return by.get(`${headOf(x)}\n${sig(x)}`)?.find((i) => {
+      if (i === not || m.toBase[i] >= 0) return false
+      if (x.marker) return true
+      const at = (k: number, of: Match) => (k < 0 ? k : of.toBase[k])
+      const [p, q] = [under(S, i), under(O, t)]
+      const same = (a: number, b: number) => a === -1 || b === -1 || a === b
+      return same(at(p.parent, m), at(q.parent, o)) && same(at(p.head, m), at(q.head, o))
+    }) ?? -1
+  }
+  for (let b = 0; b < B.length; b++) {
+    const [l, r] = [ml.toSide[b], mr.toSide[b]]
+    if (l < 0 || r < 0 || !(newIds(B[b], L[l], R[r]) || (B[b].twin === 'several' && apart(L[l], R[r])))) continue
+    const [m, S, s, o, O, t] = sig(L[l]) <= sig(R[r]) ? [mr, R, r, ml, L, l] as const : [ml, L, l, mr, R, r] as const
+    const [tieS, tieO] = m === ml ? [tieL, tieR] : [tieR, tieL]
+    const loose = (i: number) => {
+      if (tieS[i] >= 0) tieO[tieS[i]] = -1
+      tieS[i] = -1
+    }
+    m.toBase[s] = -1
+    m.toSide[b] = -1
+    // Where the other side has one of them as a line of its own, that is it.
+    const mine = own(S, m, s, O, o, t)
+    if (mine >= 0) {
+      loose(mine)
+      pairUp(m, mine, b)
+    }
+    loose(s)
+    const theirs = own(O, o, t, S, m, s)
+    if (theirs >= 0) {
+      if (tieO[theirs] >= 0) tieS[tieO[theirs]] = -1
+      tieS[s] = theirs
+      tieO[theirs] = s
+    }
+  }
   const elems: Elem[] = []
   const ofL = new Int32Array(L.length)
   const ofR = new Int32Array(R.length)
@@ -1403,6 +1615,36 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
   for (let l = 0; l < L.length; l++) if (ml.toBase[l] < 0) add({ b: -1, l, r: tieL[l] >= 0 && mr.toBase[tieL[l]] < 0 ? tieL[l] : -1 })
   for (let r = 0; r < R.length; r++) if (mr.toBase[r] < 0 && !(tieR[r] >= 0 && ml.toBase[tieR[r]] < 0)) add({ b: -1, l: -1, r })
   return { elems, ofL, ofR }
+}
+
+/** A board with nothing of the one its markers were taken for, which the other side deleted or has besides this one: a new one. */
+function ownBoards(B: readonly Block[], S: readonly Block[], m: Match, O: readonly Block[], o: Match, tieS: Int32Array, tieO: Int32Array): void {
+  const boards = boardsOf(B)
+  if (boards.length === 0) return
+  for (const [so, sc] of boardsOf(S)) {
+    const at = boards.find(([bo, bc]) => m.toBase[so] === bo && m.toBase[sc] === bc)
+    if (!at || at[1] - at[0] < 2 || sc - so < 2) continue
+    const inside = range(so + 1, sc)
+    if (inside.some((s) => m.toBase[s] > at[0] && m.toBase[s] < at[1])) continue
+    const theirs = boardsOf(O).find(([oo, oc]) => o.toBase[oo] < 0 && o.toBase[oc] < 0 && tieO[oo] < 0 && tieO[oc] < 0 && inside.some((s) => tieS[s] > oo && tieS[s] < oc))
+    if (!theirs && (o.toSide[at[0]] >= 0 || o.toSide[at[1]] >= 0)) continue
+    for (const [k, s] of [so, sc].entries()) {
+      m.toSide[m.toBase[s]] = -1
+      m.toBase[s] = -1
+      if (!theirs) continue
+      tieS[s] = theirs[k]
+      tieO[theirs[k]] = s
+    }
+  }
+}
+
+/** Not two agent tasks. */
+const oneTask = (a: Block, b: Block) => !a.marker || !b.marker || markerId(a) === markerId(b)
+
+/** Did both sides put an agent task of their own on `b`? */
+function newIds(b: Block, l: Block, r: Block): boolean {
+  if (!l.marker || !r.marker || markerId(l) === markerId(r)) return false
+  return l.kind === 'item' && r.kind === 'item' && l.marker !== b.marker && r.marker !== b.marker
 }
 
 /** ⚠️ blocks retouched inside: those that still share a version's text, or most of their words. */
@@ -1429,34 +1671,38 @@ function keepsChild(B: readonly Block[], b: number, S: readonly Block[], s: numb
 function tieLeftovers(
   L: readonly Block[],
   R: readonly Block[],
-  freeL: (l: number) => boolean,
-  freeR: (r: number) => boolean,
+  placeL: readonly Place[],
+  placeR: readonly Place[],
+  same: (l: number, r: number) => boolean,
   tie: (l: number, r: number) => void,
 ): void {
   const byId = new Map<string, number>()
-  L.forEach((b, i) => { if (b.marker && freeL(i) && !byId.has(markerId(b))) byId.set(markerId(b), i) })
+  L.forEach((b, i) => { if (b.marker && !byId.has(markerId(b))) byId.set(markerId(b), i) })
   R.forEach((b, i) => {
-    const l = b.marker && freeR(i) ? byId.get(markerId(b)) : undefined
-    if (l !== undefined && freeL(l)) tie(l, i)
+    const l = b.marker ? byId.get(markerId(b)) : undefined
+    if (l !== undefined && same(l, i)) tie(l, i)
   })
   const byKey = new Map<string, number[]>()
-  L.forEach((b, i) => {
-    if (!freeL(i) || b.key === '' || b.kind === 'mark') return
-    const list = byKey.get(keyOf(b))
+  const add = (k: string, i: number) => {
+    const list = byKey.get(k)
     if (list) list.push(i)
-    else byKey.set(keyOf(b), [i])
+    else byKey.set(k, [i])
+  }
+  L.forEach((b, i) => {
+    if (b.key === '' || b.kind === 'mark') return
+    add(tokenOf(b), i)
+    if (b.twin === 'new') add(`any ${b.id}`, i)
   })
-  if (byKey.size === 0) return
-  const placeL = placesOf(L)
-  const placeR = placesOf(R)
-  for (const particular of [false, true]) {
-    R.forEach((b, r) => {
-      if (!freeR(r)) return
-      const list = byKey.get(keyOf(b))
-      if (!list) return
-      const l = list.find((x) => freeL(x) && (particular ? b.kind !== 'line' && b.kind !== 'head' && (wordsOf(b).length >= 4 || b.key.length >= 24) || b.kind === 'conflict' : placeL[x] === placeR[r]))
-      if (l !== undefined) tie(l, r)
-    })
+  // The same annotations first; then, of one text, one that has none.
+  for (const of of [tokenOf, (b: Block) => (b.twin === 'new' ? `any ${b.id}` : '')]) {
+    for (const particular of [false, true]) {
+      R.forEach((b, r) => {
+        const list = byKey.get(of(b))
+        if (!list) return
+        const l = list.find((x) => same(x, r) && (particular ? b.kind !== 'line' && b.kind !== 'head' && (wordsOf(b).length >= 4 || b.key.length >= 24) || b.kind === 'conflict' : placeL[x].key === placeR[r].key))
+        if (l !== undefined) tie(l, r)
+      })
+    }
   }
 }
 
@@ -1468,9 +1714,9 @@ function tieLeftovers(
 function settleTwins(B: readonly Block[], A: readonly Block[], O: readonly Block[], ma: Match, mo: Match): void {
   const groups = new Map<string, number[]>()
   B.forEach((b, i) => {
-    const list = groups.get(keyOf(b))
+    const list = groups.get(tokenOf(b))
     if (list) list.push(i)
-    else groups.set(keyOf(b), [i])
+    else groups.set(tokenOf(b), [i])
   })
   for (const g of groups.values()) {
     if (g.length < 2 || g.length > 200) continue
@@ -1481,6 +1727,7 @@ function settleTwins(B: readonly Block[], A: readonly Block[], O: readonly Block
         const a = ma.toSide[x]
         const o = mo.toSide[x]
         if (a < 0 || !sameLines(B[x].lines, B[d].lines)) return false
+        if (under(B, x).parent !== under(B, d).parent || under(B, x).head !== under(B, d).head) return false
         const alone = o < 0 || (edited && !changed(O[o], B[x]))
         return alone && (!changed(A[a], B[x]) || (edited && sameLines(A[a].lines, O[mo.toSide[d]].lines)))
       })
@@ -1517,9 +1764,9 @@ function identifyTwo(L: readonly Block[], R: readonly Block[]): Identity {
   const freeL = (l: number) => m.toSide[l] < 0 && !heldL.has(l)
   const freeR = (r: number) => m.toBase[r] < 0 && !heldR.has(r)
   const free = (S: readonly Block[], ok: (i: number) => boolean) => S.map((_, i) => i).filter(ok)
-  for (const p of nearPairs(L, free(L, freeL), R, free(R, freeR))) if (freeL(p.a) && freeR(p.b)) pairUp(m, p.b, p.a)
+  for (const p of nearPairs(L, free(L, freeL), R, free(R, freeR))) if (freeL(p.a) && freeR(p.b) && oneTask(L[p.a], R[p.b])) pairUp(m, p.b, p.a)
   for (const hole of holesOf(L, R, m, freeL, freeR)) {
-    const sim = (l: number, r: number) => (comparable(L[l], R[r]) ? likeness(L[l], R[r]) : 0)
+    const sim = (l: number, r: number) => (comparable(L[l], R[r]) && oneTask(L[l], R[r]) ? likeness(L[l], R[r]) : 0)
     const alike = alignHole(hole.bs, hole.ss, sim, sizesOf(L, R))
     for (const [l, r] of alike) pairUp(m, r, l)
     for (const [l, r] of pairText(hole.bs, hole.ss, L, R, alike)) if (freeL(l) && freeR(r)) pairUp(m, r, l)
@@ -1601,7 +1848,12 @@ interface Ctx {
 }
 
 function absorb(ctx: Ctx, lines: readonly string[]): void {
-  for (const line of lines) ctx.absorbed.add(bareText(line))
+  for (const line of lines) for (const t of textsOf(line)) ctx.absorbed.add(t)
+}
+
+/** The attributes of two versions of one task are in the one it ends up with. */
+function absorbAttrs(ctx: Ctx, x: Block, y: Block): void {
+  for (const v of [x, y]) for (const t of textsOf(v.lines[0]).slice(1)) ctx.absorbed.add(t)
 }
 
 function conflictBlock(ctx: Ctx, v: Versions): Block {
@@ -1701,12 +1953,14 @@ function mergeItems(ctx: Ctx, b: Block | undefined, x: Block, y: Block): Block {
   const marker = three(b?.marker, x.marker, y.marker, tieMarker)
   const note = (k: 'due' | 'alarm' | 'rank') => three(b?.[k], x[k], y[k], tieNote)
   const want = { indent, bullet, ord: bullet === 'ol' ? ord : '', box: bullet === 'ol' ? '' as const : box, marker, due: note('due'), alarm: note('alarm'), rank: note('rank') }
-  const dressed = (lines: readonly string[], withMarker = marker) => [dress(lines[0], { ...want, marker: withMarker }), ...lines.slice(1)]
+  const dressed = (lines: readonly string[]) => [dress(lines[0], want), ...lines.slice(1)]
   const raw = (v: Block) => [dress(v.lines[0], PLAIN), ...v.lines.slice(1)]
   const rx = raw(x)
   const ry = raw(y)
   const rb = b && b.kind === 'item' ? raw(b) : undefined
   let text: string[] | null = null
+  // Of one task, both dates (or ids) are in what it ends up with.
+  absorbAttrs(ctx, x, y)
   if (x.key === y.key) text = rb && sameLines(rx, rb) ? y.lines : rb && sameLines(ry, rb) ? x.lines : rx.join('\n') <= ry.join('\n') ? x.lines : y.lines
   else if (b && x.key === b.key) text = y.lines
   else if (b && y.key === b.key) text = x.lines
@@ -1723,8 +1977,11 @@ function mergeItems(ctx: Ctx, b: Block | undefined, x: Block, y: Block): Block {
   }
   // Both rewrote the text: both versions, the agent id on the first one only.
   const firstIsX = rx.join('\n') <= ry.join('\n')
-  const vx = dressed(x.lines, firstIsX ? marker : '')
-  const vy = dressed(y.lines, firstIsX ? '' : marker)
+  // Each with its own annotations (those it did not touch, as the other one has them).
+  const own = (v: Block, o: Block) => Object.fromEntries((['due', 'alarm', 'rank'] as const).map((k) => [k, b && v[k] === b[k] ? o[k] : v[k] || o[k]])) as Pick<Head, 'due' | 'alarm' | 'rank'>
+  const version = (v: Block, o: Block, m: string) => [dress(v.lines[0], { ...want, ...own(v, o), marker: m }), ...v.lines.slice(1)]
+  const vx = version(x, y, firstIsX ? marker : '')
+  const vy = version(y, x, firstIsX ? '' : marker)
   ctx.conflicts++
   const px = [ctx.labels[0], '', ...vx, '']
   const py = [ctx.labels[1], '', ...vy, '']
@@ -1738,9 +1995,9 @@ function mergeRow(ctx: Ctx, b: string, x: string, y: string): string | null {
   const [cb, cx, cy] = [cellsOf(b), cellsOf(x), cellsOf(y)]
   if (cb.length !== cx.length || cb.length !== cy.length) return null
   // A side that kept nothing of the row replaced it: no cell of the other one goes into another row.
-  const filled = cb.filter((c) => c.trim() !== '').length
+  const filled = cb.some((c) => c.trim() !== '')
   const kept = (c: readonly string[], d: readonly string[]) => c.some((v, i) => v.trim() !== '' && (v.trim() === cb[i].trim() || v.trim() === d[i].trim()))
-  if (filled > 1 && !(kept(cx, cy) && kept(cy, cx))) return null
+  if (filled && !(kept(cx, cy) && kept(cy, cx))) return null
   const out: string[] = []
   for (let i = 0; i < cb.length; i++) {
     const [tb, tx, ty] = [cb[i].trim(), cx[i].trim(), cy[i].trim()]
@@ -1787,6 +2044,21 @@ function mergeTable(ctx: Ctx, b: readonly string[], x: readonly string[], y: rea
   const under = (t: readonly string[], i: number) => new Set(t.slice(2).map((r) => valuesOf(r)[i] ?? '').filter((v) => v !== ''))
   const shared = (p: ReadonlySet<string>, q: ReadonlySet<string>) => [...p].filter((v) => q.has(v)).length
   const [px, py] = [inPlace(hb, hx), inPlace(hb, hy)]
+  // Columns without a name, or two with the same: only their values tell that they changed places.
+  const unnamed = (h: readonly string[]) => h.includes('') || new Set(h).size < h.length
+  if (unnamed(hb) || unnamed(hx) || unnamed(hy)) {
+    if (!px || !py) return null
+    const values = hb.map((_, i) => under(b, i))
+    for (const t of [x, y]) {
+      for (let i = 0; i < hb.length; i++) {
+        const now = under(t, i)
+        const own = shared(now, values[i])
+        // (With another name on a side, a column none of whose values is left may be any.)
+        const lost = own === 0 && now.size > 0 && values[i].size > 0 && (!sameLines(hx, hb) || !sameLines(hy, hb))
+        if (lost || values.some((v, k) => k !== i && shared(now, v) > own)) return null
+      }
+    }
+  }
   // Another name and other values: another column, not the same one renamed.
   const inBase = new Set(b.map((r) => valuesOf(r).join(' | ')))
   const replaced = (t: readonly string[], k: number, was: ReadonlySet<string>, u: readonly string[], other: ReadonlySet<string> | null) => {
@@ -2610,6 +2882,7 @@ function mergeTexts(ctx: Ctx, base: readonly string[] | null, x: readonly string
 }
 
 function mergeDocs(ctx: Ctx, B: Doc | null, X: Doc, Y: Doc): string[] {
+  markTwins(B ? B.blocks : null, X.blocks, Y.blocks)
   const { elems, ofL, ofR } = identify(B ? B.blocks : null, X.blocks, Y.blocks)
   const result: Array<Out[] | null> = elems.map((e) => {
     const b = B && e.b >= 0 ? B.blocks[e.b] : undefined
@@ -2620,7 +2893,6 @@ function mergeDocs(ctx: Ctx, B: Doc | null, X: Doc, Y: Doc): string[] {
     return b && !changed(only, b) ? null : [only]
   })
   dropHeld(elems, result, X.blocks, Y.blocks, ofL, ofR)
-  if (B) dropRepeated(elems, result, B.blocks, X.blocks, Y.blocks, ofL, ofR)
   // What a kept block hangs from is kept with it: an item never ends up under another one.
   for (const [blocks, of, other] of [[X.blocks, ofL, 'r'], [Y.blocks, ofR, 'l']] as const) {
     for (let i = 0; i < blocks.length; i++) {
@@ -2652,7 +2924,7 @@ function mergeDocs(ctx: Ctx, B: Doc | null, X: Doc, Y: Doc): string[] {
   const blockOf = (e: number) => (elems[e].l >= 0 ? X.blocks[elems[e].l] : Y.blocks[elems[e].r])
   const stands = standIns(B ? B.blocks : [], X.blocks, Y.blocks, elems, ofL, ofR, result)
   const seqOf = (of: Int32Array, stand: ReadonlyMap<number, number>) => [...of].map((e) => stand.get(e) ?? e).filter((e) => result[e] !== null)
-  const order = mergeOrder({
+  const order = underTheirOwn(elems, result, X.blocks, Y.blocks, ofL, ofR, mergeOrder({
     hasBase: B !== null,
     whole: whichHolds(elems, result, X.blocks, ofL, Y.blocks, ofR),
     seqX: seqOf(ofL, stands.x),
@@ -2661,9 +2933,77 @@ function mergeDocs(ctx: Ctx, B: Doc | null, X: Doc, Y: Doc): string[] {
     level: (e) => blockOf(e).level,
     board: (e) => boardMark(blockOf(e)),
     text,
-  })
+  }))
   renumber(elems, result, order, B ? B.blocks : null, X.blocks, Y.blocks)
   return render(ctx, elems, result, order, B, X, Y)
+}
+
+/**
+ * An item new on one side (or on both, in one place) hangs from the item it was
+ * written under, when that one is in the result: what it stood next to may have
+ * gone to another one.
+ */
+function underTheirOwn(elems: readonly Elem[], result: ReadonlyArray<Out[] | null>, X: readonly Block[], Y: readonly Block[], ofX: Int32Array, ofY: Int32Array, order: number[]): number[] {
+  const item = (e: number): Block | null => {
+    const v = result[e]
+    return v && v.length === 1 && !('prose' in v[0]) && v[0].kind === 'item' ? v[0] : null
+  }
+  const parents = (S: readonly Block[], of: Int32Array) => {
+    const out = new Map<number, number>()
+    const open: number[] = []
+    S.forEach((b, i) => {
+      if (b.kind !== 'item') open.length = 0
+      while (open.length && S[open[open.length - 1]].level >= b.level) open.pop()
+      if (b.kind !== 'item') return
+      if (open.length) out.set(of[i], of[open[open.length - 1]])
+      open.push(i)
+    })
+    return out
+  }
+  if (!order.some((e) => (item(e)?.level ?? 0) > 0)) return order
+  const [px, py] = [parents(X, ofX), parents(Y, ofY)]
+  let out = order
+  // What each one hangs from now; only the ones that hang from another are looked at.
+  const hangs = new Map<number, number>()
+  const above: number[] = []
+  for (const e of order) {
+    const b = item(e)
+    if (!b) above.length = 0
+    while (above.length && (item(above[above.length - 1]) as Block).level >= (b?.level ?? -1)) above.pop()
+    if (b && above.length) hangs.set(e, above[above.length - 1])
+    if (b) above.push(e)
+  }
+  for (const e of order) {
+    const own = item(e)
+    if (!own || own.level <= 0) continue
+    const want = elems[e].l < 0 ? py.get(e) : elems[e].r < 0 || px.get(e) === py.get(e) ? px.get(e) : undefined
+    const top = want === undefined ? null : item(want)
+    if (want === undefined || hangs.get(e) === want || !top || top.level >= own.level) continue
+    const at = out.indexOf(e)
+    let k = at - 1
+    while (k >= 0 && (item(out[k])?.level ?? -1) >= own.level) k--
+    if (k < 0 || out[k] === want || !out.includes(want)) continue
+    let end = at + 1
+    while (end < out.length && (item(out[end])?.level ?? -1) > own.level) end++
+    const moved = out.slice(at, end)
+    const rest = [...out.slice(0, at), ...out.slice(end)]
+    if (moved.includes(want)) continue
+    // After the one it was written after, if that is there; else first.
+    const [S, of, s] = elems[e].l >= 0 ? [X, ofX, elems[e].l] as const : [Y, ofY, elems[e].r] as const
+    const w = rest.indexOf(want)
+    let last = w + 1
+    while (last < rest.length && (item(rest[last])?.level ?? -1) > top.level) last++
+    let to = w + 1
+    for (let i = s - 1; i >= 0 && of[i] !== want; i--) {
+      const n = rest.indexOf(of[i])
+      if (n <= w || n >= last) continue
+      to = n + 1
+      while (to < last && (item(rest[to])?.level ?? -1) > own.level) to++
+      break
+    }
+    if (S[s].kind === 'item') out = [...rest.slice(0, to), ...moved, ...rest.slice(to)]
+  }
+  return out
 }
 
 /** The same block, its number in a list aside. */
@@ -2751,42 +3091,6 @@ function dropHeld(elems: readonly Elem[], result: Array<Out[] | null>, X: readon
       if (b.kind === 'conflict' || b.key === '') return
       if (held.has(keyOf(b)) && !mineInside.has(keyOf(b))) result[i] = null
     })
-  }
-}
-
-/**
- * Blocks the base does not have, more times on a side than on the other one that
- * has them, with nothing of the base in between: what an older client leaves when
- * it merges a copy that already had them. Once — else every round between an old
- * and a new client would add one.
- */
-function dropRepeated(elems: readonly Elem[], result: Array<Out[] | null>, B: readonly Block[], X: readonly Block[], Y: readonly Block[], ofX: Int32Array, ofY: Int32Array): void {
-  const inBase = new Set(B.map(keyOf))
-  const count = (S: readonly Block[]) => {
-    const c = new Map<string, number>()
-    for (const b of S) c.set(b.id, (c.get(b.id) ?? 0) + 1)
-    return c
-  }
-  const [cx, cy] = [count(X), count(Y)]
-  for (const [S, of, mine, theirs] of [[X, ofX, cx, cy], [Y, ofY, cy, cx]] as const) {
-    let place = new Map<string, number>()
-    for (let i = 0; i < S.length; i++) {
-      const b = S[i]
-      if (inBase.has(b.id)) {
-        place = new Map()
-        continue
-      }
-      const before = place.get(b.id)
-      place.set(b.id, i)
-      const there = theirs.get(b.id) ?? 0
-      if (before === undefined || there === 0 || (mine.get(b.id) as number) <= there) continue
-      if (b.kind === 'conflict' || b.kind === 'warn' || !/[\p{L}\p{N}]/u.test(b.key)) continue
-      // Of the two, the one the other side does not have.
-      const k = [i, before].find((n) => elems[of[n]].l < 0 || elems[of[n]].r < 0)
-      if (k === undefined) continue
-      result[of[k]] = null
-      mine.set(b.id, (mine.get(b.id) as number) - 1)
-    }
   }
 }
 
@@ -3013,18 +3317,25 @@ function onceUnder(out: string[], base: readonly string[], x: readonly string[],
   return drop.size === 0 ? out : out.filter((_, i) => !drop.has(i))
 }
 
-/** A line without what is not its text: indentation, bullet, number, box, marker, blanks. */
-function bareText(line: string): string {
-  return (ITEM_RE.test(line) ? parseHead(line).body : line).trim()
+/** What a line says: without indentation, bullet, number, box, marker, blanks; of a task, that with its annotations as well, and its agent task. */
+function textsOf(line: string): string[] {
+  if (!ITEM_RE.test(line)) return [line.trim()]
+  const h = parseHead(line)
+  const out = [h.body.trim()]
+  if (h.due || h.alarm || h.rank) out.push(`${out[0]}\n${h.due} ${h.alarm} ${h.rank}`)
+  if (h.marker) out.push(`id ${h.marker.slice(0, 5)}`)
+  return out
 }
 
 /**
  * Does `out` miss a text that had to survive: one a side wrote, or one the three
- * texts have once? Of a table, its cells; of a label, the note on it; not the
- * markers of a board or a drawing (their attributes merge) nor the fences of a
- * block. `absorbed`: texts that are within a longer one.
+ * texts have once, or an item one of them wrote more times than it is there? Of a
+ * table, its cells; of a label, the note on it; not the markers of a board or a
+ * drawing (their attributes merge) nor the fences of a block. `absorbed`: texts
+ * that are within a longer one, and what two versions of one task said.
  */
 function losesText(base: readonly string[] | null, x: readonly string[], y: readonly string[], out: readonly string[], absorbed: ReadonlySet<string>): boolean {
+  const items = new Set<string>()
   const count = (lines: readonly string[]) => {
     const c = new Map<string, number>()
     const add = (t: string) => c.set(t, (c.get(t) ?? 0) + 1)
@@ -3036,7 +3347,11 @@ function losesText(base: readonly string[] | null, x: readonly string[], y: read
         if (label.note) add(label.note)
       } else if (TABLE_RE.test(line)) {
         for (const v of valuesOf(line)) if (v !== '' && !/^:?-+:?$/.test(v)) add(`|${v}`)
-      } else if (!comment || !/^\/?(?:kanban|drawing)$/.test(comment.name)) add(bareText(line))
+      } else if (!comment || !/^\/?(?:kanban|drawing)$/.test(comment.name)) {
+        const texts = textsOf(line)
+        texts.forEach(add)
+        if (ITEM_RE.test(line)) for (const t of texts) items.add(t)
+      }
     }
     return c
   }
@@ -3044,10 +3359,17 @@ function losesText(base: readonly string[] | null, x: readonly string[], y: read
   const cb = count(base ?? [])
   const cx = count(x)
   const cy = count(y)
-  const there = (t: string) => co.has(t) || absorbed.has(t)
-  for (const [t, n] of cx) if (!there(t) && (!cb.has(t) || (n === 1 && cb.get(t) === 1 && cy.get(t) === 1))) return true
-  for (const t of cy.keys()) if (!there(t) && !cb.has(t)) return true
+  const there = (t: string, n: number) => absorbed.has(t) || (co.get(t) ?? 0) >= (items.has(t) && !t.startsWith('id ') ? n : 1)
+  for (const [t, n] of cx) if (!cb.has(t) ? !there(t, n) : n === 1 && cb.get(t) === 1 && cy.get(t) === 1 && !there(t, 1)) return true
+  for (const [t, n] of cy) if (!cb.has(t) && !there(t, n)) return true
   return false
+}
+
+/** Are the lines of `a` all in `b`, in order? */
+function onlyAdds(a: readonly string[], b: readonly string[]): boolean {
+  let i = 0
+  for (const line of b) if (i < a.length && a[i] === line) i++
+  return i === a.length
 }
 
 /** The last resort: what the sides do not share at either end, whole, between markers. */
@@ -3080,6 +3402,9 @@ function mergeOnce(cache: Read, base: string | null, a: string, b: string, label
   budget = PASS_BUDGET
   if (sameLines(x.lines, y.lines) || (o && sameLines(o.lines, y.lines))) lines = [...x.lines]
   else if (o && sameLines(o.lines, x.lines)) lines = [...y.lines]
+  // One side took the other's additions in and added its own (a line typed right under an item reads as the item's text).
+  else if (o && onlyAdds(o.lines, y.lines) && onlyAdds(y.lines, x.lines)) lines = [...x.lines]
+  else if (o && onlyAdds(o.lines, x.lines) && onlyAdds(x.lines, y.lines)) lines = [...y.lines]
   else if (Math.max(x.lines.length, y.lines.length, o ? o.lines.length : 0) > MAX_LINES) lines = coarse(ctx, x.lines, y.lines)
   else {
     const fences = !x.open && !y.open && !(o && o.open)

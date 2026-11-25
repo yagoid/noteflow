@@ -2876,6 +2876,606 @@
    "remote": "1. cerrar backup b1 b2\n2. preparar demo b3 b4\n3. cerrar correo b5 b6\n4. llamar boceto b7 b8\n5. cerrar informe r3 r4\n6. escribir reunion b9 b10\n7. probar demo b11 b12\n8. enviar informe b13 b14\n\n<!-- kanban done=\"Done\" -->\n- preparar correo b15 b16\n  - [ ] cerrar factura b17 b18\n- enviar demo b19 b20\n  - [ ] probar backup b21 b22\n- probar informe b23 b24\n  - [ ] llamar backup b25 b26 🤖94a58:failed\n<!-- /kanban -->",
    "content": "1. cerrar backup b1 l1\n2. preparar demo b3 b4\n3. cerrar correo b5 b6\n4. llamar boceto b7 b8\n5. cerrar informe r3 r4\n6. escribir reunion b9 b10\n7. probar demo b11 b12\n8. enviar informe b13 b14\n\n<!-- kanban done=\"Done\" -->\n- preparar correo b15 b16\n  - [ ] cerrar factura b17 b18\n- enviar demo b19 b20\n  - [ ] probar backup b21 b22\n- probar informe b23 b24\n  - [ ] llamar backup b25 b26 🤖94a58:failed\n<!-- /kanban -->",
    "conflicts": 0
+  },
+  {
+   "name": "one text 5200001",
+   "base": "- [ ] riego 🤖t0002:queued\n- [ ] pan\n- [x] riego 🤖t0001:queued",
+   "local": "- [ ] riego\n- [ ] riego\n- [ ] pan\n- [x] riego 🤖t0001:queued",
+   "remote": "- [x] pan\n- [ ] riego 🤖t0003:queued\n- [ ] riego 🤖t0002:queued\n- [ ] pan\n- [x] riego 🤖t0001:queued",
+   "content": "- [x] pan\n- [ ] riego 🤖t0003:queued\n- [ ] riego\n- [ ] riego\n- [ ] pan\n- [x] riego 🤖t0001:queued",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200002",
+   "base": "- [ ] riego 📅2026-12-22 🤖t0004:queued\n- [ ] casa\n  - [x] riego 🤖t0001:queued\n- [ ] huerto\n  - [ ] riego 📅2026-12-15 🤖t0002:queued\n  - [ ] pan 🤖t0003:queued",
+   "local": "- [ ] pan 🤖t0005:queued\n- [ ] riego 📅2026-12-22 🤖t0004:queued\n- [x] casa\n  - [x] riego 🤖t0001:queued\n- [ ] huerto\n  - [ ] riego 📅2026-12-15 🤖t0002:queued\n  - [ ] pan 🤖t0003:queued\n  - [ ] riego 🤖t0006:queued",
+   "remote": "- [ ] riego 📅2026-12-22 🤖t0004:queued\n- [ ] casa\n  - [x] riego 🤖t0001:queued\n- [x] huerto\n  - [ ] riego 📅2026-12-15 🤖t0002:queued\n  - [ ] pan 🤖t0003:queued\n  - [ ] riego",
+   "content": "- [ ] pan 🤖t0005:queued\n- [ ] riego 📅2026-12-22 🤖t0004:queued\n- [x] casa\n  - [x] riego 🤖t0001:queued\n- [x] huerto\n  - [ ] riego 📅2026-12-15 🤖t0002:queued\n  - [ ] pan 🤖t0003:queued\n  - [ ] riego 🤖t0006:queued\n  - [ ] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200003",
+   "base": "- [ ] riego 📅2026-12-08\n- [ ] casa\n  - [ ] pan 📅2026-12-08\n  - [ ] riego\n- [ ] huerto\n  - [x] pan 📅2026-12-15\n  - [x] riego\n- [ ] oficina",
+   "local": "- [ ] riego 📅2026-12-08\n- [ ] casa\n  - [x] pan 📅2026-12-08\n  - [ ] riego\n- [ ] huerto\n  - [x] pan 📅2026-12-15\n  - [x] riego\n- [ ] oficina",
+   "remote": "- [ ] riego 📅2026-12-08\n- [ ] casa\n  - [ ] pan 📅2026-12-08\n  - [ ] riego\n- [ ] huerto\n  - [x] pan 📅2026-12-15\n  - [x] riego\n  - [x] riego\n  - [ ] riego\n- [ ] oficina",
+   "content": "- [ ] riego 📅2026-12-08\n- [ ] casa\n  - [x] pan 📅2026-12-08\n  - [ ] riego\n- [ ] huerto\n  - [x] pan 📅2026-12-15\n  - [x] riego\n  - [x] riego\n  - [ ] riego\n- [ ] oficina",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200004",
+   "base": "- [ ] revisar y aprobar los cambios del mes 📅2026-12-22\n- [ ] llamar al banco 📅2026-12-15",
+   "local": "- [x] riego 📅2026-12-22\n- [ ] llamar al banco 📅2026-12-15\n- [ ] revisar y aprobar los cambios del mes 📅2026-12-22",
+   "remote": "- [ ] revisar y aprobar los cambios del mes 📅2026-12-22\n- [x] llamar al banco 📅2026-12-08",
+   "content": "- [x] riego 📅2026-12-22\n- [x] llamar al banco 📅2026-12-08\n- [ ] revisar y aprobar los cambios del mes 📅2026-12-22",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200004, no base",
+   "base": null,
+   "local": "- [x] riego 📅2026-12-22\n- [ ] llamar al banco 📅2026-12-15\n- [ ] revisar y aprobar los cambios del mes 📅2026-12-22",
+   "remote": "- [ ] revisar y aprobar los cambios del mes 📅2026-12-22\n- [x] llamar al banco 📅2026-12-08",
+   "content": "- [x] riego 📅2026-12-22\n- [ ] llamar al banco 📅2026-12-15\n- [ ] revisar y aprobar los cambios del mes 📅2026-12-22\n- [x] llamar al banco 📅2026-12-08",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200005",
+   "base": "- [ ] pan\n- [ ] riego\n- [x] riego\n- [ ] casa\n  - [ ] revisar y aprobar los cambios del mes",
+   "local": "- [ ] pan\n- [x] riego\n- [x] casa\n  - [ ] revisar y aprobar los cambios del mes",
+   "remote": "- [ ] pan\n- [ ] riego\n- [x] riego\n- [ ] casa\n  - [ ] revisar y aprobar los cambios del mes\n  - [ ] pan 📅2026-12-22",
+   "content": "- [ ] pan\n- [x] riego\n- [x] casa\n  - [ ] revisar y aprobar los cambios del mes\n  - [ ] pan 📅2026-12-22",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200006",
+   "base": "- [ ] riego\n- [ ] riego\n- [ ] pan 📅2026-12-08",
+   "local": "- [x] riego\n- [ ] riego\n- [ ] pan 📅2026-12-08",
+   "remote": "- [ ] llamar al banco\n- [ ] llamar al banco\n- [ ] riego\n- [ ] riego\n- [ ] pan 📅2026-12-08",
+   "content": "- [ ] llamar al banco\n- [ ] llamar al banco\n- [x] riego\n- [ ] riego\n- [ ] pan 📅2026-12-08",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200007",
+   "base": "- [x] pan 📅2026-12-01\n- [x] riego 📅2026-12-08\n- [ ] riego\n- [ ] casa\n  - [ ] riego 📅2026-12-01\n  - [ ] riego 📅2026-12-15\n- [ ] huerto\n  - [ ] riego 📅2026-12-22\n  - [ ] pan 📅2026-12-15\n- [ ] oficina\n  - [x] pan 📅2026-12-08\n  - [x] riego 📅2026-12-22",
+   "local": "- [ ] pan 📅2026-12-01\n- [x] riego 📅2026-12-08\n- [ ] riego\n- [ ] casa\n  - [ ] riego 📅2026-12-01\n  - [ ] riego 📅2026-12-15\n- [ ] huerto\n  - [ ] riego 📅2026-12-22\n  - [ ] pan 📅2026-12-15\n- [ ] oficina\n  - [x] pan 📅2026-12-08\n  - [x] riego 📅2026-12-22",
+   "remote": "- [ ] pan 📅2026-12-08\n- [x] pan 📅2026-12-01\n- [x] riego 📅2026-12-08\n- [ ] riego\n- [ ] casa\n  - [ ] riego 📅2026-12-01\n  - [ ] riego 📅2026-12-15\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] riego 📅2026-12-22\n  - [ ] pan 📅2026-12-15\n  - [ ] riego 📅2026-12-01\n- [ ] oficina\n  - [x] pan 📅2026-12-08\n  - [x] riego 📅2026-12-22",
+   "content": "- [ ] pan 📅2026-12-08\n- [ ] pan 📅2026-12-01\n- [x] riego 📅2026-12-08\n- [ ] riego\n- [ ] casa\n  - [ ] riego 📅2026-12-01\n  - [ ] riego 📅2026-12-15\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] riego 📅2026-12-22\n  - [ ] pan 📅2026-12-15\n  - [ ] riego 📅2026-12-01\n- [ ] oficina\n  - [x] pan 📅2026-12-08\n  - [x] riego 📅2026-12-22",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200008",
+   "base": "- [ ] llamar al banco\n- [x] riego 📅2026-12-15\n- [x] llamar al banco 📅2026-12-15\n- [ ] casa\n  - [ ] riego 📅2026-12-08\n  - [x] riego\n- [ ] huerto\n- [ ] oficina\n  - [ ] pan\n  - [x] riego",
+   "local": "- [ ] llamar al banco\n- [x] llamar al banco 📅2026-12-15\n- [ ] casa\n  - [ ] riego 📅2026-12-08\n  - [x] riego\n- [ ] huerto\n- [ ] oficina\n  - [ ] pan",
+   "remote": "- [ ] riego\n- [ ] llamar al banco\n- [x] riego 📅2026-12-15\n- [x] llamar al banco 📅2026-12-15\n- [ ] casa\n  - [ ] riego 📅2026-12-08\n  - [x] riego\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n- [ ] oficina\n  - [ ] pan\n  - [x] riego",
+   "content": "- [ ] riego\n- [ ] llamar al banco\n- [x] llamar al banco 📅2026-12-15\n- [ ] casa\n  - [ ] riego 📅2026-12-08\n  - [x] riego\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n- [ ] oficina\n  - [ ] pan",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200008, no base",
+   "base": null,
+   "local": "- [ ] llamar al banco\n- [x] llamar al banco 📅2026-12-15\n- [ ] casa\n  - [ ] riego 📅2026-12-08\n  - [x] riego\n- [ ] huerto\n- [ ] oficina\n  - [ ] pan",
+   "remote": "- [ ] riego\n- [ ] llamar al banco\n- [x] riego 📅2026-12-15\n- [x] llamar al banco 📅2026-12-15\n- [ ] casa\n  - [ ] riego 📅2026-12-08\n  - [x] riego\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n- [ ] oficina\n  - [ ] pan\n  - [x] riego",
+   "content": "- [ ] riego\n- [ ] llamar al banco\n- [x] riego 📅2026-12-15\n- [x] llamar al banco 📅2026-12-15\n- [ ] casa\n  - [ ] riego 📅2026-12-08\n  - [x] riego\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n- [ ] oficina\n  - [ ] pan\n  - [x] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200009",
+   "base": "- [ ] llamar al banco 📅2026-12-22\n- [x] riego 📅2026-12-01\n- [ ] pan 📅2026-12-22\n- [ ] casa\n- [ ] huerto\n- [ ] oficina",
+   "local": "- [ ] pan 📅2026-12-15\n- [ ] llamar al banco 📅2026-12-22\n- [x] riego 📅2026-12-01\n- [ ] pan 📅2026-12-22\n- [ ] casa\n  - [ ] riego\n- [x] huerto\n- [ ] oficina",
+   "remote": "- [ ] llamar al banco 📅2026-12-22\n- [x] riego 📅2026-12-01\n- [ ] pan 📅2026-12-22\n- [x] casa\n- [ ] huerto\n- [x] oficina",
+   "content": "- [ ] pan 📅2026-12-15\n- [ ] llamar al banco 📅2026-12-22\n- [x] riego 📅2026-12-01\n- [ ] pan 📅2026-12-22\n- [x] casa\n  - [ ] riego\n- [x] huerto\n- [x] oficina",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200010",
+   "base": "- [ ] llamar al banco 📅2026-12-01\n- [ ] casa\n  - [ ] riego\n  - [ ] riego\n- [ ] huerto\n  - [x] riego\n- [ ] oficina",
+   "local": "- [ ] llamar al banco 📅2026-12-01\n- [x] casa\n  - [ ] riego\n  - [ ] riego\n  - [ ] pan\n- [x] huerto\n  - [x] riego\n- [ ] oficina",
+   "remote": "- [ ] llamar al banco 📅2026-12-01\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-22\n  - [x] riego\n- [ ] huerto\n  - [x] riego\n- [ ] oficina",
+   "content": "- [ ] llamar al banco 📅2026-12-01\n- [x] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-22\n  - [x] riego\n  - [ ] pan\n- [x] huerto\n  - [x] riego\n- [ ] oficina",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200011",
+   "base": "- [ ] riego",
+   "local": "",
+   "remote": "- [ ] riego 📅2026-12-22",
+   "content": "- [ ] riego 📅2026-12-22",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200012",
+   "base": "- [x] riego 📅2026-12-01\n- [ ] casa\n- [ ] huerto\n  - [ ] riego 📅2026-12-08\n  - [x] riego 📅2026-12-22\n- [ ] oficina",
+   "local": "- [x] riego 📅2026-12-01\n- [ ] casa\n- [ ] huerto\n  - [ ] riego 📅2026-12-01\n  - [ ] riego 📅2026-12-22\n- [ ] oficina\n  - [ ] pan 📅2026-12-01",
+   "remote": "- [x] riego 📅2026-12-01\n- [ ] casa\n- [ ] huerto\n  - [ ] riego 📅2026-12-08\n  - [x] riego 📅2026-12-22\n- [ ] oficina",
+   "content": "- [x] riego 📅2026-12-01\n- [ ] casa\n- [ ] huerto\n  - [ ] riego 📅2026-12-01\n  - [ ] riego 📅2026-12-22\n- [ ] oficina\n  - [ ] pan 📅2026-12-01",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200012, no base",
+   "base": null,
+   "local": "- [x] riego 📅2026-12-01\n- [ ] casa\n- [ ] huerto\n  - [ ] riego 📅2026-12-01\n  - [ ] riego 📅2026-12-22\n- [ ] oficina\n  - [ ] pan 📅2026-12-01",
+   "remote": "- [x] riego 📅2026-12-01\n- [ ] casa\n- [ ] huerto\n  - [ ] riego 📅2026-12-08\n  - [x] riego 📅2026-12-22\n- [ ] oficina",
+   "content": "- [x] riego 📅2026-12-01\n- [ ] casa\n- [ ] huerto\n  - [ ] riego 📅2026-12-01\n  - [ ] riego 📅2026-12-08\n  - [x] riego 📅2026-12-22\n- [ ] oficina\n  - [ ] pan 📅2026-12-01",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200013",
+   "base": "- [ ] pan 📅2026-12-22\n- [ ] pan 📅2026-12-01\n- [ ] riego 📅2026-12-15\n- [ ] casa\n  - [ ] riego 📅2026-12-22\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] riego\n  - [x] pan 📅2026-12-15",
+   "local": "- [ ] pan 📅2026-12-22\n- [ ] riego 📅2026-12-15\n- [ ] casa\n  - [ ] riego 📅2026-12-22\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] riego\n  - [x] pan 📅2026-12-15",
+   "remote": "- [ ] revisar y aprobar los cambios del mes 📅2026-12-22\n- [ ] pan 📅2026-12-22\n- [ ] pan 📅2026-12-01\n- [ ] riego 📅2026-12-15\n- [ ] casa\n  - [ ] riego 📅2026-12-22\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] riego\n  - [x] pan 📅2026-12-15",
+   "content": "- [ ] revisar y aprobar los cambios del mes 📅2026-12-22\n- [ ] pan 📅2026-12-22\n- [ ] riego 📅2026-12-15\n- [ ] casa\n  - [ ] riego 📅2026-12-22\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] riego\n  - [x] pan 📅2026-12-15",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200014",
+   "base": "- [ ] casa\n- [ ] huerto\n  - [ ] riego\n- [ ] oficina\n  - [ ] revisar y aprobar los cambios del mes",
+   "local": "- [x] casa\n- [ ] huerto\n  - [ ] riego\n- [ ] oficina\n  - [ ] revisar y aprobar los cambios del mes",
+   "remote": "- [ ] casa\n  - [ ] riego 📅2026-12-08\n- [ ] huerto\n  - [ ] riego\n- [ ] oficina\n  - [ ] revisar y aprobar los cambios del mes",
+   "content": "- [x] casa\n  - [ ] riego 📅2026-12-08\n- [ ] huerto\n  - [ ] riego\n- [ ] oficina\n  - [ ] revisar y aprobar los cambios del mes",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200015",
+   "base": "- [x] riego\n- [ ] riego\n- [ ] llamar al banco\n- [ ] casa\n  - [ ] pan\n  - [ ] riego 📅2026-12-08",
+   "local": "- [ ] riego\n- [ ] riego\n- [ ] riego\n- [ ] llamar al banco\n- [ ] casa\n  - [ ] pan\n  - [ ] riego 📅2026-12-08",
+   "remote": "- [x] riego\n- [ ] riego\n- [ ] llamar al banco\n- [ ] casa\n  - [ ] riego 📅2026-12-08",
+   "content": "- [ ] riego\n- [ ] riego\n- [ ] riego\n- [ ] llamar al banco\n- [ ] casa\n  - [ ] riego 📅2026-12-08",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200016",
+   "base": "- [x] riego\n- [ ] riego 🤖t0002:queued\n- [ ] riego\n- [ ] casa\n- [ ] huerto\n- [ ] oficina\n  - [ ] riego\n  - [ ] riego 🤖t0001:queued",
+   "local": "- [x] riego\n- [ ] riego 🤖t0002:queued\n- [ ] riego\n- [x] casa\n  - [ ] pan 🤖t0003:queued\n- [ ] huerto\n  - [x] llamar al banco\n- [ ] oficina\n  - [ ] riego\n  - [ ] riego 🤖t0001:queued",
+   "remote": "- [x] riego\n- [ ] riego 🤖t0002:queued\n- [ ] riego\n- [x] casa\n- [ ] huerto\n- [ ] oficina\n  - [x] riego\n  - [ ] riego 🤖t0001:queued",
+   "content": "- [x] riego\n- [ ] riego 🤖t0002:queued\n- [ ] riego\n- [x] casa\n  - [ ] pan 🤖t0003:queued\n- [ ] huerto\n  - [x] llamar al banco\n- [ ] oficina\n  - [x] riego\n  - [ ] riego 🤖t0001:queued",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200016, no base",
+   "base": null,
+   "local": "- [x] riego\n- [ ] riego 🤖t0002:queued\n- [ ] riego\n- [x] casa\n  - [ ] pan 🤖t0003:queued\n- [ ] huerto\n  - [x] llamar al banco\n- [ ] oficina\n  - [ ] riego\n  - [ ] riego 🤖t0001:queued",
+   "remote": "- [x] riego\n- [ ] riego 🤖t0002:queued\n- [ ] riego\n- [x] casa\n- [ ] huerto\n- [ ] oficina\n  - [x] riego\n  - [ ] riego 🤖t0001:queued",
+   "content": "- [x] riego\n- [ ] riego 🤖t0002:queued\n- [ ] riego\n- [x] casa\n  - [ ] pan 🤖t0003:queued\n- [ ] huerto\n  - [x] llamar al banco\n- [ ] oficina\n  - [x] riego\n  - [ ] riego 🤖t0001:queued",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200017",
+   "base": "- [x] riego 📅2026-12-22\n- [ ] llamar al banco 📅2026-12-22\n- [x] riego 📅2026-12-01\n- [ ] casa\n  - [ ] revisar y aprobar los cambios del mes 📅2026-12-08\n  - [ ] riego 📅2026-12-01\n- [ ] huerto\n  - [ ] riego 📅2026-12-01\n- [ ] oficina\n  - [x] riego 📅2026-12-15",
+   "local": "- [x] riego 📅2026-12-22\n- [ ] llamar al banco 📅2026-12-22\n- [x] riego\n- [ ] casa\n  - [ ] revisar y aprobar los cambios del mes 📅2026-12-08\n  - [ ] riego 📅2026-12-01\n- [ ] huerto\n  - [ ] riego 📅2026-12-01\n- [x] oficina\n  - [x] riego 📅2026-12-15",
+   "remote": "- [x] riego 📅2026-12-22\n- [ ] llamar al banco 📅2026-12-22\n- [x] riego 📅2026-12-01\n- [ ] casa\n  - [ ] revisar y aprobar los cambios del mes 📅2026-12-08\n  - [ ] riego 📅2026-12-01\n  - [ ] pan 📅2026-12-08\n- [ ] huerto\n  - [ ] riego 📅2026-12-01\n- [ ] oficina\n  - [x] riego 📅2026-12-15",
+   "content": "- [x] riego 📅2026-12-22\n- [ ] llamar al banco 📅2026-12-22\n- [x] riego\n- [ ] casa\n  - [ ] revisar y aprobar los cambios del mes 📅2026-12-08\n  - [ ] riego 📅2026-12-01\n  - [ ] pan 📅2026-12-08\n- [ ] huerto\n  - [ ] riego 📅2026-12-01\n- [x] oficina\n  - [x] riego 📅2026-12-15",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200018",
+   "base": "- [ ] llamar al banco 📅2026-12-01\n- [ ] riego 📅2026-12-08\n- [ ] pan 📅2026-12-15",
+   "local": "- [ ] llamar al banco 📅2026-12-01\n- [x] riego 📅2026-12-08",
+   "remote": "- [ ] pan 📅2026-12-22\n- [ ] riego 📅2026-12-08\n- [ ] pan 📅2026-12-15",
+   "content": "- [ ] pan 📅2026-12-22\n- [x] riego 📅2026-12-08",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200019",
+   "base": "- [ ] pan\n- [ ] casa\n  - [ ] riego\n  - [ ] revisar y aprobar los cambios del mes\n- [ ] huerto\n  - [x] pan\n  - [ ] revisar y aprobar los cambios del mes\n- [ ] oficina\n  - [ ] riego\n  - [ ] riego",
+   "local": "- [ ] pan\n- [ ] casa\n  - [ ] riego\n  - [ ] revisar y aprobar los cambios del mes\n  - [ ] llamar al banco 📅2026-12-01\n- [ ] huerto\n  - [x] pan\n  - [ ] revisar y aprobar los cambios del mes\n  - [ ] riego\n- [ ] oficina\n  - [ ] riego\n  - [ ] riego",
+   "remote": "- [ ] llamar al banco\n- [ ] casa\n  - [ ] riego\n  - [ ] revisar y aprobar los cambios del mes\n- [ ] huerto\n  - [x] pan\n  - [ ] revisar y aprobar los cambios del mes\n- [ ] oficina\n  - [ ] riego\n  - [ ] riego",
+   "content": "- [ ] llamar al banco\n- [ ] casa\n  - [ ] riego\n  - [ ] revisar y aprobar los cambios del mes\n  - [ ] llamar al banco 📅2026-12-01\n- [ ] huerto\n  - [x] pan\n  - [ ] revisar y aprobar los cambios del mes\n  - [ ] riego\n- [ ] oficina\n  - [ ] riego\n  - [ ] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200020",
+   "base": "- [ ] riego\n- [ ] riego\n- [x] riego",
+   "local": "- [ ] riego\n- [x] riego",
+   "remote": "- [ ] llamar al banco\n- [ ] pan 📅2026-12-01\n- [ ] riego\n- [ ] riego\n- [ ] riego\n- [x] riego",
+   "content": "- [ ] llamar al banco\n- [ ] pan 📅2026-12-01\n- [ ] riego\n- [ ] riego\n- [x] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200020, no base",
+   "base": null,
+   "local": "- [ ] riego\n- [x] riego",
+   "remote": "- [ ] llamar al banco\n- [ ] pan 📅2026-12-01\n- [ ] riego\n- [ ] riego\n- [ ] riego\n- [x] riego",
+   "content": "- [ ] llamar al banco\n- [ ] pan 📅2026-12-01\n- [ ] riego\n- [ ] riego\n- [ ] riego\n- [x] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200021",
+   "base": "- [ ] casa\n  - [ ] riego\n  - [ ] llamar al banco\n- [ ] huerto\n- [ ] oficina\n  - [ ] revisar y aprobar los cambios del mes\n  - [ ] riego 📅2026-12-08",
+   "local": "- [ ] casa\n  - [ ] riego\n  - [ ] llamar al banco 📅2026-12-08\n- [x] huerto\n  - [ ] riego\n- [ ] oficina\n  - [ ] revisar y aprobar los cambios del mes\n  - [ ] riego 📅2026-12-08",
+   "remote": "- [ ] casa\n  - [ ] riego\n  - [ ] llamar al banco\n  - [x] riego 📅2026-12-08\n- [ ] huerto\n- [ ] oficina\n  - [x] revisar y aprobar los cambios del mes\n  - [ ] riego 📅2026-12-08",
+   "content": "- [ ] casa\n  - [ ] riego\n  - [ ] llamar al banco 📅2026-12-08\n  - [x] riego 📅2026-12-08\n- [x] huerto\n  - [ ] riego\n- [ ] oficina\n  - [x] revisar y aprobar los cambios del mes\n  - [ ] riego 📅2026-12-08",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200022",
+   "base": "- [ ] casa\n  - [ ] riego\n- [ ] huerto\n  - [x] pan 📅2026-12-08\n  - [ ] pan 📅2026-12-15\n- [ ] oficina",
+   "local": "- [ ] casa\n  - [ ] riego 📅2026-12-15\n- [ ] huerto\n  - [x] pan 📅2026-12-08\n  - [ ] pan 📅2026-12-15\n- [ ] oficina",
+   "remote": "- [x] casa\n  - [x] riego\n- [ ] huerto\n  - [x] pan 📅2026-12-08\n  - [ ] pan 📅2026-12-15\n- [ ] oficina",
+   "content": "- [x] casa\n  - [x] riego 📅2026-12-15\n- [ ] huerto\n  - [x] pan 📅2026-12-08\n  - [ ] pan 📅2026-12-15\n- [ ] oficina",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200023",
+   "base": "- [ ] llamar al banco",
+   "local": "- [ ] riego\n- [ ] riego 📅2026-12-08",
+   "remote": "- [x] llamar al banco 📅2026-12-15",
+   "content": "- [x] llamar al banco 📅2026-12-15\n- [ ] riego\n- [ ] riego 📅2026-12-08",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200024",
+   "base": "- [ ] pan 📅2026-12-22\n- [x] llamar al banco\n- [ ] casa\n  - [x] riego 📅2026-12-01\n  - [ ] pan\n- [ ] huerto",
+   "local": "- [ ] llamar al banco 📅2026-12-08\n- [ ] riego 📅2026-12-01\n- [ ] pan 📅2026-12-22\n- [x] llamar al banco\n- [ ] casa\n  - [x] riego 📅2026-12-01\n  - [ ] pan\n- [ ] huerto",
+   "remote": "- [ ] riego 📅2026-12-22\n- [ ] pan 📅2026-12-22\n- [x] llamar al banco\n- [ ] casa\n  - [x] riego 📅2026-12-01\n  - [ ] pan\n  - [ ] riego 📅2026-12-22\n- [x] huerto",
+   "content": "- [ ] llamar al banco 📅2026-12-08\n- [ ] riego 📅2026-12-01\n- [ ] riego 📅2026-12-22\n- [ ] pan 📅2026-12-22\n- [x] llamar al banco\n- [ ] casa\n  - [x] riego 📅2026-12-01\n  - [ ] pan\n  - [ ] riego 📅2026-12-22\n- [x] huerto",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200024, no base",
+   "base": null,
+   "local": "- [ ] llamar al banco 📅2026-12-08\n- [ ] riego 📅2026-12-01\n- [ ] pan 📅2026-12-22\n- [x] llamar al banco\n- [ ] casa\n  - [x] riego 📅2026-12-01\n  - [ ] pan\n- [ ] huerto",
+   "remote": "- [ ] riego 📅2026-12-22\n- [ ] pan 📅2026-12-22\n- [x] llamar al banco\n- [ ] casa\n  - [x] riego 📅2026-12-01\n  - [ ] pan\n  - [ ] riego 📅2026-12-22\n- [x] huerto",
+   "content": "- [ ] llamar al banco 📅2026-12-08\n- [ ] riego 📅2026-12-01\n- [ ] riego 📅2026-12-22\n- [ ] pan 📅2026-12-22\n- [x] llamar al banco\n- [ ] casa\n  - [x] riego 📅2026-12-01\n  - [ ] pan\n  - [ ] riego 📅2026-12-22\n- [x] huerto",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200025",
+   "base": "- [ ] casa\n  - [ ] riego 📅2026-12-01",
+   "local": "- [ ] casa",
+   "remote": "- [ ] casa\n  - [ ] riego 📅2026-12-08",
+   "content": "- [ ] casa\n  - [ ] riego 📅2026-12-08",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200026",
+   "base": "- [ ] llamar al banco 🤖t0003:queued\n- [x] riego 🤖t0002:queued\n- [ ] casa\n  - [x] riego 📅2026-12-08 🤖t0001:queued",
+   "local": "- [ ] llamar al banco 🤖t0003:queued\n- [x] riego 🤖t0002:queued\n- [ ] casa",
+   "remote": "- [ ] llamar al banco 🤖t0003:queued\n- [x] riego 📅2026-12-22 🤖t0002:queued\n- [x] casa",
+   "content": "- [ ] llamar al banco 🤖t0003:queued\n- [x] riego 📅2026-12-22 🤖t0002:queued\n- [x] casa",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200027",
+   "base": "- [ ] riego 📅2026-12-08\n- [ ] riego\n- [ ] llamar al banco 📅2026-12-22",
+   "local": "- [ ] riego\n- [ ] riego 📅2026-12-01\n- [ ] riego\n- [ ] llamar al banco",
+   "remote": "- [ ] riego 📅2026-12-22\n- [ ] riego",
+   "content": "- [ ] riego 📅2026-12-22\n- [ ] riego 📅2026-12-01\n- [ ] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200028",
+   "base": "- [ ] pan\n- [ ] llamar al banco\n- [ ] casa\n  - [ ] riego\n- [ ] huerto\n  - [ ] riego\n  - [ ] revisar y aprobar los cambios del mes\n- [ ] oficina\n  - [ ] pan\n  - [ ] riego",
+   "local": "- [ ] pan\n- [ ] llamar al banco\n- [ ] casa\n  - [ ] riego\n- [x] huerto\n  - [ ] riego\n  - [ ] revisar y aprobar los cambios del mes\n- [ ] oficina\n  - [ ] pan\n  - [x] riego",
+   "remote": "- [ ] pan\n- [ ] llamar al banco\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-08\n- [ ] huerto\n  - [ ] riego\n  - [ ] revisar y aprobar los cambios del mes\n- [ ] oficina\n  - [ ] pan\n  - [x] riego",
+   "content": "- [ ] pan\n- [ ] llamar al banco\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-08\n- [x] huerto\n  - [ ] riego\n  - [ ] revisar y aprobar los cambios del mes\n- [ ] oficina\n  - [ ] pan\n  - [x] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200028, no base",
+   "base": null,
+   "local": "- [ ] pan\n- [ ] llamar al banco\n- [ ] casa\n  - [ ] riego\n- [x] huerto\n  - [ ] riego\n  - [ ] revisar y aprobar los cambios del mes\n- [ ] oficina\n  - [ ] pan\n  - [x] riego",
+   "remote": "- [ ] pan\n- [ ] llamar al banco\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-08\n- [ ] huerto\n  - [ ] riego\n  - [ ] revisar y aprobar los cambios del mes\n- [ ] oficina\n  - [ ] pan\n  - [x] riego",
+   "content": "- [ ] pan\n- [ ] llamar al banco\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-08\n- [x] huerto\n  - [ ] riego\n  - [ ] revisar y aprobar los cambios del mes\n- [ ] oficina\n  - [ ] pan\n  - [x] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200029",
+   "base": "- [ ] riego 📅2026-12-08\n- [ ] casa",
+   "local": "- [ ] casa",
+   "remote": "- [ ] casa",
+   "content": "- [ ] casa",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200030",
+   "base": "- [ ] riego\n- [ ] casa\n- [ ] huerto\n  - [ ] riego\n  - [ ] llamar al banco",
+   "local": "- [ ] riego\n- [x] casa\n- [ ] huerto\n  - [x] llamar al banco",
+   "remote": "- [ ] riego\n- [x] casa\n- [ ] huerto\n  - [ ] riego\n  - [ ] llamar al banco\n  - [ ] riego",
+   "content": "- [ ] riego\n- [x] casa\n- [ ] huerto\n  - [x] llamar al banco\n  - [ ] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200031",
+   "base": "",
+   "local": "- [ ] pan",
+   "remote": "- [x] pan 📅2026-12-08",
+   "content": "- [x] pan 📅2026-12-08",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200032",
+   "base": "- [ ] pan 🤖t0003:queued\n- [ ] llamar al banco 📅2026-12-22 🤖t0002:queued\n- [ ] riego 🤖t0001:queued\n- [ ] casa",
+   "local": "- [ ] pan 🤖t0003:queued\n- [ ] llamar al banco 📅2026-12-22 🤖t0002:queued\n- [ ] casa",
+   "remote": "- [ ] pan 🤖t0003:queued\n- [ ] llamar al banco 📅2026-12-22 🤖t0002:queued\n- [x] riego 🤖t0001:queued\n- [ ] casa",
+   "content": "- [ ] pan 🤖t0003:queued\n- [ ] llamar al banco 📅2026-12-22 🤖t0002:queued\n- [x] riego 🤖t0001:queued\n- [ ] casa",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200032, no base",
+   "base": null,
+   "local": "- [ ] pan 🤖t0003:queued\n- [ ] llamar al banco 📅2026-12-22 🤖t0002:queued\n- [ ] casa",
+   "remote": "- [ ] pan 🤖t0003:queued\n- [ ] llamar al banco 📅2026-12-22 🤖t0002:queued\n- [x] riego 🤖t0001:queued\n- [ ] casa",
+   "content": "- [ ] pan 🤖t0003:queued\n- [ ] llamar al banco 📅2026-12-22 🤖t0002:queued\n- [x] riego 🤖t0001:queued\n- [ ] casa",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200033",
+   "base": "- [x] pan\n- [ ] llamar al banco\n- [ ] riego 🤖t0002:queued\n- [ ] casa\n  - [ ] riego 📅2026-12-15 🤖t0001:queued\n- [ ] huerto\n- [ ] oficina\n  - [x] riego\n  - [ ] riego",
+   "local": "- [x] pan\n- [ ] llamar al banco\n- [ ] riego 🤖t0002:queued\n- [ ] casa\n  - [ ] riego 📅2026-12-15 🤖t0001:queued\n- [ ] huerto\n- [ ] oficina\n  - [x] riego 📅2026-12-22\n  - [ ] riego\n  - [ ] riego 📅2026-12-22 🤖t0003:queued",
+   "remote": "- [x] pan\n- [ ] llamar al banco\n- [ ] riego 🤖t0002:queued\n- [ ] casa\n  - [ ] riego 📅2026-12-22 🤖t0001:queued\n  - [x] llamar al banco\n- [ ] huerto\n- [ ] oficina\n  - [x] riego 📅2026-12-22\n  - [ ] riego",
+   "content": "- [x] pan\n- [ ] llamar al banco\n- [ ] riego 🤖t0002:queued\n- [ ] casa\n  - [ ] riego 📅2026-12-22 🤖t0001:queued\n  - [x] llamar al banco\n- [ ] huerto\n- [ ] oficina\n  - [x] riego 📅2026-12-22\n  - [ ] riego\n  - [ ] riego 📅2026-12-22 🤖t0003:queued",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200034",
+   "base": "- [x] llamar al banco\n- [ ] casa\n- [ ] huerto",
+   "local": "- [x] riego\n- [x] llamar al banco 📅2026-12-08\n- [ ] casa\n- [ ] huerto\n  - [x] riego",
+   "remote": "- [ ] riego\n- [x] llamar al banco\n- [ ] casa\n  - [ ] riego\n- [x] huerto",
+   "content": "- [x] riego\n- [x] llamar al banco 📅2026-12-08\n- [ ] casa\n  - [ ] riego\n- [x] huerto\n  - [x] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200035",
+   "base": "- [ ] casa\n  - [ ] pan 📅2026-12-01",
+   "local": "- [x] casa\n  - [ ] pan 📅2026-12-01\n  - [ ] pan 📅2026-12-22",
+   "remote": "- [x] llamar al banco 📅2026-12-22\n- [x] casa\n  - [ ] pan 📅2026-12-01",
+   "content": "- [x] llamar al banco 📅2026-12-22\n- [x] casa\n  - [ ] pan 📅2026-12-01\n  - [ ] pan 📅2026-12-22",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200036",
+   "base": "- [x] llamar al banco 📅2026-12-15\n- [x] revisar y aprobar los cambios del mes 📅2026-12-22\n- [ ] casa\n  - [ ] riego 🤖t0001:queued\n  - [ ] pan 📅2026-12-15",
+   "local": "- [ ] llamar al banco 📅2026-12-15\n- [x] revisar y aprobar los cambios del mes 📅2026-12-22\n- [ ] casa\n  - [ ] riego 🤖t0001:queued\n  - [ ] pan 📅2026-12-15\n  - [ ] riego",
+   "remote": "- [ ] riego 🤖t0002:queued\n- [x] llamar al banco 📅2026-12-15\n- [x] revisar y aprobar los cambios del mes 📅2026-12-22\n- [ ] casa\n  - [ ] riego 🤖t0001:queued\n  - [ ] pan 📅2026-12-15",
+   "content": "- [ ] riego 🤖t0002:queued\n- [ ] llamar al banco 📅2026-12-15\n- [x] revisar y aprobar los cambios del mes 📅2026-12-22\n- [ ] casa\n  - [ ] riego 🤖t0001:queued\n  - [ ] pan 📅2026-12-15\n  - [ ] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200036, no base",
+   "base": null,
+   "local": "- [ ] llamar al banco 📅2026-12-15\n- [x] revisar y aprobar los cambios del mes 📅2026-12-22\n- [ ] casa\n  - [ ] riego 🤖t0001:queued\n  - [ ] pan 📅2026-12-15\n  - [ ] riego",
+   "remote": "- [ ] riego 🤖t0002:queued\n- [x] llamar al banco 📅2026-12-15\n- [x] revisar y aprobar los cambios del mes 📅2026-12-22\n- [ ] casa\n  - [ ] riego 🤖t0001:queued\n  - [ ] pan 📅2026-12-15",
+   "content": "- [ ] riego 🤖t0002:queued\n- [x] llamar al banco 📅2026-12-15\n- [x] revisar y aprobar los cambios del mes 📅2026-12-22\n- [ ] casa\n  - [ ] riego 🤖t0001:queued\n  - [ ] pan 📅2026-12-15",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200037",
+   "base": "",
+   "local": "- [ ] llamar al banco 📅2026-12-01\n- [x] llamar al banco 📅2026-12-22",
+   "remote": "- [ ] riego 📅2026-12-01",
+   "content": "- [ ] llamar al banco 📅2026-12-01\n- [x] llamar al banco 📅2026-12-22\n- [ ] riego 📅2026-12-01",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200038",
+   "base": "- [ ] casa\n- [ ] huerto\n- [ ] oficina\n  - [ ] llamar al banco\n  - [ ] revisar y aprobar los cambios del mes",
+   "local": "- [ ] casa\n- [ ] huerto\n  - [ ] riego 🤖t0001:queued\n- [ ] oficina\n  - [ ] llamar al banco\n  - [ ] revisar y aprobar los cambios del mes",
+   "remote": "- [ ] casa\n  - [ ] pan 🤖t0002:queued\n- [ ] huerto\n- [ ] oficina\n  - [ ] llamar al banco\n  - [ ] revisar y aprobar los cambios del mes",
+   "content": "- [ ] casa\n  - [ ] pan 🤖t0002:queued\n- [ ] huerto\n  - [ ] riego 🤖t0001:queued\n- [ ] oficina\n  - [ ] llamar al banco\n  - [ ] revisar y aprobar los cambios del mes",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200039",
+   "base": "- [x] riego 📅2026-12-15\n- [ ] riego 📅2026-12-01",
+   "local": "- [x] pan 📅2026-12-01\n- [x] riego 📅2026-12-15\n- [ ] riego 📅2026-12-01",
+   "remote": "",
+   "content": "- [x] pan 📅2026-12-01",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200040",
+   "base": "- [x] pan\n- [x] pan\n- [x] riego\n- [ ] casa\n- [ ] huerto\n  - [ ] riego",
+   "local": "- [x] pan\n- [x] pan\n- [ ] casa\n- [ ] huerto\n  - [ ] riego",
+   "remote": "- [ ] riego\n- [x] pan\n- [x] pan\n- [x] riego\n- [x] casa\n  - [ ] riego\n- [ ] huerto\n  - [ ] riego",
+   "content": "- [ ] riego\n- [x] pan\n- [x] pan\n- [x] casa\n  - [ ] riego\n- [ ] huerto\n  - [ ] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200040, no base",
+   "base": null,
+   "local": "- [x] pan\n- [x] pan\n- [ ] casa\n- [ ] huerto\n  - [ ] riego",
+   "remote": "- [ ] riego\n- [x] pan\n- [x] pan\n- [x] riego\n- [x] casa\n  - [ ] riego\n- [ ] huerto\n  - [ ] riego",
+   "content": "- [ ] riego\n- [x] pan\n- [x] pan\n- [x] riego\n- [x] casa\n  - [ ] riego\n- [ ] huerto\n  - [ ] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200041",
+   "base": "- [x] pan\n- [ ] riego\n- [ ] riego",
+   "local": "- [x] pan\n- [ ] riego\n- [ ] riego 📅2026-12-15",
+   "remote": "- [x] llamar al banco\n- [x] pan\n- [ ] riego\n- [ ] riego",
+   "content": "- [x] llamar al banco\n- [x] pan\n- [ ] riego\n- [ ] riego 📅2026-12-15",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200042",
+   "base": "- [ ] riego 🤖t0001:queued\n- [ ] pan\n- [ ] casa\n  - [ ] riego",
+   "local": "- [x] pan\n- [ ] riego 📅2026-12-08 🤖t0001:queued\n- [ ] pan\n- [ ] casa\n  - [ ] riego\n  - [x] pan 🤖t0002:queued",
+   "remote": "- [ ] riego 🤖t0001:queued\n- [ ] pan\n- [ ] casa",
+   "content": "- [x] pan\n- [ ] riego 📅2026-12-08 🤖t0001:queued\n- [ ] pan\n- [ ] casa\n  - [x] pan 🤖t0002:queued",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200043",
+   "base": "- [ ] casa\n- [ ] huerto\n  - [ ] pan 📅2026-12-08\n  - [ ] riego\n- [ ] oficina\n  - [ ] riego 📅2026-12-01\n  - [ ] riego 📅2026-12-22",
+   "local": "- [ ] casa\n- [ ] huerto\n  - [ ] pan 📅2026-12-08\n  - [ ] riego\n- [ ] oficina\n  - [ ] riego 📅2026-12-01",
+   "remote": "- [x] casa\n- [x] huerto\n  - [ ] pan 📅2026-12-08\n  - [ ] riego\n- [ ] oficina\n  - [ ] riego 📅2026-12-01\n  - [ ] riego 📅2026-12-22",
+   "content": "- [x] casa\n- [x] huerto\n  - [ ] pan 📅2026-12-08\n  - [ ] riego\n- [ ] oficina\n  - [ ] riego 📅2026-12-01",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200044",
+   "base": "- [x] riego\n- [ ] casa\n  - [x] pan 📅2026-12-15\n- [ ] huerto\n  - [ ] pan 📅2026-12-01\n  - [ ] llamar al banco 📅2026-12-15\n- [ ] oficina",
+   "local": "- [x] riego 📅2026-12-22\n- [ ] casa\n  - [x] pan 📅2026-12-15\n  - [ ] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] pan 📅2026-12-01\n  - [ ] llamar al banco 📅2026-12-15\n- [x] oficina",
+   "remote": "- [x] riego\n- [ ] casa\n  - [x] pan 📅2026-12-15\n- [x] huerto\n  - [ ] pan 📅2026-12-01\n  - [ ] llamar al banco 📅2026-12-15\n- [ ] oficina",
+   "content": "- [x] riego 📅2026-12-22\n- [ ] casa\n  - [x] pan 📅2026-12-15\n  - [ ] riego 📅2026-12-22\n- [x] huerto\n  - [ ] pan 📅2026-12-01\n  - [ ] llamar al banco 📅2026-12-15\n- [x] oficina",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200044, no base",
+   "base": null,
+   "local": "- [x] riego 📅2026-12-22\n- [ ] casa\n  - [x] pan 📅2026-12-15\n  - [ ] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] pan 📅2026-12-01\n  - [ ] llamar al banco 📅2026-12-15\n- [x] oficina",
+   "remote": "- [x] riego\n- [ ] casa\n  - [x] pan 📅2026-12-15\n- [x] huerto\n  - [ ] pan 📅2026-12-01\n  - [ ] llamar al banco 📅2026-12-15\n- [ ] oficina",
+   "content": "- [x] riego 📅2026-12-22\n- [ ] casa\n  - [x] pan 📅2026-12-15\n  - [ ] riego 📅2026-12-22\n- [x] huerto\n  - [ ] pan 📅2026-12-01\n  - [ ] llamar al banco 📅2026-12-15\n- [x] oficina",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200045",
+   "base": "- [x] pan 📅2026-12-22\n- [ ] pan",
+   "local": "- [ ] riego\n- [ ] pan\n- [x] pan 📅2026-12-22\n- [ ] pan",
+   "remote": "- [ ] revisar y aprobar los cambios del mes 📅2026-12-22\n- [x] pan 📅2026-12-22\n- [ ] pan",
+   "content": "- [ ] revisar y aprobar los cambios del mes 📅2026-12-22\n- [ ] riego\n- [ ] pan\n- [x] pan 📅2026-12-22\n- [ ] pan",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200046",
+   "base": "- [ ] riego\n- [x] pan\n- [ ] casa\n  - [ ] pan\n- [ ] huerto\n- [ ] oficina",
+   "local": "- [ ] riego 📅2026-12-08\n- [x] pan\n- [ ] casa\n  - [ ] pan\n- [ ] huerto\n  - [x] riego 📅2026-12-08\n- [ ] oficina",
+   "remote": "- [ ] riego\n- [ ] casa\n  - [ ] pan\n- [ ] huerto\n- [ ] oficina",
+   "content": "- [ ] riego 📅2026-12-08\n- [ ] casa\n  - [ ] pan\n- [ ] huerto\n  - [x] riego 📅2026-12-08\n- [ ] oficina",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200047",
+   "base": "- [ ] casa\n- [ ] huerto\n  - [ ] llamar al banco 📅2026-12-08\n  - [ ] riego 📅2026-12-01\n- [ ] oficina",
+   "local": "- [x] casa\n- [ ] huerto\n  - [ ] llamar al banco 📅2026-12-08\n  - [ ] riego 📅2026-12-01\n- [x] oficina",
+   "remote": "- [ ] casa\n- [ ] huerto\n  - [ ] llamar al banco 📅2026-12-08\n  - [ ] riego\n- [x] oficina",
+   "content": "- [x] casa\n- [ ] huerto\n  - [ ] llamar al banco 📅2026-12-08\n  - [ ] riego\n- [x] oficina",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200048",
+   "base": "- [ ] pan 📅2026-12-22\n- [x] pan 📅2026-12-08\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-22",
+   "local": "- [ ] pan 📅2026-12-22\n- [x] pan 📅2026-12-08\n- [x] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-22\n  - [x] pan 📅2026-12-01",
+   "remote": "- [ ] riego 📅2026-12-01\n- [ ] pan 📅2026-12-22\n- [x] pan\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-22",
+   "content": "- [ ] riego 📅2026-12-01\n- [ ] pan 📅2026-12-22\n- [x] pan\n- [x] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-22\n  - [x] pan 📅2026-12-01",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200048, no base",
+   "base": null,
+   "local": "- [ ] pan 📅2026-12-22\n- [x] pan 📅2026-12-08\n- [x] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-22\n  - [x] pan 📅2026-12-01",
+   "remote": "- [ ] riego 📅2026-12-01\n- [ ] pan 📅2026-12-22\n- [x] pan\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-22",
+   "content": "- [ ] riego 📅2026-12-01\n- [ ] pan 📅2026-12-22\n- [x] pan 📅2026-12-08\n- [x] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-22\n  - [x] pan 📅2026-12-01",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200049",
+   "base": "- [ ] llamar al banco\n- [x] pan\n- [ ] casa\n  - [ ] riego\n- [ ] huerto\n- [ ] oficina\n  - [x] pan\n  - [ ] llamar al banco 📅2026-12-15",
+   "local": "- [ ] llamar al banco\n- [x] pan\n- [ ] casa\n  - [ ] riego\n- [ ] huerto\n- [ ] oficina\n  - [ ] pan\n  - [ ] llamar al banco 📅2026-12-15",
+   "remote": "- [ ] llamar al banco\n- [x] pan\n- [ ] casa\n  - [ ] riego\n  - [x] riego\n- [ ] huerto\n- [ ] oficina\n  - [ ] llamar al banco 📅2026-12-15",
+   "content": "- [ ] llamar al banco\n- [x] pan\n- [ ] casa\n  - [ ] riego\n  - [x] riego\n- [ ] huerto\n- [ ] oficina\n  - [ ] pan\n  - [ ] llamar al banco 📅2026-12-15",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200050",
+   "base": "- [ ] llamar al banco\n- [ ] riego 🤖t0003:queued\n- [ ] pan\n- [ ] casa\n  - [ ] riego 🤖t0001:queued\n- [ ] huerto\n  - [ ] pan 🤖t0002:queued",
+   "local": "- [ ] pan 📅2026-12-08\n- [ ] llamar al banco\n- [ ] riego 🤖t0003:queued\n- [ ] pan\n- [x] casa\n  - [ ] riego 🤖t0001:queued\n- [ ] huerto\n  - [ ] pan 🤖t0002:queued",
+   "remote": "- [ ] llamar al banco\n- [ ] riego 🤖t0003:queued\n- [ ] pan\n- [ ] casa\n  - [ ] riego 🤖t0001:queued\n  - [ ] llamar al banco\n- [ ] huerto\n  - [ ] pan 🤖t0002:queued",
+   "content": "- [ ] pan 📅2026-12-08\n- [ ] llamar al banco\n- [ ] riego 🤖t0003:queued\n- [ ] pan\n- [x] casa\n  - [ ] riego 🤖t0001:queued\n  - [ ] llamar al banco\n- [ ] huerto\n  - [ ] pan 🤖t0002:queued",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200051",
+   "base": "- [x] riego\n- [ ] casa",
+   "local": "- [ ] casa",
+   "remote": "- [x] llamar al banco\n- [ ] riego\n- [ ] casa",
+   "content": "- [x] llamar al banco\n- [ ] riego\n- [ ] casa",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200052",
+   "base": "- [x] riego\n- [ ] llamar al banco 🤖t0002:queued\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-08 🤖t0001:queued\n- [ ] huerto\n  - [x] pan\n  - [ ] riego 📅2026-12-01\n- [ ] oficina\n  - [ ] riego\n  - [ ] riego",
+   "local": "- [x] riego\n- [ ] llamar al banco 🤖t0002:queued\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-08 🤖t0001:queued\n- [ ] huerto\n  - [x] pan\n  - [ ] riego 📅2026-12-01\n  - [ ] riego\n- [ ] oficina\n  - [ ] riego\n  - [ ] riego",
+   "remote": "- [x] riego\n- [ ] llamar al banco 🤖t0002:queued\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-08 🤖t0001:queued\n- [ ] huerto\n  - [x] pan\n  - [ ] riego 📅2026-12-01\n- [ ] oficina\n  - [x] riego\n  - [ ] riego",
+   "content": "- [x] riego\n- [ ] llamar al banco 🤖t0002:queued\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-08 🤖t0001:queued\n- [ ] huerto\n  - [x] pan\n  - [ ] riego 📅2026-12-01\n  - [ ] riego\n- [ ] oficina\n  - [x] riego\n  - [ ] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200052, no base",
+   "base": null,
+   "local": "- [x] riego\n- [ ] llamar al banco 🤖t0002:queued\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-08 🤖t0001:queued\n- [ ] huerto\n  - [x] pan\n  - [ ] riego 📅2026-12-01\n  - [ ] riego\n- [ ] oficina\n  - [ ] riego\n  - [ ] riego",
+   "remote": "- [x] riego\n- [ ] llamar al banco 🤖t0002:queued\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-08 🤖t0001:queued\n- [ ] huerto\n  - [x] pan\n  - [ ] riego 📅2026-12-01\n- [ ] oficina\n  - [x] riego\n  - [ ] riego",
+   "content": "- [x] riego\n- [ ] llamar al banco 🤖t0002:queued\n- [ ] casa\n  - [ ] riego\n  - [ ] riego 📅2026-12-08 🤖t0001:queued\n- [ ] huerto\n  - [x] pan\n  - [ ] riego 📅2026-12-01\n  - [ ] riego\n- [ ] oficina\n  - [x] riego\n  - [ ] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200053",
+   "base": "- [x] riego",
+   "local": "- [ ] pan 📅2026-12-22\n- [x] riego",
+   "remote": "- [ ] riego 🤖t0001:queued",
+   "content": "- [ ] pan 📅2026-12-22\n- [ ] riego 🤖t0001:queued",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200054",
+   "base": "- [ ] llamar al banco 📅2026-12-08\n- [ ] riego 📅2026-12-08\n- [ ] riego 📅2026-12-22\n- [ ] casa\n  - [ ] riego 📅2026-12-22\n- [ ] huerto",
+   "local": "- [ ] riego 📅2026-12-22\n- [ ] llamar al banco 📅2026-12-08\n- [x] riego 📅2026-12-08\n- [ ] riego 📅2026-12-22\n- [x] casa\n  - [ ] riego 📅2026-12-22\n- [ ] huerto",
+   "remote": "- [ ] llamar al banco 📅2026-12-01\n- [ ] riego 📅2026-12-08\n- [ ] riego 📅2026-12-22\n- [ ] casa\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] riego 📅2026-12-22",
+   "content": "- [ ] riego 📅2026-12-22\n- [ ] llamar al banco 📅2026-12-01\n- [x] riego 📅2026-12-08\n- [ ] riego 📅2026-12-22\n- [x] casa\n  - [x] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] riego 📅2026-12-22",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200055",
+   "base": "- [ ] pan 🤖t0001:queued\n- [ ] pan",
+   "local": "- [ ] riego 🤖t0002:queued\n- [ ] pan 🤖t0001:queued\n- [ ] pan",
+   "remote": "- [ ] revisar y aprobar los cambios del mes 📅2026-12-15\n- [ ] riego 🤖t0003:queued\n- [ ] pan 🤖t0001:queued\n- [ ] pan",
+   "content": "- [ ] revisar y aprobar los cambios del mes 📅2026-12-15\n- [ ] riego 🤖t0003:queued\n- [ ] riego 🤖t0002:queued\n- [ ] pan 🤖t0001:queued\n- [ ] pan",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200056",
+   "base": "- [ ] llamar al banco\n- [ ] llamar al banco 📅2026-12-22\n- [ ] casa\n  - [x] riego",
+   "local": "- [ ] llamar al banco\n- [ ] llamar al banco 📅2026-12-22\n- [ ] casa\n  - [x] riego",
+   "remote": "- [ ] llamar al banco\n- [ ] llamar al banco 📅2026-12-22\n- [ ] casa\n  - [x] riego\n  - [ ] riego\n  - [ ] riego",
+   "content": "- [ ] llamar al banco\n- [ ] llamar al banco 📅2026-12-22\n- [ ] casa\n  - [x] riego\n  - [ ] riego\n  - [ ] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200056, no base",
+   "base": null,
+   "local": "- [ ] llamar al banco\n- [ ] llamar al banco 📅2026-12-22\n- [ ] casa\n  - [x] riego",
+   "remote": "- [ ] llamar al banco\n- [ ] llamar al banco 📅2026-12-22\n- [ ] casa\n  - [x] riego\n  - [ ] riego\n  - [ ] riego",
+   "content": "- [ ] llamar al banco\n- [ ] llamar al banco 📅2026-12-22\n- [ ] casa\n  - [x] riego\n  - [ ] riego\n  - [ ] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200057",
+   "base": "- [x] riego\n- [ ] riego 📅2026-12-01\n- [ ] riego\n- [ ] casa",
+   "local": "- [x] riego\n- [ ] riego 📅2026-12-01\n- [ ] riego\n- [x] casa",
+   "remote": "- [ ] pan\n- [ ] pan\n- [x] riego\n- [ ] riego 📅2026-12-01\n- [ ] riego\n- [ ] casa\n  - [x] riego",
+   "content": "- [ ] pan\n- [ ] pan\n- [x] riego\n- [ ] riego 📅2026-12-01\n- [ ] riego\n- [x] casa\n  - [x] riego",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200058",
+   "base": "- [ ] casa\n  - [ ] riego 📅2026-12-22\n- [ ] huerto",
+   "local": "- [ ] casa\n  - [ ] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] llamar al banco 📅2026-12-22",
+   "remote": "- [x] casa\n  - [ ] riego 📅2026-12-22\n- [ ] huerto",
+   "content": "- [x] casa\n  - [ ] riego 📅2026-12-22\n- [ ] huerto\n  - [ ] llamar al banco 📅2026-12-22",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200059",
+   "base": "",
+   "local": "- [ ] llamar al banco",
+   "remote": "- [x] pan",
+   "content": "- [ ] llamar al banco\n- [x] pan",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200060",
+   "base": "- [ ] riego 📅2026-12-15\n- [x] riego 📅2026-12-01\n- [ ] riego\n- [ ] casa\n  - [ ] pan 📅2026-12-22\n- [ ] huerto\n  - [ ] pan 📅2026-12-15\n- [ ] oficina",
+   "local": "- [ ] llamar al banco 📅2026-12-15\n- [ ] riego 📅2026-12-15\n- [x] riego 📅2026-12-01\n- [ ] riego\n- [ ] casa\n  - [ ] pan 📅2026-12-01\n- [ ] huerto\n  - [ ] pan 📅2026-12-15\n- [ ] oficina",
+   "remote": "- [ ] riego 📅2026-12-15\n- [x] riego 📅2026-12-15\n- [ ] riego\n- [ ] casa\n  - [ ] pan 📅2026-12-22\n- [ ] huerto\n  - [ ] pan 📅2026-12-15\n  - [ ] riego 📅2026-12-08\n- [x] oficina",
+   "content": "- [ ] llamar al banco 📅2026-12-15\n- [ ] riego 📅2026-12-15\n- [x] riego 📅2026-12-15\n- [ ] riego\n- [ ] casa\n  - [ ] pan 📅2026-12-01\n- [ ] huerto\n  - [ ] pan 📅2026-12-15\n  - [ ] riego 📅2026-12-08\n- [x] oficina",
+   "conflicts": 0
+  },
+  {
+   "name": "one text 5200060, no base",
+   "base": null,
+   "local": "- [ ] llamar al banco 📅2026-12-15\n- [ ] riego 📅2026-12-15\n- [x] riego 📅2026-12-01\n- [ ] riego\n- [ ] casa\n  - [ ] pan 📅2026-12-01\n- [ ] huerto\n  - [ ] pan 📅2026-12-15\n- [ ] oficina",
+   "remote": "- [ ] riego 📅2026-12-15\n- [x] riego 📅2026-12-15\n- [ ] riego\n- [ ] casa\n  - [ ] pan 📅2026-12-22\n- [ ] huerto\n  - [ ] pan 📅2026-12-15\n  - [ ] riego 📅2026-12-08\n- [x] oficina",
+   "content": "- [ ] llamar al banco 📅2026-12-15\n- [ ] riego 📅2026-12-15\n- [x] riego 📅2026-12-01\n- [x] riego 📅2026-12-15\n- [ ] riego\n- [ ] casa\n  - [ ] pan 📅2026-12-01\n  - [ ] pan 📅2026-12-22\n- [ ] huerto\n  - [ ] pan 📅2026-12-15\n  - [ ] riego 📅2026-12-08\n- [x] oficina",
+   "conflicts": 0
   }
  ]
 }

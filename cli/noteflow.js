@@ -1947,7 +1947,47 @@ function compareBlocks(a, b) {
     const head = compareWords(headWordsOf(a), headWordsOf(b));
     return head.dice > whole.dice ? head : whole;
 }
-const comparable = (a, b) => a.kind === b.kind && a.kind !== 'conflict' && a.kind !== 'warn' && a.kind !== 'mark';
+const comparable = (a, b) => a.kind === b.kind && a.kind !== 'conflict' && a.kind !== 'warn' && a.kind !== 'mark' && !apart(a, b);
+const notesOf = (b) => [b.due, b.alarm, b.rank, markerId(b)];
+const NOTHING = notesOf({ due: '', alarm: '', rank: '', marker: '' }).join(' ');
+function apart(a, b) {
+    if (a.kind !== 'item' || b.kind !== 'item')
+        return false;
+    if (a.twin !== 'several' && b.twin !== 'several' && !(a.twin === 'new' && b.twin === 'new'))
+        return false;
+    if (a.marker && markerId(a) === markerId(b))
+        return false;
+    let more = 0;
+    for (const k of ['due', 'alarm', 'rank', 'marker']) {
+        if (a[k] === b[k])
+            continue;
+        if (a[k] !== '' && b[k] !== '')
+            return true;
+        more |= a[k] !== '' ? 1 : 2;
+    }
+    return more === 3;
+}
+function markTwins(B, X, Y) {
+    const count = (blocks) => {
+        const c = new Map();
+        for (const b of blocks)
+            if (b.kind === 'item')
+                c.set(headOf(b), (c.get(headOf(b)) ?? 0) + 1);
+        return c;
+    };
+    const [cb, cx, cy] = [count(B ?? []), count(X), count(Y)];
+    const n = (c, text) => c.get(text) ?? 0;
+    for (const blocks of [B ?? [], X, Y]) {
+        for (const b of blocks) {
+            if (b.kind !== 'item')
+                continue;
+            const text = headOf(b);
+            const several = n(cb, text) > 1 || n(cx, text) > 1 || n(cy, text) > 1;
+            b.twin = several ? 'several' : n(cb, text) === 0 && n(cx, text) > 0 && n(cy, text) > 0 ? 'new' : '';
+        }
+    }
+}
+const tokenOf = (b) => (b.twin && notesOf(b).join(' ') !== NOTHING ? `${b.id}\n${notesOf(b).join(' ')}` : b.id);
 function nearness(a, b) {
     const { dice, sameNumbers } = compareBlocks(a, b);
     return dice >= (sameNumbers ? NEAR : NEAR_OTHER_NUMBERS) ? dice : 0;
@@ -1977,6 +2017,8 @@ function likeness(a, b, other) {
                 if (p + q >= 0.75 * max)
                     s = IN_PLACE;
             }
+            if (min >= 3 && !odd && (x.startsWith(y) || y.startsWith(x)) && !/\d$/.test(min === x.length ? x : y))
+                s = IN_PLACE;
         }
     }
     if (s < IN_PLACE && a.lines.length > 1 && b.lines.length > 1 && a.lines.length * b.lines.length <= 400) {
@@ -2045,20 +2087,44 @@ const pairUp = (m, s, b) => {
     m.toBase[s] = b;
     m.toSide[b] = s;
 };
+const MAX_ALIKE = 100;
 function matchExact(base, side) {
     const m = { toBase: new Int32Array(side.length).fill(-1), toSide: new Int32Array(base.length).fill(-1) };
     const cb = idCounts(base);
     const cs = idCounts(side);
     const sure = (b) => b.marker !== '' && cb.get(markerId(b)) === 1 && cs.get(markerId(b)) === 1;
-    const tok = (b) => (sure(b) ? `id ${markerId(b)}` : keyOf(b));
-    for (const [b, s] of lcs(base.map(tok), side.map(tok)))
-        pairUp(m, s, b);
-    const by = (of) => {
+    const tok = (b) => (sure(b) ? `id ${markerId(b)}` : tokenOf(b));
+    const placeB = placesOf(base, null);
+    let placeS = placesOf(side, m);
+    const elsewhere = (b, s) => {
+        const p = placeB[b];
+        const q = placeS[s];
+        const differ = (i, k) => (i < 0 || m.toSide[i] >= 0) && k !== -1 && i !== k;
+        return differ(p.parent, q.parent) || differ(p.head, q.head);
+    };
+    const twins = base.some((b) => b.twin === 'several');
+    const boxes = new Map();
+    for (const b of base)
+        if (b.twin === 'several')
+            boxes.set(tokenOf(b), (boxes.get(tokenOf(b)) ?? b.box) === b.box ? b.box : 'both');
+    const mixed = (b) => boxes.get(tokenOf(b)) === 'both';
+    const align = (of, several) => {
+        const tb = base.map((b, i) => (m.toSide[i] >= 0 ? `#${i}` : of(b)));
+        const ts = side.map((b, i) => (m.toBase[i] >= 0 ? `#${m.toBase[i]}` : of(b)));
+        for (const [b, s] of lcs(tb, ts)) {
+            if (m.toSide[b] >= 0 || m.toBase[s] >= 0 || (base[b].twin === 'several') !== several)
+                continue;
+            if (!several || (!apart(base[b], side[s]) && !elsewhere(b, s)))
+                pairUp(m, s, b);
+        }
+    };
+    align(tok, false);
+    const by = (of, ok = () => true) => {
         const free = new Map();
         base.forEach((b, i) => {
             if (m.toSide[i] >= 0)
                 return;
-            const k = of(b);
+            const k = of(b, placeB[i]);
             if (k === null)
                 return;
             const list = free.get(k);
@@ -2072,17 +2138,38 @@ function matchExact(base, side) {
         side.forEach((b, s) => {
             if (m.toBase[s] >= 0)
                 return;
-            const k = of(b);
+            const k = of(b, placeS[s]);
             const list = k === null ? undefined : free.get(k);
-            if (list && list.length)
-                pairUp(m, s, list.shift());
+            if (!list)
+                return;
+            for (let n = 0; n < list.length && n < MAX_ALIKE; n++) {
+                if (apart(base[list[n]], b) || !ok(list[n], s))
+                    continue;
+                pairUp(m, s, list.splice(n, 1)[0]);
+                break;
+            }
         });
     };
     by((b) => (sure(b) ? markerId(b) : null));
-    const texted = (b) => b.key !== '' && b.kind !== 'mark' && !sure(b);
+    const texted = (b) => b.key !== '' && b.kind !== 'mark' && b.twin !== 'several' && !sure(b);
     by((b) => (texted(b) ? `${b.kind}\n${b.lines.join('\n')}` : null));
-    by((b) => (texted(b) ? keyOf(b) : null));
-    by((b) => (b.kind === 'item' && !sure(b) ? headOf(b) || null : null));
+    by((b) => (texted(b) ? tokenOf(b) : null));
+    by((b) => (b.kind === 'item' && b.twin !== 'several' && !sure(b) && headOf(b) ? headKeyOf(b) : null));
+    if (twins) {
+        const twin = (b) => b.twin === 'several' && !sure(b) && headOf(b) !== '';
+        placeS = placesOf(side, m);
+        if (base.some(mixed))
+            align((b) => (mixed(b) && !sure(b) ? `${tokenOf(b)}\n[${b.box}]` : tok(b)), true);
+        align(tok, true);
+        for (const here of [true, false]) {
+            placeS = placesOf(side, m);
+            const at = (p) => (here && p ? `${p.head} ${p.parent}\n` : '');
+            const ok = (b, s) => here || !elsewhere(b, s);
+            by((b, p) => (twin(b) ? `${at(p)}${headKeyOf(b)}\n[${b.box}]` : null), ok);
+            by((b, p) => (twin(b) ? at(p) + headKeyOf(b) : null), ok);
+            by((b, p) => (twin(b) ? at(p) + headOf(b) : null), ok);
+        }
+    }
     matchBoards(base, side, m);
     return m;
 }
@@ -2144,27 +2231,56 @@ function matchBoards(base, side, m) {
         }
     }
 }
-const headKeyOf = (b) => (b.kind === 'item' && b.lines.length > 1 ? `item\n${headOf(b)}` : b.id);
+const headKeyOf = (b) => (b.kind !== 'item' ? b.id : b.twin && notesOf(b).join(' ') !== NOTHING ? `item\n${headOf(b)}\n${notesOf(b).join(' ')}` : `item\n${headOf(b)}`);
 const headOf = (b) => (b.lines.length > 1 ? b.key.split('\n', 1)[0] : b.key);
-function placesOf(blocks) {
+function placesOf(blocks, m) {
     const out = [];
     let head = '';
+    let headAt = -2;
     const open = [];
-    for (const b of blocks) {
-        if (b.kind === 'head' || b.kind === 'mark')
+    blocks.forEach((b, i) => {
+        if (b.kind === 'head' || b.kind === 'mark') {
             head = b.key;
-        if (b.kind === 'item') {
-            while (open.length && open[open.length - 1].level >= b.level)
-                open.pop();
-            out.push(`${head}\n${open.length ? open[open.length - 1].key : ''}`);
-            open.push(b);
+            headAt = m ? m.toBase[i] : i;
         }
-        else {
+        if (b.kind !== 'item')
             open.length = 0;
-            out.push(head);
-        }
-    }
+        while (open.length && blocks[open[open.length - 1]].level >= b.level)
+            open.pop();
+        const parent = open.length ? open[open.length - 1] : -1;
+        out.push({ key: b.kind === 'item' ? `${head}\n${parent >= 0 ? blocks[parent].key : ''}` : head, head: headAt, parent: parent < 0 ? -2 : m ? m.toBase[parent] : parent });
+        if (b.kind === 'item')
+            open.push(i);
+    });
     return out;
+}
+function under(blocks, i) {
+    let k = i - 1;
+    while (k >= 0 && blocks[k].kind === 'item' && blocks[k].level >= blocks[i].level)
+        k--;
+    const parent = blocks[i].kind === 'item' && k >= 0 && blocks[k].kind === 'item' ? k : -2;
+    while (k >= 0 && blocks[k].kind !== 'head' && blocks[k].kind !== 'mark')
+        k--;
+    return { parent, head: k >= 0 ? k : -2 };
+}
+function movedTwin(B, b, S, s, m) {
+    if ((B[b].twin !== 'several' && S[s].twin !== 'several') || headOf(B[b]) !== headOf(S[s]))
+        return false;
+    if (B[b].marker && markerId(B[b]) === markerId(S[s]))
+        return false;
+    const [p, q] = [under(B, b), under(S, s)];
+    const differ = (i, k) => {
+        const to = k < 0 ? k : m.toBase[k];
+        return to !== i && (i < 0 || m.toSide[i] >= 0) && to !== -1;
+    };
+    return differ(p.parent, q.parent) || differ(p.head, q.head);
+}
+function farApart(p, q, a, b, inBoth) {
+    if (a.marker && markerId(a) === markerId(b))
+        return false;
+    const known = (i) => i === -2 || (i >= 0 && inBoth(i));
+    const differ = (i, k) => i !== k && known(i) && known(k);
+    return a.kind !== 'conflict' && (differ(p.head, q.head) || differ(p.parent, q.parent));
 }
 function holesOf(base, side, m, freeB, freeS) {
     const matched = [];
@@ -2319,6 +2435,20 @@ function identify(B, L, R) {
         return identifyTwo(L, R);
     const ml = matchExact(B, L);
     const mr = matchExact(B, R);
+    for (const [m, S, o, O] of [[ml, L, mr, R], [mr, R, ml, L]]) {
+        const fresh = new Set();
+        O.forEach((x, i) => { if (x.twin === 'several' && o.toBase[i] < 0)
+            fresh.add(tokenOf(x)); });
+        if (fresh.size === 0)
+            continue;
+        S.forEach((x, s) => {
+            const b = m.toBase[s];
+            if (b < 0 || x.twin !== 'several' || tokenOf(x) === tokenOf(B[b]) || !fresh.has(tokenOf(x)) || o.toSide[b] < 0 || tokenOf(O[o.toSide[b]]) === tokenOf(x))
+                return;
+            m.toBase[s] = -1;
+            m.toSide[b] = -1;
+        });
+    }
     const tieL = new Int32Array(L.length).fill(-1);
     const tieR = new Int32Array(R.length).fill(-1);
     const tie = (l, r) => {
@@ -2326,19 +2456,26 @@ function identify(B, L, R) {
         tieR[r] = l;
     };
     {
-        const tl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : keyOf(b)));
-        const tr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : keyOf(b)));
+        const placeL = placesOf(L, ml);
+        const placeR = placesOf(R, mr);
+        const [il, ir] = [idCounts(L), idCounts(R)];
+        const tok = (b) => (b.marker && il.get(markerId(b)) === 1 && ir.get(markerId(b)) === 1 ? `id ${markerId(b)}` : tokenOf(b));
+        const inBoth = (b) => ml.toSide[b] >= 0 && mr.toSide[b] >= 0;
+        const beside = (l, r) => [-1, 1].some((d) => L[l + d] && R[r + d] && (tieL[l + d] === r + d || (ml.toBase[l + d] >= 0 && ml.toBase[l + d] === mr.toBase[r + d])));
+        const same = (l, r) => ml.toBase[l] < 0 && mr.toBase[r] < 0 && tieL[l] < 0 && tieR[r] < 0 && !apart(L[l], R[r]) && (!farApart(placeL[l], placeR[r], L[l], R[r], inBoth) || beside(l, r));
+        const tl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : tok(b)));
+        const tr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : tok(b)));
         for (const [l, r] of lcs(tl, tr))
-            if (ml.toBase[l] < 0 && mr.toBase[r] < 0)
+            if (same(l, r))
                 tie(l, r);
         if (L.some((b) => b.kind === 'item' && b.lines.length > 1) || R.some((b) => b.kind === 'item' && b.lines.length > 1)) {
             const hl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : tieL[i] >= 0 ? `=${i}` : headKeyOf(b)));
             const hr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : tieR[i] >= 0 ? `=${tieR[i]}` : headKeyOf(b)));
             for (const [l, r] of lcs(hl, hr))
-                if (ml.toBase[l] < 0 && mr.toBase[r] < 0 && tieL[l] < 0 && tieR[r] < 0 && headOf(L[l]) !== '')
+                if (same(l, r) && headOf(L[l]) !== '')
                     tie(l, r);
         }
-        tieLeftovers(L, R, (l) => ml.toBase[l] < 0 && tieL[l] < 0, (r) => mr.toBase[r] < 0 && tieR[r] < 0, tie);
+        tieLeftovers(L, R, placeL, placeR, same, tie);
     }
     const held = { L: new Set(), R: new Set() };
     const bind = (side, last = false) => {
@@ -2379,7 +2516,7 @@ function identify(B, L, R) {
     };
     const takenEdits = () => {
         for (const [m, S, o, O] of [[ml, L, mr, R], [mr, R, ml, L]]) {
-            for (const of of [keyOf, headKeyOf]) {
+            for (const of of [tokenOf, headKeyOf]) {
                 const byKey = new Map();
                 S.forEach((b, i) => {
                     if (m.toBase[i] >= 0)
@@ -2400,8 +2537,9 @@ function identify(B, L, R) {
                     if (of(ob) === of(B[b]) || ob.key === '')
                         continue;
                     const list = byKey.get(of(ob));
-                    if (list && list.length)
-                        pairUp(m, list.shift(), b);
+                    const at = list ? list.slice(0, MAX_ALIKE).findIndex((i) => !apart(B[b], S[i]) && !movedTwin(B, b, S, i, m)) : -1;
+                    if (list && at >= 0)
+                        pairUp(m, list.splice(at, 1)[0], b);
                 }
             }
         }
@@ -2414,7 +2552,7 @@ function identify(B, L, R) {
     const pair = (side, s, b) => {
         const m = side === 'L' ? ml : mr;
         const o = side === 'L' ? mr : ml;
-        if (m.toSide[b] >= 0 || m.toBase[s] >= 0 || held[side].has(b))
+        if (m.toSide[b] >= 0 || m.toBase[s] >= 0 || held[side].has(b) || movedTwin(B, b, side === 'L' ? L : R, s, m))
             return false;
         const t = side === 'L' ? tieL[s] : tieR[s];
         if (t >= 0) {
@@ -2491,6 +2629,65 @@ function identify(B, L, R) {
     settleTwins(B, R, L, mr, ml);
     bind('L', true);
     bind('R', true);
+    ownBoards(B, L, ml, R, mr, tieL, tieR);
+    ownBoards(B, R, mr, L, ml, tieR, tieL);
+    const sig = (x) => notesOf(x).join(' ');
+    const byWhole = new Map();
+    const own = (S, m, not, O, o, t) => {
+        const x = O[t];
+        let by = byWhole.get(S);
+        if (!by) {
+            by = new Map();
+            for (let i = 0; i < S.length; i++) {
+                if (S[i].kind !== 'item')
+                    continue;
+                const k = `${headOf(S[i])}\n${sig(S[i])}`;
+                const list = by.get(k);
+                if (list)
+                    list.push(i);
+                else
+                    by.set(k, [i]);
+            }
+            byWhole.set(S, by);
+        }
+        return by.get(`${headOf(x)}\n${sig(x)}`)?.find((i) => {
+            if (i === not || m.toBase[i] >= 0)
+                return false;
+            if (x.marker)
+                return true;
+            const at = (k, of) => (k < 0 ? k : of.toBase[k]);
+            const [p, q] = [under(S, i), under(O, t)];
+            const same = (a, b) => a === -1 || b === -1 || a === b;
+            return same(at(p.parent, m), at(q.parent, o)) && same(at(p.head, m), at(q.head, o));
+        }) ?? -1;
+    };
+    for (let b = 0; b < B.length; b++) {
+        const [l, r] = [ml.toSide[b], mr.toSide[b]];
+        if (l < 0 || r < 0 || !(newIds(B[b], L[l], R[r]) || (B[b].twin === 'several' && apart(L[l], R[r]))))
+            continue;
+        const [m, S, s, o, O, t] = sig(L[l]) <= sig(R[r]) ? [mr, R, r, ml, L, l] : [ml, L, l, mr, R, r];
+        const [tieS, tieO] = m === ml ? [tieL, tieR] : [tieR, tieL];
+        const loose = (i) => {
+            if (tieS[i] >= 0)
+                tieO[tieS[i]] = -1;
+            tieS[i] = -1;
+        };
+        m.toBase[s] = -1;
+        m.toSide[b] = -1;
+        const mine = own(S, m, s, O, o, t);
+        if (mine >= 0) {
+            loose(mine);
+            pairUp(m, mine, b);
+        }
+        loose(s);
+        const theirs = own(O, o, t, S, m, s);
+        if (theirs >= 0) {
+            if (tieO[theirs] >= 0)
+                tieS[tieO[theirs]] = -1;
+            tieS[s] = theirs;
+            tieO[theirs] = s;
+        }
+    }
     const elems = [];
     const ofL = new Int32Array(L.length);
     const ofR = new Int32Array(R.length);
@@ -2512,6 +2709,36 @@ function identify(B, L, R) {
             add({ b: -1, l: -1, r });
     return { elems, ofL, ofR };
 }
+function ownBoards(B, S, m, O, o, tieS, tieO) {
+    const boards = boardsOf(B);
+    if (boards.length === 0)
+        return;
+    for (const [so, sc] of boardsOf(S)) {
+        const at = boards.find(([bo, bc]) => m.toBase[so] === bo && m.toBase[sc] === bc);
+        if (!at || at[1] - at[0] < 2 || sc - so < 2)
+            continue;
+        const inside = range(so + 1, sc);
+        if (inside.some((s) => m.toBase[s] > at[0] && m.toBase[s] < at[1]))
+            continue;
+        const theirs = boardsOf(O).find(([oo, oc]) => o.toBase[oo] < 0 && o.toBase[oc] < 0 && tieO[oo] < 0 && tieO[oc] < 0 && inside.some((s) => tieS[s] > oo && tieS[s] < oc));
+        if (!theirs && (o.toSide[at[0]] >= 0 || o.toSide[at[1]] >= 0))
+            continue;
+        for (const [k, s] of [so, sc].entries()) {
+            m.toSide[m.toBase[s]] = -1;
+            m.toBase[s] = -1;
+            if (!theirs)
+                continue;
+            tieS[s] = theirs[k];
+            tieO[theirs[k]] = s;
+        }
+    }
+}
+const oneTask = (a, b) => !a.marker || !b.marker || markerId(a) === markerId(b);
+function newIds(b, l, r) {
+    if (!l.marker || !r.marker || markerId(l) === markerId(r))
+        return false;
+    return l.kind === 'item' && r.kind === 'item' && l.marker !== b.marker && r.marker !== b.marker;
+}
 function matchMarked(B, S, m, O) {
     if (!S.some((c, s) => c.kind === 'conflict' && m.toBase[s] < 0))
         return;
@@ -2531,50 +2758,51 @@ function keepsChild(B, b, S, s, m) {
         return false;
     return S[s].kind === 'item' && S[s].level === B[b].level && m.toBase[s + 1] === b + 1 && B[b + 1].level > B[b].level && S[s + 1].level > S[s].level;
 }
-function tieLeftovers(L, R, freeL, freeR, tie) {
+function tieLeftovers(L, R, placeL, placeR, same, tie) {
     const byId = new Map();
-    L.forEach((b, i) => { if (b.marker && freeL(i) && !byId.has(markerId(b)))
+    L.forEach((b, i) => { if (b.marker && !byId.has(markerId(b)))
         byId.set(markerId(b), i); });
     R.forEach((b, i) => {
-        const l = b.marker && freeR(i) ? byId.get(markerId(b)) : undefined;
-        if (l !== undefined && freeL(l))
+        const l = b.marker ? byId.get(markerId(b)) : undefined;
+        if (l !== undefined && same(l, i))
             tie(l, i);
     });
     const byKey = new Map();
-    L.forEach((b, i) => {
-        if (!freeL(i) || b.key === '' || b.kind === 'mark')
-            return;
-        const list = byKey.get(keyOf(b));
+    const add = (k, i) => {
+        const list = byKey.get(k);
         if (list)
             list.push(i);
         else
-            byKey.set(keyOf(b), [i]);
+            byKey.set(k, [i]);
+    };
+    L.forEach((b, i) => {
+        if (b.key === '' || b.kind === 'mark')
+            return;
+        add(tokenOf(b), i);
+        if (b.twin === 'new')
+            add(`any ${b.id}`, i);
     });
-    if (byKey.size === 0)
-        return;
-    const placeL = placesOf(L);
-    const placeR = placesOf(R);
-    for (const particular of [false, true]) {
-        R.forEach((b, r) => {
-            if (!freeR(r))
-                return;
-            const list = byKey.get(keyOf(b));
-            if (!list)
-                return;
-            const l = list.find((x) => freeL(x) && (particular ? b.kind !== 'line' && b.kind !== 'head' && (wordsOf(b).length >= 4 || b.key.length >= 24) || b.kind === 'conflict' : placeL[x] === placeR[r]));
-            if (l !== undefined)
-                tie(l, r);
-        });
+    for (const of of [tokenOf, (b) => (b.twin === 'new' ? `any ${b.id}` : '')]) {
+        for (const particular of [false, true]) {
+            R.forEach((b, r) => {
+                const list = byKey.get(of(b));
+                if (!list)
+                    return;
+                const l = list.find((x) => same(x, r) && (particular ? b.kind !== 'line' && b.kind !== 'head' && (wordsOf(b).length >= 4 || b.key.length >= 24) || b.kind === 'conflict' : placeL[x].key === placeR[r].key));
+                if (l !== undefined)
+                    tie(l, r);
+            });
+        }
     }
 }
 function settleTwins(B, A, O, ma, mo) {
     const groups = new Map();
     B.forEach((b, i) => {
-        const list = groups.get(keyOf(b));
+        const list = groups.get(tokenOf(b));
         if (list)
             list.push(i);
         else
-            groups.set(keyOf(b), [i]);
+            groups.set(tokenOf(b), [i]);
     });
     for (const g of groups.values()) {
         if (g.length < 2 || g.length > 200)
@@ -2587,6 +2815,8 @@ function settleTwins(B, A, O, ma, mo) {
                 const a = ma.toSide[x];
                 const o = mo.toSide[x];
                 if (a < 0 || !sameLines(B[x].lines, B[d].lines))
+                    return false;
+                if (under(B, x).parent !== under(B, d).parent || under(B, x).head !== under(B, d).head)
                     return false;
                 const alone = o < 0 || (edited && !changed(O[o], B[x]));
                 return alone && (!changed(A[a], B[x]) || (edited && sameLines(A[a].lines, O[mo.toSide[d]].lines)));
@@ -2629,10 +2859,10 @@ function identifyTwo(L, R) {
     const freeR = (r) => m.toBase[r] < 0 && !heldR.has(r);
     const free = (S, ok) => S.map((_, i) => i).filter(ok);
     for (const p of nearPairs(L, free(L, freeL), R, free(R, freeR)))
-        if (freeL(p.a) && freeR(p.b))
+        if (freeL(p.a) && freeR(p.b) && oneTask(L[p.a], R[p.b]))
             pairUp(m, p.b, p.a);
     for (const hole of holesOf(L, R, m, freeL, freeR)) {
-        const sim = (l, r) => (comparable(L[l], R[r]) ? likeness(L[l], R[r]) : 0);
+        const sim = (l, r) => (comparable(L[l], R[r]) && oneTask(L[l], R[r]) ? likeness(L[l], R[r]) : 0);
         const alike = alignHole(hole.bs, hole.ss, sim, sizesOf(L, R));
         for (const [l, r] of alike)
             pairUp(m, r, l);
@@ -2688,7 +2918,13 @@ function changed(a, b) {
 }
 function absorb(ctx, lines) {
     for (const line of lines)
-        ctx.absorbed.add(bareText(line));
+        for (const t of textsOf(line))
+            ctx.absorbed.add(t);
+}
+function absorbAttrs(ctx, x, y) {
+    for (const v of [x, y])
+        for (const t of textsOf(v.lines[0]).slice(1))
+            ctx.absorbed.add(t);
 }
 function conflictBlock(ctx, v) {
     ctx.conflicts++;
@@ -2786,12 +3022,13 @@ function mergeItems(ctx, b, x, y) {
     const marker = three(b?.marker, x.marker, y.marker, tieMarker);
     const note = (k) => three(b?.[k], x[k], y[k], tieNote);
     const want = { indent, bullet, ord: bullet === 'ol' ? ord : '', box: bullet === 'ol' ? '' : box, marker, due: note('due'), alarm: note('alarm'), rank: note('rank') };
-    const dressed = (lines, withMarker = marker) => [dress(lines[0], { ...want, marker: withMarker }), ...lines.slice(1)];
+    const dressed = (lines) => [dress(lines[0], want), ...lines.slice(1)];
     const raw = (v) => [dress(v.lines[0], PLAIN), ...v.lines.slice(1)];
     const rx = raw(x);
     const ry = raw(y);
     const rb = b && b.kind === 'item' ? raw(b) : undefined;
     let text = null;
+    absorbAttrs(ctx, x, y);
     if (x.key === y.key)
         text = rb && sameLines(rx, rb) ? y.lines : rb && sameLines(ry, rb) ? x.lines : rx.join('\n') <= ry.join('\n') ? x.lines : y.lines;
     else if (b && x.key === b.key)
@@ -2811,8 +3048,10 @@ function mergeItems(ctx, b, x, y) {
         return makeItem(dressed(more === 'x' ? x.lines : y.lines));
     }
     const firstIsX = rx.join('\n') <= ry.join('\n');
-    const vx = dressed(x.lines, firstIsX ? marker : '');
-    const vy = dressed(y.lines, firstIsX ? '' : marker);
+    const own = (v, o) => Object.fromEntries(['due', 'alarm', 'rank'].map((k) => [k, b && v[k] === b[k] ? o[k] : v[k] || o[k]]));
+    const version = (v, o, m) => [dress(v.lines[0], { ...want, ...own(v, o), marker: m }), ...v.lines.slice(1)];
+    const vx = version(x, y, firstIsX ? marker : '');
+    const vy = version(y, x, firstIsX ? '' : marker);
     ctx.conflicts++;
     const px = [ctx.labels[0], '', ...vx, ''];
     const py = [ctx.labels[1], '', ...vy, ''];
@@ -2823,9 +3062,9 @@ function mergeRow(ctx, b, x, y) {
     const [cb, cx, cy] = [cellsOf(b), cellsOf(x), cellsOf(y)];
     if (cb.length !== cx.length || cb.length !== cy.length)
         return null;
-    const filled = cb.filter((c) => c.trim() !== '').length;
+    const filled = cb.some((c) => c.trim() !== '');
     const kept = (c, d) => c.some((v, i) => v.trim() !== '' && (v.trim() === cb[i].trim() || v.trim() === d[i].trim()));
-    if (filled > 1 && !(kept(cx, cy) && kept(cy, cx)))
+    if (filled && !(kept(cx, cy) && kept(cy, cx)))
         return null;
     const out = [];
     for (let i = 0; i < cb.length; i++) {
@@ -2866,6 +3105,21 @@ function mergeTable(ctx, b, x, y) {
     const under = (t, i) => new Set(t.slice(2).map((r) => valuesOf(r)[i] ?? '').filter((v) => v !== ''));
     const shared = (p, q) => [...p].filter((v) => q.has(v)).length;
     const [px, py] = [inPlace(hb, hx), inPlace(hb, hy)];
+    const unnamed = (h) => h.includes('') || new Set(h).size < h.length;
+    if (unnamed(hb) || unnamed(hx) || unnamed(hy)) {
+        if (!px || !py)
+            return null;
+        const values = hb.map((_, i) => under(b, i));
+        for (const t of [x, y]) {
+            for (let i = 0; i < hb.length; i++) {
+                const now = under(t, i);
+                const own = shared(now, values[i]);
+                const lost = own === 0 && now.size > 0 && values[i].size > 0 && (!sameLines(hx, hb) || !sameLines(hy, hb));
+                if (lost || values.some((v, k) => k !== i && shared(now, v) > own))
+                    return null;
+            }
+        }
+    }
     const inBase = new Set(b.map((r) => valuesOf(r).join(' | ')));
     const replaced = (t, k, was, u, other) => {
         const now = under(t, k);
@@ -3694,6 +3948,7 @@ function mergeTexts(ctx, base, x, y) {
     return mergeDocs(ctx, B, X, Y);
 }
 function mergeDocs(ctx, B, X, Y) {
+    markTwins(B ? B.blocks : null, X.blocks, Y.blocks);
     const { elems, ofL, ofR } = identify(B ? B.blocks : null, X.blocks, Y.blocks);
     const result = elems.map((e) => {
         const b = B && e.b >= 0 ? B.blocks[e.b] : undefined;
@@ -3705,8 +3960,6 @@ function mergeDocs(ctx, B, X, Y) {
         return b && !changed(only, b) ? null : [only];
     });
     dropHeld(elems, result, X.blocks, Y.blocks, ofL, ofR);
-    if (B)
-        dropRepeated(elems, result, B.blocks, X.blocks, Y.blocks, ofL, ofR);
     for (const [blocks, of, other] of [[X.blocks, ofL, 'r'], [Y.blocks, ofR, 'l']]) {
         for (let i = 0; i < blocks.length; i++) {
             const e = of[i];
@@ -3741,7 +3994,7 @@ function mergeDocs(ctx, B, X, Y) {
     const blockOf = (e) => (elems[e].l >= 0 ? X.blocks[elems[e].l] : Y.blocks[elems[e].r]);
     const stands = standIns(B ? B.blocks : [], X.blocks, Y.blocks, elems, ofL, ofR, result);
     const seqOf = (of, stand) => [...of].map((e) => stand.get(e) ?? e).filter((e) => result[e] !== null);
-    const order = mergeOrder({
+    const order = underTheirOwn(elems, result, X.blocks, Y.blocks, ofL, ofR, mergeOrder({
         hasBase: B !== null,
         whole: whichHolds(elems, result, X.blocks, ofL, Y.blocks, ofR),
         seqX: seqOf(ofL, stands.x),
@@ -3750,9 +4003,88 @@ function mergeDocs(ctx, B, X, Y) {
         level: (e) => blockOf(e).level,
         board: (e) => boardMark(blockOf(e)),
         text,
-    });
+    }));
     renumber(elems, result, order, B ? B.blocks : null, X.blocks, Y.blocks);
     return render(ctx, elems, result, order, B, X, Y);
+}
+function underTheirOwn(elems, result, X, Y, ofX, ofY, order) {
+    const item = (e) => {
+        const v = result[e];
+        return v && v.length === 1 && !('prose' in v[0]) && v[0].kind === 'item' ? v[0] : null;
+    };
+    const parents = (S, of) => {
+        const out = new Map();
+        const open = [];
+        S.forEach((b, i) => {
+            if (b.kind !== 'item')
+                open.length = 0;
+            while (open.length && S[open[open.length - 1]].level >= b.level)
+                open.pop();
+            if (b.kind !== 'item')
+                return;
+            if (open.length)
+                out.set(of[i], of[open[open.length - 1]]);
+            open.push(i);
+        });
+        return out;
+    };
+    if (!order.some((e) => (item(e)?.level ?? 0) > 0))
+        return order;
+    const [px, py] = [parents(X, ofX), parents(Y, ofY)];
+    let out = order;
+    const hangs = new Map();
+    const above = [];
+    for (const e of order) {
+        const b = item(e);
+        if (!b)
+            above.length = 0;
+        while (above.length && item(above[above.length - 1]).level >= (b?.level ?? -1))
+            above.pop();
+        if (b && above.length)
+            hangs.set(e, above[above.length - 1]);
+        if (b)
+            above.push(e);
+    }
+    for (const e of order) {
+        const own = item(e);
+        if (!own || own.level <= 0)
+            continue;
+        const want = elems[e].l < 0 ? py.get(e) : elems[e].r < 0 || px.get(e) === py.get(e) ? px.get(e) : undefined;
+        const top = want === undefined ? null : item(want);
+        if (want === undefined || hangs.get(e) === want || !top || top.level >= own.level)
+            continue;
+        const at = out.indexOf(e);
+        let k = at - 1;
+        while (k >= 0 && (item(out[k])?.level ?? -1) >= own.level)
+            k--;
+        if (k < 0 || out[k] === want || !out.includes(want))
+            continue;
+        let end = at + 1;
+        while (end < out.length && (item(out[end])?.level ?? -1) > own.level)
+            end++;
+        const moved = out.slice(at, end);
+        const rest = [...out.slice(0, at), ...out.slice(end)];
+        if (moved.includes(want))
+            continue;
+        const [S, of, s] = elems[e].l >= 0 ? [X, ofX, elems[e].l] : [Y, ofY, elems[e].r];
+        const w = rest.indexOf(want);
+        let last = w + 1;
+        while (last < rest.length && (item(rest[last])?.level ?? -1) > top.level)
+            last++;
+        let to = w + 1;
+        for (let i = s - 1; i >= 0 && of[i] !== want; i--) {
+            const n = rest.indexOf(of[i]);
+            if (n <= w || n >= last)
+                continue;
+            to = n + 1;
+            while (to < last && (item(rest[to])?.level ?? -1) > own.level)
+                to++;
+            break;
+        }
+        if (S[s].kind === 'item')
+            out = [...rest.slice(0, to), ...moved, ...rest.slice(to)];
+    }
+    return out;
 }
 function sameBlock(a, b) {
     if (a.kind !== 'item' || b.kind !== 'item')
@@ -3829,38 +4161,6 @@ function dropHeld(elems, result, X, Y, ofX, ofY) {
             if (held.has(keyOf(b)) && !mineInside.has(keyOf(b)))
                 result[i] = null;
         });
-    }
-}
-function dropRepeated(elems, result, B, X, Y, ofX, ofY) {
-    const inBase = new Set(B.map(keyOf));
-    const count = (S) => {
-        const c = new Map();
-        for (const b of S)
-            c.set(b.id, (c.get(b.id) ?? 0) + 1);
-        return c;
-    };
-    const [cx, cy] = [count(X), count(Y)];
-    for (const [S, of, mine, theirs] of [[X, ofX, cx, cy], [Y, ofY, cy, cx]]) {
-        let place = new Map();
-        for (let i = 0; i < S.length; i++) {
-            const b = S[i];
-            if (inBase.has(b.id)) {
-                place = new Map();
-                continue;
-            }
-            const before = place.get(b.id);
-            place.set(b.id, i);
-            const there = theirs.get(b.id) ?? 0;
-            if (before === undefined || there === 0 || mine.get(b.id) <= there)
-                continue;
-            if (b.kind === 'conflict' || b.kind === 'warn' || !/[\p{L}\p{N}]/u.test(b.key))
-                continue;
-            const k = [i, before].find((n) => elems[of[n]].l < 0 || elems[of[n]].r < 0);
-            if (k === undefined)
-                continue;
-            result[of[k]] = null;
-            mine.set(b.id, mine.get(b.id) - 1);
-        }
     }
 }
 function renumber(elems, result, order, B, X, Y) {
@@ -4101,10 +4401,19 @@ function onceUnder(out, base, x, y) {
     });
     return drop.size === 0 ? out : out.filter((_, i) => !drop.has(i));
 }
-function bareText(line) {
-    return (ITEM_RE.test(line) ? parseHead(line).body : line).trim();
+function textsOf(line) {
+    if (!ITEM_RE.test(line))
+        return [line.trim()];
+    const h = parseHead(line);
+    const out = [h.body.trim()];
+    if (h.due || h.alarm || h.rank)
+        out.push(`${out[0]}\n${h.due} ${h.alarm} ${h.rank}`);
+    if (h.marker)
+        out.push(`id ${h.marker.slice(0, 5)}`);
+    return out;
 }
 function losesText(base, x, y, out, absorbed) {
+    const items = new Set();
     const count = (lines) => {
         const c = new Map();
         const add = (t) => c.set(t, (c.get(t) ?? 0) + 1);
@@ -4122,8 +4431,13 @@ function losesText(base, x, y, out, absorbed) {
                     if (v !== '' && !/^:?-+:?$/.test(v))
                         add(`|${v}`);
             }
-            else if (!comment || !/^\/?(?:kanban|drawing)$/.test(comment.name))
-                add(bareText(line));
+            else if (!comment || !/^\/?(?:kanban|drawing)$/.test(comment.name)) {
+                const texts = textsOf(line);
+                texts.forEach(add);
+                if (ITEM_RE.test(line))
+                    for (const t of texts)
+                        items.add(t);
+            }
         }
         return c;
     };
@@ -4131,14 +4445,21 @@ function losesText(base, x, y, out, absorbed) {
     const cb = count(base ?? []);
     const cx = count(x);
     const cy = count(y);
-    const there = (t) => co.has(t) || absorbed.has(t);
+    const there = (t, n) => absorbed.has(t) || (co.get(t) ?? 0) >= (items.has(t) && !t.startsWith('id ') ? n : 1);
     for (const [t, n] of cx)
-        if (!there(t) && (!cb.has(t) || (n === 1 && cb.get(t) === 1 && cy.get(t) === 1)))
+        if (!cb.has(t) ? !there(t, n) : n === 1 && cb.get(t) === 1 && cy.get(t) === 1 && !there(t, 1))
             return true;
-    for (const t of cy.keys())
-        if (!there(t) && !cb.has(t))
+    for (const [t, n] of cy)
+        if (!cb.has(t) && !there(t, n))
             return true;
     return false;
+}
+function onlyAdds(a, b) {
+    let i = 0;
+    for (const line of b)
+        if (i < a.length && a[i] === line)
+            i++;
+    return i === a.length;
 }
 function coarse(ctx, x, y) {
     let p = 0;
@@ -4168,6 +4489,10 @@ function mergeOnce(cache, base, a, b, labels, net) {
     if (sameLines(x.lines, y.lines) || (o && sameLines(o.lines, y.lines)))
         lines = [...x.lines];
     else if (o && sameLines(o.lines, x.lines))
+        lines = [...y.lines];
+    else if (o && onlyAdds(o.lines, y.lines) && onlyAdds(y.lines, x.lines))
+        lines = [...x.lines];
+    else if (o && onlyAdds(o.lines, x.lines) && onlyAdds(x.lines, y.lines))
         lines = [...y.lines];
     else if (Math.max(x.lines.length, y.lines.length, o ? o.lines.length : 0) > MAX_LINES)
         lines = coarse(ctx, x.lines, y.lines);

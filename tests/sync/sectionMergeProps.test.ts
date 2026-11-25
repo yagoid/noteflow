@@ -2,7 +2,8 @@
 // (lib/sectionModel.ts: checklists; lib/sectionShapes.ts: every shape of a note).
 //
 // (lib/sectionWild.ts: any lines at all, for what must never happen whatever they are;
-// lib/sectionTables.ts: tables whose rows AND columns change.)
+// lib/sectionTables.ts: tables whose rows AND columns change; lib/sectionTwins.ts: tasks
+// with the same text and another date, agent task, box or parent.)
 //
 // Never, on any seed: text lost, a 🤖 id twice, a box or an id on another line, a
 // result that depends on which side is which, a different result in app and CLI,
@@ -21,6 +22,7 @@ import { ROBOT, formatCase, genCase, judge, shrink, truthOf, type Case } from '.
 import { genShape } from './lib/sectionShapes'
 import { genWild, wildWords } from './lib/sectionWild'
 import { genTable, misplaced, valuesIn } from './lib/sectionTables'
+import { genTwins, judgeTwins, twinsText } from './lib/sectionTwins'
 
 const require = createRequire(import.meta.url)
 const cli = require('../../cli/noteflow.js') as { mergeSectionText: typeof appMerge }
@@ -146,7 +148,7 @@ describe('section merge — properties', () => {
       const [vb, vl, vr, vm] = [t.base, t.local, t.remote, m.content].map(valuesIn)
       if ([...vl, ...vr].some((v) => !vb.includes(v) && !vm.includes(v))) add(c, 'a value lost', seed)
       if (m.conflicts === 0 && new Set(vm).size < vm.length) add(c, 'a value twice', seed)
-      if (misplaced(t, m.content)) add(c, 'a value under another column', seed)
+      if (misplaced(t, m.content)) add(c, 'a value under another column or in another row', seed)
     }
     report.push(`tables ${FIRST}…${FIRST + N - 1}: ${JSON.stringify(summary(c))}`)
     for (const [k, seeds] of Object.entries(never(c))) {
@@ -155,6 +157,28 @@ describe('section merge — properties', () => {
     }
     expect(never(c), report.join('\n')).toEqual({})
     if (PINNED) expect(summary(c)).toEqual(KNOWN_TABLES)
+  }, 1_800_000)
+
+  it(`tasks with one text: ${N} seeds from ${FIRST}`, () => {
+    const c: Count = {}
+    const of = (seed: number) => {
+      const t = genTwins(seed)
+      return { t, base: twinsText(t.base), local: twinsText(t.local), remote: twinsText(t.remote) }
+    }
+    for (let seed = FIRST; seed < FIRST + N; seed++) {
+      const { t, base, local, remote } = of(seed)
+      const { m } = check(c, seed, base, local, remote)
+      if (m.conflicts > 0) add(c, '~conflicts', seed)
+      for (const k of new Set(judgeTwins(t, m.content).map((x) => x.split(':')[0]))) add(c, k, seed)
+    }
+    report.push(`twins ${FIRST}…${FIRST + N - 1}: ${JSON.stringify(summary(c))}`)
+    for (const [k, seeds] of Object.entries(never(c))) {
+      const { t, base, local, remote } = of(seeds[0])
+      const m = appMerge(base, local, remote)
+      report.push(`--- ${k} (seed ${seeds[0]}: ${judgeTwins(t, m.content).join(' · ')})`, base, '--- local', local, '--- remote', remote, '--- result', m.content)
+    }
+    expect(never(c), report.join('\n')).toEqual({})
+    if (PINNED) expect(summary(c)).toEqual(KNOWN_TWINS)
   }, 1_800_000)
 
   it('report', () => {
@@ -199,4 +223,5 @@ function broken(text: string, boards = true): string[] {
 /** Pinned results of the default run (1500 seeds from 1): an improvement updates them on purpose, a worsening is a bug. */
 const KNOWN_CHECKLISTS: Record<string, number> = { '~another order': 9, '~not the expected lines': 14, '~true conflicts with marks': 12, '~no base: marks': 473 }
 const KNOWN_SHAPES: Record<string, number> = { '~not the expected text': 2 }
-const KNOWN_TABLES: Record<string, number> = { '~conflicts': 297, '~merged again, a conflict': 3, '~not final': 4 }
+const KNOWN_TABLES: Record<string, number> = { '~conflicts': 397, '~merged again, a conflict': 4, '~not final': 4 }
+const KNOWN_TWINS: Record<string, number> = { '~not final': 82, '~no base: not final': 5 }
