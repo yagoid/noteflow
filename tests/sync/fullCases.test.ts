@@ -1,0 +1,152 @@
+// What the full generator (harness/full.ts) found in the production code, reduced to
+// a few steps each, on the REAL engines. Every case states which invariants it breaks
+// TODAY on each backend (KNOWN): the suite stays green; a fix makes its test fail
+// until the entry says [] (the behaviour wanted). A new violation fails it too.
+//   SYNC_CASES_PIN=1 → writes what KNOWN should say to <tmp>/noteflow-sync-harness/full-cases.txt
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { ROBOT } from './harness/doc'
+import { runScenario, signatures, type Dev, type NoteInit, type Scenario, type Step } from './harness/scenario'
+import type { Backend } from './harness/sim'
+
+const PLAN: NoteInit = {
+  key: 'plan', dir: 'plan-abc12345', title: 'Plan',
+  sections: [
+    { id: 's1', name: 'Tasks', content: ['- [ ] item k11', `- [ ] item k12 ${ROBOT}aaaaa:running`, `- [ ] item k13 ${ROBOT}bbbbb:queued`].join('\n') },
+    { id: 's2', name: 'Notes', content: 'nota k14\nnota k15' },
+    { id: 's3', name: 'Datos', content: 'nota k16' },
+  ],
+}
+const OTHER: NoteInit = { key: 'otra', dir: 'otra-def67890', title: 'Otra', sections: [{ id: 'o1', name: 'Texto', content: 'nota k30' }] }
+const type = (dev: Dev, sec: string, key: string, word: string, dt = 2000): Step => ({ t: 'edit', dev, via: 'app', note: 'plan', sec, e: { k: 'text', key, word }, dt })
+
+interface Case {
+  /** Why it fails, in a line. */
+  why: string
+  devices: Dev[]
+  steps: Step[]
+  notes?: NoteInit[]
+}
+
+const CASES: Record<string, Case> = {
+  'report-overwritten-by-a-restart': {
+    why: 'Cloud: agent.md uploaded by the CLI has no base in the app; at its restart the app keeps its older copy (by `updated`) and its catch-up uploads it over the report',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'task', dev: 'A', cmd: 'start', id: 'bbbbb', note: 'plan', sec: 's1' },
+      { t: 'queue', dev: 'B', via: 'cli', note: 'plan', sec: 's1', key: 'k11', id: '' },
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's1', e: { k: 'add', key: 'k20', after: null, task: true } },
+      { t: 'task', dev: 'A', cmd: 'finish', id: 'bbbbb', note: 'plan', sec: 's1', token: 'r1' },
+      { t: 'restart', dev: 'B' },
+    ],
+  },
+  'section-text-overwritten-by-a-restart': {
+    why: 'Cloud: a section the CLI created has no base in the app; another device writes in it; the app restarts and uploads its empty copy over it',
+    devices: ['A', 'B'],
+    notes: [PLAN, OTHER],
+    steps: [
+      { t: 'secAdd', dev: 'A', via: 'cli', note: 'plan', sec: 'c1', name: 'Nueva c1', content: '', dt: 500 },
+      { t: 'sync', dev: 'B', dt: 300_000 },
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 'c1', e: { k: 'add', key: 'k21', after: null, task: true }, dt: 500 },
+      { t: 'edit', dev: 'A', via: 'cli', note: 'otra', sec: 'o1', e: { k: 'add', key: 'k22', after: null, task: false }, dt: 6000 },
+      type('A', 's3', 'k16', 'w2'),
+      { t: 'restart', dev: 'A', dt: 500 },
+    ],
+  },
+  'section-deleted-against-an-edit-ends-unlisted': {
+    why: 'both: an edit elsewhere beats the deletion of its section, but note.md no longer lists the file (invisible text)',
+    devices: ['A', 'B'],
+    steps: [type('A', 's1', 'k11', 'w1'), type('B', 's3', 'k16', 'w2'), { t: 'secDel', dev: 'B', via: 'app', note: 'plan', sec: 's1', dt: 20_000 }, type('B', 's2', 'k14', 'w3', 500)],
+  },
+  'note-deletion-cut-half-way': {
+    why: 'GitHub: the DELETE of note.md fails and the sections are deleted all the same; an edit elsewhere brings note.md back without them',
+    devices: ['A', 'B'],
+    steps: [{ t: 'noteDel', dev: 'B', via: 'app', note: 'plan', net: { faults: { 3: 'cut' } } }, type('A', 's2', 'k14', 'w2')],
+  },
+  'groups-of-two-devices': {
+    why: 'Cloud: groups.json has no merge with a base: of two groups added on two devices one is lost',
+    devices: ['A', 'B'],
+    steps: [{ t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g1', name: 'GB' }, { t: 'group', dev: 'A', via: 'app', op: 'add', id: 'g2', name: 'GA', dt: 500 }],
+  },
+  'group-created-by-the-cli': {
+    why: 'Cloud: a group the CLI creates is not journaled; the next pull of the app with any groups.json row writes over it',
+    devices: ['A', 'B'],
+    steps: [{ t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g1', name: 'GB' }, { t: 'fire', dev: 'B' }, { t: 'group', dev: 'A', via: 'cli', op: 'add', id: 'g2', name: 'GA' }, { t: 'sync', dev: 'A' }],
+  },
+  'push-brings-a-deleted-note-back': {
+    why: 'GitHub: `noteflow push` uploads again a note another device deleted, with nothing changed here',
+    devices: ['A', 'B'],
+    steps: [{ t: 'noteDel', dev: 'B', via: 'app', note: 'plan' }, { t: 'cli', dev: 'A', cmd: 'push' }],
+  },
+  'remote-folder-over-an-unsent-cli-edit': {
+    why: 'GitHub: a section deleted there and changed here sends the app down the old path (remote folder + copy of what it journaled): the CLI edit of another section, not sent, is lost',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'queue', dev: 'A', via: 'app', note: 'plan', sec: 's1', key: 'k11', id: 'qw844' },
+      { t: 'secDel', dev: 'B', via: 'app', note: 'plan', sec: 's1' },
+      { t: 'edit', dev: 'A', via: 'cli', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w3' }, net: { faults: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 'cut' as const])) } },
+    ],
+  },
+  'cli-section-delete-lost-answer': {
+    why: 'Cloud: `section delete` whose request fails leaves no pending deletion: the file stays there, unlisted, and here it is gone',
+    devices: ['A'],
+    steps: [{ t: 'secDel', dev: 'A', via: 'cli', note: 'plan', sec: 's3', net: { faults: { 3: 'lost' } } }],
+  },
+  'app-state-lost-after-a-rejection': {
+    why: 'Cloud: an upload refused (the CLI moved the file), then the sync state is lost: the bootstrap takes the remote over the unsent edit',
+    devices: ['A'],
+    steps: [
+      { t: 'edit', dev: 'A', via: 'cli', note: 'plan', sec: 's1', e: { k: 'add', key: 'k20', after: 'k12', task: true } },
+      type('A', 's1', 'k12', 'w1', 500),
+      { t: 'lose', dev: 'A', who: 'app', dt: 300_000 },
+    ],
+  },
+  'one-pc-pull-while-typing': {
+    why: 'both: the app uploaded a line and the user keeps typing on it; a `noteflow pull` merges from the CLI\'s older base (one base per process: stage 7)',
+    devices: ['A', 'B'],
+    steps: [{ t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's1', e: { k: 'add', key: 'k20', after: 'k13', task: true } }, { t: 'fire', dev: 'A', dt: 6000 }, type('B', 's1', 'k20', 'w1'), { t: 'cli', dev: 'B', cmd: 'pull' }],
+  },
+  'one-pc-queue-then-check': {
+    why: 'both: the CLI hands a task over and the app ticks it; the app merges from its older base and the marker comes back (stage 7)',
+    devices: ['A'],
+    steps: [{ t: 'queue', dev: 'A', via: 'cli', note: 'plan', sec: 's1', key: 'k11', id: '' }, { t: 'edit', dev: 'A', via: 'app', note: 'plan', sec: 's1', e: { k: 'check', key: 'k11' } }],
+  },
+}
+
+/** `<case> <backend>` → the signatures today. */
+const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
+  'report-overwritten-by-a-restart': { github: [], cloud: ['inv1/lost-report'] },
+  'section-text-overwritten-by-a-restart': { github: [], cloud: ['inv1/lost-line'] },
+  'section-deleted-against-an-edit-ends-unlisted': { github: ['inv9/file-unlisted'], cloud: ['inv9/file-unlisted'] },
+  'note-deletion-cut-half-way': { github: ['inv9/listed-without-file'], cloud: [] },
+  'groups-of-two-devices': { github: [], cloud: ['inv1/lost-group'] },
+  'group-created-by-the-cli': { github: [], cloud: ['inv1/lost-group'] },
+  'push-brings-a-deleted-note-back': { github: ['inv5/note-resurrected'], cloud: [] },
+  'remote-folder-over-an-unsent-cli-edit': { github: ['content/lost-change', 'inv1/lost-text'], cloud: [] },
+  'cli-section-delete-lost-answer': { github: [], cloud: ['inv2/diverged', 'inv5/section-resurrected', 'inv9/file-unlisted'] },
+  'app-state-lost-after-a-rejection': { github: [], cloud: ['inv1/lost-text'] },
+  'one-pc-pull-while-typing': { github: ['inv4/duplicated-line'], cloud: ['inv4/duplicated-line'] },
+  'one-pc-queue-then-check': { github: ['content/lost-change'], cloud: ['content/lost-change'] },
+}
+
+const scenario = (c: Case, backend: Backend): Scenario => ({ backend, seed: 1, devices: c.devices, init: { s1: '', s2: '' }, notes: c.notes ?? [PLAN], steps: c.steps })
+
+describe('production failures found by the full generator', () => {
+  for (const [name, c] of Object.entries(CASES)) {
+    for (const backend of ['github', 'cloud'] as Backend[]) {
+      const want = KNOWN[name]?.[backend] ?? []
+      it(`${name} on ${backend}: ${want.length ? `known [${want.join(', ')}] — ${c.why}` : 'no violation'}`, async () => {
+        const o = await runScenario(scenario(c, backend))
+        if (process.env.SYNC_CASES_PIN) {
+          const out = path.join(os.tmpdir(), 'noteflow-sync-harness', 'full-cases.txt')
+          fs.mkdirSync(path.dirname(out), { recursive: true })
+          fs.appendFileSync(out, `${name} ${backend} ${JSON.stringify(signatures(o))} skipped ${o.skipped}\n`)
+        }
+        expect(o.skipped, o.report).toBe(0)
+        expect(signatures(o), o.report).toEqual(want)
+      }, 120_000)
+    }
+  }
+})

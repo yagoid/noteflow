@@ -1,4 +1,5 @@
-// Seeded generator of scenarios, the shrinker, and the campaign runner.
+// Seeded generator of CLASSIC scenarios (the full ones: full.ts), the shrinker,
+// and the campaign runner.
 //
 // generate(seed) is a pure function of the seed (the backend is not part of
 // it: the same steps run on GitHub and on Cloud, which is what inv7 compares).
@@ -7,8 +8,9 @@
 // called on those; the rest mix in true conflicts, to check that both versions
 // survive.
 import { Prng } from './prng'
-import { ROBOT, applyEdit, attrsOf, keyOf, lines, markerOf, normalizeMarkers, type Edit } from './doc'
-import { runScenario, formatScenario, signatures, type Dev, type NetPlan, type Outcome, type Scenario, type Sec, type Step, type TaskCmd } from './scenario'
+import { ROBOT, applyEdit, attrsOf, keyOf, lines, markerOf, type Edit } from './doc'
+import { runScenario, formatScenario, signatures, type Dev, type NetPlan, type NoteInit, type Outcome, type Scenario, type Step, type TaskCmd } from './scenario'
+import { generateFull } from './full'
 import type { Backend } from './sim'
 import type { Decision } from './world'
 
@@ -20,11 +22,26 @@ export interface GenOptions {
   compatible?: number
   /** Network-level interleavings and faults (default true). */
   net?: boolean
+  /** The shape of the scenarios (default: classic, as the pinned seeds were made). */
+  gen?: 'classic' | 'full'
+  /** Which phone: today's, one with the new engine, half and half by seed, or none (another PC instead). Default: old. */
+  phone?: 'old' | 'new' | 'mix' | 'none'
 }
 
+/** The scenario of a seed: a pure function of the seed and the options. */
 export function generate(seed: number, opts: GenOptions = {}): Omit<Scenario, 'backend'> {
+  const phone = opts.phone === 'mix' ? (new Prng((seed ^ 0x5bd1e995) >>> 0).chance(0.5) ? 'old' : 'new') : opts.phone ?? 'old'
+  if (opts.gen === 'full') return generateFull(seed, { ...opts, phone })
+  const sc = generateClassic(seed, { ...opts, phone })
+  return phone === 'new' && sc.devices.includes('M') ? { ...sc, phone } : sc
+}
+
+type Sec = 's1' | 's2'
+
+function generateClassic(seed: number, opts: GenOptions = {}): Omit<Scenario, 'backend'> {
   const rng = new Prng(seed)
-  const devices = rng.weighted<Dev[]>([[['A', 'M'], 4], [['A', 'B'], 3], [['A', 'B', 'M'], 2], [['A'], 1]])
+  const drawn = rng.weighted<Dev[]>([[['A', 'M'], 4], [['A', 'B'], 3], [['A', 'B', 'M'], 2], [['A'], 1]])
+  const devices: Dev[] = opts.phone === 'none' && drawn.includes('M') ? ['A', 'B'] : drawn
   const compatibleOnly = rng.chance(opts.compatible ?? 0.75)
   const withNet = opts.net !== false
 
@@ -182,6 +199,8 @@ function keysUsed(steps: readonly Step[]): Set<string> {
       if ('key' in s.e) out.add(s.e.key)
       if (s.e.k === 'add' && s.e.after) out.add(s.e.after)
     }
+    if (s.t === 'queue') out.add(s.key)
+    if (s.t === 'task' && s.id.startsWith('@')) out.add(s.id.slice(1))
     for (const d of s.net?.during ?? []) visit(d)
   }
   steps.forEach(visit)
@@ -225,19 +244,35 @@ function* variants(sc: Scenario): Generator<Scenario> {
   // A smaller starting note: lines no step names.
   const used = keysUsed(steps)
   const agentIds = new Set(steps.flatMap((s) => [s, ...(s.net?.during ?? [])]).filter((s): s is Step & { t: 'task' } => s.t === 'task').map((s) => s.id))
-  for (const sec of ['s1', 's2'] as Sec[]) {
-    const ls = lines(sc.init[sec])
+  const texts: Array<[string, (text: string) => Scenario]> = sc.notes
+    ? sc.notes.flatMap((n, ni) => n.sections.map((s, si): [string, (text: string) => Scenario] => [s.content, (text) => ({
+      ...sc, notes: (sc.notes as NoteInit[]).map((x, i) => (i !== ni ? x : { ...x, sections: x.sections.map((y, j) => (j !== si ? y : { ...y, content: text })) })),
+    })]))
+    : (['s1', 's2'] as Sec[]).map((sec) => [sc.init[sec], (text) => ({ ...sc, init: { ...sc.init, [sec]: text } })])
+  if (sc.notes) {
+    const named = JSON.stringify(steps)
+    for (const n of sc.notes) {
+      if (sc.notes.length > 1 && n.key !== 'plan' && !named.includes(`"note":"${n.key}"`)) yield { ...sc, notes: sc.notes.filter((x) => x !== n) }
+      for (const s of n.sections) {
+        if (n.sections.length < 2 || named.includes(`"sec":"${s.id}"`)) continue
+        yield { ...sc, notes: sc.notes.map((x) => (x !== n ? x : { ...x, sections: x.sections.filter((y) => y !== s) })) }
+      }
+    }
+  }
+  for (const [text, put] of texts) {
+    const ls = lines(text)
     for (let i = ls.length - 1; i >= 0; i--) {
       const key = keyOf(ls[i])
       const mk = markerOf(ls[i])
-      if ((key && used.has(key)) || (mk && agentIds.has(mk.id))) continue
-      yield { ...sc, init: { ...sc.init, [sec]: ls.filter((_, k) => k !== i).join('\n') } }
+      // (The frame of a table or of a block is not a line to drop.)
+      if ((key && used.has(key)) || (mk && agentIds.has(mk.id)) || (sc.notes && (!key || /^> ⚠️/m.test(text)))) continue
+      yield put(ls.filter((_, k) => k !== i).join('\n'))
     }
     // A marker nobody drives is not needed either.
     for (let i = 0; i < ls.length; i++) {
       const mk = markerOf(ls[i])
-      if (!mk || agentIds.has(mk.id)) continue
-      yield { ...sc, init: { ...sc.init, [sec]: ls.map((l, k) => (k === i ? l.replace(new RegExp(` ${ROBOT}${mk.id}:\\w+`, 'u'), '') : l)).join('\n') } }
+      if (!mk || agentIds.has(mk.id) || used.has(keyOf(ls[i]) ?? '')) continue
+      yield put(ls.map((l, k) => (k === i ? l.replace(new RegExp(` ${ROBOT}${mk.id}:\\w+`, 'u'), '') : l)).join('\n'))
     }
   }
   // Default pauses.
@@ -307,13 +342,17 @@ export interface CampaignResult {
   compatible: Record<string, number>
   orphans: Record<string, number>
   parity: { compared: number; diverged: number[] }
+  /** backend → seeds with a true conflict left as two lines without marks (not a failure). */
+  unmarked: Record<string, number[]>
+  /** Executed steps by kind (what the campaign exercised). */
+  kinds: Record<string, number>
   minimal: Minimal[]
 }
 
 const plain = (sc: Omit<Scenario, 'backend'>) => !sc.devices.includes('M') && sc.steps.every((s) => !s.net)
 
 export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
-  const res: CampaignResult = { sequences: 0, failures: {}, causes: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [] }, minimal: [] }
+  const res: CampaignResult = { sequences: 0, failures: {}, causes: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [] }, unmarked: {}, kinds: {}, minimal: [] }
   const shrunk = new Map<string, number>()
   for (const b of opts.backends) {
     res.failures[b] = {}
@@ -321,6 +360,7 @@ export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
     res.failed[b] = 0
     res.compatible[b] = 0
     res.orphans[b] = 0
+    res.unmarked[b] = []
   }
   let done = 0
   for (const seed of opts.seeds) {
@@ -333,6 +373,8 @@ export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
       res.sequences++
       if (o.compatible) res.compatible[backend]++
       if (o.orphan) res.orphans[backend]++
+      if (o.unmarked.length) res.unmarked[backend].push(seed)
+      for (const [kind, n] of Object.entries(o.kinds)) res.kinds[kind] = (res.kinds[kind] ?? 0) + n
       const sigs = signatures(o)
       if (sigs.length > 0) {
         res.failed[backend]++
@@ -352,8 +394,7 @@ export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
       const clean = (o: Outcome) => !o.violations.some((v) => v.inv === 'harness')
       if (clean(finals.github) && clean(finals.cloud)) {
         res.parity.compared++
-        const norm = (o: Outcome) => normalizeMarkers(`${o.final.s1}\n--\n${o.final.s2}`)
-        if (norm(finals.github) !== norm(finals.cloud)) res.parity.diverged.push(seed)
+        if (finals.github.finalText !== finals.cloud.finalText) res.parity.diverged.push(seed)
       }
     }
     opts.onProgress?.(++done, opts.seeds.length)
@@ -371,9 +412,11 @@ export function formatCampaign(res: CampaignResult, opts: { seeds: number[] }): 
     for (const [s, list] of Object.entries(sigs).sort((a, b) => b[1].length - a[1].length)) {
       out.push(`  ${s.padEnd(44)} ${String(list.length).padStart(5)}  ${pct(list.length, total).padStart(6)}  seeds ${list.slice(0, 8).join(' ')}${list.length > 8 ? ' …' : ''}`)
     }
+    if (res.unmarked[backend].length) out.push(`  (true conflicts left as two lines without marks: ${res.unmarked[backend].length}, seeds ${res.unmarked[backend].slice(0, 8).join(' ')})`)
     out.push(`  failing sequences by oracle cause: ${Object.entries(res.causes[backend]).map(([c, n]) => `${c} ${n}`).join(' · ') || '—'}`)
   }
   out.push(`\n== inv7 (GitHub = Cloud): ${res.parity.compared} scenarios compared, ${res.parity.diverged.length} with a different final text${res.parity.diverged.length ? ` (seeds ${res.parity.diverged.slice(0, 12).join(' ')})` : ''}`)
+  out.push(`\n== steps executed: ${Object.entries(res.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(' · ')}`)
   out.push('\n== minimal cases')
   for (const m of res.minimal) out.push(`\n--- ${m.backend} · ${m.signature} · cause ${m.cause} · seed ${m.seed} · ${m.steps} step(s) after shrinking\n${m.report}`)
   return out.join('\n')

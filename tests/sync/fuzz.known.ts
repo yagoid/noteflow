@@ -11,3 +11,16 @@ export const KNOWN: Record<number, { github: string[]; cloud: string[] }> = {
   13: { github: [], cloud: [] },
   15: { github: ['falseConflict/copy-by-phone-model', 'inv1/lost-line'], cloud: ['falseConflict/markers-by-phone-model'] },
 }
+
+// Full scenarios (harness/full.ts): '<phone> <seed>' → the same. 'none': no phone; 'new': the phone with
+// the new engine (harness/mobileNew.ts). 60214: the app's pull of a folder whose section was deleted on
+// GitHub while it had a change of its own writes the remote folder over an edit the CLI of this computer
+// had not uploaded yet (one base per process: stage 7).
+export const KNOWN_FULL: Record<string, { github: string[]; cloud: string[] }> = {
+  'none 60000': { github: [], cloud: [] },
+  'none 60001': { github: [], cloud: [] },
+  'none 60002': { github: [], cloud: [] },
+  'none 60214': { github: ['inv1/lost-text'], cloud: [] },
+  'new 60006': { github: [], cloud: [] },
+  'new 60094': { github: [], cloud: [] },
+}

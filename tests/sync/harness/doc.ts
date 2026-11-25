@@ -19,11 +19,12 @@ export const ROBOT = '\u{1F916}'
 const MARKER_RE = /[ \t]\u{1F916}([a-z0-9]{5}):([A-Za-z]+)/u
 const MARKER_ALL_RE = /\u{1F916}([a-z0-9]{5}):([A-Za-z]+)/gu
 const BOX_RE = /^(\s*[-*+] \[)([ xX])(\])/
-export const KEY_RE = /\bk\d+\b/
-const KEY_ALL_RE = /\bk\d+\b/g
+/** A twin task (the same text several times, one date each) is told apart by its date alone. */
+export const KEY_RE = /\bk\d+\b|📅2026-12-\d\d/u
+const KEY_ALL_RE = /\bk\d+\b|📅2026-12-\d\d/gu
 export const WORD_ALL_RE = /\bw\d+\b/g
 
-export type Attr = 'box' | 'text' | 'pos' | 'exist' | 'new' | 'agent' | 'name'
+export type Attr = 'box' | 'text' | 'pos' | 'exist' | 'new' | 'agent' | 'name' | 'block' | 'order' | 'title' | 'archived' | 'favorited' | 'group' | 'cipher'
 
 export type Edit =
   | { k: 'check'; key: string }
@@ -35,6 +36,10 @@ export type Edit =
   | { k: 'add'; key: string; after: string | null; task: boolean }
   | { k: 'sink' }
   | { k: 'agent'; key: string; state: string | null }
+  /** The task is handed to an agent: a marker of its own. */
+  | { k: 'queue'; key: string; id: string }
+  /** The user settles the first ⚠️ block of the section: its first version stays. */
+  | { k: 'resolve' }
 
 export function lines(text: string): string[] {
   const out = text.split(/\r?\n/)
@@ -66,6 +71,49 @@ export function keyOfAgent(text: string, id: string): string | null {
   return null
 }
 
+// ── Structure: a section with tables, paragraphs or a ⚠️ block ────────────────
+// There a line only moves among its own kind (rows of a table, loose lines), and
+// nothing is typed inside a block.
+
+export const isRow = (line: string) => /^\|.*\|\s*$/.test(line)
+const structured = (ls: readonly string[]) => ls.some((l) => l.trim() === '' || isRow(l))
+
+/** [from, to] of every ⚠️ block (complete or not). */
+function blockRanges(ls: readonly string[]): Array<[number, number]> {
+  const out: Array<[number, number]> = []
+  let from = -1
+  ls.forEach((l, i) => {
+    if ((OPEN_RE.test(l) || MID_RE.test(l)) && from < 0) from = i
+    else if (END_RE.test(l) && from >= 0) {
+      out.push([from, i])
+      from = -1
+    }
+  })
+  if (from >= 0) out.push([from, ls.length - 1])
+  return out
+}
+
+export function keyInBlock(text: string, key: string): boolean {
+  const ls = lines(text)
+  return blockRanges(ls).some(([a, b]) => ls.slice(a, b + 1).some((l) => keyOf(l) === key))
+}
+
+/** Keys of the lines outside any ⚠️ block. */
+export function freeKeys(text: string): string[] {
+  const ls = lines(text)
+  const ranges = blockRanges(ls)
+  return ls.filter((_, i) => !ranges.some(([a, b]) => i >= a && i <= b)).map(keyOf).filter((k): k is string => !!k)
+}
+
+const TWIN = 'regar las plantas'
+
+function newLine(key: string, after: string | null, task: boolean): string {
+  if (key.startsWith('📅')) return `- [ ] ${TWIN} ${key}`
+  if (after !== null && isRow(after)) return `| fila ${key} | dato |`
+  return task ? `- [ ] item ${key}` : `nota ${key}`
+}
+export const twinLine = (key: string) => newLine(key, null, true)
+
 /** What the editor writes when a box is ticked (src/lib/agentTaskUi.ts agentCheckEffect, as the audit of the phone describes it). */
 function checkLine(line: string): string | null {
   if (!isTask(line) || isChecked(line)) return null
@@ -79,11 +127,19 @@ function checkLine(line: string): string | null {
 /** The attributes an edit writes on `text` (null: it cannot be done there). */
 export function attrsOf(text: string, e: Edit): Array<{ key: string; attr: Attr }> | null {
   const ls = lines(text)
+  if (e.k === 'resolve') return blockRanges(ls).length && scanBlocks(text).malformed.length === 0 ? [{ key: '#block', attr: 'block' }] : null
   if (e.k === 'sink') {
+    if (structured(ls)) return null
     const moved = sink(ls)
     return moved.length ? moved.map((key) => ({ key, attr: 'pos' as Attr })) : null
   }
-  if (e.k === 'add') return findKey(ls, e.key) >= 0 || (e.after !== null && findKey(ls, e.after) < 0) ? null : [{ key: e.key, attr: 'new' }]
+  if (e.k === 'add') {
+    const at = e.after === null ? ls.length - 1 : findKey(ls, e.after)
+    if (findKey(ls, e.key) >= 0 || (e.after !== null && at < 0)) return null
+    // (A loose line right under a table would be a row of it.)
+    if (e.after === null && at >= 0 && isRow(ls[at])) return null
+    return [{ key: e.key, attr: 'new' }]
+  }
   const i = findKey(ls, e.key)
   if (i < 0) return null
   const line = ls[i]
@@ -91,6 +147,7 @@ export function attrsOf(text: string, e: Edit): Array<{ key: string; attr: Attr 
   switch (e.k) {
     case 'check':
     case 'checkMove': {
+      if (e.k === 'checkMove' && structured(ls)) return null
       const next = checkLine(line)
       if (next === null) return null
       const out: Array<{ key: string; attr: Attr }> = []
@@ -105,16 +162,29 @@ export function attrsOf(text: string, e: Edit): Array<{ key: string; attr: Attr 
       return [{ key: e.key, attr: 'text' }]
     case 'move': {
       const j = target(ls, i, e.to)
-      return j === i ? null : [{ key: e.key, attr: 'pos' }]
+      return j === i || j < 0 ? null : [{ key: e.key, attr: 'pos' }]
     }
     case 'delete':
       return [{ key: e.key, attr: 'exist' }]
     case 'agent':
       return mk ? [{ key: e.key, attr: 'agent' }] : null
+    case 'queue':
+      return isTask(line) && !mk && !isChecked(line) ? [{ key: e.key, attr: 'agent' }] : null
   }
 }
 
 function target(ls: readonly string[], i: number, to: 'end' | 'top' | 'up' | 'down'): number {
+  if (structured(ls)) {
+    const ranges = blockRanges(ls)
+    const mate = (j: number) => j >= 0 && j < ls.length && keyOf(ls[j]) !== null && isRow(ls[j]) === isRow(ls[i]) && !ranges.some(([a, b]) => j >= a && j <= b)
+    let j = i
+    const step = to === 'up' || to === 'top' ? -1 : 1
+    while (mate(j + step)) {
+      j += step
+      if (to === 'up' || to === 'down') break
+    }
+    return j === i ? -1 : j
+  }
   if (to === 'end') return ls.length - 1
   if (to === 'top') return 0
   if (to === 'up') return Math.max(0, i - 1)
@@ -129,6 +199,14 @@ function sink(ls: string[]): string[] {
   return moved
 }
 
+/** "Move completed to the bottom" as a device did it: the keys IT had checked go, whatever is checked here. */
+export function sinkKeys(text: string, keys: ReadonlySet<string>): string {
+  const ls = lines(text)
+  const goes = (l: string) => keys.has(keyOf(l) ?? '')
+  return [...ls.filter((l) => !goes(l)), ...ls.filter(goes)].join('\n')
+}
+export const checkedKeys = (text: string): Set<string> => new Set(lines(text).filter(isChecked).map(keyOf).filter((k): k is string => !!k))
+
 /** Applies an edit to a section text (null: not applicable). The trailing newline of `text` is kept. */
 export function applyEdit(text: string, e: Edit): string | null {
   if (attrsOf(text, e) === null) return null
@@ -140,9 +218,14 @@ export function applyEdit(text: string, e: Edit): string | null {
     return done()
   }
   if (e.k === 'add') {
-    const line = e.task ? `- [ ] item ${e.key}` : `nota ${e.key}`
     const at = e.after === null ? ls.length : findKey(ls, e.after) + 1
-    ls.splice(at, 0, line)
+    ls.splice(at, 0, newLine(e.key, e.after === null ? null : ls[at - 1], e.task))
+    return done()
+  }
+  if (e.k === 'resolve') {
+    const [a, b] = blockRanges(ls)[0]
+    const [first] = scanBlocks(ls.slice(a, b + 1).join('\n')).halves[0]
+    ls.splice(a, b - a + 1, ...first)
     return done()
   }
   const i = findKey(ls, e.key)
@@ -163,6 +246,10 @@ export function applyEdit(text: string, e: Edit): string | null {
       ls[i] = setBox(line, false)
       break
     case 'text': {
+      if (isRow(line)) {
+        ls[i] = line.replace(/\s*\|\s*$/, () => ` ${e.word} |`)
+        break
+      }
       const mk = markerOf(line)
       const plain = `${stripMarker(line)} ${e.word}`
       ls[i] = mk ? setMarker(plain, mk.id, mk.state) : plain
@@ -173,6 +260,9 @@ export function applyEdit(text: string, e: Edit): string | null {
       break
     case 'delete':
       ls.splice(i, 1)
+      break
+    case 'queue':
+      ls[i] = setMarker(line, e.id, 'queued')
       break
     case 'agent': {
       const mk = markerOf(line) as { id: string; state: string }
