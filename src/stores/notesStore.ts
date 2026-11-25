@@ -37,7 +37,7 @@ import { createDebouncedSave, discardPendingEdits, flushPendingEdits, hasPending
 import { withoutArchivedNotes } from '../lib/archivedNotes'
 import { hoursFromNow, TEMP_NOTE_DEFAULT_HOURS } from '../lib/dateUtils'
 import { isUnsafeEncryptedSectionsWrite, rebaseNotePatch, redecryptWithSession, relockNotes, sameEncryptionBlob } from '../lib/encryptedSession'
-import { mergeContent, mergeInEditorForm, rebaseContent } from '../lib/contentMerge'
+import { mergeContent, mergeInEditorForm, rebaseContent, sameTextInEditor } from '../lib/contentMerge'
 import type { SectionSave } from '../lib/externalContentSync'
 import { keepNotesChangedDuringLoad } from '../lib/reloadGuard'
 import type { ContentPlace } from '../lib/contentView'
@@ -590,7 +590,8 @@ interface HeldSave {
 /**
  * Saves of a note that got locked or encrypted (here or in another window) with them still
  * on their way, by note id: memory only, never written in the clear. They land — merged, like
- * any queued save — once this window can write the note again (unlockNote, or the note plain).
+ * any queued save — once this window can write the note again: unlocked (unlockNote), or back
+ * in the clear (the subscription at the end of this file, whoever decrypted it).
  */
 const heldSaves = new Map<string, HeldSave[]>()
 
@@ -642,6 +643,8 @@ async function saveSection(get: StoreGet, set: StoreSet, noteId: string, held: H
       if (!current) {
         // Deleted elsewhere with this edit on its way: an edit beats a deletion.
         if (!save.section || patch.content === undefined || removedHere.has(`${noteId}/${sectionId}`)) return null
+        // …if it is one: typed and taken back, or the same text in the editor's own Markdown.
+        if (sameTextInEditor(save.history.at(-1) ?? '', patch.content)) return null
         return [...sections, { ...save.section, ...patch }]
       }
       if (patch.content === undefined) return patchSectionInList(sections, sectionId, patch)
@@ -658,6 +661,53 @@ async function saveSection(get: StoreGet, set: StoreSet, noteId: string, held: H
   } catch (err) {
     if (!(err instanceof NoteBusyError)) throw err
     retryBusySave(get, set, noteId, held, round)
+  }
+}
+
+/**
+ * Runs a queued write again later while it finds the note busy (NoteBusyError), up to
+ * BUSY_SAVE_ROUNDS. The wait is a pending edit: closing the window cuts it short.
+ */
+function retryWhileBusy(noteId: string, run: () => Promise<void>, round = 1): Promise<void> {
+  return run().catch((err) => {
+    if (!(err instanceof NoteBusyError) || round >= BUSY_SAVE_ROUNDS) throw err
+    console.warn('[notes] Note kept changing on disk; the change will be tried again:', noteId)
+    return new Promise<void>((resolve, reject) => {
+      // The write is queued in the callback itself: a flush then waits for it (settleNoteWrites).
+      createDebouncedSave().schedule(noteId, BUSY_SAVE_RETRY_MS, () => {
+        retryWhileBusy(noteId, run, round + 1).then(resolve, reject)
+      })
+    })
+  })
+}
+
+/** Last updateNote to set each field of a note ('<note>/<field>'): a retried one must not undo a newer one. */
+const lastFieldEdit = new Map<string, object>()
+
+/** updateNote: never rejects for a busy note (its callers don't wait); tried again instead. */
+async function updateNoteFields(get: StoreGet, set: StoreSet, id: string, patch: NotePatch): Promise<void> {
+  const token = {}
+  for (const key of Object.keys(patch)) lastFieldEdit.set(`${id}/${key}`, token)
+  let base: Note | undefined
+  let edit = patch
+  try {
+    await retryWhileBusy(id, () => noteWriteQueue.run(id, async () => {
+      const note = get().notes.find((n) => n.id === id)
+      if (!note) return
+      if (base) {
+        // Again, on what the note is by now: only what nobody here has set since.
+        edit = Object.fromEntries(Object.entries(edit).filter(([key]) => lastFieldEdit.get(`${id}/${key}`) === token)) as NotePatch
+        edit = rebaseNotePatch(base, edit, note)
+        if (Object.keys(edit).length === 0) return
+      }
+      base = note
+      await applyNoteUpdate(get, set, id, edit)
+    }))
+  } catch (err) {
+    if (!(err instanceof NoteBusyError)) throw err
+    console.error('[notes] Giving up on a change refused over and over:', id, Object.keys(patch))
+  } finally {
+    for (const key of Object.keys(patch)) if (lastFieldEdit.get(`${id}/${key}`) === token) lastFieldEdit.delete(`${id}/${key}`)
   }
 }
 
@@ -1506,9 +1556,9 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     return note
   },
 
-  updateNote: (id, patch) => noteWriteQueue.run(id, async () => { await applyNoteUpdate(get, set, id, patch) }),
+  updateNote: (id, patch) => updateNoteFields(get, set, id, patch),
 
-  mutateSections: async (noteId, fn) => { await writeSections(get, set, noteId, fn) },
+  mutateSections: (noteId, fn) => retryWhileBusy(noteId, async () => { await writeSections(get, set, noteId, fn) }),
 
   updateSection: (noteId, sectionId, patch, save) => (save
     ? saveSection(get, set, noteId, { sectionId, patch, save })
@@ -1840,7 +1890,6 @@ export const useNotesStore = create<NotesState>((set, get) => ({
               sessionPasswords,
             }
           })
-          releaseHeldSaves(get, id)
           return
         }
         await get().syncNote(note.filePath)
@@ -1899,3 +1948,12 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     return [...new Set(all)].sort()
   },
 }))
+
+// A note in the clear again (decrypted here, in another window, or by a pull): its held saves land.
+useNotesStore.subscribe((state, prev) => {
+  if (heldSaves.size === 0 || state.notes === prev.notes) return
+  for (const id of [...heldSaves.keys()]) {
+    const note = state.notes.find((n) => n.id === id)
+    if (note && !note.encryption) releaseHeldSaves(useNotesStore.getState, id)
+  }
+})

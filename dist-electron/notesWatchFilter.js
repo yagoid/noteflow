@@ -8,6 +8,7 @@ exports.contentHash = contentHash;
 exports.settleNoteDirEvents = settleNoteDirEvents;
 exports.sameNoteFileText = sameNoteFileText;
 exports.changedExpectedFiles = changedExpectedFiles;
+exports.isMissingFileError = isMissingFileError;
 const node_crypto_1 = require("node:crypto");
 /**
  * Root-level metadata files that groupsStore.loadGroups() reads. An external
@@ -130,9 +131,18 @@ function sameNoteFileText(disk, expected) {
 }
 /**
  * The files of `expect` (file → the content the renderer's copy believes is on
- * disk) whose disk text (`read`, null = missing) is another one. Empty = the
- * conditional write may go ahead.
+ * disk) whose disk text is another one. `read`: null = missing, undefined = there but
+ * unreadable (locked) — which is never what was expected. Empty = the conditional write
+ * may go ahead.
  */
 function changedExpectedFiles(expect, read) {
-    return Object.entries(expect).filter(([file, text]) => !sameNoteFileText(read(file), text)).map(([file]) => file);
+    return Object.entries(expect).filter(([file, text]) => {
+        const disk = read(file);
+        return disk === undefined || !sameNoteFileText(disk, text);
+    }).map(([file]) => file);
+}
+/** Did reading a file fail because it isn't there (not because it can't be read now)? */
+function isMissingFileError(err) {
+    const code = err?.code;
+    return code === 'ENOENT' || code === 'ENOTDIR';
 }

@@ -132,7 +132,7 @@ import {
 } from './stickyPill'
 import { placeWindowAtPoint } from './windowPlacement'
 import { sanitizeSnippets } from './snippetsFile'
-import { changedExpectedFiles, isGroupsMetadataFile, OwnNoteWrites, settleNoteDirEvents } from './notesWatchFilter'
+import { changedExpectedFiles, isGroupsMetadataFile, isMissingFileError, OwnNoteWrites, settleNoteDirEvents } from './notesWatchFilter'
 import { LIVE_CATCH_UP_DELAY_MS, canRetryLiveCatchUp, cliSyncsBackend, liveCatchUpTarget, type LiveCatchUpPlan } from './liveCatchUpLogic'
 import * as linkedNotes from './linkedNotes'
 import { LINKED_ID_PREFIX, isLinkedNoteId, isMarkdownPath, linkedPathKey } from './linkedNotesLogic'
@@ -2767,8 +2767,8 @@ function applyNoteWrite(payload: NoteWritePayload, senderId?: number, opts?: { d
       if (typeof text !== 'string') throw new Error('Invalid note file expectation')
       expect[ensureSafeNoteFile(f)] = text
     }
-    const readText = (f: string): string | null => {
-      try { return fs.readFileSync(path.join(dirPath, f), 'utf-8') } catch { return null }
+    const readText = (f: string): string | null | undefined => {
+      try { return fs.readFileSync(path.join(dirPath, f), 'utf-8') } catch (err) { return isMissingFileError(err) ? null : undefined }
     }
     if (changedExpectedFiles(expect, readText).length > 0) {
       // existsSync, not a failed read: an atomic tmp+rename of note.md by the CLI can make

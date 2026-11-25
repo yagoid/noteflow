@@ -451,10 +451,11 @@ export function StickyApp() {
     const targetSectionId = sectionId
     const target = section
     rawSave.schedule(targetNoteId, 600, () => {
-      const stored = useNotesStore.getState().notes.find((n) => n.id === targetNoteId)
-        ?.sections.find((s) => s.id === targetSectionId)?.content ?? ''
       // (Switching sections flushes this first: the sync is still its own.)
       const sync = rawSyncRef.current?.key === targetSectionId ? rawSyncRef.current.sync : null
+      // (A section deleted elsewhere: what this text was made on — no edit, no save.)
+      const stored = useNotesStore.getState().notes.find((n) => n.id === targetNoteId)
+        ?.sections.find((s) => s.id === targetSectionId)?.content ?? sync?.base ?? ''
       if (!sync) {
         if (stored !== content) void updateSection(targetNoteId, targetSectionId, { content })
         return

@@ -44,6 +44,10 @@ function installBridge() {
       disk = { noteMd: payload.files[NOTE_MD], sections: Object.entries(payload.files).filter(([f]) => f !== NOTE_MD).map(([file, content]) => ({ file, content })) }
       return { ok: true }
     },
+    readAllNotes: async () => [{ dir: DIR, path: FILE_PATH, ...disk }],
+    getNotesDir: async () => NOTES_DIR,
+    getUiState: async () => ({}),
+    linkedList: async () => [],
     readNoteDir: async (dir) => (dir === DIR ? { dir: DIR, path: FILE_PATH, ...disk } : null),
     recordActivityEdit: () => undefined,
     scheduleAlarms: () => undefined,
@@ -237,6 +241,24 @@ describe('notesStore — encrypted save over a pulled note.md', () => {
     await settleNoteWrites('n1')
     expect(contents(await onDisk())).toEqual({ a: 'one\ntwo\nthree', b: 'rice, late' })
     expect(disk.sections).toEqual([])
+  })
+
+  it.each(['syncNote', 'loadNotes'] as const)('kept saves land when the note comes back in the clear by itself (%s)', async (how) => {
+    await setup()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    state().lockNote('n1')
+    await state().updateSection('n1', 'b', { content: 'rice, late' }, recordSave(createContentSync('rice'), 'rice, late', 'rice'))
+    warn.mockRestore()
+    expect(hasHeldSaves('n1')).toBe(true)
+    // Another window (or device) removed its encryption.
+    const plain = serializeNoteFolder({ id: 'n1', title: 'Recetas', tags: [], created: T0, updated: T0, archived: false, favorited: false, sections: BASE_SECTIONS }).files
+    disk = { noteMd: plain[NOTE_MD], sections: Object.entries(plain).filter(([f]) => f !== NOTE_MD).map(([file, content]) => ({ file, content })) }
+    if (how === 'syncNote') await state().syncNote(FILE_PATH)
+    else await state().loadNotes()
+    await settleNoteWrites('n1')
+    expect(hasHeldSaves('n1')).toBe(false)
+    expect(writes).toHaveLength(1)
+    expect(writes[0].files['b.md']).toBe('rice, late')
   })
 
   it('removing the encryption over a pulled version: that version is the one decrypted', async () => {

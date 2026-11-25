@@ -9,7 +9,7 @@
 // again. `window.noteflow` is a fake with one note folder on "disk"; main's check is the
 // real one (electron/notesWatchFilter changedExpectedFiles).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { BUSY_SAVE_RETRY_MS, NOTE_WRITE_TRIES, noteWriteBackoffMs, setWindowRole, useNotesStore } from '../../src/stores/notesStore'
+import { BUSY_SAVE_RETRY_MS, NOTE_WRITE_TRIES, noteWriteBackoffMs, setWindowRole, settleNoteWrites, useNotesStore } from '../../src/stores/notesStore'
 import { createContentSync, needsSave, recordSave, resolveExternalContent } from '../../src/lib/externalContentSync'
 import { NOTE_MD, noteDirname, parseNoteFolder, serializeNoteFolder } from '../../src/lib/noteUtils'
 import { decryptSections, encryptSections } from '../../src/lib/cryptoUtils'
@@ -247,6 +247,64 @@ describe('notesStore — plain-note save over a CLI write the store has not load
       warn.mockRestore()
       vi.useRealTimers()
     }
+  })
+
+  it('updateNote on a busy note: no rejection, the change lands later — without undoing a newer one', async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      setup()
+      let runs = 0
+      beforeConditionalWrite = () => { runs++; cliEdit((ss) => ss.map((s) => (s.id === 'b' ? { ...s, content: `cli ${runs}` } : s))) }
+      const first = state().updateNote('n1', { title: 'Old title', favorited: true })
+      const second = state().mutateSections('n1', (ss) => [...ss, { id: 'c', name: 'New', content: 'here' }])
+      await vi.advanceTimersByTimeAsync(22_000)
+      expect(onDisk()).toMatchObject({ title: 'Inbox', favorited: false })
+      const third = state().updateNote('n1', { title: 'New title' })
+      beforeConditionalWrite = null
+      await vi.advanceTimersByTimeAsync(40_000)
+      await Promise.all([first, second, third])
+      expect(onDisk()).toMatchObject({ title: 'New title', favorited: true })
+      expect(contents(onDisk())).toMatchObject({ a: 'one\ntwo\nthree', c: 'here' })
+      expect(writes.every((w) => w.expectFiles !== undefined)).toBe(true)
+      expect(hasPendingEdits('n1')).toBe(false)
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a change waiting its turn again is written when the window closes (settleNoteWrites)', async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      setup()
+      let runs = 0
+      beforeConditionalWrite = () => { runs++; cliEdit((ss) => ss.map((s) => (s.id === 'b' ? { ...s, content: `cli ${runs}` } : s))) }
+      const done = state().updateNote('n1', { favorited: true })
+      await vi.advanceTimersByTimeAsync(22_000)
+      expect(hasPendingEdits('n1')).toBe(true)
+      beforeConditionalWrite = null
+      let settled = false
+      void settleNoteWrites('n1').then(() => { settled = true })
+      await vi.advanceTimersByTimeAsync(200) // well before the 5 s of the next round
+      await done
+      expect(settled).toBe(true)
+      expect(onDisk().favorited).toBe(true)
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a section deleted elsewhere stays deleted when the late save changed nothing (its own Markdown aside)', async () => {
+    setSectionNormalizer((md) => md.replace(/^\* /gm, '- '))
+    setup(() => cliEdit((ss) => ss.filter((s) => s.id !== 'b')))
+    await state().syncNote(FILE_PATH)
+    const save = { ...recordSave(createContentSync('* rice'), '- rice', '* rice'), section: { ...BASE_SECTIONS[1], content: '* rice' } }
+    await state().updateSection('n1', 'b', { content: '- rice' }, save)
+    setSectionNormalizer((md) => md)
+    expect(Object.keys(contents(onDisk()))).toEqual(['a'])
   })
 
   it('the re-read fails for an instant (atomic rename of the CLI): counted as a try, re-read later, never written blind', async () => {

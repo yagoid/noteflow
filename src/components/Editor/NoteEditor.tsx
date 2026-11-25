@@ -550,8 +550,9 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton = 
         void updateSection(target.id, sectionId, { content })
         return
       }
+      // (A section deleted elsewhere: what this text was made on — no edit, no save.)
       const stored = useNotesStore.getState().notes.find((n) => n.id === target.id)
-        ?.sections.find((s) => s.id === sectionId)?.content ?? ''
+        ?.sections.find((s) => s.id === sectionId)?.content ?? sync.base
       if (!needsSave(sync, content, stored)) return
       void updateSection(target.id, sectionId, { content }, { ...recordSave(sync, content, stored), section })
     }, key)

@@ -211,6 +211,17 @@ describe.each(MODES)('%s: the section goes away', (mode: Mode) => {
     expect(live.content('a')).toBe('prose here and more')
     expect(live.content('b')).toBe('rice')
   })
+
+  it('deleted by another process with something typed and taken back: it stays deleted', async () => {
+    const pane = await open(mode, '* prose here')
+    await type(pane, 'prose here', 'x')
+    if (isRaw(mode)) await pane.input('* prose here')
+    else await act(async () => { pane.editor().commands.undo() })
+    live.externalSections((list) => list.filter((x) => x.id !== 'a'))
+    await live.settle()
+    expect(live.storedIds()).toEqual(['b'])
+    expect(Object.keys(live.disk).sort()).toEqual(['b.md', 'note.md'])
+  })
 })
 
 describe('text mode, another section shown', () => {

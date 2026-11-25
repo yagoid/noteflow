@@ -107,6 +107,16 @@ export function setSectionNormalizer(fn: (md: string) => string): void {
   normalizer = fn
 }
 
+/** Is `saved` the text `base` with nothing changed but, at most, its Markdown put in the editor's form? */
+export function sameTextInEditor(base: string, saved: string): boolean {
+  if (sameContent(base, saved)) return true
+  try {
+    return normalizer !== null && sameContent(normalizer(base), saved)
+  } catch {
+    return false
+  }
+}
+
 /**
  * mergeContent of an edit the rich editor may have made: its first save rewrites the
  * whole section in its own markdown (bullets, continuation lines, blank lines…), which
