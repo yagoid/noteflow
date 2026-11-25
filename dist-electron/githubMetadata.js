@@ -4,10 +4,10 @@
 // tested (tests/electron/githubMetadata.test.ts) and mirrored by the CLI's
 // planGithubMetadataPull (cli/noteflow.js).
 //
-// GitHub has no version for metadata files: once this device has reconciled a
-// file (its blob sha is in the SHA cache, SyncState.shas), a different remote
-// copy simply wins (LWW — the historical rule, kept as is). The dangerous case
-// is the FIRST reconcile: connecting to a repo that already holds its own
+// Once this device has reconciled a file (its blob sha is in the SHA cache,
+// SyncState.shas) a different remote copy wins, unless the file was edited here
+// too since that blob: then both edits are merged against it (mergeMetadata) and
+// the result goes up. The dangerous case is the FIRST reconcile: connecting to a repo that already holds its own
 // groups/folders/templates (another device), or the first pull after
 // sync-state.json was lost. Overwriting there silently dropped every local
 // group/folder/template the repo didn't know (the notes kept dangling ids).
@@ -20,17 +20,25 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.planGithubMetadataPull = planGithubMetadataPull;
 const cloudSyncLogic_1 = require("./cloudSyncLogic");
+const metadataMerge_1 = require("./metadataMerge");
 /**
  * @param reconciled whether this device has a cached (base) sha for the file —
  *   i.e. it already reconciled it with this repo. The caller only asks when the
  *   remote blob differs from that base.
+ * @param opts.base content of that base, when the file was also edited here since.
  * @returns `keep` (leave the local file) or `write` (replace it with `content`,
  *   backing up the local version first when `backup`); `push` = the content
  *   left on disk differs from the remote and must be uploaded.
  */
 function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
     if (opts.reconciled) {
-        // Steady state: remote wins, exactly as before.
+        const merged = typeof opts.base === 'string' && localContent !== null ? (0, metadataMerge_1.mergeMetadata)(opts.base, localContent, remoteContent) : null;
+        if (merged !== null) {
+            return merged === localContent
+                ? { action: 'keep', push: merged !== remoteContent }
+                : { action: 'write', content: merged, backup: false, merged: merged !== remoteContent, push: merged !== remoteContent };
+        }
+        // Only the remote changed (or it can't be merged): the remote wins.
         return localContent === remoteContent
             ? { action: 'keep', push: false }
             : { action: 'write', content: remoteContent, backup: false, merged: false, push: false };
