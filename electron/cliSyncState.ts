@@ -35,11 +35,17 @@ export function cliGithubBaseSha(
   remote: { owner: string; repo: string; notesDir?: string },
   relPath: string,
 ): string | undefined {
+  return cliGithubShas(userData, remote)[relPath]
+}
+
+/** All the CLI's GitHub bases (see cliGithubBaseSha; {} = none known). */
+export function cliGithubShas(userData: string, remote: { owner: string; repo: string; notesDir?: string }): Record<string, string> {
   const data = readCliState(userData, 'cli-github-state.json')
-  if (!data || data.owner !== remote.owner || data.repo !== remote.repo) return undefined
-  if (remote.notesDir !== undefined && (typeof data.notesDir !== 'string' || !sameNotesDir(data.notesDir, remote.notesDir))) return undefined
-  const sha = (data.shas as Record<string, unknown> | undefined)?.[relPath]
-  return typeof sha === 'string' ? sha : undefined
+  if (!data || data.owner !== remote.owner || data.repo !== remote.repo) return {}
+  if (remote.notesDir !== undefined && (typeof data.notesDir !== 'string' || !sameNotesDir(data.notesDir, remote.notesDir))) return {}
+  const shas = data.shas
+  if (typeof shas !== 'object' || shas === null) return {}
+  return Object.fromEntries(Object.entries(shas).filter((e): e is [string, string] => typeof e[1] === 'string'))
 }
 
 /** The content hash (hashForBase) of the CLI's Cloud base of each file, for this account ({} = none known). */

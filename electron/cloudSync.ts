@@ -2974,6 +2974,8 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
   }
 
   try {
+    // Before the rows are read: what the CLI uploads while they travel is not in them.
+    const cliHashesAtListing = cliCloudBaseHashes(app.getPath('userData'), account.getUserId() ?? null)
     const mainRows = await fetchChangedRows(s, bootstrap)
     // Rows that failed to apply earlier sit below the watermark now: they ride
     // along with this batch (the main fetch wins on duplicates).
@@ -3073,7 +3075,7 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
           const dirState = tombstonedDirState(
             state.bases,
             readLocalNoteFiles(localDirPath, dir),
-            cliCloudBaseHashes(app.getPath('userData'), account.getUserId() ?? null),
+            cliHashesAtListing,
           )
           if (crossed.length > 0 || (tombstoneAction === 'none' && dirState !== 'at-base')) {
             if (await adoptTombstoneBases(notesDir, dir, group, dek, gen, fetchedForDir)) stateChanged = true
@@ -3169,11 +3171,18 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
                 !shouldPullSkipFile(state, rel) &&
                 (hasPendingUpsert(state, rel) || !fs.existsSync(path.join(notesDir, rel)))
             )
+          const localRead = localExists ? JSON.stringify(readLocalNoteFiles(localDirPath, dir)) : null
           const fetched = await fetchRemoteRows(dek, toFetch)
           assertGeneration(gen)
           fetchedForDir.push(...fetched.entries)
           for (const key of fetched.undecryptable) decryptFailures.add(key)
           errors.push(...fetched.errors.map((e) => `${dir}: ${e}`))
+          // Written here during the request (the CLI of this computer, a save): decided
+          // on what is no longer there — nothing is written, the next pull decides again.
+          if (localRead !== null && JSON.stringify(readLocalNoteFiles(localDirPath, dir)) !== localRead) {
+            for (const e of [...group, ...fetchedForDir]) pullAgain.set(e.pathKey, e.relPath)
+            continue
+          }
 
           // BEFORE anything is overwritten: a pending local edit that differs
           // from the version about to be applied is kept as a conflict copy

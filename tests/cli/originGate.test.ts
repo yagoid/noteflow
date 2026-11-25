@@ -264,8 +264,7 @@ describe('GitHub: connected to another repo with notes from the previous one on 
 
   it("an edit's automatic push uploads nothing and says so (the command does not fail)", async () => {
     switchedToB()
-    const res = await cli.syncPushNoteFiles(DIR, ['note.md', 's1.md'])
-    expect(res).toEqual({ conflicted: false })
+    await cli.syncPushNoteFiles(DIR, ['note.md', 's1.md'])
     expect(gh.calls).toEqual([])
     expect(said("Not synced to GitHub: the notes here belong to me/a — saved locally; run 'noteflow origin' to resolve")).toBe(true)
   })

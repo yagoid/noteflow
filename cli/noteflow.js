@@ -260,11 +260,15 @@ function readStateJson(file) {
 /**
  * Runs `fn` (synchronous: a read-modify-write of one of these files) while no
  * other noteflow process does the same — the lock of the agent tasks, on its
- * own name. Best effort: one that stays busy for 2 s is not waited for any more.
+ * own name. It is held for milliseconds, and one whose holder died is taken over
+ * at once: a long wait only means a computer under load, where going on without it
+ * loses what another process saves. Best effort after STATE_LOCK_WAIT_MS.
  */
+// NOTEFLOW_STATE_LOCK_WAIT_MS: test hook.
+const STATE_LOCK_WAIT_MS = Number(process.env.NOTEFLOW_STATE_LOCK_WAIT_MS) > 0 ? Number(process.env.NOTEFLOW_STATE_LOCK_WAIT_MS) : 30000
 function withStateLock(name, fn) {
   const busy = {}
-  const res = withAgentTaskLock([`:${name}`], fn, { wait: 2000, optional: true, busy })
+  const res = withAgentTaskLock([`:${name}`], fn, { wait: STATE_LOCK_WAIT_MS, optional: true, busy })
   return res === busy ? fn() : res
 }
 
@@ -4744,15 +4748,13 @@ function holdAppSyncedUploads(relPaths) {
  * section must never go up over a newer remote one — filesNeedingCatchUp);
  * one without a base, as before (always). `alwaysAnchor`: note.md goes up
  * regardless (a command's own edit: it carries the new `updated`, like every
- * save of the app). Files gone from disk are skipped. `catchUp`: a
- * catch-up with what is on disk (push, touch, the upload before a restore), not
- * a deliberate write of these contents — what the desktop app already
- * reconciled does not go up (holdAppSyncedUploads). Without it (a command's own
- * write) every file that differs from its base goes up.
+ * save of the app). Files gone from disk are skipped. It is the catch-up of
+ * `noteflow push` with what is on disk, not a deliberate write of these contents:
+ * what the desktop app already reconciled does not go up (holdAppSyncedUploads).
  */
-function cloudFilesToUpload(relPaths, { alwaysAnchor = false, catchUp = false } = {}) {
-  const pending = getCliCloud().pendingUpserts
-  const always = rel => (alwaysAnchor && isAnchorPath(rel)) || isPendingUpsert(pending, rel)
+function cloudFilesToUpload(relPaths) {
+  const { pendingUpserts: pending, forceUpserts: forced } = getCliCloud()
+  const always = rel => isPendingUpsert(pending, rel) && (isPendingUpsert(forced, rel) || !pendingIsItsBase(rel, readNoteTextAt(rel)))
   const files = relPaths.filter(rel => {
     if (!fs.existsSync(path.join(NOTES_DIR, rel))) return false
     if (always(rel)) return true
@@ -4762,9 +4764,19 @@ function cloudFilesToUpload(relPaths, { alwaysAnchor = false, catchUp = false } 
     try { content = fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8') } catch { return false }
     return filesNeedingCatchUp([{ relPath: rel, content }], { [rel]: base }, true).length > 0
   })
-  if (!catchUp) return files
   const send = new Set(holdAppSyncedUploads(files.filter(rel => !always(rel))))
   return files.filter(rel => always(rel) || send.has(rel))
+}
+
+/** Is a pending note file exactly its base (a command cut before it wrote it)? Nothing to send, then. */
+function pendingIsItsBase(rel, content) {
+  const base = cliCloudBase(rel)
+  return typeof content === 'string' && base !== undefined && BASE_BLOB_RE.test(base.hash) && hashForBase(rel, content) === base.hash
+}
+
+function readNoteTextAt(rel) {
+  const dir = noteDirOf(rel)
+  return dir === null ? null : readNoteText(dir, rel.slice(dir.length + 1))
 }
 
 /** Cloud takes priority over GitHub whenever the CLI is signed in and Cloud is enabled. */
@@ -5626,34 +5638,11 @@ function loadAllNotes() {
     .filter(Boolean)
 }
 
-/**
- * Writes a note folder: note.md + one '<secId>.md' per section, removing
- * section files that no longer belong — never agent.md (the reserved
- * agent-task file, see AGENT_MD), whose orphan blocks are maintained here
- * instead (maintainAgentFile). Returns the relative file names written (for
- * sync pushing).
- */
-function writeNoteFolder(dirname, note, opts = {}) {
-  const dirPath = path.join(NOTES_DIR, dirname)
-  fs.mkdirSync(dirPath, { recursive: true })
-  const written = []
-  const keep = new Set([NOTE_MD, AGENT_MD])
-  fs.writeFileSync(path.join(dirPath, NOTE_MD), serializeNoteMd(note, opts), 'utf-8')
-  written.push(NOTE_MD)
-  for (const s of note.sections) {
-    const file = `${s.id}.md`
-    keep.add(file)
-    fs.writeFileSync(path.join(dirPath, file), s.content || '', 'utf-8')
-    written.push(file)
-  }
-  for (const f of fs.readdirSync(dirPath)) {
-    if (f.endsWith('.md') && !keep.has(f)) {
-      try { fs.unlinkSync(path.join(dirPath, f)) } catch { /* ignore */ }
-    }
-  }
-  // Best effort: the bookkeeping of agent.md must never fail a note write.
-  try { maintainAgentFile(dirname, note.sections) } catch { /* left as it was */ }
-  return written
+/** A new note folder — note.md + one '<secId>.md' per section — as a NoteWrite. */
+function createNoteFolder(dirname, note, opts = {}) {
+  const after = { [NOTE_MD]: serializeNoteMd(note, opts) }
+  for (const s of note.sections) after[`${s.id}.md`] = s.content || ''
+  return landNoteTexts(dirname, {}, after)
 }
 
 /**
@@ -6406,14 +6395,9 @@ function planGithubPullDir(paths, threeWay) {
  * be), the local ones, `bases` updated in place. null when it can't be merged
  * (nothing written: the caller falls back to the historical rule).
  */
-async function githubPullMergeDir(token, sync, dir, files, treeShas, bases) {
+async function githubPullMergeDir(token, sync, dir, files, treeShas, bases, seen) {
   const localDirPath = path.join(NOTES_DIR, dir)
-  const localFiles = {} // relPath → content (null = unreadable → not merged)
-  for (const f of fs.readdirSync(localDirPath)) {
-    if (!f.endsWith('.md')) continue
-    try { localFiles[`${dir}/${f}`] = fs.readFileSync(path.join(localDirPath, f), 'utf-8') }
-    catch { localFiles[`${dir}/${f}`] = null }
-  }
+  const localFiles = readableNoteFiles(dir) // (null = unreadable → not merged)
   const remote = {}
   const fetchOne = async rel => {
     const sha = treeShas.get(rel)
@@ -6442,15 +6426,15 @@ async function githubPullMergeDir(token, sync, dir, files, treeShas, bases) {
     remote[rel] = await fetchOne(rel)
   }
   const hadBase = new Set(Object.keys(bases).filter(rel => rel.startsWith(`${dir}/`)))
-  const res = await githubMergeConflictDir(token, sync, dir, bases, remote, localFiles, { upload: false })
-  if (!res) return null
+  const res = await githubMergeConflictDir(token, sync, dir, bases, remote, localFiles, { upload: false, seen })
+  if (!res || res.movedHere) return res
   // A local '.md' the merged note.md does not list and GitHub lacks (agent.md
   // aside) is an orphan the next folder write would remove anyway — what the
   // historical pull removed with the sections GitHub dropped. A section this
   // machine added and has not pushed yet is listed: it stays.
-  let anchor = null
-  try { anchor = fs.readFileSync(path.join(localDirPath, NOTE_MD), 'utf-8') } catch { /* gone: nothing to judge by */ }
-  if (anchor !== null && !/^encryption:/m.test(anchor)) {
+  withAgentTaskLock([dir], () => {
+    const anchor = readNoteText(dir, NOTE_MD)
+    if (anchor === null || /^encryption:/m.test(anchor)) return // gone: nothing to judge by
     const listedNow = new Set(listAnchorSectionFiles(anchor))
     for (const f of fs.readdirSync(localDirPath)) {
       if (f.endsWith('.md') && f !== NOTE_MD && f !== AGENT_MD && !listedNow.has(f) && !treeShas.has(`${dir}/${f}`)) {
@@ -6464,7 +6448,7 @@ async function githubPullMergeDir(token, sync, dir, files, treeShas, bases) {
       const f = rel.slice(dir.length + 1)
       if (rel !== anchorRel && f !== AGENT_MD && !hadBase.has(rel) && !listedNow.has(f)) delete bases[rel]
     }
-  }
+  })
   return res
 }
 
@@ -6522,6 +6506,23 @@ function githubBaseOf(sync, bases, rel) {
   if (bases[rel] !== undefined) return bases[rel]
   const app = readDesktopGithubState(sync)
   return app && app.here ? desktopShaOf(app, rel) ?? undefined : undefined
+}
+
+/** What this computer knows of GitHub — the CLI's saved bases and the app's — taken BEFORE reading it: see githubMovedHere. */
+function githubSeen(sync) {
+  return { shas: readGithubBasesFile(sync).shas, app: githubConditionalActive() ? readDesktopGithubState(sync) : null }
+}
+
+/**
+ * Has another process of this computer (the app, another command) synced files of
+ * the folder since `seen`? Then what was read of GitHub may be older than what the
+ * disk holds now: the folder is left for the next time.
+ */
+function githubMovedHere(sync, dir, seen) {
+  const now = githubSeen(sync)
+  const prefix = `${dir}/`
+  const moved = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].some(rel => rel.startsWith(prefix) && a[rel] !== b[rel])
+  return moved(seen.shas, now.shas) || moved(seen.app ? seen.app.shas : {}, now.app ? now.app.shas : seen.app ? seen.app.shas : {})
 }
 
 /** The app's base of one path (null = it has none). */
@@ -6603,20 +6604,26 @@ function adoptAppBases(dir, bases, stamps, app, remoteShas, localShas) {
   return out
 }
 
-/** adoptAppBases with the state on disk (`remote`: relPath → { sha }, `localFiles`: relPath → content | null). */
-function githubEffectiveBases(sync, dir, bases, remote, localFiles) {
+/**
+ * adoptAppBases with the state on disk (`remote`: relPath → { sha }, `localFiles`:
+ * relPath → content | null). `app`: the app's state as it was BEFORE `remote` was
+ * read — what the app brings while the requests travel is newer than them, and as
+ * the base it would make an older version look like a remote change (F17).
+ */
+function githubEffectiveBases(sync, dir, bases, remote, localFiles, app) {
   const remoteShas = {}, localShas = {}
   for (const [rel, f] of Object.entries(remote)) remoteShas[rel] = f.sha
   for (const [rel, c] of Object.entries(localFiles)) localShas[rel] = c === null ? null : gitBlobSha(c)
   const { appShas } = readGithubBasesFile(sync)
-  return adoptAppBases(dir, bases, appShas, readDesktopGithubState(sync), remoteShas, localShas)
+  return adoptAppBases(dir, bases, appShas, app, remoteShas, localShas)
 }
 
 /** cli-github-state.json as { shas, appShas } for the connected repo (empty for no cache / another repo / unreadable file). */
 function readGithubBasesFile(sync) {
-  const out = { shas: {}, appShas: {}, pendingDeletes: {}, pendingDirDeletes: {} }
+  const out = { shas: {}, appShas: {}, pendingUpserts: [], pendingDeletes: {}, pendingDirDeletes: {} }
   const { data, fromCopy } = readStateJson(GITHUB_BASES_PATH)
   if (data && data.owner === sync.owner && data.repo === sync.repo && isPlainObject(data.shas)) {
+    out.pendingUpserts = stringList(data.pendingUpserts).filter(isNoteFilePath)
     if (isPlainObject(data.pendingDeletes) && !fromCopy) {
       for (const [k, v] of Object.entries(data.pendingDeletes)) if (typeof v === 'string') out.pendingDeletes[k] = v
     }
@@ -6711,6 +6718,10 @@ function saveGithubBases(sync, shas, emptyFileRepairDone = githubEmptyRepairDone
     withStateLock('github-state', () => {
       const saved = readGithubBasesFile(sync)
       const next = withBaseChanges(saved.shas, before, shas)
+      // Two commands at once: the base the other one saved meanwhile stays when the file here is exactly it.
+      for (const [rel, sha] of Object.entries(saved.shas)) {
+        if (next[rel] !== sha && before[rel] !== sha && localBlobSha(rel) === sha) next[rel] = sha
+      }
       const appShas = nextAppShaStamps(saved, next, confirmedGithubBases, app)
       confirmedGithubBases.clear()
       writeGithubState(sync, { ...saved, shas: next, appShas, emptyFileRepairDone })
@@ -6719,8 +6730,13 @@ function saveGithubBases(sync, shas, emptyFileRepairDone = githubEmptyRepairDone
   } catch { /* best effort: a lost cache only means "unknown base" next time */ }
 }
 
+/** The blob sha of a note file as it is on disk now, null when it can't be read. */
+function localBlobSha(relPath) {
+  try { return gitBlobSha(fs.readFileSync(path.join(NOTES_DIR, relPath), 'utf-8')) } catch { return null }
+}
+
 /** The whole cli-github-state.json (under its lock). Throws. */
-function writeGithubState(sync, { shas, appShas, pendingDeletes, pendingDirDeletes, emptyFileRepairDone }) {
+function writeGithubState(sync, { shas, appShas, pendingUpserts, pendingDeletes, pendingDirDeletes, emptyFileRepairDone }) {
   const { data } = readStateJson(GITHUB_BASES_PATH)
   const sameRepo = data && data.owner === sync.owner && data.repo === sync.repo
   const notesDir = normalizeNotesDir(NOTES_DIR)
@@ -6728,6 +6744,7 @@ function writeGithubState(sync, { shas, appShas, pendingDeletes, pendingDirDelet
   writeStateJson(GITHUB_BASES_PATH, {
     owner: sync.owner, repo: sync.repo, notesDir: mixed ? null : notesDir, shas,
     ...(Object.keys(appShas).length > 0 ? { appShas } : {}), ...(emptyFileRepairDone ? { emptyFileRepairDone: true } : {}),
+    ...(pendingUpserts.length > 0 ? { pendingUpserts } : {}),
     ...(Object.keys(pendingDeletes).length > 0 ? { pendingDeletes } : {}),
     ...(Object.keys(pendingDirDeletes).length > 0 ? { pendingDirDeletes } : {}),
   })
@@ -6760,6 +6777,31 @@ function patchGithubPendingDeletes(sync, { files = {}, dirs = {} }) {
     })
     return true
   } catch { return false }
+}
+
+// ── GitHub: pending uploads (the counterpart of cliCloud.pendingUpserts) ──────
+// `pendingUpserts` in cli-github-state.json = the note files a command wrote and
+// GitHub may not have yet: recorded before they are written, dropped once they
+// are up. The next command on that note sends them along, and so do `noteflow
+// push` and `noteflow pull`. Nothing else on disk is ever sent by a command.
+
+/** Patches the list (`add`, `drop`: relPaths) and answers it as it was. Throws. */
+function patchGithubPending(sync, { add = [], drop = [] }) {
+  return withStateLock('github-state', () => {
+    const saved = readGithubBasesFile(sync)
+    const pendingUpserts = nextPendingUpserts(saved.pendingUpserts, add, drop)
+    if (JSON.stringify(pendingUpserts) !== JSON.stringify(saved.pendingUpserts)) {
+      writeGithubState(sync, { ...saved, pendingUpserts, emptyFileRepairDone: githubEmptyRepairDone(sync) })
+    }
+    return saved.pendingUpserts
+  })
+}
+
+/** Drops `rels` from the list, best effort: one left there is only sent (or found identical) again. */
+function settleGithubPending(sync, rels) {
+  try {
+    if (readGithubBasesFile(sync).pendingUpserts.some(rel => rels.includes(rel))) patchGithubPending(sync, { drop: rels })
+  } catch { /* see above */ }
 }
 
 /** The blob sha of a file on GitHub right now, or null when it is not there. Throws on any other failure. */
@@ -7000,22 +7042,42 @@ async function upsertRemoteFile(token, owner, repo, relPath, content, bases = nu
     return 'conflict'
   }
   if (bases && isNoteFilePath(relPath)) renewGithubStamps(sync, [relPath])
+  if ((await githubPutAt(token, sync, relPath, content, sha === undefined ? null : sha)) === 'moved') {
+    // GitHub moved between our GET and PUT: once more (the three-way check again).
+    if (!retrying) return upsertRemoteFile(token, owner, repo, relPath, content, bases, true)
+    throw new Error(`${relPath} keeps changing on GitHub`)
+  }
+  if (bases) setGithubBase(bases, relPath, local)
+  return 'written'
+}
+
+/**
+ * PUTs a file on top of exactly the blob `sha` (null = it must not be there) →
+ * 'written' | 'moved' (it is another one now: nothing sent). Without an answer
+ * (connection lost, timeout, 5xx) nothing says whether it landed: GitHub is read
+ * again before anything is decided — holding what was sent, it is a success; as
+ * it was, it is sent once more; anything else, 'moved'.
+ */
+async function githubPutAt(token, sync, relPath, content, sha, retrying = false) {
   const titleMatch = content.match(/^title:[ \t]*(\S.*)$/m)
   const label = titleMatch ? unquote(titleMatch[1]) : relPath.replace(/\.md$/, '')
   try {
-    await githubRequest(token, 'PUT', `/repos/${owner}/${repo}/contents/${encodeRemotePath(relPath)}`, {
+    await githubRequest(token, 'PUT', `/repos/${sync.owner}/${sync.repo}/contents/${encodeRemotePath(relPath)}`, {
       message: sha ? `update: ${label}` : `add: ${label}`,
       content: Buffer.from(content).toString('base64'),
       ...(sha ? { sha } : {}),
     })
+    return 'written'
   } catch (e) {
-    // GitHub moved between our GET and PUT: once more (the three-way check again).
-    if (!retrying && (e.status === 409 || e.status === 422))
-      return upsertRemoteFile(token, owner, repo, relPath, content, bases, true)
-    throw e
+    if (e.status === 409 || e.status === 422) return 'moved'
+    if (e.status !== undefined && e.status < 500) throw e
+    let now
+    try { now = await githubFileSha(token, sync, relPath) } catch { throw e }
+    if (now === gitBlobSha(content)) return 'written'
+    if (now !== sha) return 'moved'
+    if (retrying) throw e
+    return githubPutAt(token, sync, relPath, content, sha, true)
   }
-  if (bases) setGithubBase(bases, relPath, local)
-  return 'written'
 }
 
 /**
@@ -7067,7 +7129,16 @@ async function removeRemoteFile(token, owner, repo, relPath, message, bases = nu
  * conflictTitle?, copy, uploadFailed } or null when the remote folder could
  * not be read (nothing touched — 'noteflow pull' or the next push retries).
  */
-async function githubResolveConflictDir(token, sync, dir, bases, { anchorBase } = {}) {
+async function githubResolveConflictDir(token, sync, dir, bases, opts = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await githubResolveConflictDirNow(token, sync, dir, bases, opts)
+    if (!res || !res.movedHere) return res
+    if (attempt >= 3) return null
+  }
+}
+
+async function githubResolveConflictDirNow(token, sync, dir, bases, { anchorBase } = {}) {
+  const seen = githubSeen(sync)
   let blobs
   try { blobs = await listRemoteTree(token, sync.owner, sync.repo) } catch { return null }
   const prefix = `${dir}/`
@@ -7075,14 +7146,7 @@ async function githubResolveConflictDir(token, sync, dir, bases, { anchorBase } 
   const anchorRel = `${dir}/${NOTE_MD}`
   if (!remoteBlobs.some(b => b.path === anchorRel)) return null
   const localDirPath = path.join(NOTES_DIR, dir)
-  const localFiles = {} // relPath → content (null = unreadable)
-  try {
-    for (const f of fs.readdirSync(localDirPath)) {
-      if (!f.endsWith('.md')) continue
-      try { localFiles[`${dir}/${f}`] = fs.readFileSync(path.join(localDirPath, f), 'utf-8') }
-      catch { localFiles[`${dir}/${f}`] = null }
-    }
-  } catch { /* folder gone locally */ }
+  const localFiles = readableNoteFiles(dir)
   const remote = {}
   const anchor = await getRemoteFile(token, sync.owner, sync.repo, anchorRel)
   if (!anchor) return null
@@ -7107,7 +7171,7 @@ async function githubResolveConflictDir(token, sync, dir, bases, { anchorBase } 
 
   let merged
   try {
-    merged = await githubMergeConflictDir(token, sync, dir, bases, remote, localFiles, { anchorBase })
+    merged = await githubMergeConflictDir(token, sync, dir, bases, remote, localFiles, { anchorBase, seen })
   } catch (e) {
     if (e.baseUnreadable) return null // nothing touched: the next push or pull retries
     throw e
@@ -7115,26 +7179,32 @@ async function githubResolveConflictDir(token, sync, dir, bases, { anchorBase } 
   if (merged) return merged
   // Not mergeable → the historical path: remote folder + conflict copy.
 
-  const localShas = {}
-  for (const [rel, content] of Object.entries(localFiles)) localShas[rel] = content === null ? null : gitBlobSha(content)
-  const server = {}
-  for (const [rel, f] of Object.entries(remote)) server[rel] = f.content
-  const candidates = githubConflictCandidates(githubEffectiveBases(sync, dir, bases, remote, localFiles), localShas)
-  const copy = preserveConflictCopy(dir, candidates, server)
+  const copy = withAgentTaskLock([dir], () => {
+    if (githubMovedHere(sync, dir, seen)) return { movedHere: true }
+    const now = readableNoteFiles(dir)
+    const localShas = {}
+    for (const [rel, content] of Object.entries(now)) localShas[rel] = content === null ? null : gitBlobSha(content)
+    const server = {}
+    for (const [rel, f] of Object.entries(remote)) server[rel] = f.content
+    const candidates = githubConflictCandidates(githubEffectiveBases(sync, dir, bases, remote, now, seen.app), localShas)
+    const kept = preserveConflictCopy(dir, candidates, server)
 
-  renewGithubStamps(sync, Object.keys(bases).filter(rel => rel.startsWith(prefix)))
-  // The remote folder wins (note.md first), local sections it lacks go.
-  fs.mkdirSync(localDirPath, { recursive: true })
-  for (const rel of [anchorRel, ...Object.keys(remote).filter(r => r !== anchorRel)]) {
-    fs.writeFileSync(path.join(NOTES_DIR, rel), remote[rel].content, 'utf-8')
-  }
-  // (agent.md stays unless it was deleted there — see agentFileDeletedOnGithub.)
-  for (const lf of fs.readdirSync(localDirPath)) {
-    if (lf.endsWith('.md') && lf !== NOTE_MD && !remote[`${dir}/${lf}`] &&
-        (lf !== AGENT_MD || agentFileDeletedOnGithub(bases, dir))) {
-      try { fs.unlinkSync(path.join(localDirPath, lf)) } catch { /* ignore */ }
+    renewGithubStamps(sync, Object.keys(bases).filter(rel => rel.startsWith(prefix)))
+    // The remote folder wins (note.md first), local sections it lacks go.
+    fs.mkdirSync(localDirPath, { recursive: true })
+    for (const rel of [anchorRel, ...Object.keys(remote).filter(r => r !== anchorRel)]) {
+      writeFileAtomic(path.join(NOTES_DIR, rel), remote[rel].content)
     }
-  }
+    // (agent.md stays unless it was deleted there — see agentFileDeletedOnGithub.)
+    for (const lf of fs.readdirSync(localDirPath)) {
+      if (lf.endsWith('.md') && lf !== NOTE_MD && !remote[`${dir}/${lf}`] &&
+          (lf !== AGENT_MD || agentFileDeletedOnGithub(bases, dir))) {
+        try { fs.unlinkSync(path.join(localDirPath, lf)) } catch { /* ignore */ }
+      }
+    }
+    return kept
+  })
+  if (copy && copy.movedHere) return copy
   for (const rel of Object.keys(bases)) if (rel.startsWith(prefix) && !remote[rel]) delete bases[rel]
   for (const [rel, f] of Object.entries(remote)) setGithubBase(bases, rel, f.sha)
 
@@ -7163,7 +7233,39 @@ async function githubResolveConflictDir(token, sync, dir, bases, { anchorBase } 
  * sent — what ends different from GitHub goes up with the next push, on top of
  * those bases (`unpushed` says there is some).
  */
-async function githubMergeConflictDir(token, sync, dir, bases, remote, localFiles, { upload = true, anchorBase } = {}) {
+async function githubMergeConflictDir(token, sync, dir, bases, remote, firstRead, { upload = true, anchorBase, seen } = {}) {
+  // Planned from a reading of the folder (with the blobs that asks for), written
+  // under the note's lock only if it still is that one: else planned again.
+  const blobs = new Map()
+  let localFiles = firstRead
+  for (let attempt = 0; ; attempt++) {
+    const res = await githubMergeRead(token, sync, dir, bases, remote, localFiles, blobs, { upload, anchorBase, seen })
+    if (!res || res.done) return res && res.done
+    localFiles = res.changed
+    if (attempt >= 5) throw new Error(`${dir}/ keeps changing here while it is being merged — run the command again`)
+  }
+}
+
+/** Every '.md' of a local note folder: relPath → content (null = unreadable). */
+function readableNoteFiles(dir) {
+  const files = {}
+  let names = []
+  try { names = fs.readdirSync(path.join(NOTES_DIR, dir)) } catch { /* folder gone locally */ }
+  for (const f of names) {
+    if (!f.endsWith('.md')) continue
+    try { files[`${dir}/${f}`] = fs.readFileSync(path.join(NOTES_DIR, dir, f), 'utf-8') } catch { files[`${dir}/${f}`] = null }
+  }
+  return files
+}
+
+const sameTexts = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort())
+
+/**
+ * One round of githubMergeConflictDir → null (not mergeable), { done } or { changed:
+ * the folder as it is now } (nothing written). `done.movedHere`: nothing written
+ * either, what was read of GitHub may be old (githubMovedHere).
+ */
+async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blobs, { upload, anchorBase, seen }) {
   if (Object.values(localFiles).some(c => c === null)) return null
   const prefix = `${dir}/`
   const all = new Set([
@@ -7171,7 +7273,7 @@ async function githubMergeConflictDir(token, sync, dir, bases, remote, localFile
     ...Object.keys(bases).filter(rel => rel.startsWith(prefix) && isNoteFilePath(rel)),
     ...Object.keys(localFiles),
   ])
-  const effective = githubEffectiveBases(sync, dir, bases, remote, localFiles)
+  const effective = githubEffectiveBases(sync, dir, bases, remote, localFiles, seen.app)
   // A file with no base at all: GitHub's version is taken when nothing says it
   // was edited here — note.md not newer than the last sync (or there never was
   // one, and no command just wrote it) AND its content is one GitHub once held;
@@ -7183,7 +7285,8 @@ async function githubMergeConflictDir(token, sync, dir, bases, remote, localFile
   // A blob that can't be read now is never taken for an unknown one: merging
   // without its text brings deleted lines back for good. Nothing was touched yet.
   const readBlob = async sha => {
-    const blob = await readRemoteBlob(token, sync.owner, sync.repo, sha)
+    if (!blobs.has(sha)) blobs.set(sha, await readRemoteBlob(token, sync.owner, sync.repo, sha))
+    const blob = blobs.get(sha)
     if (blob.kind === 'failed') throw Object.assign(new Error(`could not download the last synced version of ${dir}/ from GitHub`), { baseUnreadable: true })
     return blob.kind === 'ok' ? blob.content : null
   }
@@ -7213,12 +7316,23 @@ async function githubMergeConflictDir(token, sync, dir, bases, remote, localFile
   } catch { return null } // safety net: the conflict copy instead
   if (!merge) return null
 
-  renewGithubStamps(sync, Object.keys(bases).filter(rel => rel.startsWith(prefix)))
-  const copy = merge.copySections.length > 0 ? writeConflictCopyDir(dir, merge.copySections) : null
-  for (const rel of merge.removes) {
-    try { fs.unlinkSync(path.join(NOTES_DIR, rel)) } catch { /* already gone */ }
-  }
-  for (const w of merge.writes) fs.writeFileSync(path.join(NOTES_DIR, w.relPath), w.content, 'utf-8')
+  let copy = null
+  let movedHere = false
+  const changed = withAgentTaskLock([dir], () => {
+    movedHere = githubMovedHere(sync, dir, seen)
+    if (movedHere) return null
+    const now = readableNoteFiles(dir)
+    if (!sameTexts(now, localFiles)) return now
+    renewGithubStamps(sync, Object.keys(bases).filter(rel => rel.startsWith(prefix)))
+    copy = merge.copySections.length > 0 ? writeConflictCopyDir(dir, merge.copySections) : null
+    for (const rel of merge.removes) {
+      try { fs.unlinkSync(path.join(NOTES_DIR, rel)) } catch { /* already gone */ }
+    }
+    for (const w of merge.writes) writeFileAtomic(path.join(NOTES_DIR, w.relPath), w.content)
+    return null
+  })
+  if (movedHere) return { done: { movedHere } }
+  if (changed) return { changed }
 
   // The remote blobs are the bases now (the merged files go up on top of them).
   const anchorRel = `${prefix}${NOTE_MD}`
@@ -7247,7 +7361,7 @@ async function githubMergeConflictDir(token, sync, dir, bases, remote, localFile
   // `noteflow pull`: a remote file dropped here (deleted here, unchanged
   // there) keeps GitHub's sha as its base — `noteflow push` deletes it there
   // once the note.md that no longer lists it is up (githubPushLocalDeletions).
-  if (!upload) return { merged: true, conflictTitle, copy, uploadFailed: false, unpushed: ups.length > 0 || dropped.length > 0 || copy !== null }
+  if (!upload) return { done: { merged: true, conflictTitle, copy, uploadFailed: false, unpushed: ups.length > 0 || dropped.length > 0 || copy !== null } }
   // Deleted on GitHub below: only a real removal made here — a section the
   // note.md of the base listed and the merged one no longer does (the rule of
   // planGithubPushDeletions). A file no note.md listed is left there. agent.md
@@ -7308,7 +7422,7 @@ async function githubMergeConflictDir(token, sync, dir, bases, remote, localFile
       catch { uploadFailed = true }
     }
   }
-  return { merged: true, conflictTitle, copy, uploadFailed }
+  return { done: { merged: true, conflictTitle, copy, uploadFailed } }
 }
 
 /** Prints the outcome of githubResolveConflictDir (null = could not resolve). A clean merge prints nothing. */
@@ -7346,73 +7460,1040 @@ function agentFileDeletedOnGithub(bases, dir) {
   catch { return false }
 }
 
-// What this process did to a note's agent.md outside the file list its command
-// pushes (writeAgentFile: orphan bookkeeping inside writeNoteFolder, or the
-// file removed with its last block): the next syncPushNoteFiles of that note
-// carries it — uploads it, or deletes it on the remote.
-// `removed`: dirname → the text it held.
-const agentFileSync = { changed: new Set(), removed: new Map() }
+// ── What a command wrote: on disk ─────────────────────────────────────────────
+// A NoteWrite is what ONE command changed in ONE note folder:
+//   { dirname, texts, files: { file: { before, written, … } }, redo?, ids? }
+// `before` / `written`: the text of the file when the command read it and as it
+// left it (null = no file), `texts`: the whole folder when it was read. It is all
+// that goes up: syncNoteWrite takes to the remote these files and no other, and
+// of a file that held somebody else's unsynced text (a save the desktop app still
+// has in its debounce) only this change.
 
-/**
- * Pushes the given files of a note dir ('<dirname>/<file>') to the active sync
- * backend, plus what this process did to its agent.md (agentFileSync).
- * Returns { conflicted } — see pushNoteFiles (`opts` too).
- */
-async function syncPushNoteFiles(dirname, files, opts = {}) {
-  const agentChanged = agentFileSync.changed.delete(dirname)
-  const agentRemoved = agentFileSync.removed.get(dirname)
-  agentFileSync.removed.delete(dirname)
-  if (agentChanged && !files.includes(AGENT_MD) && fs.existsSync(path.join(NOTES_DIR, dirname, AGENT_MD))) {
-    files = [...files, AGENT_MD]
+/** A file of a note folder, or null — retried while another process renames a new version over it. */
+function readNoteText(dirname, file) {
+  for (let attempt = 0; ; attempt++) {
+    try { return fs.readFileSync(path.join(NOTES_DIR, dirname, file), 'utf-8') } catch (e) {
+      if (e.code === 'ENOENT') return null
+      if (attempt >= 40 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e
+      sleepSync(AGENT_LOCK_RETRY_MS)
+    }
   }
-  const res = await pushNoteFiles(dirname, files, opts)
-  if (agentRemoved !== undefined && !fs.existsSync(path.join(NOTES_DIR, dirname, AGENT_MD))) {
-    await syncRemoveNoteFile(dirname, AGENT_MD, res.conflicted, agentRemoved)
+}
+
+/** Every '.md' of a note folder: file → text ({} = no such folder). */
+function readNoteTexts(dirname) {
+  let names
+  try { names = fs.readdirSync(path.join(NOTES_DIR, dirname)) } catch { return {} }
+  const texts = {}
+  for (const f of names) {
+    const text = f.endsWith('.md') ? readNoteText(dirname, f) : null
+    if (text !== null) texts[f] = text
   }
-  return res
+  return texts
+}
+
+/** readNoteFolder over the texts of a folder: the note, or null (no note.md, encrypted). */
+function noteFromTexts(dirname, texts) {
+  if (texts[NOTE_MD] === undefined) return null
+  const note = parseNoteYaml(splitFrontmatter(texts[NOTE_MD]).frontmatter)
+  if (note.encryption) return null
+  for (const s of note.sections) s.content = (texts[path.basename(s.file || `${s.id}.md`)] || '').replace(/\r\n/g, '\n')
+  return { ...note, filePath: path.join(NOTES_DIR, dirname), dirname, raw: texts[NOTE_MD] }
+}
+
+/** The order the files of a note go up in: its sections, agent.md, note.md — the one that lists them — last. */
+function uploadOrder(files) {
+  const rank = f => (f === NOTE_MD ? 2 : f === AGENT_MD ? 1 : 0)
+  return [...files].sort((a, b) => rank(a) - rank(b))
 }
 
 /**
- * Removes one file of a note dir from the active sync backend (a file this
- * command deleted locally — else a pull would bring it back). Same rules as
- * the remote half of 'section delete': nothing for a local-only note or while
- * the notes dir origin is on hold; on GitHub, nothing when the push just
- * resolved a conflict of the folder (`conflicted`) or when the file changed
- * there since its base (and is not `content`, what it held here). Remote
- * errors are reported, never thrown.
+ * Lands `after` (file → text, null = remove it) over `texts`, the folder as it
+ * was just read — under its lock: only what changes, each file in one step. The
+ * files are recorded as pending uploads first: a command cut anywhere after this
+ * leaves them for the next one.
  */
-async function syncRemoveNoteFile(dirname, file, conflicted, content) {
-  if (isLocalOnlyNoteDir(dirname)) return
-  const rel = `${dirname}/${file}`
-  if (cloudActive()) {
-    if (evaluateCloudOrigin().state !== 'clear') return
-    try {
-      const outcome = await cloudTombstoneIfUnchanged(rel, content)
-      if (outcome === 'deleted') {
-        // The name can come back (agent.md): a new file must not go up against
-        // the base of the deleted one (it would be rejected as stale).
-        setCliCloudBase(rel, null)
-        flushCliCloudBasesBestEffort()
-      } else {
-        await cloudRequestRows([rel])
-        out(`  ${file} not deleted on NoteFlow Cloud: a newer version is there — 'noteflow pull' brings it back`)
-      }
-    } catch (e) { err(`Cloud delete failed: ${e.message}`) }
-    return
+function landNoteTexts(dirname, texts, after) {
+  const files = {}
+  for (const [f, text] of Object.entries(after)) {
+    if ((texts[f] ?? null) !== text) files[f] = { before: texts[f] ?? null, written: text }
   }
-  if (conflicted) return
-  const sync = getSyncSettings()
-  if (!sync.enabled || !sync.owner || !sync.repo) return
-  const token = getToken()
-  if (!token || evaluateGithubOrigin().state !== 'clear') return
-  const bases = loadGithubBases(sync)
-  try {
-    const diskSha = typeof content === 'string' ? gitBlobSha(content) : undefined
-    if ((await removeRemoteFile(token, sync.owner, sync.repo, rel, `delete: ${rel}`, bases, diskSha)) === 'conflict') {
-      out(`  ${file} not deleted on GitHub: it changed there since your last pull — left as it is there`)
+  const pending = journalNoteWrites(dirname, Object.keys(files).filter(f => files[f].written !== null))
+  for (const f of pending) files[f].pending = true
+  fs.mkdirSync(path.join(NOTES_DIR, dirname), { recursive: true })
+  // note.md first, as the app's saves: whoever reads in between must see its new
+  // `updated` with the old text, never the other way round (the date rules of a
+  // pull without a base would put the old text back).
+  for (const f of uploadOrder(Object.keys(files)).reverse()) {
+    const file = path.join(NOTES_DIR, dirname, f)
+    if (files[f].written !== null) writeFileAtomic(file, files[f].written)
+    else { try { fs.unlinkSync(file) } catch { /* gone already */ } }
+  }
+  return { dirname, texts, files }
+}
+
+/**
+ * THE way a command that is not `noteflow task` changes a note: under its lock
+ * the folder is read again, `work(note)` makes the change on that, and only the
+ * sections whose text changed are written (plus note.md, with the new `updated`,
+ * and agent.md when its orphan blocks need it). `work` may exit() like any
+ * command. Returns { note, value, write }.
+ */
+function noteTransaction(dirname, work) {
+  return withAgentTaskLock([dirname], () => {
+    const texts = readNoteTexts(dirname)
+    const note = noteFromTexts(dirname, texts)
+    if (!note) throw new Error(`Could not read the note in "${dirname}" — nothing was written`)
+    const was = new Map(note.sections.map(s => [s, { content: s.content, file: path.basename(s.file || `${s.id}.md`) }]))
+    const next = { ...texts }
+    const value = work(note, next) // (`next`: agent.md may be changed there)
+    const after = {}
+    for (const { file } of was.values()) after[file] = null
+    for (const s of note.sections) {
+      const old = was.get(s)
+      const file = `${s.id}.md` // where serializeNoteMd points at
+      const same = old && old.file === file && old.content === s.content
+      after[file] = same ? texts[file] ?? null : s.content || ''
     }
-  } catch (e) { reportGithubDeleteFailure(sync, file, e, { [rel]: typeof content === 'string' ? gitBlobSha(content) : bases[rel] }) }
+    after[NOTE_MD] = rewrittenAnchor(texts[NOTE_MD], note)
+    if (texts[AGENT_MD] !== undefined) after[AGENT_MD] = maintainedAgentText(next[AGENT_MD], note.sections)
+    return { note, value, write: landNoteTexts(dirname, texts, after) }
+  })
+}
+
+/** What is on disk of these files, as a write: uploaded as they are (`push`-like) — merged when the remote moved. */
+function wholeNoteWrite(dirname, files) {
+  const texts = readNoteTexts(dirname)
+  const write = { dirname, texts, files: {} }
+  for (const f of files) if (texts[f] !== undefined) write.files[f] = { before: null, written: texts[f], whole: true }
+  return write
+}
+
+/** Adds to `write` the files of its note an earlier command could not upload. */
+function withPendingFiles(write, pendingFiles) {
+  for (const f of pendingFiles) {
+    if (write.files[f]) { write.files[f].pending = true; continue }
+    const text = readNoteText(write.dirname, f)
+    if (text !== null) write.files[f] = { before: null, written: text, whole: true, pending: true, drained: true }
+  }
+}
+
+/** The backend the writes of this note go to, or null (syncNoteWrite says why). */
+function noteWriteBackend(dirname) {
+  if (isLocalOnlyNoteDir(dirname)) return null
+  if (cloudActive()) return evaluateCloudOrigin().state === 'clear' ? { cloud: true } : null
+  const sync = getSyncSettings()
+  const token = sync.enabled && sync.owner && sync.repo ? getToken() : null
+  return token && evaluateGithubOrigin().state === 'clear' ? { sync, token } : null
+}
+
+/** Records these files as pending uploads → the ones that already were. Best effort: the write itself goes on. */
+function journalNoteWrites(dirname, files) {
+  if (files.length === 0) return []
+  try {
+    const backend = noteWriteBackend(dirname)
+    if (!backend) return []
+    const rels = files.map(f => `${dirname}/${f}`)
+    let was = []
+    if (backend.cloud) {
+      bindCliCloudToAccount()
+      patchCliCloud(() => {
+        was = stringList(getCliCloud().pendingUpserts)
+        return { pendingUpserts: storedPendingUpserts(nextPendingUpserts(was, rels, [])) }
+      })
+    } else was = patchGithubPending(backend.sync, { add: rels })
+    return files.filter(f => was.includes(`${dirname}/${f}`))
+  } catch { return [] }
+}
+
+// ── What a command wrote: on the remote ───────────────────────────────────────
+// syncNoteWrite takes a NoteWrite to GitHub or to NoteFlow Cloud, file by file and
+// always conditioned: each one goes up over the very version it was made from.
+//  1. Nothing moved (the remote still holds what the command read): the files go
+//     up as they were written.
+//  2. Something did: the note's files are read there and the change is made AGAIN
+//     on that version — the operation itself for `noteflow task` (redo: the same
+//     code, with its preconditions), item by item for a text (patchNoteText) and
+//     field by field for note.md (anchorChange) — and sent over it, up to
+//     WRITE_ATTEMPTS times.
+//  3. Then the disk, under the note's lock, from what it holds at that moment:
+//     each file becomes merge(base, disk, uploaded) and the uploaded version its
+//     base. What the disk has beyond it is the app's: never sent from here. The
+//     rest of the folder: a file with no change here takes the remote's, one that
+//     note.md lists and is missing comes down, one with changes is left alone —
+//     disk, base and remote.
+// A task whose id is no longer on the remote, or whose state there no longer lets
+// the command do its job, is not sent: the command fails, and what it had written
+// here is taken back (`rejected`).
+
+const WRITE_ATTEMPTS = 4
+
+function mergeNoteText(file, base, local, remote) {
+  return file === AGENT_MD ? mergeAgentDoc(base, local, remote) : mergeSectionText(base, local, remote, conflictMarkerLabels())
+}
+
+// note.md ─ a change as an operation
+
+const ANCHOR_TEXT_KEYS = ['title', 'group', 'folder', 'expiresAt']
+const ANCHOR_FLAG_KEYS = ['archived', 'favorited', 'localOnly']
+const SECTION_FIELDS = ['name', 'isRawMode', 'aiHidden', 'created']
+
+function anchorValues(content) {
+  const note = parseNoteYaml(splitFrontmatter(content).frontmatter)
+  return { ...note, favorited: note.favorited ?? note.pinned }
+}
+
+function sectionItemsByFile(content) {
+  const fm = parseAnchorFm(content)
+  if (!fm || fmEncrypted(fm)) return null
+  const out = new Map()
+  for (const item of fmSectionItems(fm) || []) {
+    const file = sectionItemFile(item)
+    if (file !== null) out.set(file, item)
+  }
+  return out
+}
+
+/** Pure: what `written` changed of the note.md `before`, or null (either one unreadable or encrypted). */
+function anchorChange(before, written) {
+  const was = sectionItemsByFile(before), now = sectionItemsByFile(written)
+  if (!was || !now) return null
+  const a = anchorValues(before), b = anchorValues(written)
+  const set = {}
+  for (const k of ANCHOR_TEXT_KEYS) if ((a[k] || '') !== (b[k] || '')) set[k] = b[k] ? q(b[k]) : null
+  for (const k of ANCHOR_FLAG_KEYS) if (Boolean(a[k]) !== Boolean(b[k])) set[k] = b[k] ? 'true' : null
+  const sections = new Map()
+  for (const [file, item] of now) {
+    const old = was.get(file)
+    const fields = {}
+    if (old) {
+      for (const k of SECTION_FIELDS) if (scalarOf(old, k) !== scalarOf(item, k)) fields[k] = item.fields[k] ?? null
+      if (scalarOf(old, 'updated') !== scalarOf(item, 'updated')) fields.updated = item.fields.updated ?? null
+    }
+    sections.set(file, { item, added: !old, fields })
+  }
+  return {
+    set, sections,
+    removed: [...was.keys()].filter(f => !now.has(f)),
+    tagsAdded: b.tags.filter(t => !a.tags.includes(t)), tagsRemoved: a.tags.filter(t => !b.tags.includes(t)),
+    updated: extractUpdatedTimestamp(written),
+  }
+}
+
+function scalarOf(item, key) {
+  return item.fields[key] === undefined ? '' : yamlScalarValue(item.fields[key])
+}
+
+/** `item` with the field `key` set to this YAML text, or without it (null). */
+function withItemField(item, key, value) {
+  const line = value === null ? null : `${' '.repeat(item.fieldIndent)}${key}: ${value}`
+  const lines = [...item.lines]
+  const i = lines.findIndex((l, n) => n > 0 && l.length - l.trimStart().length === item.fieldIndent && l.trimStart().startsWith(`${key}:`))
+  if (i >= 0) lines.splice(i, 1, ...(line === null ? [] : [line]))
+  else if (line !== null) {
+    let at = lines.length
+    while (at > 1 && lines[at - 1].trim() === '') at--
+    lines.splice(at, 0, line)
+  }
+  const fields = { ...item.fields }
+  if (value === null) delete fields[key]
+  else fields[key] = value
+  return { ...item, lines, fields }
+}
+
+/**
+ * Pure: the note.md `remote` with that change made on it — `updated` (the note's
+ * and each section's) the later of the two; `keep`: section files listed in any
+ * case. Exactly `remote` when it changes nothing; null when it can't be read.
+ */
+function applyAnchorChange(remote, change, keep) {
+  const fm = parseAnchorFm(remote)
+  if (!fm || fmEncrypted(fm)) return null
+  const blocks = [...fm.blocks]
+  let changed = false
+  const put = (key, value) => {
+    changed = true
+    if (value !== null) setFmBlock(blocks, key, [`${key}: ${value}`])
+    else { const i = blocks.findIndex(b => b.key === key); if (i >= 0) blocks.splice(i, 1) }
+  }
+  const there = anchorValues(remote)
+  for (const [k, value] of Object.entries(change.set)) {
+    const now = there[k] === true ? 'true' : there[k] ? q(there[k]) : null
+    if (now === value) continue
+    put(k, value)
+    if (k === 'favorited') put('pinned', null)
+  }
+  const tags = [...there.tags.filter(t => !change.tagsRemoved.includes(t))]
+  for (const t of change.tagsAdded) if (!tags.includes(t)) tags.push(t)
+  if (tags.join('\n') !== there.tags.join('\n')) put('tags', `[${tags.map(q).join(', ')}]`)
+
+  const items = []
+  const listed = new Set()
+  let itemsChanged = false
+  for (const item of fmSectionItems(fm) || []) {
+    const file = sectionItemFile(item)
+    if (file !== null) listed.add(file)
+    if (file !== null && change.removed.includes(file)) { itemsChanged = true; continue }
+    const mine = file === null ? undefined : change.sections.get(file)
+    let next = item
+    for (const [k, value] of Object.entries(mine ? mine.fields : {})) {
+      if (scalarOf(next, k) === (value === null ? '' : yamlScalarValue(value))) continue
+      if (k === 'updated' && value !== null && Date.parse(scalarOf(next, k)) > Date.parse(yamlScalarValue(value))) continue
+      next = withItemField(next, k, value)
+    }
+    if (next !== item) itemsChanged = true
+    items.push(next)
+  }
+  for (const [file, { item, added }] of change.sections) {
+    if (listed.has(file) || !(added || keep.has(file))) continue
+    items.push(item)
+    itemsChanged = true
+  }
+  if (itemsChanged) { changed = true; setFmBlock(blocks, 'sections', renderSectionItems(items)) }
+  const mine = parseUpdatedTimestamp(change.updated), theirs = updatedMsOf(remote)
+  if (mine !== null && (theirs === null || mine > theirs)) put('updated', JSON.stringify(change.updated))
+  return changed ? renderAnchorFm(blocks, fm.body) : remote
+}
+
+/**
+ * The note.md of `note`, a change of `before`: that text with only what changed
+ * in it — its YAML as whoever wrote it left it (the app's and ours load to the
+ * same data but are not the same bytes, which reads as a change of both sides to
+ * a merge), and the keys this reader does not know still there. serializeNoteMd
+ * when `before` can't be edited.
+ */
+function rewrittenAnchor(before, note) {
+  const written = serializeNoteMd(note)
+  const change = anchorChange(before, written)
+  return (change && applyAnchorChange(before, change, new Set())) ?? written
+}
+
+// The two remotes. `rev` = a version of a file there: its blob sha on GitHub
+// (null = no such file), the seq of its row on Cloud (0 = no row).
+
+/** GitHub, for the files of one note (see syncNoteWrite). */
+function githubNoteRemote(sync, token, dirname) {
+  const bases = loadGithubBases(sync)
+  const relOf = f => `${dirname}/${f}`
+  let seenHere = null
+  const seen = new Map() // file → the sha `moved` found (the upload is conditioned to it)
+  const known = new Map() // blob sha → its text, as read here
+  const hold = text => { if (typeof text === 'string') known.set(gitBlobSha(text), text) }
+  const revOf = text => (text === null ? null : gitBlobSha(text))
+  let effective = bases
+  const blobText = async sha => {
+    if (known.has(sha)) return { kind: 'ok', content: known.get(sha) }
+    const blob = await readRemoteBlob(token, sync.owner, sync.repo, sha)
+    if (blob.kind === 'ok') hold(blob.content)
+    return blob
+  }
+  const read = async f => {
+    const rel = relOf(f)
+    let got
+    try {
+      got = await githubRequest(token, 'GET', `/repos/${sync.owner}/${sync.repo}/contents/${encodeRemotePath(rel)}`)
+    } catch (e) {
+      if (e.status === 404) return { rev: null, text: null }
+      throw e
+    }
+    const inline = decodeContentsApiFile(got)
+    if (inline !== null) hold(inline)
+    const blob = inline !== null ? { kind: 'ok', content: inline } : await blobText(got.sha)
+    if (blob.kind !== 'ok') throw new Error(`could not download ${rel} from GitHub`)
+    return { rev: got.sha, text: blob.content }
+  }
+  const put = async (f, text, rev) => {
+    const rel = relOf(f)
+    renewGithubStamps(sync, [rel])
+    return (await githubPutAt(token, sync, rel, text, rev)) === 'moved' ? 'moved' : { rev: gitBlobSha(text) }
+  }
+  const remove = async (f, rev) => {
+    if (rev === null) return { rev: null }
+    const res = await githubDeleteBlob(token, sync, { path: relOf(f), sha: rev }, `delete: ${relOf(f)}`)
+    return res === 'changed' ? 'moved' : { rev: null }
+  }
+  return {
+    label: 'GitHub',
+    put,
+    remove,
+    /** Why the file must not be sent over the version `rev`, or null. */
+    refusal: (f, file, rev) => (file.written === '' && rev !== null && rev !== EMPTY_BLOB_SHA && !githubEmptyRepairDone(sync) ? emptyUploadHeld(relOf(f)) : null),
+    /** Is a file there not the version the command read (or, of one it did not write, the last synced one)? */
+    async moved(w, f) {
+      const rev = await githubFileSha(token, sync, relOf(f))
+      seen.set(f, rev)
+      const file = w.files[f]
+      if (file && !file.whole) return rev !== revOf(file.before) && rev !== revOf(file.written)
+      return rev !== revOf(w.texts[f] ?? null) && rev !== (githubBaseOf(sync, bases, relOf(f)) ?? null)
+    },
+    async direct(f, file) {
+      const rev = seen.has(f) ? seen.get(f) : await githubFileSha(token, sync, relOf(f))
+      if (rev === revOf(file.written)) return { rev }
+      const refused = this.refusal(f, file, rev)
+      if (refused) throw new Error(refused)
+      const base = githubBaseOf(sync, bases, relOf(f))
+      if (file.whole ? rev !== (base ?? null) : rev !== revOf(file.before)) return null
+      const res = file.written === null ? await remove(f, rev) : await put(f, file.written, rev)
+      return res === 'moved' ? null : res
+    },
+    async readDir(w, disk) {
+      const prefix = `${dirname}/`
+      seenHere = githubSeen(sync) // before anything is read there
+      let blobs = []
+      try { blobs = await listRemoteTree(token, sync.owner, sync.repo) } catch (e) { if (e.status !== 409) throw e /* an empty repo */ }
+      const files = {}
+      for (const text of Object.values(disk)) hold(text)
+      for (const { before, written } of Object.values(w.files)) { hold(before); hold(written) }
+      for (const f of Object.keys(w.files)) files[f] = await read(f)
+      for (const b of blobs) {
+        const f = b.path.slice(prefix.length)
+        if (!b.path.startsWith(prefix) || !isNoteFilePath(b.path) || files[f]) continue
+        if (known.has(b.sha)) { files[f] = { rev: b.sha, text: known.get(b.sha) }; continue }
+        // Asked for by its path: the listing may be older than it.
+        try { files[f] = await read(f) } catch (e) {
+          if (w.redo) throw e
+          files[f] = { rev: b.sha, text: undefined }
+        }
+      }
+      // (The listing may lag behind what this computer has just uploaded: a file is only missing when asked for.)
+      for (const f of new Set([NOTE_MD, ...Object.keys(disk)])) if (!files[f] && (f === NOTE_MD || bases[relOf(f)] !== undefined)) files[f] = await read(f)
+      // The app's base for a file exactly as the app synced it, before this command wrote on it.
+      const localFiles = {}
+      for (const [f, text] of Object.entries(disk)) localFiles[relOf(f)] = text
+      for (const [f, file] of Object.entries(w.files)) if (file.before !== null) localFiles[relOf(f)] = file.before
+      const remote = {}
+      for (const [f, { rev }] of Object.entries(files)) if (rev !== null) remote[relOf(f)] = { sha: rev }
+      effective = githubEffectiveBases(sync, dirname, bases, remote, localFiles, seenHere.app)
+      for (const [f, at] of Object.entries(files)) if (at.text === null) files[f] = { ...at, deleted: bases[relOf(f)] !== undefined }
+      return { files, gone: files[NOTE_MD].text === null && githubBaseOf(sync, bases, relOf(NOTE_MD)) !== undefined }
+    },
+    async baseOf(f, before) {
+      const sha = effective[relOf(f)]
+      if (sha === undefined) {
+        // Never synced from here: the text the command read, if GitHub ever held it.
+        const held = before === null || f === NOTE_MD ? { kind: 'missing' } : await blobText(gitBlobSha(before))
+        return held.kind === 'ok' ? { known: true, text: before } : { known: false, text: null }
+      }
+      const blob = await blobText(sha)
+      return { known: blob.kind === 'ok', text: blob.kind === 'ok' ? blob.content : null, failed: blob.kind === 'failed' }
+    },
+    anchorHash: base => (base.known ? anchorHashOf(base.text) : null),
+    isBase: (f, text) => effective[relOf(f)] !== undefined && revOf(text) === effective[relOf(f)],
+    knows: f => bases[relOf(f)] !== undefined,
+    /** May what was read of the other files be older than the disk? (See githubMovedHere.) */
+    movedHere: () => githubMovedHere(sync, dirname, seenHere),
+    stamp: files => renewGithubStamps(sync, files.map(relOf)),
+    record: (f, rev) => { if (rev === null) delete bases[relOf(f)]; else setGithubBase(bases, relOf(f), rev) },
+    save: () => { saveGithubBases(sync, bases); return true },
+    pending: () => readGithubBasesFile(sync).pendingUpserts,
+    settle: rels => settleGithubPending(sync, rels),
+    async restore() {
+      const whole = await restoreGithubDir(token, sync, dirname, bases)
+      saveGithubBases(sync, bases)
+      return whole
+    },
+    stillMoving: n => `${n} file(s) not uploaded: they keep changing on GitHub — run 'noteflow pull', then 'noteflow push'`,
+    deleteFailed: (f, e, before) => reportGithubDeleteFailure(sync, f, e, { [relOf(f)]: revOf(before) }),
+    failed: list => `Sync failed: ${list.map(([f]) => f).join(', ')} not uploaded to GitHub (${list[0][1].message}) — run 'noteflow push' to retry`,
+  }
+}
+
+/** The notice of an empty file held back until the one-time repair has run (repairEmptiedFiles). */
+function emptyUploadHeld(relPath) {
+  return `${relPath} is empty here but not on GitHub — run 'noteflow pull' once: it restores GitHub's content of this file (an earlier sync may have emptied it). If you emptied it on purpose, clear it again after the pull`
+}
+
+/** NoteFlow Cloud, for the files of one note (see syncNoteWrite). */
+async function cloudNoteRemote(dirname) {
+  const dek = await getCliDek()
+  const noteKey = await cloudGetNoteKey(dek, dirname)
+  const relOf = f => `${dirname}/${f}`
+  let effective = null
+  let peeked = null // file → the seq of its row
+  let anchorText = readNoteText(dirname, NOTE_MD)
+  const baseAt = f => (effective ? effective[relOf(f)] : cliCloudBase(relOf(f)))
+  const isText = base => base !== undefined && BASE_BLOB_RE.test(base.hash)
+  const send = async (f, text, rev) => {
+    const res = await cloudSendFile(dek, noteKey, relOf(f), text, { baseSeq: rev, anchorContent: f === NOTE_MD ? text : anchorText })
+    return res.outcome === 'stale' ? 'moved' : { rev: res.seq }
+  }
+  const remove = async (f, rev) => {
+    const pathKey = await derivePathKeyHmac(dek, relOf(f))
+    if (rev === 0 || (await cloudDeleteRowAt(pathKey, rev)) || (await cloudReadLiveRow(dek, pathKey)) === null) return { rev: null }
+    return 'moved'
+  }
+  return {
+    label: 'NoteFlow Cloud',
+    refusal: () => null,
+    put: send,
+    remove,
+    /** See githubNoteRemote. One request for all of them. */
+    async moved(w, f) {
+      if (!peeked) {
+        const names = [...new Set([NOTE_MD, ...Object.keys(w.files), ...Object.values(w.lineOf || {})])]
+        const keys = new Map()
+        for (const name of names) keys.set(await derivePathKeyHmac(dek, relOf(name)), name)
+        const res = await cloudRest(`/rest/v1/files?select=path_key,seq&path_key=in.(${[...keys.keys()].map(k => `"${k}"`).join(',')})`)
+        if (res.status >= 400) throw new Error(`Cloud listing failed (HTTP ${res.status})`)
+        peeked = new Map(names.map(name => [name, 0]))
+        for (const row of Array.isArray(res.json) ? res.json : []) peeked.set(keys.get(row.path_key), parseRowSeq(row.seq))
+      }
+      const base = cliCloudBase(relOf(f))
+      return peeked.get(f) !== (base ? base.seq : 0)
+    },
+    async direct(f, file) {
+      const base = cliCloudBase(relOf(f))
+      if (!base) {
+        if (file.before !== null || file.written === null || file.whole) return null
+        const res = await send(f, file.written, 0) // a file this command made
+        return res === 'moved' ? null : res
+      }
+      if (!isText(base) || (!file.whole && (file.before === null || hashForBase(relOf(f), file.before) !== base.hash))) return null
+      const res = file.written === null ? await remove(f, base.seq) : await send(f, file.written, base.seq)
+      return res === 'moved' ? null : res
+    },
+    async readDir(w, disk) {
+      const files = {}
+      const entries = []
+      const fetch = async names => {
+        const wanted = [...new Set(names)].filter(f => files[f] === undefined)
+        const fetched = await cloudFetchRemoteRows(dek, wanted.map(relOf))
+        if (fetched.errors > 0) throw new Error(`could not read ${fetched.errors} file(s) of the note on NoteFlow Cloud`)
+        for (const f of wanted) files[f] = { rev: 0, text: null }
+        for (const e of fetched.entries) {
+          entries.push(e)
+          files[e.relPath.slice(dirname.length + 1)] = { rev: e.seq ?? 0, text: e.deleted ? null : e.content, deleted: e.deleted }
+        }
+      }
+      const prefix = `${dirname}/`
+      const known = Object.keys(cliCloudBasesSnapshot()).filter(rel => rel.startsWith(prefix)).map(rel => rel.slice(prefix.length))
+      await fetch([NOTE_MD, AGENT_MD, ...Object.keys(w.files), ...Object.keys(disk), ...known])
+      if (files[NOTE_MD].text !== null) await fetch(listAnchorSectionFiles(files[NOTE_MD].text))
+      // The app's base for a file exactly as the app synced it, before this command wrote on it.
+      const local = {}
+      for (const [f, text] of Object.entries(disk)) local[relOf(f)] = text
+      for (const [f, file] of Object.entries(w.files)) if (file.before !== null) local[relOf(f)] = file.before
+      const dirBases = indexBasesByDir(cliCloudBasesSnapshot()).get(dirname) || {}
+      const remote = entries.map(e => ({ relPath: e.relPath, seq: e.seq ?? null, content: e.deleted ? null : e.content, updatedAtMs: e.updatedAtMs }))
+      const own = new Set(Object.keys(w.files).filter(f => !w.files[f].pending).map(relOf))
+      effective = cloudEffectiveBases(dirname, local, remote, dirBases, new Set(), own)
+      if (files[NOTE_MD].text !== null) anchorText = files[NOTE_MD].text
+      return { files, gone: files[NOTE_MD].deleted === true }
+    },
+    async baseOf(f, ...texts) {
+      const base = baseAt(f)
+      if (!isText(base)) return { known: false, text: null, hash: null }
+      const text = texts.find(t => typeof t === 'string' && hashForBase(relOf(f), t) === base.hash) ?? readCliBaseContent(base.hash)
+      return { known: text !== null, text, hash: base.hash }
+    },
+    anchorHash: base => base.hash,
+    isBase: (f, text) => isText(baseAt(f)) && hashForBase(relOf(f), text) === baseAt(f).hash,
+    knows: f => cliCloudBase(relOf(f)) !== undefined,
+    movedHere: () => false,
+    /** Is this row older than what the disk already holds of it (read now: another process may have brought it)? */
+    isOld: (f, rev) => cloudRowIsOld(relOf(f), rev),
+    stamp: (files, there) => raiseAppAdoptionFloors(files.map(f => ({ relPath: relOf(f), seq: there[f] ? there[f].rev : null }))),
+    record: (f, rev, text) => {
+      if (rev === null || text === null) { setCliCloudBase(relOf(f), null); return }
+      storeCliBaseContent(relOf(f), text)
+      setCliCloudBase(relOf(f), { seq: rev, hash: hashForBase(relOf(f), text) })
+    },
+    save: () => flushCliCloudBasesBestEffort(),
+    pending: () => stringList(getCliCloud().pendingUpserts),
+    settle: (rels, allUp) => patchCliCloud(() => ({
+      // As the app's own pushes: what went up is known to the server from now on
+      // (the tombstone rules compare note.md's `updated` with it).
+      ...(allUp ? { lastSync: new Date().toISOString() } : {}),
+      pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [], rels)),
+      forceUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().forceUpserts, [], rels)),
+    })),
+    async restore() {
+      const whole = { conflicted: false, failed: [] }
+      const texts = readNoteTexts(dirname)
+      const fetched = await cloudFetchRemoteRows(dek, Object.keys(texts).map(relOf))
+      for (const f of uploadOrder(Object.keys(texts))) {
+        const row = fetched.entries.find(e => e.relPath === relOf(f))
+        if (row && !row.deleted) { if (row.content === texts[f]) this.record(f, row.seq, row.content); else whole.conflicted = true; continue }
+        try {
+          const res = await send(f, texts[f], row ? row.seq : 0)
+          if (res === 'moved') whole.conflicted = true
+          else this.record(f, res.rev, texts[f])
+        } catch (e) {
+          if (e.subscription) throw e
+          whole.failed.push({ file: f, message: e.message })
+        }
+      }
+      this.save()
+      return whole
+    },
+    stillMoving: n => `${n} file(s) ${STALE_UPLOAD_HINT}`,
+    deleteFailed: (f, e) => err(`Cloud delete failed: ${f}: ${e.message}`),
+    failed: list => `Cloud sync failed: ${list[0][1].message} (${list.map(([f]) => f).join(', ')}) — run 'noteflow push' to retry`,
+  }
+}
+
+/**
+ * Pure-ish: the change of one text file made again on the remote's version of it
+ * → { text, whole } (`whole`: everything the command left is in it) with the
+ * number of `conflicts`. First only what the command changed (from what it read
+ * to what it wrote); where that clashes, everything since the base.
+ */
+function patchNoteText(f, file, base, remote) {
+  if (remote === null) return { text: file.written, whole: true, conflicts: 0 }
+  const from = file.whole || file.pending ? (base.known ? base.text : null) : file.before
+  if (file.written === null) {
+    const left = f === AGENT_MD && from !== null ? mergeAgentDoc(from, '', remote).content : remote
+    return { text: left === '' || remote === from ? null : left, whole: true, conflicts: 0 }
+  }
+  if (base.failed && (file.whole || file.pending)) throw new Error(`could not download the last synced version of ${f}`)
+  if (from !== null) {
+    const r = mergeNoteText(f, from, file.written, remote)
+    if (r.conflicts === 0 || file.whole || file.pending) return { text: r.content, whole: file.whole || file.pending || (base.known && from === base.text), conflicts: r.conflicts }
+  }
+  if (base.failed) throw new Error(`could not download the last synced version of ${f}`)
+  const r = mergeNoteText(f, base.known ? base.text : null, file.written, remote)
+  return { text: r.content, whole: true, conflicts: r.conflicts }
+}
+
+/** The note.md to send over the remote's one: the command's change made on it. null = it can't be read there (encrypted). */
+function patchAnchor(w, remote, there, base, remoteText, keep) {
+  const file = w.files[NOTE_MD]
+  if (remoteText === null) return file.written
+  const from = file.whole || file.pending ? (base.known ? base.text : null) : file.before
+  const change = from !== null ? anchorChange(from, file.written) : null
+  if (change) return applyAnchorChange(remoteText, change, keep)
+  const baseHash = remote.anchorHash(base)
+  const files = new Set([...Object.keys(there.files).filter(f => there.files[f].text !== null), ...Object.keys(w.texts), ...keep].filter(f => f !== NOTE_MD && f !== AGENT_MD))
+  const merged = mergeAnchors({
+    local: file.written, remote: remoteText, baseHash: baseHash ?? UNKNOWN_BASE_HASH, sectionFilesOnDisk: files,
+    knownSectionFiles: new Set([...files].filter(f => remote.knows(f))), folderKeepsLocalChanges: true, keptLocalSectionFiles: keep,
+    nowIso: new Date().toISOString(),
+  })
+  return merged.source === 'whole' ? null : merged.content
+}
+
+/** Does the remote's version already hold what the command did to this file (its own upload, its answer lost)? */
+function alreadyThere(f, file, remote) {
+  if (remote === null || file.written === null) return remote === file.written
+  if (file.before === null) return remote === file.written
+  const r = mergeNoteText(f, file.before, file.written, remote)
+  return r.conflicts === 0 && r.content === remote
+}
+
+/** `text` with what the command did to the file undone (what others did to it stays). */
+function undoNoteText(f, file, text) {
+  if (text === file.written) return file.before
+  if (text === null || file.written === null || file.before === null) return text
+  return mergeNoteText(f, file.written, text, file.before).content
+}
+
+/**
+ * What to send, judged on the remote as it is in `there` → { out: { file: { text,
+ * whole?, undo?, input? } } } or { rejected: message }. `landed`: what is up already.
+ */
+async function planNoteWrite(w, remote, there, landed) {
+  const at = f => (there.files[f] && there.files[f].text !== undefined ? there.files[f].text : null)
+  const bases = {}
+  for (const [f, file] of Object.entries(w.files)) bases[f] = await remote.baseOf(f, file.before, at(f), file.written)
+  const out = {}
+  let conflicts = 0
+  const todo = Object.keys(w.files).filter(f => !landed.has(f))
+  const bodies = todo.filter(f => f !== NOTE_MD)
+
+  let redone = null
+  if (at(NOTE_MD) !== null && anchorLooksEncrypted(at(NOTE_MD))) {
+    // Its sections are the ciphertext of note.md there: no plain file goes up next to it.
+    if (w.redo) return { rejected: `The note was encrypted on ${remote.label}` }
+    return { out: Object.fromEntries(todo.map(f => [f, { error: new Error(`the note was encrypted on ${remote.label} — run 'noteflow pull'`) }])), conflicts: 0 }
+  }
+  if (w.redo && bodies.length > 0) {
+    if (bodies.every(f => alreadyThere(f, w.files[f], at(f)))) redone = Object.fromEntries(bodies.map(f => [f, at(f)]))
+    else {
+      const again = await redoNoteWrite(w, remote, there, landed, bases)
+      if (again.rejected) return again
+      redone = again.texts
+    }
+  }
+  const agent = w.files[AGENT_MD]
+  if (redone && typeof redone[AGENT_MD] === 'string' && agent && agent.before !== null && agent.written !== null && !landed.has(AGENT_MD)) {
+    // …and the bookkeeping this write did here of the other blocks (reconcileAgentBlocks).
+    redone[AGENT_MD] = mergeAgentDoc(agent.before, agent.written, redone[AGENT_MD]).content || null
+  }
+  for (const f of bodies) {
+    const file = w.files[f]
+    if (redone && (f in redone || !file.whole)) {
+      out[f] = f in redone ? { text: redone[f], whole: file.whole } : { text: at(f), undo: true }
+      continue
+    }
+    const r = patchNoteText(f, file, bases[f], at(f))
+    if (f !== AGENT_MD) conflicts += r.conflicts
+    out[f] = { text: r.text, whole: r.whole }
+  }
+  // The task's line is in another section there: that is the file that changes.
+  for (const f of Object.keys(redone || {})) if (!w.files[f]) out[f] = { text: redone[f] }
+  if (todo.includes(NOTE_MD)) {
+    const keep = new Set([...Object.keys(out), ...landed.keys()].filter(f => f !== NOTE_MD && f !== AGENT_MD && !(out[f] && (out[f].undo || out[f].text === null))))
+    const text = patchAnchor(w, remote, there, bases[NOTE_MD], at(NOTE_MD), keep)
+    out[NOTE_MD] = text === null ? { error: new Error(`its note.md on ${remote.label} can't be read — run 'noteflow pull'`) } : { text }
+  }
+  return { out, conflicts }
+}
+
+/**
+ * The command again, on the remote's version of its note → { texts: { file: text }
+ * } of what it changes there (null = it can't be judged there: the item merge of
+ * what it wrote) or { rejected }: its id is gone from there, or it would not do it
+ * on that version. Both only when the remote itself changed that (a task the app
+ * just handed over, not synced yet, is not "gone").
+ */
+async function redoNoteWrite(w, remote, there, landed, bases) {
+  const texts = {}
+  for (const [f, { text }] of Object.entries(there.files)) if (typeof text === 'string') texts[f] = text
+  for (const f of Object.keys(w.files)) {
+    const file = w.files[f]
+    if (f === NOTE_MD) continue
+    if (landed.has(f)) {
+      // Up already: judged as it was before that.
+      const { input } = landed.get(f)
+      if (input === null) delete texts[f]
+      else texts[f] = input
+    } else if (file.whole) {
+      texts[f] = patchNoteText(f, file, bases[f], texts[f] ?? null).text
+    } else if (file.pending && file.before !== null) {
+      // What an earlier command could not upload goes along.
+      texts[f] = patchNoteText(f, { before: null, written: file.before, pending: true }, bases[f], texts[f] ?? null).text
+    } else if (alreadyThere(f, file, texts[f] ?? null) && file.before !== null && f !== AGENT_MD) {
+      texts[f] = undoNoteText(f, file, texts[f])
+    }
+  }
+  const note = noteFromTexts(w.dirname, texts)
+  if (!note) return { texts: null }
+  const present = new Set(note.sections.flatMap(s => agentTaskLines(s.content)).filter(t => t.marker).map(t => t.marker.id))
+  const baseOf = async f => {
+    const base = bases[f] || await remote.baseOf(f, w.texts[f] ?? null, texts[f] ?? null)
+    if (base.failed) throw new Error(`could not download the last synced version of ${f}`)
+    return base
+  }
+  for (const [id, f] of Object.entries(w.lineOf || {})) {
+    if (present.has(id)) continue
+    const base = await baseOf(f)
+    if (!base.known || !base.text.includes(`🤖${id}:`)) return { texts: null } // new here: not synced yet
+    if (w.goneIsDone) return { texts: {} }
+    return { rejected: `Task ${id} is no longer in "${note.title}" on ${remote.label}: its line was removed on another device` }
+  }
+  const again = w.redo(texts)
+  if (!again.refused) return again
+  // Refused there. If nobody changed the task there, what says otherwise is only here (not synced yet).
+  let changed = false
+  const sameTask = (f, id, pick) => baseOf(f).then(base => base.known && pick(base.text, id) === pick(texts[f] ?? '', id))
+  for (const [id, f] of Object.entries(w.lineOf || {})) {
+    if (!(await sameTask(f, id, taskLineState)) || !(await sameTask(AGENT_MD, id, agentBlockText))) changed = true
+  }
+  return changed ? { rejected: `${again.refused} (as it is on ${remote.label} now)` } : { texts: null }
+}
+
+/** Pure: the state and box of task `id` in a section's text ('' = not there). */
+function taskLineState(content, id) {
+  const t = agentTaskLines(content).find(x => x.marker && x.marker.id === id)
+  return t ? `${t.marker.state} ${t.checked}` : ''
+}
+
+/** Pure: the block of task `id` in an agent.md ('' = none). */
+function agentBlockText(content, id) {
+  const block = parseAgentDoc(content).find(b => b.id === id)
+  return block ? serializeAgentDoc([block]) : ''
+}
+
+/** Uploads what the command wrote (see above) → { landed, failed, moved, there, rejected, gone, marked }. */
+async function takeToRemote(w, remote) {
+  const landed = new Map() // file → { rev, text, input, exact?, whole?, undo? }
+  const failed = new Map() // file → error
+  const order = uploadOrder(Object.keys(w.files))
+  const fail = (f, e) => { if (e.subscription || e instanceof CliExit) throw e; failed.set(f, e) }
+  // 1. Over what the command read. (First it looks whether anything it is judged by
+  // moved — note.md, the line of its task — so that nothing of it is up yet when it
+  // turns out that it can't be done there: encrypted meanwhile, the task closed.)
+  let asRead = true
+  if (!w.beat && w.texts[NOTE_MD] !== undefined) {
+    try {
+      for (const f of new Set([NOTE_MD, ...order, ...Object.values(w.lineOf || {})])) if (asRead && await remote.moved(w, f)) asRead = false
+    } catch { asRead = false /* could not look: the reading below does, or says why not */ }
+  }
+  for (const f of asRead ? order : []) {
+    const file = w.files[f]
+    if (file.pending && !file.whole) break
+    let res
+    try { res = await remote.direct(f, file) } catch (e) { fail(f, e); continue }
+    if (!res) break
+    landed.set(f, { rev: res.rev, text: file.written, input: file.before, exact: !file.virtual })
+  }
+  const left = () => order.filter(f => !landed.has(f))
+  if (left().length === 0 || left().every(f => failed.has(f))) return { landed, failed, moved: [] }
+  if (w.asIs) return { landed, failed, moved: left().filter(f => !failed.has(f)) }
+  // 2. Over what is there now.
+  let there = null, marked = false, unread = 0
+  for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
+    if (attempt > 0) await new Promise(r => setTimeout(r, attempt * 60 + randomBytes(1)[0]))
+    try {
+      there = await remote.readDir(w, readNoteTexts(w.dirname))
+      if (there.gone) return { landed, failed, moved: [], gone: true }
+      const plan = await planNoteWrite(w, remote, there, landed)
+      if (plan.rejected) {
+        if (landed.size === 0) return { landed, failed, moved: [], there, rejected: plan.rejected }
+        throw new Error(plan.rejected)
+      }
+      marked = plan.conflicts > 0
+      let moved = false
+      for (const f of uploadOrder(Object.keys(plan.out))) {
+        const next = plan.out[f]
+        const cur = there.files[f] || { rev: remote.label === 'GitHub' ? null : 0, text: null }
+        const input = cur.text === undefined ? null : cur.text
+        failed.delete(f)
+        const refused = w.files[f] ? remote.refusal(f, w.files[f], cur.rev) : null
+        if (next.error || refused) { failed.set(f, next.error || new Error(refused)); continue }
+        if (next.text === input) { landed.set(f, { ...next, rev: cur.rev, input }); continue }
+        let res
+        try { res = next.text === null ? await remote.remove(f, cur.rev) : await remote.put(f, next.text, cur.rev) } catch (e) { fail(f, e); continue }
+        if (res !== 'moved') { landed.set(f, { ...next, rev: res.rev, input }); continue }
+        moved = true
+        // Nothing of it is up yet: its preconditions are judged again on what is there
+        // now. (In the last try the rest goes up without agent.md, never without the line.)
+        if (w.redo && landed.size === 0 && (f !== AGENT_MD || attempt < WRITE_ATTEMPTS - 1)) break
+      }
+      if (!moved) break
+    } catch (e) {
+      for (const f of left()) fail(f, e)
+      if (unread++ > 0) break // once more: a single request may have been cut
+    }
+  }
+  return { landed, failed, moved: left().filter(f => !failed.has(f)), there, marked }
+}
+
+/** The disk text of one file once it holds what was uploaded, or undefined (can't be told here: left as it is). */
+function settledText(w, remote, f, base, disk, up) {
+  const file = w.files[f]
+  if (disk === up.text) return disk
+  if (f === NOTE_MD) return settledAnchor(remote, file, base, up.undo && disk === file.written ? file.before : disk, up)
+  const local = up.undo && file ? undoNoteText(f, file, disk) : disk
+  if (local === up.text) return local
+  if (local === null) return file && file.written === null && !up.undo ? up.text : undefined // (else gone here meanwhile)
+  const holdsAll = Boolean(file) && !up.undo && (up.whole || (base.known && file.before === base.text) || file.before === null)
+  if (holdsAll && local === file.written) return up.text
+  const ancestor = holdsAll ? file.written : base.known ? base.text : undefined
+  if (ancestor === undefined) return undefined
+  if (local === ancestor) return up.text
+  if (up.text === null) return undefined // deleted there, changed here
+  const r = mergeNoteText(f, ancestor, local, up.text)
+  return r.conflicts > 0 ? undefined : r.content
+}
+
+/** settledText for note.md: the uploaded one, unless the disk's holds somebody else's change. */
+function settledAnchor(remote, file, base, disk, up) {
+  if (disk === null) return undefined
+  const hash = remote.anchorHash(base)
+  const mine = anchorHashOf(disk), theirs = anchorHashOf(up.text)
+  const own = file && file.before !== null && hash !== null && anchorHashOf(file.before) === hash
+  if (own && (disk === file.written || disk === file.before)) return up.text
+  if (mine === theirs) return (updatedMsOf(up.text) ?? 0) >= (updatedMsOf(disk) ?? 0) ? up.text : disk
+  if (hash !== null && mine === hash) return up.text
+  return hash !== null && theirs === hash ? disk : undefined
+}
+
+/**
+ * The disk after an upload that met another version (or, `undo`, after one that
+ * was rejected): under the note's lock, from what it holds now — see above (3).
+ */
+async function settleNoteWrite(w, remote, there, landed) {
+  const bases = {}
+  for (const f of landed.keys()) {
+    const file = w.files[f]
+    bases[f] = await remote.baseOf(f, file ? file.before : w.texts[f] ?? null, there.files[f] ? there.files[f].text : null, file ? file.written : null)
+  }
+  withAgentTaskLock([w.dirname], () => {
+    const disk = readNoteTexts(w.dirname)
+    if (disk[NOTE_MD] === undefined) return // deleted here meanwhile
+    const writes = {}
+    const settled = [] // [file, rev, text]: the disk holds that version
+    for (const [f, up] of landed) {
+      if (up.exact) { settled.push([f, up.rev, up.text]); continue }
+      const here = disk[f] ?? null
+      const next = settledText(w, remote, f, bases[f], here, up)
+      if (next === undefined) {
+        // Not brought here now (the next pull merges it); what a rejected command did goes anyway.
+        const undone = up.undo && w.files[f] && f !== NOTE_MD ? undoNoteText(f, w.files[f], here) : here
+        if (undone !== here) writes[f] = undone
+        continue
+      }
+      if (next !== here) writes[f] = next
+      settled.push([f, up.rev, up.text])
+    }
+    const anchor = writes[NOTE_MD] ?? disk[NOTE_MD]
+    const listed = new Set(listAnchorSectionFiles(anchor))
+    const older = there.complete !== false && remote.movedHere()
+    for (const f of older ? [] : new Set([...Object.keys(there.files), ...Object.keys(disk)])) {
+      if (landed.has(f) || w.files[f] || f === NOTE_MD) continue
+      if (remote.isOld && there.files[f] && remote.isOld(f, there.files[f].rev)) continue
+      const theirs = there.files[f]
+      const here = disk[f] ?? null
+      if (theirs && theirs.text === undefined) continue
+      if (theirs && theirs.text !== null) {
+        if (here === null ? (listed.has(f) || (f === AGENT_MD && !remote.knows(f))) : here !== theirs.text && remote.isBase(f, here)) writes[f] = theirs.text
+        else if (here !== theirs.text) continue
+        settled.push([f, theirs.rev, theirs.text])
+      } else if (theirs && theirs.deleted && here !== null && !listed.has(f) && remote.isBase(f, here)) {
+        writes[f] = null
+        settled.push([f, null, null])
+      }
+    }
+    if (Object.keys(writes).length > 0) remote.stamp(Object.keys(writes), there.files)
+    for (const f of uploadOrder(Object.keys(writes))) {
+      const target = path.join(NOTES_DIR, w.dirname, f)
+      if (writes[f] !== null) writeFileAtomic(target, writes[f])
+      else { try { fs.unlinkSync(target) } catch { /* gone already */ } }
+    }
+    for (const [f, rev, text] of settled) remote.record(f, rev, text)
+  })
+}
+
+/**
+ * Takes what a command wrote to the active sync backend, with what an earlier one
+ * could not upload of the same note, and prints how it went ('Synced to …' only
+ * when all of it is up). Never throws for a sync error: the write is on disk, and
+ * pending. Returns { rejected } — the message, when the remote's version of a task
+ * did not take the command: nothing was sent, and the disk is as before it — or
+ * { conflicted }: whether something had moved there.
+ */
+async function syncNoteWrite(w) {
+  const { dirname } = w
+  if (isLocalOnlyNoteDir(dirname)) {
+    if (cloudActive() || getSyncSettings().enabled) out('  Local-only note — not synced')
+    return {}
+  }
+  const cloud = cloudActive()
+  // Cloud takes priority: never double-push to GitHub while it is active (mirror of the
+  // app's syncProvider routing). Notes dir origin (evaluateCloudOrigin): before anything.
+  const sync = getSyncSettings()
+  const token = !cloud && sync.enabled && sync.owner && sync.repo ? getToken() : null
+  if (!cloud && !token) return {}
+  const gate = cloud ? evaluateCloudOrigin() : evaluateGithubOrigin()
+  if (gate.state !== 'clear') { out(originSkipNotice(cloud ? 'cloud' : 'github', gate)); return {} }
+  if (!cloud && !githubConditionalActive()) { await pushUnconditionally(w, sync, token); return {} }
+
+  let remote, reconciledNow = false
+  try {
+    if (cloud) {
+      bindCliCloudToAccount() // bases of another account must not decide anything
+      refreshCliCloudBases() // nor the ones this process read before another one synced
+      reconciledNow = await cloudEnsureReconciled() // (what it uploads of these files is found there below)
+      remote = await cloudNoteRemote(dirname)
+    } else remote = githubNoteRemote(sync, token, dirname)
+    const prefix = `${dirname}/`
+    const own = f => w.files[f] !== undefined && !w.files[f].pending
+    const earlier = remote.pending().filter(rel => rel.startsWith(prefix)).map(rel => rel.slice(prefix.length)).filter(f => !own(f))
+    const gone = earlier.filter(f => readNoteText(dirname, f) === null) // nothing left to send
+    if (gone.length > 0) remote.settle(gone.map(f => `${prefix}${f}`), false)
+    withPendingFiles(w, earlier.filter(f => !gone.includes(f)))
+  } catch (e) {
+    if (e instanceof CliExit) throw e
+    err(`${cloud ? 'Cloud sync failed' : 'Sync failed'}: ${e.message} — run 'noteflow push' to retry`)
+    return {}
+  }
+  for (const [f, file] of Object.entries(w.files)) {
+    if (file.whole && reconciledNow) file.written = readNoteText(dirname, f) ?? file.written // (merged by it, maybe)
+  }
+  // No change of anybody's (a note.md given on purpose may carry a new `updated` all the same).
+  const unchanged = Object.keys(w.files).filter(f => w.files[f].whole && (f !== NOTE_MD || w.files[f].drained) && remote.isBase(f, w.files[f].written))
+  for (const f of unchanged) delete w.files[f]
+  const listed = new Set(remote.pending())
+  if (unchanged.some(f => listed.has(`${dirname}/${f}`))) remote.settle(unchanged.map(f => `${dirname}/${f}`), false)
+
+  let res
+  try {
+    res = await takeToRemote(w, remote)
+  } catch (e) {
+    remote.save()
+    if (e instanceof CliExit) throw e
+    err(`${cloud ? 'Cloud sync failed' : 'Sync failed'}: ${e.message} — run 'noteflow push' to retry`)
+    return {}
+  }
+  const { landed, failed, moved, there } = res
+  if (res.gone) return restoreDeletedNote(w, remote)
+  if (res.rejected) {
+    for (const f of Object.keys(w.files)) {
+      const cur = there.files[f]
+      if (!w.files[f].whole && cur && cur.text !== undefined) landed.set(f, { rev: cur.rev, text: cur.text, undo: true })
+    }
+  }
+  let saved = true
+  try {
+    if (there || w.beat) await settleNoteWrite(w, remote, there || { files: {}, complete: false }, landed)
+    else for (const [f, up] of landed) remote.record(f, up.rev, up.text)
+  } catch (e) {
+    console.error(`  Note: the changes of ${remote.label} were not brought here (${e.message}) — 'noteflow pull' does`)
+  }
+  saved = remote.save()
+  const up = Object.keys(w.files).filter(f => landed.has(f) && !(res.rejected && w.files[f].pending))
+  const left = moved.length + failed.size
+  // (Bases that could not be saved: the files stay pending, so that what is there is told apart from a change.)
+  if (saved) remote.settle(up.map(f => `${dirname}/${f}`), left === 0 && !res.rejected)
+  if (res.rejected) return { rejected: `${res.rejected} — nothing was uploaded, and what this command had changed here was taken back` }
+
+  if (res.marked) out(`  Merged with conflicts: "${anchorTitle(readNoteText(dirname, NOTE_MD) || '')}" — both versions kept, look for the ⚠️ markers`)
+  const uploads = []
+  for (const [f, e] of failed) {
+    if (w.files[f] && w.files[f].written === null) remote.deleteFailed(f, e, w.files[f].before)
+    else uploads.push([f, e])
+  }
+  if (moved.length) out(`  ${remote.stillMoving(moved.length)}`)
+  if (uploads.length) err(remote.failed(uploads))
+  if (left === 0) out(`  Synced to ${remote.label}`)
+  return { conflicted: Boolean(there) }
+}
+
+/** The note was deleted on the remote: an edit beats it — the whole folder goes up again. */
+async function restoreDeletedNote(w, remote) {
+  let whole
+  try { whole = await remote.restore() } catch (e) {
+    if (e instanceof CliExit) throw e
+    err(`${remote.failed([[NOTE_MD, e]])}`)
+    return {}
+  }
+  if (whole.failed.length) err(remote.failed(whole.failed.map(x => [x.file, x])))
+  else if (whole.conflicted) out(`  ${remote.stillMoving(1)}`)
+  else {
+    const files = Object.keys(readNoteTexts(w.dirname))
+    remote.settle(files.map(f => `${w.dirname}/${f}`), true)
+    out(`  The note had been deleted on ${remote.label} — uploaded again, whole, with your changes`)
+    out(`  Synced to ${remote.label}`)
+  }
+  return {}
+}
+
+/** GitHub as the write-only mirror of the app's NoteFlow Cloud: what the command wrote goes up as it is. */
+async function pushUnconditionally(w, sync, token) {
+  const bases = loadGithubBases(sync)
+  const failed = []
+  for (const f of uploadOrder(Object.keys(w.files))) {
+    const rel = `${w.dirname}/${f}`
+    try {
+      if (w.files[f].written === null) await removeRemoteFile(token, sync.owner, sync.repo, rel, `delete: ${rel}`, bases)
+      else await upsertRemoteFile(token, sync.owner, sync.repo, rel, w.files[f].written, bases)
+    } catch (e) { failed.push([f, e]) }
+  }
   saveGithubBases(sync, bases)
+  settleGithubPending(sync, Object.keys(w.files).filter(f => !failed.some(([x]) => x === f)).map(f => `${w.dirname}/${f}`))
+  if (failed.length) err(`Sync failed: ${failed.map(([f]) => f).join(', ')} not uploaded to GitHub (${failed[0][1].message}) — run 'noteflow push' to retry`)
+  else out('  Synced to GitHub')
+}
+
+/**
+ * The given files of a note, as they are on disk, to the active sync backend (see
+ * syncNoteWrite). `asIs`: only over the version they come from, never merged.
+ */
+async function syncPushNoteFiles(dirname, files, { asIs = false } = {}) {
+  const write = { ...wholeNoteWrite(dirname, files), asIs }
+  for (const f of journalNoteWrites(dirname, Object.keys(write.files))) write.files[f].pending = true
+  return syncNoteWrite(write)
 }
 
 /** A deletion that failed on GitHub: recorded for `noteflow push` (patchGithubPendingDeletes) and said. */
@@ -7420,139 +8501,6 @@ function reportGithubDeleteFailure(sync, what, e, shas) {
   const known = Object.fromEntries(Object.entries(shas).filter(([, sha]) => typeof sha === 'string'))
   const saved = Object.keys(known).length > 0 && patchGithubPendingDeletes(sync, { files: known })
   err(`${what} not deleted on GitHub: ${e.message}${saved ? " — run 'noteflow push' to retry" : ' — it is still there'}`)
-}
-
-/**
- * Pushes the given files of a note dir ('<dirname>/<file>') to the active sync
- * backend. Returns { conflicted } — true when GitHub held the note back
- * because it changed there (resolved: merged file by file, or the remote
- * version + a conflict copy — see githubResolveConflictDir).
- * `healStale` (NoteFlow Cloud; the writes of `noteflow task` only — never the
- * heartbeat of `noteflow run`, which must not start a pull next to the agent's
- * own commands): an upload rejected as stale is not left for the caller to
- * sort out — see cloudHealStaleUploads. `catchUp`: see cloudFilesToUpload.
- */
-async function pushNoteFiles(dirname, files, { healStale = false, catchUp = false } = {}) {
-  if (isLocalOnlyNoteDir(dirname)) {
-    if (cloudActive() || getSyncSettings().enabled) out('  Local-only note — not synced')
-    return { conflicted: false }
-  }
-  if (cloudActive()) {
-    // Cloud takes priority: never double-push to GitHub while Cloud is active
-    // (mirror of the desktop app's syncProvider routing). Sync errors are
-    // reported but never abort the local mutation, which already landed.
-    // Notes dir origin (see evaluateCloudOrigin): checked before anything —
-    // also before bindCliCloudToAccount, whose reset must wait for the choice.
-    const gate = evaluateCloudOrigin()
-    if (gate.state !== 'clear') { out(originSkipNotice('cloud', gate)); return { conflicted: false } }
-    const relPaths = files.map(f => `${dirname}/${f}`)
-    const uploaded = [], stale = []
-    // What this command changed: note.md always (it carries the new `updated`,
-    // like every save of the app), a section only when it differs from its
-    // base — writeNoteFolder rewrites EVERY section file, and re-sending an
-    // untouched one would clobber a newer remote edit of it.
-    let toUpload = []
-    try {
-      bindCliCloudToAccount() // bases of another account must not decide anything
-      refreshCliCloudBases() // nor the ones this process read before another one synced
-      toUpload = cloudFilesToUpload(relPaths, { alwaysAnchor: true, catchUp })
-      // Journaled BEFORE any network call: a first reconcile / bases bootstrap
-      // pull below then sees this edit as a pending local change (kept, or a
-      // conflict copy — never overwritten), and an interrupted upload is
-      // retried by `noteflow push`.
-      patchCliCloud(() => ({ pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, toUpload, [])) }))
-      await cloudEnsureReconciled()
-      // That pull may have reconciled (or already re-uploaded) some of them.
-      toUpload = withTombstonedSiblings(dirname, cloudFilesToUpload(relPaths, { alwaysAnchor: true, catchUp }))
-      const dek = await getCliDek()
-      const noteKey = await cloudGetNoteKey(dek, dirname)
-      const forced = getCliCloud().forceUpserts
-      let failure = null // a file that fails does not keep the others from going up
-      for (const relPath of toUpload) {
-        try {
-          const force = isPendingUpsert(forced, relPath)
-          if ((await cloudPushFile(dek, noteKey, relPath, { force })) === 'stale') stale.push(relPath)
-          else uploaded.push(relPath)
-        } catch (e) {
-          if (e.subscription) throw e
-          failure = failure || e
-        }
-      }
-      if (failure) throw failure
-      flushCliCloudBasesBestEffort()
-      // Bump lastSync like the app's schedulePush: without it a later remote
-      // tombstone would be skipped forever (`updated <= lastSync` rule) while
-      // the cursor advances past it — and the next push would resurrect the note.
-      // A stale (rejected) upload is NOT a sync: no bump, and it stays pending
-      // (a local edit the server lacks — the pull's tombstone guards must see it).
-      patchCliCloud(() => ({
-        ...(stale.length ? {} : { lastSync: new Date().toISOString() }),
-        pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, stale, uploaded)),
-        forceUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().forceUpserts, [], uploaded)),
-      }))
-      let left = stale.length
-      if (left && healStale) left = await cloudHealStaleUploads(dirname)
-      if (left) out(`  ${left} file(s) ${STALE_UPLOAD_HINT}`)
-      else out('  Synced to NoteFlow Cloud')
-    } catch (e) {
-      flushCliCloudBasesBestEffort() // bases of the uploads that did land
-      // Remember what did NOT reach the server: that bump of lastSync by a later
-      // successful upload would otherwise expose this edit to a remote tombstone.
-      const failed = toUpload.filter(r => !uploaded.includes(r))
-      patchCliCloud(() => ({
-        pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, failed, uploaded)),
-        forceUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().forceUpserts, [], uploaded)),
-      }))
-      err(`Cloud sync failed: ${e.message} — run 'noteflow push' to retry`)
-    }
-    return { conflicted: false }
-  }
-  const sync = getSyncSettings()
-  if (!sync.enabled || !sync.owner || !sync.repo) return { conflicted: false }
-  const token = getToken()
-  if (!token) return { conflicted: false }
-  const gate = evaluateGithubOrigin()
-  if (gate.state !== 'clear') { out(originSkipNotice('github', gate)); return { conflicted: false } }
-  const bases = loadGithubBases(sync)
-  const anchorBase = bases[`${dirname}/${NOTE_MD}`] // before the uploads below move it
-  let conflicted = false
-  let failed = [] // a file that fails does not keep the others from going up
-  for (const f of files) {
-    try {
-      const content = fs.readFileSync(path.join(NOTES_DIR, dirname, f), 'utf-8')
-      const res = await upsertRemoteFile(token, sync.owner, sync.repo, `${dirname}/${f}`, content, bases)
-      if (res === 'conflict') conflicted = true
-      if (res === 'noteGone') {
-        const whole = await restoreGithubDir(token, sync, dirname, bases)
-        conflicted = whole.conflicted
-        failed = whole.failed
-        if (!conflicted && failed.length === 0) out('  The note had been deleted on GitHub — uploaded again, whole, with your changes')
-        break
-      }
-    } catch (e) { failed.push({ file: f, message: e.message }) }
-  }
-  try {
-    if (conflicted) {
-      // The note changed on GitHub since this machine last saw it: merge it
-      // file by file (or, when it can't be merged, take that version and keep
-      // the local one as a conflict copy) — never overwrite.
-      const res = await githubResolveConflictDir(token, sync, dirname, bases, { anchorBase })
-      reportGithubConflict(dirname, res)
-      if (res && res.merged && !res.uploadFailed) {
-        out('  Synced to GitHub')
-        failed.length = 0 // the merge uploads every file of the folder GitHub lacks
-      }
-    } else if (failed.length === 0) {
-      out('  Synced to GitHub')
-    }
-  } catch (e) {
-    err(`Sync failed: ${e.message}`)
-  }
-  if (failed.length) {
-    err(`Sync failed: ${failed.map(f => f.file).join(', ')} not uploaded to GitHub (${failed[0].message}) — run 'noteflow push' to retry`)
-  }
-  saveGithubBases(sync, bases)
-  return { conflicted }
 }
 
 // ── NoteFlow Cloud: crypto ────────────────────────────────────────────────────
@@ -8250,13 +9198,49 @@ let cloudBaseUpsertMissing = false
  * (stop the whole push). Mirror of the app's uploadFileRow.
  */
 async function cloudPushFile(dek, noteKey, relPath, { force = false } = {}) {
-  const account = getCliAccount()
   const content = fs.readFileSync(path.join(NOTES_DIR, relPath), 'utf-8')
   const dir = noteDirOf(relPath)
   let anchorContent = null
   if (dir && !isAnchorPath(relPath)) {
     try { anchorContent = fs.readFileSync(path.join(NOTES_DIR, dir, NOTE_MD), 'utf-8') } catch { anchorContent = null }
   }
+  const base = cliCloudBase(relPath)
+  let sent = await cloudSendFile(dek, noteKey, relPath, content, { force, baseSeq: base ? base.seq : null, anchorContent })
+  if (sent.outcome === 'stale') {
+    // An upload of its own whose answer never came looks the same.
+    let row = null
+    try { row = await cloudReadRow(dek, relPath) } catch { /* still stale */ }
+    if (!row || row.content !== content) return 'stale'
+    sent = { outcome: 'uploaded', seq: row.seq }
+  }
+  // The new base: the seq the server gave this content (none: plain upsert, 0011 → forgotten).
+  if (dir) {
+    if (sent.seq !== null) storeCliBaseContent(relPath, content)
+    setCliCloudBase(relPath, sent.seq === null ? null : { seq: sent.seq, hash: hashForBase(relPath, content) })
+  }
+  return 'uploaded'
+}
+
+/** The row of a path right now: { seq, content (null = a tombstone, unreadable) }, or null (no row). Throws. */
+async function cloudReadRow(dek, relPath) {
+  const row = (await cloudFetchRowsByPathKeys([await derivePathKeyHmac(dek, relPath)]))[0]
+  if (!row) return null
+  let content = null
+  if (!row.deleted) { try { content = (await decryptFileRow(dek, row)).content } catch { /* not ours to read */ } }
+  return { seq: parseRowSeq(row.seq), content }
+}
+
+/**
+ * Sends one file as an encrypted row → { outcome: 'uploaded' | 'stale', seq }:
+ * over the row at `baseSeq` (0 = there must be none; null = unknown, the dates
+ * rule of 0011) — see cloudPushFile. Without an answer (network, 5xx) nothing
+ * says whether it landed, and the same request again would be rejected by its own
+ * first try: the row is read before anything is decided — holding what was sent,
+ * it is a success; as it was, it is sent once more; else 'stale'.
+ */
+async function cloudSendFile(dek, noteKey, relPath, content, { force = false, baseSeq = null, anchorContent = null } = {}) {
+  const account = getCliAccount()
+  const dir = noteDirOf(relPath)
   const updatedAt = resolveRowUpdatedAt(relPath, content, anchorContent, new Date().toISOString())
   const row = await buildFileUpsertRow(dek, noteKey, relPath, content, updatedAt)
   const subscriptionError = () => {
@@ -8267,25 +9251,33 @@ async function cloudPushFile(dek, noteKey, relPath, { force = false } = {}) {
   if (dir && !force) {
     const anchorKey = isAnchorPath(relPath) ? null : await derivePathKeyHmac(dek, `${dir}/${NOTE_MD}`)
     if (!cloudBaseUpsertMissing) {
-      const base = cliCloudBase(relPath)
-      const v2 = await cloudRestWithRetry(() =>
-        cloudRest(`/rest/v1/rpc/${CLOUD_BASE_UPSERT_RPC}`, {
-          method: 'POST',
-          body: {
-            p_path_key: row.path_key, p_path_ct: row.path_ct, p_content_ct: row.content_ct,
-            p_key_ct: row.key_ct, p_updated_at: row.updated_at, p_base_seq: base ? base.seq : null,
-            p_anchor_key: anchorKey,
-          },
-        })
-      )
-      const res = classifyBaseUpsert(v2.status, v2.json)
-      if (res.outcome === 'stale') return 'stale'
-      if (res.outcome === 'uploaded') {
-        // The new base: the seq the server just gave this content (unknown → forgotten).
-        if (res.seq !== null) storeCliBaseContent(relPath, content)
-        setCliCloudBase(relPath, res.seq === null ? null : { seq: res.seq, hash: hashForBase(relPath, content) })
-        return 'uploaded'
+      let v2 = null
+      for (let retry = false; ; retry = true) {
+        let lost = null
+        v2 = null
+        try {
+          v2 = await cloudRest(`/rest/v1/rpc/${CLOUD_BASE_UPSERT_RPC}`, {
+            method: 'POST',
+            body: {
+              p_path_key: row.path_key, p_path_ct: row.path_ct, p_content_ct: row.content_ct,
+              p_key_ct: row.key_ct, p_updated_at: row.updated_at, p_base_seq: baseSeq,
+              p_anchor_key: anchorKey,
+            },
+          })
+        } catch (e) { lost = e }
+        if (v2 && v2.status < 500) break
+        let now
+        try { now = await cloudReadRow(dek, relPath) } catch (e) { throw lost || e }
+        if (now && now.content === content) return { outcome: 'uploaded', seq: now.seq }
+        if (baseSeq !== null && (now ? now.seq : 0) !== baseSeq) return { outcome: 'stale', seq: null }
+        if (retry) {
+          if (lost) throw lost
+          break
+        }
+        await new Promise(r => setTimeout(r, 1000))
       }
+      const res = classifyBaseUpsert(v2.status, v2.json)
+      if (res.outcome === 'stale' || res.outcome === 'uploaded') return res
       if (res.outcome === 'forbidden') throw subscriptionError()
       if (res.outcome === 'error') throw new Error(`Cloud upload failed (HTTP ${v2.status})`)
       cloudBaseUpsertMissing = true // 'missing': 0014 not deployed — 0011 below from now on
@@ -8301,11 +9293,7 @@ async function cloudPushFile(dek, noteKey, relPath, { force = false } = {}) {
       })
     )
     const outcome = classifyConditionalUpsert(rpc.status, rpc.json)
-    if (outcome === 'uploaded') {
-      setCliCloudBase(relPath, null) // 0011 answers no seq: the base is unknown now
-      return outcome
-    }
-    if (outcome === 'stale') return outcome
+    if (outcome === 'uploaded' || outcome === 'stale') return { outcome, seq: null } // 0011 answers no seq
     if (outcome === 'forbidden') throw subscriptionError()
     if (outcome === 'error') throw new Error(`Cloud upload failed (HTTP ${rpc.status})`)
     if (!cloudConditionalFallbackWarned) { // 'missing': no regression vs the plain upsert
@@ -8322,68 +9310,13 @@ async function cloudPushFile(dek, noteKey, relPath, { force = false } = {}) {
   )
   if (res.status === 403) throw subscriptionError()
   if (res.status >= 400) throw new Error(`Cloud upload failed (HTTP ${res.status})`)
-  // Plain upsert (forced / fallback): no seq comes back — forget the base.
-  if (dir) setCliCloudBase(relPath, null)
-  return 'uploaded'
+  return { outcome: 'uploaded', seq: null } // plain upsert (forced / fallback): no seq comes back
 }
 
 // Same remedy wherever it is printed (after a command, in `push`, in the
 // pull's own re-upload): the pull merges the newer version and re-uploads what
 // is pending; the push after it uploads whatever is still left.
 const STALE_UPLOAD_HINT = "not uploaded: a newer version is on NoteFlow Cloud — run 'noteflow pull', then 'noteflow push'"
-
-/**
- * What STALE_UPLOAD_HINT asks for, done by the command itself — for the writes
- * of `noteflow task` (an agent must not be left to sort the sync out, and a
- * task whose state never reached the server is invisible to the user): ONE
- * pull (cloudPullNow: it merges the newer version into the folder and
- * re-uploads what is pending) and, if files of `dirname` are still pending
- * after it, ONE more upload of them. No loop: what is rejected again stays
- * pending, with the hint. Nothing of the task is written again here: the files
- * go up exactly as the pull left them on disk (the task line is the source of
- * truth, and the merge has already settled it — mergeSectionText). A folder
- * the pull could not apply (pull retry set) is not uploaded: it may be half
- * written. What the pull prints goes to stderr — stdout is the command's own.
- * Never throws. Returns how many files of `dirname` are still not uploaded.
- */
-async function cloudHealStaleUploads(dirname) {
-  const prefix = `${dirname}/`
-  const pendingHere = () => existingPendingUpserts(getCliCloud().pendingUpserts).filter(rel => rel.startsWith(prefix))
-  const codeBefore = process.exitCode
-  const wasToStderr = infoToStderr
-  infoToStderr = true
-  try {
-    await cloudPullNow()
-    const left = pendingHere()
-    if (left.length && !dirsPendingRetry(getCliCloud().pullRetry).has(dirname)) {
-      const uploaded = []
-      try {
-        const dek = await getCliDek()
-        const noteKey = await cloudGetNoteKey(dek, dirname)
-        const forced = getCliCloud().forceUpserts
-        // Sections before note.md, like every upload of a folder.
-        for (const rel of [...left.filter(r => !isAnchorPath(r)), ...left.filter(isAnchorPath)]) {
-          if ((await cloudPushFile(dek, noteKey, rel, { force: isPendingUpsert(forced, rel) })) !== 'stale') uploaded.push(rel)
-        }
-      } finally {
-        flushCliCloudBasesBestEffort()
-        if (uploaded.length) {
-          patchCliCloud(() => ({
-            pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [], uploaded)),
-            forceUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().forceUpserts, [], uploaded)),
-          }))
-        }
-      }
-    }
-  } catch (e) {
-    // A CliExit too (the notes dir origin put on hold meanwhile…): its exit code is not this command's.
-    if (e instanceof CliExit) process.exitCode = codeBefore
-    else console.error(`  Warning: could not finish the sync by itself (${String(e.message || e).split('\n')[0].replace(/[.\s]+$/, '')})`)
-  } finally {
-    infoToStderr = wasToStderr
-  }
-  return pendingHere().length
-}
 
 /**
  * All non-deleted remote rows decrypted to (relPath, pathKey) — whole-note
@@ -8545,19 +9478,6 @@ async function cloudRequestRows(relPaths) {
 }
 
 /**
- * A kept note's files whose base is a tombstone (adoptTombstoneBases) go up
- * together: one of them alone would bring back a note without its sections.
- */
-function withTombstonedSiblings(dirname, relPaths) {
-  const kept = rel => { const b = cliCloudBase(rel); return Boolean(b) && b.hash === TOMBSTONE_BASE_HASH }
-  if (!relPaths.some(kept)) return relPaths
-  let files = []
-  try { files = fs.readdirSync(path.join(NOTES_DIR, dirname)).filter(f => f.endsWith('.md')).map(f => `${dirname}/${f}`) } catch { /* gone */ }
-  const all = [...relPaths, ...files.filter(rel => !relPaths.includes(rel) && kept(rel))]
-  return [...all.filter(rel => !isAnchorPath(rel)), ...all.filter(isAnchorPath)]
-}
-
-/**
  * Pure mirror of tombstonedDirState (electron/cloudSyncLogic.ts): 'at-base' |
  * 'edited' | 'unknown'. `knownElsewhere`: base hashes of another process (the app's).
  */
@@ -8662,9 +9582,10 @@ async function cloudEnsureReconciled() {
   checkCloudStateCopy()
   const c = getCliCloud()
   const reconciled = c.pullSeq !== undefined || c.pullCursor || c.lastSync
-  if (reconciled && !needsBasesBootstrap(c, { basesLost: cloudBasesLost(c) })) return
+  if (reconciled && !needsBasesBootstrap(c, { basesLost: cloudBasesLost(c) })) return false
   if (!reconciled) out('  First Cloud reconcile…')
   await cloudPullNow()
+  return true
 }
 
 /**
@@ -8754,7 +9675,7 @@ function cloudApplySectionFile(entry) {
   try {
     if (fs.readFileSync(localFile, 'utf-8') === entry.content) return false // own row coming back — no-op
   } catch { /* missing locally — write it */ }
-  fs.writeFileSync(localFile, entry.content, 'utf-8')
+  writeFileAtomic(localFile, entry.content)
   return true
 }
 
@@ -8799,11 +9720,40 @@ async function cloudReconcileDirThreeWay(dir, group, anchor, dek, pending, dirBa
   sink.fetchedForDir.push(...fetched.entries)
   for (const key of fetched.undecryptable) sink.decryptFailures.add(key)
 
-  // Synchronous from here to the end.
+  // Synchronous from here to the end, under the note's lock: read, plan, write.
+  let rows = [...group, ...fetched.entries]
+  // Rows this disk is ahead of (the app or another command has reconciled a newer one
+  // since they were listed) are read again. Still behind: the server's sequence was reset.
+  const current = readLocalNoteFiles(dir)
+  const old = new Set(rows.filter(e => current[e.relPath] !== undefined && current[e.relPath] !== e.content && cloudRowIsOld(e.relPath, e.seq)).map(e => e.relPath))
+  if (old.size > 0) {
+    const fresh = new Map((await cloudFetchRemoteRows(dek, [...old])).entries.map(e => [e.relPath, e]))
+    rows = rows.map(e => (fresh.get(e.relPath) ? { ...e, ...fresh.get(e.relPath) } : e))
+  }
+  return withAgentTaskLock([dir], () => cloudApplyThreeWay(dir, rows, old, fetched.errors, pending, dirBases, ctx, sink))
+}
+
+/**
+ * Was this row read before a newer version of its file was reconciled on this disk
+ * — by the app, or by another command? Its seq says so (one sequence, it only grows).
+ */
+function cloudRowIsOld(relPath, seq) {
+  if (!isSeq(seq)) return false
+  const saved = readCloudBasesFile(getCliCloud().userId)[relPath]
+  if (saved && saved.seq > seq) return true
+  const account = getCliAccount()
+  const app = account ? readDesktopCloudState(account.userId) : null
+  const base = app && app.bases[relPath]
+  return isPlainObject(base) && isSeq(base.seq) && base.seq > seq
+}
+
+/** The disk half of cloudReconcileDirThreeWay: what is on disk now, the plan and its writes. */
+function cloudApplyThreeWay(dir, allRows, readAgain, fetchErrors, pending, dirBases, ctx, sink) {
   const prefix = `${dir}/`
   const pendingSet = new Set(pending.filter(p => p.startsWith(prefix)))
   const local = readLocalNoteFiles(dir)
-  const rows = [...group, ...fetched.entries]
+  // (One that became old just now is left out: the newer one is above the cursor, the next pull brings it.)
+  const rows = allRows.filter(e => readAgain.has(e.relPath) || local[e.relPath] === undefined || local[e.relPath] === (e.deleted ? null : e.content) || !cloudRowIsOld(e.relPath, e.seq))
   const remote = rows.map(e => ({
     relPath: e.relPath,
     seq: e.seq === undefined ? null : e.seq,
@@ -8865,7 +9815,7 @@ async function cloudReconcileDirThreeWay(dir, group, anchor, dek, pending, dirBa
     try { fs.unlinkSync(path.join(NOTES_DIR, rel)); changed++ } catch { /* already gone */ }
   }
   for (const w of plan.writes) {
-    fs.writeFileSync(path.join(NOTES_DIR, w.relPath), w.content, 'utf-8')
+    writeFileAtomic(path.join(NOTES_DIR, w.relPath), w.content)
     changed++
   }
   for (const [rel, content] of Object.entries(plan.baseContents)) storeCliBaseContent(rel, content)
@@ -8877,7 +9827,16 @@ async function cloudReconcileDirThreeWay(dir, group, anchor, dek, pending, dirBa
   // Forced entries (cliCloud.forceUpserts: a folder kept over a tombstone) stay forced.
   const planned = new Set([...plan.settle, ...plan.upload, ...plan.removes])
   const drained = [...pendingSet].filter(rel => !planned.has(rel) && rel in local)
-  const upload = [...drained.filter(rel => !isAnchorPath(rel)), ...plan.upload, ...drained.filter(isAnchorPath)]
+  // Only what this CLI wrote (its journal) or what this merge made: a file that
+  // merely differs from its base is somebody else's unsynced edit (the app's
+  // pending save, an editor's) — it goes up with its owner, or with `noteflow push`.
+  const wrote = new Set(plan.writes.map(w => w.relPath))
+  // (A pending file that is exactly its base: the command was cut before writing it.)
+  const nothingToSend = new Set([...pendingSet].filter(rel =>
+    !wrote.has(rel) && !plan.bases[rel] && !isPendingUpsert(sink.forceUpserts, rel) && pendingIsItsBase(rel, local[rel])))
+  const ours = plan.upload.filter(rel => !nothingToSend.has(rel) && (pendingSet.has(rel) || wrote.has(rel) || plan.bases[rel]))
+  const left = drained.filter(rel => !nothingToSend.has(rel))
+  const upload = [...left.filter(rel => !isAnchorPath(rel)), ...ours, ...left.filter(isAnchorPath)]
   // A file already in forceUpserts stays forced whichever way it comes (the
   // app's journal keeps `force` on re-record): a folder kept over an anchor
   // tombstone whose forced re-upload failed would otherwise go up conditional,
@@ -8886,8 +9845,8 @@ async function cloudReconcileDirThreeWay(dir, group, anchor, dek, pending, dirBa
   return {
     changed,
     copy,
-    errors: fetched.errors,
-    settle: plan.settle,
+    errors: fetchErrors,
+    settle: [...plan.settle, ...nothingToSend],
     upload: upload.map(rel => ({ relPath: rel, force: forced.has(rel) })),
     // Not announced for agent.md alone (see githubMergeConflictDir).
     conflictMarkerSections: plan.conflictMarkerSections.filter(f => f !== AGENT_MD),
@@ -8898,13 +9857,14 @@ async function cloudReconcileDirThreeWay(dir, group, anchor, dek, pending, dirBa
  * adoptAppCloudBases with the state on disk, read now: the app's and another
  * CLI process's may have moved during the pull. Only for this merge: the bases
  * saved are the ones the plan records. (Not in a bases bootstrap: no base of
- * ours to compare seqs with.)
+ * ours to compare seqs with.) `own`: pending only because of the command that
+ * asks, which gives in `local` what it found before writing.
  */
-function cloudEffectiveBases(dir, local, remote, dirBases, pending) {
+function cloudEffectiveBases(dir, local, remote, dirBases, pending, own = new Set()) {
   const c = getCliCloud()
   const account = getCliAccount()
   if (!account || c.userId !== account.userId) return dirBases
-  const blocked = new Set([...pending, ...stringList(c.pendingUpserts), ...stringList(c.forceUpserts)])
+  const blocked = new Set([...pending, ...stringList(c.pendingUpserts), ...stringList(c.forceUpserts)].filter(rel => !own.has(rel)))
   // The app's files are only read when some file would be a conflict.
   const candidate = remote.some(r => {
     const base = dirBases[r.relPath], l = local[r.relPath]
@@ -9010,7 +9970,9 @@ async function cloudPullNow() {
   const basesByDir = indexBasesByDir(cliCloudBasesSnapshot())
 
   let pulled = 0, deleted = 0
-  for (const [dir, group] of dirs) {
+  const queue = [...dirs] // (a folder another process wrote meanwhile is planned again, at the end)
+  const again = new Map()
+  for (const [dir, group] of queue) {
     const fetchedForDir = [] // rows fetched outside the batch — retried with the folder
     // Bootstrap context of this folder: the bootstrap pull itself, or a folder
     // whose bootstrap reconcile failed before.
@@ -9019,8 +9981,14 @@ async function cloudPullNow() {
     try {
       const localDirPath = path.join(NOTES_DIR, dir)
       const localAnchorPath = path.join(localDirPath, NOTE_MD)
-      const localAnchorContent = fs.existsSync(localAnchorPath) ? fs.readFileSync(localAnchorPath, 'utf-8') : null
+      const localAnchorContent = readNoteText(dir, NOTE_MD)
       const localExists = localAnchorContent !== null
+      const localTexts = JSON.stringify(readNoteTexts(dir))
+      // Writes to the folder, under its lock: only while it is what the decision was made on.
+      const landIfUnchanged = write => withAgentTaskLock([dir], () => {
+        if (JSON.stringify(readNoteTexts(dir)) !== localTexts) throw Object.assign(new Error('it changed here while it was being pulled'), { changedHere: true })
+        return write()
+      })
       const localUpdatedMs = localExists ? parseUpdatedTimestamp(extractUpdatedTimestamp(localAnchorContent)) : null
 
       // The anchor decides.
@@ -9057,7 +10025,7 @@ async function cloudPullNow() {
           continue
         }
         // Deleted there and nothing of it is only here, whatever the dates say (a clock ahead).
-        fs.rmSync(localDirPath, { recursive: true, force: true })
+        landIfUnchanged(() => fs.rmSync(localDirPath, { recursive: true, force: true }))
         deleted++
         dropCliCloudBasesUnder(dir)
         continue
@@ -9125,7 +10093,7 @@ async function cloudPullNow() {
           for (const e of [...group, ...fetched.entries]) {
             if (!isAnchorPath(e.relPath)) server[e.relPath] = e.deleted ? null : e.content
           }
-          const copy = preserveConflictCopy(dir, pending, server)
+          const copy = landIfUnchanged(() => preserveConflictCopy(dir, pending, server))
           if (copy) {
             conflictCopies.push(copy)
             // Dedupe: the folder's pending uploads are preserved in the copy
@@ -9137,23 +10105,25 @@ async function cloudPullNow() {
           }
         }
 
-        fs.mkdirSync(localDirPath, { recursive: true })
-        fs.writeFileSync(localAnchorPath, anchor.content, 'utf-8')
-        // Every row written (or found identical) becomes its file's base: the
-        // next pull of this folder goes three-way.
-        recordPulledBase(anchor)
-        for (const entry of group) {
-          if (isAnchorPath(entry.relPath)) continue
-          cloudApplySectionFile(entry)
-          recordPulledBase(entry)
-        }
-        // Not on the server yet (pending upload) → arrives later via the
-        // loose-section rule; listed-but-tombstoned → left alone.
-        for (const entry of fetched.entries) {
-          if (entry.deleted) continue
-          cloudApplySectionFile(entry)
-          recordPulledBase(entry)
-        }
+        landIfUnchanged(() => {
+          fs.mkdirSync(localDirPath, { recursive: true })
+          writeFileAtomic(localAnchorPath, anchor.content)
+          // Every row written (or found identical) becomes its file's base: the
+          // next pull of this folder goes three-way.
+          recordPulledBase(anchor)
+          for (const entry of group) {
+            if (isAnchorPath(entry.relPath)) continue
+            cloudApplySectionFile(entry)
+            recordPulledBase(entry)
+          }
+          // Not on the server yet (pending upload) → arrives later via the
+          // loose-section rule; listed-but-tombstoned → left alone.
+          for (const entry of fetched.entries) {
+            if (entry.deleted) continue
+            cloudApplySectionFile(entry)
+            recordPulledBase(entry)
+          }
+        })
         // The local folder lost: its pending uploads carry the losing version.
         reconciledDirs.push(dir)
       } else {
@@ -9181,15 +10151,17 @@ async function cloudPullNow() {
           }
         }
         let changed = 0
-        for (const entry of group) {
-          if (isAnchorPath(entry.relPath)) continue
-          // A section tombstone must not remove a pending (failed) upload of that file.
-          if (entry.deleted && isPendingUpsert(pending, entry.relPath)) continue
-          if (!shouldApplyRemoteSection(entry.updatedAtMs, localUpdatedMs)) continue
-          if (cloudApplySectionFile(entry)) changed++
-          recordPulledBase(entry) // the disk now holds the server's version (its base)
-          if (!entry.deleted) reconciledPaths.push(entry.relPath) // disk = server's version
-        }
+        landIfUnchanged(() => {
+          for (const entry of group) {
+            if (isAnchorPath(entry.relPath)) continue
+            // A section tombstone must not remove a pending (failed) upload of that file.
+            if (entry.deleted && isPendingUpsert(pending, entry.relPath)) continue
+            if (!shouldApplyRemoteSection(entry.updatedAtMs, localUpdatedMs)) continue
+            if (cloudApplySectionFile(entry)) changed++
+            recordPulledBase(entry) // the disk now holds the server's version (its base)
+            if (!entry.deleted) reconciledPaths.push(entry.relPath) // disk = server's version
+          }
+        })
         // A remote anchor identical to the local one (typically this CLI's own
         // upload coming back): its pending upload is satisfied, and it becomes
         // the anchor's base (the folder goes three-way from now on).
@@ -9204,6 +10176,11 @@ async function cloudPullNow() {
     } catch (e) {
       dirFailed = true
       if (e.abortPull) throw e // abort the pull: watermark/lastSync stay put
+      if (e.changedHere && (again.get(dir) || 0) < 3) {
+        again.set(dir, (again.get(dir) || 0) + 1)
+        queue.push([dir, group])
+        continue
+      }
       errors++
       err(`${dir}: ${e.message}`)
       // Retry the WHOLE folder next pull (its rows sit below the watermark now).
@@ -9734,7 +10711,9 @@ async function cmdCloudPush() {
   }
   // Catch-up of what changed only: a note file with a base goes up when it
   // differs from it (or is pending); without a base, as before (always).
-  const relPaths = cloudFilesToUpload(noteFiles, { catchUp: true })
+  const relPaths = cloudFilesToUpload(noteFiles)
+  const nothingToSend = noteFiles.filter(rel => !relPaths.includes(rel) && isPendingUpsert(getCliCloud().pendingUpserts, rel))
+  if (nothingToSend.length) patchCliCloud(() => ({ pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [], nothingToSend)) }))
   const unchanged = noteFiles.length - relPaths.length
   for (const m of CLOUD_METADATA_FILES) {
     if (fs.existsSync(path.join(NOTES_DIR, m))) relPaths.push(m)
@@ -9749,9 +10728,9 @@ async function cmdCloudPush() {
   const forced = getCliCloud().forceUpserts
   // Stale (rejected: newer on the server) uploads stay pending like failures.
   const savePending = () => {
-    flushCliCloudBasesBestEffort()
+    const saved = flushCliCloudBasesBestEffort() // (not saved: an upload stays pending, so that it is told apart from a change)
     patchCliCloud(() => ({
-      pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [...failed, ...stale], uploaded)),
+      pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [...failed, ...stale], saved ? uploaded : [])),
       forceUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().forceUpserts, [], uploaded)),
     }))
   }
@@ -9783,9 +10762,21 @@ async function cmdCloudPull() {
   out('  Pulling from NoteFlow Cloud...')
   const { pulled, deleted, errors, uploaded } = await cloudPullNow()
   out(`  Done: ${pulled} pulled, ${deleted} deleted, ${errors} errors`)
+  await drainCloudPending()
   // The pull re-uploads the pending local edits it merged: say so, or a
   // "0 pulled" after a rejected upload looks like the edit never went up.
   if (uploaded > 0) out(`  Uploaded ${uploaded} ${uploaded === 1 ? 'file' : 'files'} with pending local changes`)
+}
+
+/** The end of a pull: what an earlier command could not upload of notes the pull did not touch (drainGithubPending's counterpart). */
+async function drainCloudPending() {
+  const halfApplied = dirsPendingRetry(getCliCloud().pullRetry)
+  const dirs = new Set(existingPendingUpserts(getCliCloud().pendingUpserts).map(noteDirOf).filter(Boolean))
+  for (const dir of dirs) {
+    if (halfApplied.has(dir) || !fs.existsSync(path.join(NOTES_DIR, dir, NOTE_MD))) continue
+    out(`  Uploading what an earlier command could not upload of ${dir}/`)
+    await syncNoteWrite({ dirname: dir, texts: readNoteTexts(dir), files: {} })
+  }
 }
 
 // ── Confirm prompt ────────────────────────────────────────────────────────────
@@ -9907,10 +10898,6 @@ async function cmdAdd(positionalText, opts) {
   const bytesWritten = Buffer.byteLength(text, 'utf-8')
 
   if (existing) {
-    const note = readNoteFolder(existing.dirname)
-    if (!note) { err(`Could not read note "${existing.title}"`); exit(1) }
-    note.sections = note.sections || []
-
     // Find the target section. An EXPLICIT --section resolves like in `set`: exact
     // name (case-insensitive), '#n' picks among same-named ones, duplicate exact
     // names exit rather than guessing, and NO exact match is an error listing the
@@ -9921,43 +10908,49 @@ async function cmdAdd(positionalText, opts) {
     // failing or flagging 'Meeting Notes' on every daily append would be noise, and
     // the '#n' parsing / duplicate-name exit must not apply either. Do NOT "unify"
     // these two branches.
-    let sec = explicitSection
-      ? matchSectionOrNull(note, sectionName)
-      : defaultAddSection(note.sections)
-    const createdSection = !sec
     const newSectionName = explicitSection ? parseSectionRef(sectionName).baseName : sectionName
-    // Before --dry-run on purpose: a dry run reproduces the error (validate without writing).
-    if (createdSection && explicitSection && !opts.create) failUnknownSection(note, newSectionName, opts)
-    // Computed before the new section is pushed; stderr keeps --json stdout and pipes clean.
-    const similarNote = createdSection && explicitSection ? similarSectionsNote(note, newSectionName, opts.dryRun) : ''
+    const target = note => {
+      const sec = explicitSection ? matchSectionOrNull(note, sectionName) : defaultAddSection(note.sections)
+      // Before --dry-run on purpose: a dry run reproduces the error (validate without writing).
+      if (!sec && explicitSection && !opts.create) failUnknownSection(note, newSectionName, opts)
+      // Computed before the new section is pushed; stderr keeps --json stdout and pipes clean.
+      return { sec, similarNote: !sec && explicitSection ? similarSectionsNote(note, newSectionName, opts.dryRun) : '' }
+    }
     if (opts.dryRun) {
+      const note = readNoteFolder(existing.dirname)
+      if (!note) { err(`Could not read note "${existing.title}"`); exit(1) }
+      const { sec, similarNote } = target(note)
       if (similarNote) console.error(similarNote)
-      const result = { note: note.title, dirname: note.dirname, section: sec ? sec.name : newSectionName, createdNote: false, createdSection, bytesWritten, dryRun: true }
+      const result = { note: note.title, dirname: note.dirname, section: sec ? sec.name : newSectionName, createdNote: false, createdSection: !sec, bytesWritten, dryRun: true }
       if (opts.json) { jsonOut(result); return }
-      out(`  [dry-run] Would append ${text.length} chars to "${note.title}" → "${result.section}"${createdSection ? ' (new section)' : ''} — nothing written`)
+      out(`  [dry-run] Would append ${text.length} chars to "${note.title}" → "${result.section}"${!sec ? ' (new section)' : ''} — nothing written`)
       return
     }
-    const now = new Date().toISOString()
-    if (!sec) {
-      sec = { id: nanoid(6), name: newSectionName, content: '', isRawMode: isRaw, created: now, updated: now }
-      note.sections.push(sec)
-      out(`  Created section "${newSectionName}"`)
-      if (similarNote) console.error(similarNote)
-    }
-    const base = (sec.content || '').replace(/\n$/, '')
-    editSection(sec, { content: base ? base + '\n' + text : text }, now)
-    for (const tag of tagsOf(opts)) if (!note.tags.includes(tag)) note.tags.push(tag)
-    if (placement) {
-      // Like 'move': a folder belongs to one group, so changing the group
-      // without --folder takes the note to the new group's root.
-      if (placement.folderId) note.folder = placement.folderId
-      else if (note.group !== placement.groupId) delete note.folder
-      note.group = placement.groupId
-    }
-    writeNoteFolder(note.dirname, note)
-    if (opts.json) jsonOut({ note: note.title, dirname: note.dirname, section: sec.name, createdNote: false, createdSection, bytesWritten })
-    else out(`  Added to "${note.title}" → "${sec.name}" (+${text.length} chars)`)
-    await syncPushNoteFiles(note.dirname, [NOTE_MD, `${sec.id}.md`])
+    const { note, value, write } = noteTransaction(existing.dirname, note => {
+      const found = target(note)
+      let { sec } = found
+      const now = new Date().toISOString()
+      if (!sec) {
+        sec = { id: nanoid(6), name: newSectionName, content: '', isRawMode: isRaw, created: now, updated: now }
+        note.sections.push(sec)
+        out(`  Created section "${newSectionName}"`)
+        if (found.similarNote) console.error(found.similarNote)
+      }
+      const base = (sec.content || '').replace(/\n$/, '')
+      editSection(sec, { content: base ? base + '\n' + text : text }, now)
+      for (const tag of tagsOf(opts)) if (!note.tags.includes(tag)) note.tags.push(tag)
+      if (placement) {
+        // Like 'move': a folder belongs to one group, so changing the group
+        // without --folder takes the note to the new group's root.
+        if (placement.folderId) note.folder = placement.folderId
+        else if (note.group !== placement.groupId) delete note.folder
+        note.group = placement.groupId
+      }
+      return { sec, createdSection: !found.sec }
+    })
+    if (opts.json) jsonOut({ note: note.title, dirname: note.dirname, section: value.sec.name, createdNote: false, createdSection: value.createdSection, bytesWritten })
+    else out(`  Added to "${note.title}" → "${value.sec.name}" (+${text.length} chars)`)
+    await syncNoteWrite(write)
   } else {
     if (opts.dryRun) {
       // dirname is null: it embeds a random id that only gets minted on real creation
@@ -9978,10 +10971,10 @@ async function cmdAdd(positionalText, opts) {
       ...(folderId ? { folder: folderId } : {}),
     }
     const dirname = noteDirname(id, note.title)
-    const written = writeNoteFolder(dirname, note)
+    const write = createNoteFolder(dirname, note)
     if (opts.json) jsonOut({ note: targetTitle, dirname, section: sectionName, createdNote: true, createdSection: true, bytesWritten })
     else out(`  Created note "${targetTitle}" → "${sectionName}" (dirname: ${dirname})`)
-    await syncPushNoteFiles(dirname, written)
+    await syncNoteWrite(write)
   }
 }
 
@@ -10001,13 +10994,13 @@ async function cmdNew(title, opts) {
   // Same-titled notes are allowed (the app allows them too), but said out loud:
   // from now on the title alone no longer designates one note.
   const duplicateNote = duplicateTitleNote(loadAllNotes(), title, dirname)
-  const written = writeNoteFolder(dirname, note)
+  const write = createNoteFolder(dirname, note)
   if (opts.json) jsonOut({ id, title, dirname })
   else out(`  Created "${title}"  →  ${dirname}/`)
   if (duplicateNote) console.error(duplicateNote)
   // Also with --json (it used to return before this, leaving the note local
   // only): the sync lines go to stderr there, like 'add --json' / 'set --json'.
-  await syncPushNoteFiles(dirname, written)
+  await syncNoteWrite(write)
 }
 
 // noteflow list [--tag <t>] [--group <g>] [--archived] [--json]
@@ -10203,21 +11196,19 @@ async function cmdDelete(titleQuery, opts) {
 
 // noteflow favorite <title>
 async function cmdFavorite(titleQuery) {
-  const note = resolveNote(titleQuery)
-  note.favorited = !(note.favorited || note.pinned)
-  delete note.pinned
-  writeNoteFolder(note.dirname, note)
+  const { note, write } = noteTransaction(resolveNote(titleQuery).dirname, note => {
+    note.favorited = !(note.favorited || note.pinned)
+    delete note.pinned
+  })
   out(`  "${note.title}" ${note.favorited ? 'added to favorites' : 'removed from favorites'}`)
-  await syncPushNoteFiles(note.dirname, [NOTE_MD])
+  await syncNoteWrite(write)
 }
 
 // noteflow archive <title>
 async function cmdArchive(titleQuery) {
-  const note = resolveNote(titleQuery)
-  note.archived = !note.archived
-  writeNoteFolder(note.dirname, note)
+  const { note, write } = noteTransaction(resolveNote(titleQuery).dirname, note => { note.archived = !note.archived })
   out(`  "${note.title}" ${note.archived ? 'archived' : 'unarchived'}`)
-  await syncPushNoteFiles(note.dirname, [NOTE_MD])
+  await syncNoteWrite(write)
 }
 
 // noteflow rename <old-title> <new-title>
@@ -10225,12 +11216,11 @@ async function cmdRename(oldTitle, newTitle) {
   const note = resolveNote(oldTitle)
   // Allowed, like `new`, but said out loud (see duplicateTitleNote).
   const duplicateNote = duplicateTitleNote(loadAllNotes().filter(n => n.dirname !== note.dirname), newTitle, note.dirname)
-  note.title = newTitle
   // The directory name is frozen at creation — only note.md changes
-  writeNoteFolder(note.dirname, note)
+  const { write } = noteTransaction(note.dirname, fresh => { fresh.title = newTitle })
   out(`  Renamed to "${newTitle}"`)
   if (duplicateNote) console.error(duplicateNote)
-  await syncPushNoteFiles(note.dirname, [NOTE_MD])
+  await syncNoteWrite(write)
 }
 
 // noteflow sections <title> [--json]   (same command: noteflow section list <title>)
@@ -10306,23 +11296,41 @@ function cmdPath(titleQuery, sectionName, opts) {
 
 // noteflow touch <title>  — after editing a section .md by hand: bump `updated:` and push
 async function cmdTouch(titleQuery) {
-  const found = resolveNote(titleQuery)
-  // Re-read from disk right before writing: writeNoteFolder rewrites every
-  // section file from note.sections[].content, so a stale copy would clobber
-  // the very edit we are here to publish.
-  const note = readNoteFolder(found.dirname)
-  if (!note) { err(`Could not read note "${found.title}"`); exit(1) }
   // The sections edited outside NoteFlow since the last save get their per-section
-  // `updated` (= when their file was written): the rewrite below resets every mtime.
-  const mtimeMs = (file) => { try { return fs.statSync(path.join(note.filePath, file)).mtimeMs } catch { return NaN } }
-  const sectionMtimes = {}
-  for (const s of note.sections) sectionMtimes[s.id] = mtimeMs(path.basename(s.file || `${s.id}.md`))
-  const editedOutside = sectionsEditedOutside(sectionMtimes, mtimeMs(NOTE_MD))
-  for (const s of note.sections) if (editedOutside[s.id]) s.updated = editedOutside[s.id]
-  const written = writeNoteFolder(note.dirname, note)
-  const stamp = extractUpdatedTimestamp(fs.readFileSync(path.join(NOTES_DIR, note.dirname, NOTE_MD), 'utf-8'))
+  // `updated` (= when their file was written), read before note.md is written again.
+  let editedOutside = {}
+  const { note, write } = noteTransaction(resolveNote(titleQuery).dirname, fresh => {
+    const mtimeMs = (file) => { try { return fs.statSync(path.join(fresh.filePath, file)).mtimeMs } catch { return NaN } }
+    const sectionMtimes = {}
+    for (const s of fresh.sections) sectionMtimes[s.id] = mtimeMs(path.basename(s.file || `${s.id}.md`))
+    editedOutside = sectionsEditedOutside(sectionMtimes, mtimeMs(NOTE_MD))
+    for (const s of fresh.sections) if (editedOutside[s.id]) s.updated = editedOutside[s.id]
+  })
+  // What it publishes: the sections edited by hand and whatever else of the note
+  // differs from its last synced version — not a save the desktop app is about to
+  // upload by itself.
+  const appOps = desktopPendingOps()
+  for (const s of note.sections) {
+    const f = `${s.id}.md`
+    if (write.files[f] || write.texts[f] === undefined || (!editedOutside[s.id] && appOps[`${note.dirname}/${f}`] !== undefined)) continue
+    write.files[f] = { before: null, written: write.texts[f], whole: true }
+  }
+  const whole = Object.keys(write.files).filter(f => write.files[f].whole)
+  for (const f of journalNoteWrites(note.dirname, whole)) write.files[f].pending = true
+  const stamp = extractUpdatedTimestamp(readNoteText(note.dirname, NOTE_MD) || '')
   out(`  Updated "${note.title}"  (updated: ${stamp})`)
-  await syncPushNoteFiles(note.dirname, written, { catchUp: true })
+  await syncNoteWrite(write)
+}
+
+/** What the desktop app has pending to upload of this notes dir, by path ({} = nothing, or not known). */
+function desktopPendingOps() {
+  if (cloudActive()) {
+    const account = getCliAccount()
+    const app = account ? readDesktopCloudState(account.userId) : null
+    return app ? app.ops : {}
+  }
+  const app = readDesktopGithubState(getSyncSettings())
+  return app && app.here ? app.ops : {}
 }
 
 // noteflow set <title> <section> [--text <t> | --file <p> | --stdin] [--create] [--raw] [--dry-run] [--json]
@@ -10333,33 +11341,38 @@ async function cmdSet(titleQuery, sectionName, opts) {
   // data. Duplicate exact names exit with a '#n' hint rather than guessing, and no
   // exact match is an error (with near names) unless --create. Resolved BEFORE
   // reading the content so a wrong name fails fast, before stdin is consumed.
-  let sec = matchSectionOrNull(note, sectionName)
-  const createdSection = !sec
-  if (createdSection && !opts.create) failUnknownSection(note, parseSectionRef(sectionName).baseName, opts)
+  const newSectionName = parseSectionRef(sectionName).baseName
+  const found = matchSectionOrNull(note, sectionName)
+  if (!found && !opts.create) failUnknownSection(note, newSectionName, opts)
   const content = await resolveSetContent(opts)
   const bytesWritten = Buffer.byteLength(content, 'utf-8')
   // Computed before the new section is pushed; stderr keeps --json stdout and pipes clean.
-  const similarNote = createdSection ? similarSectionsNote(note, parseSectionRef(sectionName).baseName, opts.dryRun) : ''
+  const similarNote = !found ? similarSectionsNote(note, newSectionName, opts.dryRun) : ''
   if (opts.dryRun) {
     if (similarNote) console.error(similarNote)
-    const result = { note: note.title, dirname: note.dirname, section: sec ? sec.name : parseSectionRef(sectionName).baseName, createdNote: false, createdSection, bytesWritten, dryRun: true }
+    const result = { note: note.title, dirname: note.dirname, section: found ? found.name : newSectionName, createdNote: false, createdSection: !found, bytesWritten, dryRun: true }
     if (opts.json) { jsonOut(result); return }
-    out(`  [dry-run] Would ${createdSection ? 'create' : 'overwrite'} section "${result.section}" in "${note.title}" (${content.length} chars) — nothing written`)
+    out(`  [dry-run] Would ${!found ? 'create' : 'overwrite'} section "${result.section}" in "${note.title}" (${content.length} chars) — nothing written`)
     return
   }
-  const now = new Date().toISOString()
-  if (!sec) {
-    sec = { id: nanoid(6), name: parseSectionRef(sectionName).baseName, content: '', isRawMode: opts.raw === true, created: now, updated: now }
-    note.sections = note.sections || []
-    note.sections.push(sec)
-  }
-  editSection(sec, { content }, now)
-  writeNoteFolder(note.dirname, note)
-  if (createdSection) out(`  Created section "${sec.name}"`)
+  const { value, write } = noteTransaction(note.dirname, fresh => {
+    // The note as it is now (the content may have taken a while to arrive): the very section resolved above.
+    let sec = found ? fresh.sections.find(s => s.id === found.id) : matchSectionOrNull(fresh, sectionName)
+    if (found && !sec) { err(`Section "${found.name}" was removed from "${note.title}" while this command was running — nothing was written`); exit(1) }
+    const now = new Date().toISOString()
+    const createdSection = !sec
+    if (!sec) {
+      sec = { id: nanoid(6), name: newSectionName, content: '', isRawMode: opts.raw === true, created: now, updated: now }
+      fresh.sections.push(sec)
+    }
+    editSection(sec, { content }, now)
+    return { sec, createdSection }
+  })
+  if (value.createdSection) out(`  Created section "${value.sec.name}"`)
   if (similarNote) console.error(similarNote)
-  if (opts.json) jsonOut({ note: note.title, dirname: note.dirname, section: sec.name, createdNote: false, createdSection, bytesWritten })
-  else out(`  Set "${note.title}" → "${sec.name}"  (${content ? linesLabel(lineCount(content)) : 'empty'})`)
-  await syncPushNoteFiles(note.dirname, [NOTE_MD, `${sec.id}.md`])
+  if (opts.json) jsonOut({ note: note.title, dirname: note.dirname, section: value.sec.name, createdNote: false, createdSection: value.createdSection, bytesWritten })
+  else out(`  Set "${note.title}" → "${value.sec.name}"  (${content ? linesLabel(lineCount(content)) : 'empty'})`)
+  await syncNoteWrite(write)
 }
 
 // ── noteflow history (NoteFlow Cloud version history of a section) ───────────
@@ -10532,10 +11545,9 @@ async function snapshotSectionBeforeRestore(dek, note, relPath, pathKey) {
   let remote
   try { remote = await cloudFetchLiveContent(dek, relPath) } catch (e) { return { outcome: 'unreachable', detail: e.message } }
   let verified = readSectionFileRaw(relPath)
-  if (remote !== verified || pendingUnderDir(getCliCloud().pendingUpserts, note.dirname)) {
+  if (remote !== verified || isPendingUpsert(getCliCloud().pendingUpserts, relPath)) {
     out('  Uploading the current content first, so the history can keep it…')
-    const files = [NOTE_MD, ...(note.sections || []).map(s => path.basename(s.file || `${s.id}.md`))]
-    await syncPushNoteFiles(note.dirname, files, { catchUp: true })
+    if (holdAppSyncedUploads([relPath]).length > 0) await syncPushNoteFiles(note.dirname, [path.basename(relPath)], { asIs: true })
     try { remote = await cloudFetchLiveContent(dek, relPath) } catch (e) { return { outcome: 'unreachable', detail: e.message } }
     verified = readSectionFileRaw(relPath)
     if (remote !== verified) {
@@ -10736,40 +11748,42 @@ async function cmdHistory(titleQuery, sectionName, opts) {
   }
   const snapshot = saved ? true : outcome === 'nothing' && target.content === '' ? 'skipped' : false
   if (isUnchanged()) { reportUnchanged(snapshot); return }
-  editSection(target, { content })
-  writeNoteFolder(fresh.dirname, fresh)
+  const { write } = noteTransaction(fresh.dirname, now => {
+    const sec = now.sections.find(s => s.id === target.id)
+    if (!sec || sec.content !== target.content) { err(`Section "${target.name}" changed on disk while loading its history — nothing was restored. Try again.`); exit(1) }
+    editSection(sec, { content })
+  })
   if (opts.json) jsonOut({ ...result(), restored: true, unchanged: false, snapshot })
   else out(`  Restored version ${wanted} (${when}) of "${target.name}" in "${fresh.title}"  (${content ? linesLabel(lineCount(content)) : 'empty'})`)
   if (saved) out('  The content it replaced was saved to the history first ("saved before a restore").')
   else if (snapshot === false) console.error(`  Warning: the content it replaced was NOT saved to the history (${failure}) — restored anyway (--force).`)
-  await syncPushNoteFiles(fresh.dirname, [NOTE_MD, `${target.id}.md`])
+  await syncNoteWrite(write)
 }
 
 // noteflow section add <title> <name> [--raw]  — append a new (possibly duplicate-named) section
 // (markdown mode by default, --raw for text mode)
 async function cmdSectionAdd(titleQuery, name, opts) {
-  const note = resolveNote(titleQuery)
-  const now = new Date().toISOString()
-  const sec = { id: nanoid(6), name, content: '', isRawMode: opts.raw === true, created: now, updated: now }
-  note.sections = note.sections || []
-  note.sections.push(sec)
-  writeNoteFolder(note.dirname, note)
+  const { note, write } = noteTransaction(resolveNote(titleQuery).dirname, fresh => {
+    const now = new Date().toISOString()
+    fresh.sections.push({ id: nanoid(6), name, content: '', isRawMode: opts.raw === true, created: now, updated: now })
+  })
   out(`  Added section "${name}" to "${note.title}"`)
-  await syncPushNoteFiles(note.dirname, [NOTE_MD, `${sec.id}.md`])
+  await syncNoteWrite(write)
 }
 
 // noteflow section rename <title> <old> <new>
 async function cmdSectionRename(titleQuery, oldName, newName) {
-  const note = resolveNote(titleQuery)
-  const sec = resolveSection(note, oldName) // exact only: loose candidates are just a "Did you mean"
-  const prev = sec.name
-  editSection(sec, { name: newName })
-  writeNoteFolder(note.dirname, note) // section file is keyed by id — only note.md changes
-  // The blocks of its agent tasks name their section: renamed with it (they kept
-  // the old name until some later task write). The push below carries agent.md.
-  renameAgentTasksSection(note.dirname, sec, newName)
+  const { note, value: prev, write } = noteTransaction(resolveNote(titleQuery).dirname, (fresh, texts) => {
+    const sec = resolveSection(fresh, oldName) // exact only: loose candidates are just a "Did you mean"
+    const was = sec.name
+    editSection(sec, { name: newName }) // section file is keyed by id — only note.md changes
+    // The blocks of its agent tasks name their section: renamed with it.
+    const blocks = parseAgentDoc(texts[AGENT_MD] || '')
+    if (renameAgentBlocksSection(blocks, agentIdsIn([sec]), newName)) texts[AGENT_MD] = serializeAgentDoc(blocks)
+    return was
+  })
   out(`  Renamed section "${prev}" → "${newName}" in "${note.title}"`)
-  await syncPushNoteFiles(note.dirname, [NOTE_MD])
+  await syncNoteWrite(write)
 }
 
 /**
@@ -10826,18 +11840,14 @@ async function cmdSectionDelete(titleQuery, name, opts) {
     out(`  Section "${sec.name}" not deleted: it changed on GitHub since your last pull — run 'noteflow pull', then delete it again`)
     return
   }
-  note.sections = note.sections.filter(s => s !== sec)
-  writeNoteFolder(note.dirname, note) // drops the orphan <id>.md (not in the keep set)
+  const { write } = noteTransaction(note.dirname, fresh => { fresh.sections = fresh.sections.filter(s => s.id !== sec.id) })
+  // Its row / file is deleted on its own, conditioned to what this disk held of it.
+  delete write.files[removedFile]
   out(`  Deleted section "${sec.name}" from "${note.title}"`)
-  const { conflicted } = await syncPushNoteFiles(note.dirname, [NOTE_MD])
+  await syncNoteWrite(write)
   if (isLocalOnlyNoteDir(note.dirname)) return // never synced: nothing to remove remotely
   if (cloudActive()) return
   // Remove the section's file from GitHub too, or a pull would resurrect it
-  // The note changed on GitHub and was resolved: merged (the merge already
-  // deleted the section there if GitHub had not changed it, or brought it
-  // back if it had), or its version taken with a conflict copy — deleting a
-  // section of the version just downloaded would break it.
-  if (conflicted) return
   const sync = getSyncSettings()
   if (sync.enabled && sync.owner && sync.repo) {
     const token = getToken()
@@ -10920,13 +11930,12 @@ async function cmdGroupDelete(name, opts) {
   const remainingFolders = folders.filter(f => f.groupId !== g.id)
   if (remainingFolders.length !== folders.length) writeFolders(remainingFolders)
   // Ungroup notes that were in this group (clear both group and folder)
-  const notes = loadAllNotes()
-  for (const n of notes.filter(n => n.group === g.id)) {
-    delete n.group
-    delete n.folder
-    writeNoteFolder(n.dirname, n)
-  }
+  const writes = loadAllNotes().filter(n => n.group === g.id).map(n => noteTransaction(n.dirname, fresh => {
+    delete fresh.group
+    delete fresh.folder
+  }).write)
   out(`  Deleted group "${g.name}"`)
+  for (const write of writes) await syncNoteWrite(write)
 }
 
 // noteflow folders [--group <g>] [--json]
@@ -10997,11 +12006,8 @@ async function cmdFolderDelete(name, opts) {
   }
   writeFolders(readFolders().filter(f => f.id !== folder.id))
   // Notes in this folder keep their group but lose the folder
-  const notes = loadAllNotes()
-  for (const n of notes.filter(n => n.folder === folder.id)) {
-    delete n.folder
-    writeNoteFolder(n.dirname, n)
-    await syncPushNoteFiles(n.dirname, [NOTE_MD])
+  for (const n of loadAllNotes().filter(n => n.folder === folder.id)) {
+    await syncNoteWrite(noteTransaction(n.dirname, fresh => { delete fresh.folder }).write)
   }
   out(`  Deleted folder "${folder.name}"`)
 }
@@ -11010,28 +12016,27 @@ async function cmdFolderDelete(name, opts) {
 async function cmdMove(titleQuery, opts) {
   const note = resolveNote(titleQuery)
   if (opts.ungroup) {
-    delete note.group
-    delete note.folder
-    writeNoteFolder(note.dirname, note)
+    const { write } = noteTransaction(note.dirname, fresh => {
+      delete fresh.group
+      delete fresh.folder
+    })
     out(`  Moved "${note.title}" to ungrouped`)
-    await syncPushNoteFiles(note.dirname, [NOTE_MD])
+    await syncNoteWrite(write)
     return
   }
   if (!opts.group) { err('Usage: noteflow move <title> --group <g> [--folder <f>]   (or --ungroup)'); exit(1) }
   const g = findGroup(opts.group)
   if (!g) { err(`Group not found: "${opts.group}"`); exit(1) }
-  note.group = g.id
-  if (opts.folder) {
-    const matches = findFolders(opts.folder, g.id)
-    if (!matches.length) { err(`Folder "${opts.folder}" not found in group "${g.name}"`); exit(1) }
-    if (matches.length > 1) { err(`Multiple folders match "${opts.folder}" in "${g.name}"`); exit(1) }
-    note.folder = matches[0].id
-  } else {
-    delete note.folder // moving to the group root
-  }
-  writeNoteFolder(note.dirname, note)
-  out(`  Moved "${note.title}" → ${g.name}${note.folder ? ` / ${opts.folder}` : ''}`)
-  await syncPushNoteFiles(note.dirname, [NOTE_MD])
+  const matches = opts.folder ? findFolders(opts.folder, g.id) : []
+  if (opts.folder && !matches.length) { err(`Folder "${opts.folder}" not found in group "${g.name}"`); exit(1) }
+  if (matches.length > 1) { err(`Multiple folders match "${opts.folder}" in "${g.name}"`); exit(1) }
+  const { write } = noteTransaction(note.dirname, fresh => {
+    fresh.group = g.id
+    if (matches.length) fresh.folder = matches[0].id
+    else delete fresh.folder // moving to the group root
+  })
+  out(`  Moved "${note.title}" → ${g.name}${matches.length ? ` / ${opts.folder}` : ''}`)
+  await syncNoteWrite(write)
 }
 
 // ── Agent tasks (noteflow task …) ─────────────────────────────────────────────
@@ -11578,26 +12583,16 @@ function readAgentBlocks(dirname) {
 }
 
 /**
- * Writes a note folder's agent.md from `blocks` — removed when none is left —
- * and notes it for the note's next sync (agentFileSync). No-op when the file
- * already holds exactly that. Returns whether the disk changed.
+ * Writes a note folder's agent.md from `blocks` — removed when none is left. No-op
+ * when the file already holds exactly that. Returns whether the disk changed.
  */
 function writeAgentFile(dirname, blocks) {
   const file = path.join(NOTES_DIR, dirname, AGENT_MD)
   const next = serializeAgentDoc(blocks)
-  let current = null
-  try { current = fs.readFileSync(file, 'utf-8') } catch { current = null }
-  if (next === '') {
-    if (current === null) return false
-    fs.unlinkSync(file)
-    agentFileSync.changed.delete(dirname)
-    agentFileSync.removed.set(dirname, current)
-    return true
-  }
-  if (current === next) return false
-  writeFileAtomic(file, next)
-  agentFileSync.removed.delete(dirname)
-  agentFileSync.changed.add(dirname)
+  const current = readNoteText(dirname, AGENT_MD)
+  if (next === (current ?? '')) return false
+  if (next === '') fs.unlinkSync(file)
+  else writeFileAtomic(file, next)
   return true
 }
 
@@ -11614,41 +12609,16 @@ function renameAgentBlocksSection(blocks, ids, name) {
 }
 
 /**
- * After `section rename`: the agent.md blocks of the tasks in `sec` get its new
- * name. Under the note's lock like every write of agent.md; a lock that stays
- * busy leaves the file as it was (the next task write of the note names the
- * section from the line anyway), with a note on stderr.
+ * Pure: the agent.md of a note after a write of its sections — the orphan
+ * bookkeeping (maintainAgentBlocks). `text` itself when there is nothing to do;
+ * null = no block left. The ⚠️ markers an old sync merge left in the file (two
+ * machines wrote the same header line) go with it: parseAgentDoc already resolved
+ * them (the last value of a key — the synced version — wins on every machine).
  */
-function renameAgentTasksSection(dirname, sec, name) {
-  if (!fs.existsSync(path.join(NOTES_DIR, dirname, AGENT_MD))) return
-  const ids = agentIdsIn([sec])
-  if (!ids.size) return
-  try {
-    withAgentTaskLock([dirname], () => {
-      const blocks = readAgentBlocks(dirname)
-      if (renameAgentBlocksSection(blocks, ids, name)) writeAgentFile(dirname, blocks)
-    }, { wait: 2000 })
-  } catch (e) {
-    console.error(`  Note: ${AGENT_MD} still names the old section (${e.message})`)
-  }
-}
-
-/** Orphan bookkeeping of a note folder's agent.md after a write of the note (writeNoteFolder). Nothing without the file. */
-function maintainAgentFile(dirname, sections) {
-  if (!fs.existsSync(path.join(NOTES_DIR, dirname, AGENT_MD))) return
-  // Under the note's lock like every other write of agent.md (re-entrant when
-  // a task command got here through writeNoteFolder); a lock that stays busy
-  // throws, and the caller leaves the file as it was.
-  withAgentTaskLock([dirname], () => {
-    let text
-    try { text = fs.readFileSync(path.join(NOTES_DIR, dirname, AGENT_MD), 'utf-8') } catch { return }
-    const res = maintainAgentBlocks(parseAgentDoc(text), agentIdsIn(sections), Date.now())
-    // The ⚠️ markers a sync merge left in the file (two machines wrote the same
-    // header line) go with the first write: parseAgentDoc already resolved them
-    // (the last value of a key — the synced version — wins on every machine).
-    const marked = res.blocks.length > 0 && /^> ⚠/mu.test(text)
-    if (res.changed || marked) writeAgentFile(dirname, res.blocks)
-  }, { wait: 2000 })
+function maintainedAgentText(text, sections) {
+  const res = maintainAgentBlocks(parseAgentDoc(text), agentIdsIn(sections), Date.now())
+  const marked = res.blocks.length > 0 && /^> ⚠/mu.test(text)
+  return res.changed || marked ? serializeAgentDoc(res.blocks) || null : text
 }
 
 /**
@@ -11686,19 +12656,28 @@ function reconcileAgentBlocks(blocks, sections, nowMs) {
  * and land on disk with applyAgentWrite.
  */
 function loadAgentContext() {
-  const ctx = { notes: loadAllNotes(), tasks: [], docs: new Map(), edits: [], dirty: new Set() }
+  const ctx = { notes: loadAllNotes(), tasks: [], docs: new Map(), texts: new Map(), edits: [], dirty: new Set() }
   for (const note of ctx.notes) addAgentContextNote(ctx, note)
   return ctx
 }
 
 /** One note's blocks and marked task lines into `ctx`. */
-function addAgentContextNote(ctx, note) {
-  ctx.docs.set(note.dirname, readAgentBlocks(note.dirname))
+function addAgentContextNote(ctx, note, blocks = readAgentBlocks(note.dirname)) {
+  ctx.docs.set(note.dirname, blocks)
   for (const sec of note.sections) {
     for (const t of agentTaskLines(sec.content)) {
       if (t.marker) ctx.tasks.push({ ...t, id: t.marker.id, state: t.marker.state, note, sec })
     }
   }
+}
+
+/** A note folder into `ctx` from its texts (file → text). Nothing for one that can't be read. */
+function addAgentContextTexts(ctx, dirname, texts) {
+  const note = noteFromTexts(dirname, texts)
+  if (!note) return
+  ctx.notes.push(note)
+  ctx.texts.set(dirname, texts)
+  addAgentContextNote(ctx, note, parseAgentDoc(texts[AGENT_MD] || ''))
 }
 
 /** Re-reads these note folders into `ctx` — what is on disk NOW (called with their locks held). */
@@ -11707,11 +12686,13 @@ function refreshAgentContext(ctx, dirnames) {
     ctx.notes = ctx.notes.filter(n => n.dirname !== dirname)
     ctx.tasks = ctx.tasks.filter(t => t.note.dirname !== dirname)
     ctx.docs.delete(dirname)
-    const note = readNoteFolder(dirname)
-    if (!note) continue
-    ctx.notes.push(note)
-    addAgentContextNote(ctx, note)
+    addAgentContextTexts(ctx, dirname, readNoteTexts(dirname))
   }
+}
+
+/** The blocks of a note in `ctx`: id → its text (what changed is told by comparing two of these). */
+function agentBlockTexts(ctx, dirname) {
+  return new Map((ctx.docs.get(dirname) || []).map(b => [b.id, JSON.stringify(b)]))
 }
 
 /**
@@ -11721,18 +12702,109 @@ function refreshAgentContext(ctx, dirnames) {
  * picture; applyAgentWrite lands it before the locks go. Both callbacks may
  * exit() like any command. Synchronous: nothing is awaited under the locks
  * (the sync of the write comes after). Returns { ctx, value, pushes }.
+ * `work` runs again, on the remote's version of a note, when that is not the one
+ * it changed here (syncNoteWrite): it must do nothing but change `ctx`. Not with
+ * `byText` (it gives a new id to a line): the item merge takes its place.
+ * `goneIsDone`: a task that is no longer there is what the command wanted.
  */
-function agentTransaction(pickDirs, work) {
+function agentTransaction(pickDirs, work, { byText = false, goneIsDone = false } = {}) {
   const ctx = loadAgentContext()
   const dirs = [...new Set(pickDirs(ctx))]
   return withAgentTaskLock(dirs, () => {
     refreshAgentContext(ctx, dirs)
+    const was = new Map(dirs.map(d => [d, agentBlockTexts(ctx, d)]))
+    const lineOf = new Map(ctx.tasks.map(t => [`${t.note.dirname}/${t.id}`, path.basename(t.sec.file || `${t.sec.id}.md`)]))
     const value = work(ctx)
     for (const dirname of ctx.dirty) {
       if (!dirs.includes(dirname)) throw new Error('The notes changed while this command was running — nothing was written, run it again')
     }
-    return { ctx, value, pushes: applyAgentWrite(ctx) }
+    // The tasks it changed, and the line each one had.
+    const touched = new Map(dirs.map(d => [d, new Set()]))
+    for (const e of ctx.edits) {
+      for (const line of [e.from, e.to]) {
+        const t = parseAgentTaskLine(line)
+        if (t && t.marker) touched.get(e.note.dirname).add(t.marker.id)
+      }
+    }
+    for (const d of dirs) {
+      const now = agentBlockTexts(ctx, d)
+      for (const id of new Set([...was.get(d).keys(), ...now.keys()])) if (was.get(d).get(id) !== now.get(id)) touched.get(d).add(id)
+    }
+    const pushes = applyAgentWrite(ctx)
+    const before = new Map(dirs.map(d => [d, ctx.texts.get(d)]))
+    for (const w of pushes) {
+      const ids = [...touched.get(w.dirname)]
+      w.lineOf = Object.fromEntries(ids.filter(id => lineOf.has(`${w.dirname}/${id}`)).map(id => [id, lineOf.get(`${w.dirname}/${id}`)]))
+      if (byText || !ids.every(id => w.lineOf[id])) continue
+      w.goneIsDone = goneIsDone
+      w.redo = texts => redoAgentWork(work, before, w.dirname, texts)
+    }
+    return { ctx, value, pushes }
   })
+}
+
+/**
+ * `work` of a task command on `texts`, the remote's version of the note `dirname`
+ * (the other notes of the command as they were) → { texts: { file: text | null } }
+ * of what it changes there, or { refused }: what it said and exited on.
+ */
+function redoAgentWork(work, before, dirname, texts) {
+  const ctx = { notes: [], tasks: [], docs: new Map(), texts: new Map(), edits: [], dirty: new Set() }
+  for (const [d, known] of before) addAgentContextTexts(ctx, d, d === dirname ? texts : known)
+  const note = ctx.notes.find(n => n.dirname === dirname)
+  const was = agentBlockTexts(ctx, dirname)
+  const { log, error } = console
+  const said = []
+  const codeBefore = process.exitCode
+  const jsonBefore = jsonMode
+  console.log = () => {}
+  console.error = (...a) => { said.push(a.join(' ')) }
+  jsonMode = false
+  try {
+    work(ctx)
+  } catch (e) {
+    if (!(e instanceof CliExit)) throw e
+    process.exitCode = codeBefore
+    return { refused: (said[0] || 'the task can not be changed').replace(/^\s*Error:\s*/, '').replace(/ — nothing (was changed|to [a-z ]+)/, '') }
+  } finally {
+    console.log = log
+    console.error = error
+    jsonMode = jsonBefore
+  }
+  const out = {}
+  for (const sec of new Set(ctx.edits.filter(e => e.note === note).map(e => e.sec))) {
+    const file = path.basename(sec.file || `${sec.id}.md`)
+    out[file] = withLineEdits(texts[file], ctx.edits.filter(e => e.sec === sec))
+  }
+  // Only the blocks of its tasks (the bookkeeping of the others: planNoteWrite).
+  const blocks = ctx.docs.get(dirname) || []
+  let changed = blocks.length !== was.size
+  for (const b of blocks) {
+    if (was.get(b.id) === JSON.stringify(b)) continue
+    changed = true
+    const line = ctx.tasks.find(t => t.id === b.id && t.note === note)
+    if (line) Object.assign(b.meta, { title: line.text, section: line.sec.name, state: line.state })
+  }
+  if (changed) out[AGENT_MD] = serializeAgentDoc(blocks) || null
+  return { texts: out }
+}
+
+/**
+ * `text` with those task lines changed ({ index, from, to }) — every other byte,
+ * its CRLF / LF and its BOM as they were; null when it does not hold one of them.
+ * A kanban card just checked moves, whole lines, to its board's done column.
+ */
+function withLineEdits(text, edits) {
+  if (typeof text !== 'string') return null
+  const lines = text.split('\n')
+  for (const e of edits) {
+    const raw = lines[e.index]
+    const eol = raw !== undefined && raw.endsWith('\r') ? '\r' : ''
+    const bom = raw !== undefined && e.index === 0 && raw.startsWith('﻿') ? '﻿' : ''
+    if (raw === undefined || raw.slice(bom.length, raw.length - eol.length) !== e.from) return null
+    lines[e.index] = bom + e.to + eol
+  }
+  return withCheckedCardsMoved(lines, edits).join('\n')
 }
 
 /** A fresh task id: 5 chars [a-z0-9], not used by any line or block of the notes dir. */
@@ -11864,14 +12936,12 @@ function withCheckedCardsMoved(lines, edits) {
 
 /**
  * Lands the recorded changes, note by note: ONLY the edited task lines of
- * each section file (every other byte — and its CRLF / LF line endings — stays
- * as it was; the files are re-read here and must still hold the line this
- * command saw; a kanban card just checked moves, whole lines, to its board's
- * done column — withCheckedCardsMoved), agent.md, then note.md with the bumped `updated` (note, and the
+ * each section file (withLineEdits; the file must still hold the line this
+ * command saw), agent.md, then note.md with the bumped `updated` (note, and the
  * sections whose line changed) — the same stamps as `touch`. Everything is
  * checked before anything is written, and each file is replaced atomically
  * (writeFileAtomic). Called with the notes' locks held (agentTransaction).
- * Returns [{ dirname, files }] for syncAgentWrite.
+ * Returns the writes (NoteWrite) for syncAgentWrite.
  */
 function applyAgentWrite(ctx) {
   const nowMs = Date.now()
@@ -11879,69 +12949,51 @@ function applyAgentWrite(ctx) {
   const plans = []
   for (const note of ctx.notes) {
     if (!ctx.dirty.has(note.dirname)) continue
-    const bySec = new Map()
-    for (const e of ctx.edits) {
-      if (e.note !== note) continue
-      if (!bySec.has(e.sec)) bySec.set(e.sec, [])
-      bySec.get(e.sec).push(e)
-    }
-    // serializeNoteMd indexes every section as '<id>.md': a note that points
-    // elsewhere is rewritten whole (writeNoteFolder), like any other command does.
-    const canonical = note.sections.every(s => path.basename(s.file || `${s.id}.md`) === `${s.id}.md`)
-    const sectionWrites = []
-    if (canonical) {
-      for (const [sec, edits] of bySec) {
-        const file = sectionFilePath(note, sec)
-        let lines
-        try { lines = fs.readFileSync(file, 'utf-8').split('\n') } catch { lines = null }
-        for (const e of edits) {
-          const raw = lines ? lines[e.index] : undefined
-          const eol = raw !== undefined && raw.endsWith('\r') ? '\r' : ''
-          const bom = raw !== undefined && e.index === 0 && raw.startsWith('﻿') ? '﻿' : ''
-          if (raw === undefined || raw.slice(bom.length, raw.length - eol.length) !== e.from) {
-            throw new Error(`"${note.title}" changed on disk while this command was running — nothing was written, run it again`)
-          }
-          lines[e.index] = bom + e.to + eol
+    const texts = ctx.texts.get(note.dirname)
+    const after = {}
+    const edited = new Set(ctx.edits.filter(e => e.note === note).map(e => e.sec))
+    for (const sec of note.sections) {
+      const file = path.basename(sec.file || `${sec.id}.md`)
+      const edits = ctx.edits.filter(e => e.sec === sec)
+      let text = texts[file] ?? null
+      if (edits.length > 0) {
+        // The app does not take this lock for its saves: the line must be there still.
+        if (readNoteText(note.dirname, file) !== text || (text = withLineEdits(text, edits)) === null) {
+          throw new Error(`"${note.title}" changed on disk while this command was running — nothing was written, run it again`)
         }
-        // A kanban card just checked goes to its board's done column, like in the app.
-        lines = withCheckedCardsMoved(lines, edits)
-        sectionWrites.push({ file, name: `${sec.id}.md`, text: lines.join('\n') })
+        sec.content = text.replace(/\r\n/g, '\n')
       }
+      // serializeNoteMd indexes every section as '<id>.md': one that pointed elsewhere moves there.
+      if (file !== `${sec.id}.md`) after[file] = null
+      after[`${sec.id}.md`] = text
     }
-    // The same move in memory (what a non-canonical note is rewritten from).
-    for (const [sec, edits] of bySec) sec.content = withCheckedCardsMoved(String(sec.content || '').split('\n'), edits).join('\n')
-    plans.push({ note, canonical, sectionWrites, edited: [...bySec.keys()] })
+    plans.push({ note, texts, after, edited })
   }
   const pushes = []
-  for (const plan of plans) {
-    const { note } = plan
-    for (const sec of plan.edited) sec.updated = nowIso
+  for (const { note, texts, after, edited } of plans) {
+    for (const sec of edited) sec.updated = nowIso
     const blocks = reconcileAgentBlocks(ctx.docs.get(note.dirname), note.sections, nowMs)
     ctx.docs.set(note.dirname, blocks)
-    const files = [NOTE_MD]
-    if (plan.canonical) {
-      for (const w of plan.sectionWrites) { writeFileAtomic(w.file, w.text); files.push(w.name) }
-      writeAgentFile(note.dirname, blocks)
-      writeFileAtomic(path.join(note.filePath, NOTE_MD), serializeNoteMd(note))
-    } else {
-      files.push(...writeNoteFolder(note.dirname, note).filter(f => f !== NOTE_MD))
-      writeAgentFile(note.dirname, blocks)
-    }
-    if (fs.existsSync(path.join(note.filePath, AGENT_MD))) files.push(AGENT_MD)
-    pushes.push({ dirname: note.dirname, files })
+    after[AGENT_MD] = serializeAgentDoc(blocks) || null
+    after[NOTE_MD] = rewrittenAnchor(texts[NOTE_MD], note)
+    pushes.push(landNoteTexts(note.dirname, texts, after))
   }
   return pushes
 }
 
 /**
- * The sync half of a task command: each written note goes up like after
- * `touch` (its sync line is printed) — except that an upload NoteFlow Cloud
- * rejects as stale is pulled, merged and uploaded again by the command itself
- * (healStale — one cycle), so 'Synced to NoteFlow Cloud' means the task's
- * state did reach the server.
+ * The sync half of a task command: what it wrote of each note goes up
+ * (syncNoteWrite). A note whose remote version did not take the command fails it.
  */
 async function syncAgentWrite(pushes) {
-  for (const p of pushes) await syncPushNoteFiles(p.dirname, p.files, { healStale: true })
+  let rejected = false
+  for (const w of pushes) {
+    const res = await syncNoteWrite(w)
+    if (!res.rejected) continue
+    err(res.rejected)
+    rejected = true
+  }
+  if (rejected) exit(1)
 }
 
 /** Exits 1: no task has that id — with the similar ids ("Did you mean"), also as JSON with --json. */
@@ -12860,7 +13912,7 @@ async function cmdTaskQueue(titleQuery, sectionName, opts) {
       exit(1)
     }
     return { id: queueAgentTask(ctx, note, sec, free[0]), note, sec, text: free[0].text }
-  })
+  }, { byText: true })
   const { id, note, sec, text } = value
   if (opts.json) jsonOut({ id, state: 'queued', note: note.title, dirname: note.dirname, section: sec.name, text })
   else out(`  Queued ${id}: ${text}`)
@@ -12896,6 +13948,7 @@ async function agentPullFirst(opts = {}, pull = null) {
       if (gate.state !== 'clear') failure = originHoldReason('cloud', gate)
       else {
         const res = await cloudPullNow()
+        await drainCloudPending()
         if (res && res.errors) failure = `${res.errors} ${res.errors === 1 ? 'file' : 'files'} could not be pulled`
       }
     } else {
@@ -12953,7 +14006,7 @@ async function cmdTaskNext(titleQuery, sectionName, opts) {
   }
   // Only --any can write (it gives an id to a task): then it is a transaction like any other.
   const { value, pushes } = opts.any
-    ? agentTransaction(() => [resolveNote(titleQuery).dirname], look)
+    ? agentTransaction(() => [resolveNote(titleQuery).dirname], look, { byText: true })
     : { value: look(loadAgentContext()), pushes: [] }
   const { note, sections, pick, assigned } = value
   const where = `"${note.title}"${sectionName ? ` › ${sections[0].name}` : ''}`
@@ -13060,8 +14113,21 @@ async function cmdTaskStart(ids, opts) {
     ctx => ids.map(id => resolveAgentTask(ctx, id, opts).note.dirname),
     ctx => claimAgentTasks(ctx, ids, { ...opts, gitStart }),
   )
-  console.log(claim.briefing)
-  await syncAgentWrite(pushes)
+  // The briefing comes before the lines of the sync but is only given after it: a
+  // claim the remote did not take (another machine started the task meanwhile)
+  // must not set an agent to work.
+  const { log, error } = console
+  const said = []
+  console.log = (...a) => { said.push(() => log(...a)) }
+  console.error = (...a) => { said.push(() => error(...a)) }
+  let failure = null
+  try { await syncAgentWrite(pushes) } catch (e) { failure = e } finally {
+    console.log = log
+    console.error = error
+  }
+  if (!failure) console.log(claim.briefing)
+  for (const line of said) line()
+  if (failure) throw failure
 }
 
 /**
@@ -13346,7 +14412,7 @@ async function cmdTaskDismiss(id, opts) {
     ctx.docs.set(task.note.dirname, ctx.docs.get(task.note.dirname).filter(b => b.id !== id))
     ctx.dirty.add(task.note.dirname)
     return task
-  })
+  }, { goneIsDone: true })
   out(`  Dismissed ${id}: marker and report removed${t.task && !t.task.reattach ? ` ("${t.task.text}" keeps its checkbox as it was)` : ''}`)
   await syncAgentWrite(pushes)
 }
@@ -13962,8 +15028,8 @@ async function withCapturedConsole(fn, lines) {
  * and changes ONLY `lastSignal` of the blocks that are still running / waiting
  * there — never a state, a progress, a report or a task line — and when the
  * lock is busy the beat is skipped. Every few minutes that is all; much less
- * often the beat is synced too (note.md's `updated` line is stamped under the
- * same lock, then the two files go up as they are on disk), so the other
+ * often the beat is synced too (the same change on the remote's agent.md, and
+ * note.md's `updated` line; nothing of it is ever left pending), so the other
  * devices do not see 'no-signal' without a stream of sync writes and history
  * versions. Both intervals stay under staleMinutes. Never throws, never prints:
  * what a synced beat's push says (a conflict, a failed sync) is collected in
@@ -13982,6 +15048,13 @@ function startRunHeartbeat(batch, staleMinutes, notices) {
   for (const { id, dirname } of batch) byDir.set(dirname, [...(byDir.get(dirname) || []), id])
   let lastSync = Date.now()
   let inFlight = null
+  // The blocks still running / waiting get this signal; null when none is.
+  const withSignal = (text, ids, nowIso) => {
+    const blocks = parseAgentDoc(text || '')
+    const alive = blocks.filter(b => ids.includes(b.id) && AGENT_LIVE_STATES.includes(b.meta.state))
+    for (const b of alive) b.meta.lastSignal = nowIso
+    return alive.length > 0 ? serializeAgentDoc(blocks) : null
+  }
   const beat = async () => {
     const synced = Date.now() - lastSync >= syncMs
     const touched = []
@@ -13990,24 +15063,30 @@ function startRunHeartbeat(batch, staleMinutes, notices) {
       // from an earlier picture: only `lastSignal` of the blocks still running /
       // waiting changes. A busy lock (the agent is writing) → this beat is skipped.
       const beaten = withAgentTaskLock([dirname], () => {
-        const blocks = readAgentBlocks(dirname)
+        const texts = readNoteTexts(dirname)
         const nowIso = new Date().toISOString()
-        let alive = false
-        for (const b of blocks) {
-          if (!ids.includes(b.id) || !AGENT_LIVE_STATES.includes(b.meta.state)) continue
-          b.meta.lastSignal = nowIso
-          alive = true
+        const signalled = withSignal(texts[AGENT_MD], ids, nowIso)
+        if (signalled === null) return null
+        writeFileAtomic(path.join(NOTES_DIR, dirname, AGENT_MD), signalled)
+        // Never pending, neither file: the next beat says the same again. note.md's
+        // `updated` (the phone's GitHub pull still decides some folders by it) is
+        // only changed here once it is up (`virtual`).
+        const stamped = withUpdated(texts[NOTE_MD] || '', nowIso)
+        // (Nothing to wait for without a sync of this CLI's own: the app uploads it.)
+        if (synced && !noteWriteBackend(dirname) && texts[NOTE_MD] !== undefined) writeFileAtomic(path.join(NOTES_DIR, dirname, NOTE_MD), stamped)
+        return {
+          dirname, texts, beat: true,
+          files: {
+            [AGENT_MD]: { before: texts[AGENT_MD], written: signalled },
+            [NOTE_MD]: { before: texts[NOTE_MD] ?? null, written: stamped, virtual: true },
+          },
+          redo: there => {
+            const next = withSignal(there[AGENT_MD], ids, nowIso)
+            return { texts: next === null ? {} : { [AGENT_MD]: next } }
+          },
         }
-        if (!alive) return false
-        writeAgentFile(dirname, blocks)
-        if (synced) {
-          // What a pull of GitHub decides the folder by: note.md's `updated`, and only that line of it.
-          const anchor = path.join(NOTES_DIR, dirname, NOTE_MD)
-          writeFileAtomic(anchor, withUpdated(fs.readFileSync(anchor, 'utf-8'), nowIso))
-        }
-        return true
-      }, { wait: 0, optional: true, busy: false })
-      if (beaten) touched.push(dirname)
+      }, { wait: 0, optional: true, busy: null })
+      if (beaten) touched.push(beaten)
     }
     if (!synced || !touched.length) return
     lastSync = Date.now()
@@ -14015,7 +15094,7 @@ function startRunHeartbeat(batch, staleMinutes, notices) {
     // kept for the summary of the run (a conflict, a failed sync), not shown now.
     const said = []
     await withCapturedConsole(async () => {
-      for (const dirname of touched) await syncPushNoteFiles(dirname, [NOTE_MD, AGENT_MD])
+      for (const write of touched) await syncNoteWrite(write)
     }, said)
     for (const line of said) {
       if (line.trim() && !/^\s*Synced to /.test(line) && !notices.includes(line)) notices.push(line)
@@ -14872,6 +15951,7 @@ async function cmdPush() {
   const failedDirs = new Set() // a file of the folder failed to go up (its note.md, maybe)
   const restoredDirs = new Set() // deleted on GitHub: uploaded again whole
   let pushed = 0, errors = 0, done = 0
+  const up = [] // pending uploads of earlier commands that this carries
   for (const relPath of relPaths) {
     const dir = relPath.includes('/') ? relPath.slice(0, relPath.indexOf('/')) : null
     if (dir && (conflictDirs.has(dir) || restoredDirs.has(dir))) continue // the whole folder is resolved below / went up already
@@ -14885,8 +15965,9 @@ async function cmdPush() {
         if (whole.conflicted) conflictDirs.add(dir)
         for (const f of whole.failed) { errors++; console.error(`\n  Failed: ${dir}/${f.file} — ${f.message}`) }
         if (whole.failed.length) failedDirs.add(dir)
+        else if (!whole.conflicted) up.push(`${dir}/`)
         pushed++
-      } else pushed++
+      } else { pushed++; up.push(relPath) }
       done++; process.stdout.write(`\r  ${done}/${relPaths.length}`)
     } catch (e) {
       errors++; console.error(`\n  Failed: ${relPath} — ${e.message}`)
@@ -14909,11 +15990,16 @@ async function cmdPush() {
       const res = await githubResolveConflictDir(token, sync, dir, bases, { anchorBase: basesBefore[`${dir}/${NOTE_MD}`] })
       reportGithubConflict(dir, res)
       if (!res || res.uploadFailed) errors++
-      else if (res.merged) merged++
+      else {
+        up.push(`${dir}/`)
+        if (res.merged) merged++
+      }
       if (res) saveGithubDirBases(sync, bases, dir)
     } catch (e) { errors++; console.error(`  Failed: ${dir}/ — ${e.message}`) }
   }
   saveGithubBases(sync, bases)
+  settleGithubPending(sync, readGithubBasesFile(sync).pendingUpserts.filter(rel =>
+    up.some(u => rel === u || (u.endsWith('/') && rel.startsWith(u))) || !fs.existsSync(path.join(NOTES_DIR, rel))))
   const held = conflictDirs.size - merged
   out(`\n  Done: ${pushed} pushed, ${errors} errors${merged ? `, ${merged} merged with GitHub` : ''}${held ? `, ${held} changed on GitHub` : ''}`)
   // A failed file may be a note.md the repo still lacks — same rule as the pull.
@@ -15105,8 +16191,12 @@ async function repairEmptiedFiles(token, sync, blobs, remoteDirs) {
       err(`could not restore ${b.path} from GitHub — run 'noteflow pull' again`)
       continue
     }
-    fs.writeFileSync(path.join(NOTES_DIR, b.path), content, 'utf-8')
-    restored++
+    const dir = noteDirOf(b.path)
+    withAgentTaskLock(dir === null ? [] : [dir], () => {
+      try { if (fs.statSync(path.join(NOTES_DIR, b.path)).size !== 0) return } catch { return } // written meanwhile
+      writeFileAtomic(path.join(NOTES_DIR, b.path), content)
+      restored++
+    })
   }
   return { restored, done: failed === 0 }
 }
@@ -15132,6 +16222,12 @@ async function cmdPull(opts = {}) {
   const startedAt = new Date().toISOString() // before reading the disk — see cmdPush
   out(`  Pulling from ${sync.owner}/${sync.repo}...${force ? ' (--force)' : ''}`)
 
+  // The bases, read before GitHub is: what it lists may be older than what another
+  // process of this computer (the app, another command) uploads or brings meanwhile.
+  const prevBases = loadGithubBases(sync)
+  const threeWay = githubConditionalActive()
+  const seen = githubSeen(sync)
+  const { app } = seen
   let blobs = []
   try {
     blobs = await listRemoteTree(token, sync.owner, sync.repo)
@@ -15167,11 +16263,8 @@ async function cmdPull(opts = {}) {
   const repair = await repairEmptiedFiles(token, sync, blobs, remoteDirs)
   if (repair.restored) out(`  Restored ${repair.restored} file(s) an earlier sync had left empty`)
 
-  // Bases of the last reconcile with this repo: the per-file decision of each
-  // folder (planGithubPullDir) — trusted only while GitHub is the active backend.
-  const prevBases = loadGithubBases(sync)
-  const threeWay = githubConditionalActive()
-  const app = threeWay ? readDesktopGithubState(sync) : null
+  // Bases of the last reconcile with this repo (prevBases): the per-file decision of
+  // each folder (planGithubPullDir) — trusted only while GitHub is the active backend.
   // (The app's base for a file this CLI never reconciled: githubBaseOf.)
   const baseOf = rel => prevBases[rel] ?? (app && app.here && localShaOf(rel) !== null && treeShas.has(rel) ? desktopShaOf(app, rel) ?? undefined : undefined)
   const treeShas = new Map(blobs.map(b => [b.path, b.sha]))
@@ -15189,6 +16282,7 @@ async function cmdPull(opts = {}) {
       const localDirPath = path.join(NOTES_DIR, dir)
       const localAnchorPath = path.join(localDirPath, NOTE_MD)
       const localExists = fs.existsSync(localAnchorPath)
+      const here = readableNoteFiles(dir) // what the decision below is made on
       if (!force && localExists) {
         const prefix = `${dir}/`
         const rels = new Set(files.map(f => `${prefix}${f}`))
@@ -15199,7 +16293,8 @@ async function cmdPull(opts = {}) {
         if (plan === 'identical') continue
         if (plan === 'local-ahead') { skipped++; continue }
         if (plan === 'merge') {
-          const res = await githubPullMergeDir(token, sync, dir, files, treeShas, workBases)
+          const res = await githubPullMergeDir(token, sync, dir, files, treeShas, workBases, seen)
+          if (res && res.movedHere) continue // brought or sent by another process meanwhile
           if (res) {
             mergedDirs.add(dir)
             if (res.unpushed) unpushedMerges++
@@ -15224,19 +16319,22 @@ async function cmdPull(opts = {}) {
       for (const f of files) {
         if (f !== NOTE_MD) sections.push([f, await fetchRemote(`${dir}/${f}`)])
       }
-      renewGithubStamps(sync, Object.keys(prevBases).filter(rel => rel.startsWith(`${dir}/`)))
-      fs.mkdirSync(localDirPath, { recursive: true })
-      fs.writeFileSync(localAnchorPath, remoteAnchor, 'utf-8')
-      for (const [f, content] of sections) fs.writeFileSync(path.join(localDirPath, f), content, 'utf-8')
-      // Sections removed remotely → remove their local files. agent.md (the
-      // agent-task reports) only when it was deleted there, never one GitHub
-      // does not have YET — see agentFileDeletedOnGithub.
-      for (const lf of fs.readdirSync(localDirPath)) {
-        if (lf.endsWith('.md') && lf !== NOTE_MD && !files.includes(lf) &&
-            (lf !== AGENT_MD || agentFileDeletedOnGithub(prevBases, dir))) {
-          try { fs.unlinkSync(path.join(localDirPath, lf)) } catch { /* ignore */ }
+      withAgentTaskLock([dir], () => {
+        if (!sameTexts(readableNoteFiles(dir), here) || githubMovedHere(sync, dir, seen)) throw new Error("it changed here while it was being pulled — run 'noteflow pull' again")
+        renewGithubStamps(sync, Object.keys(prevBases).filter(rel => rel.startsWith(`${dir}/`)))
+        fs.mkdirSync(localDirPath, { recursive: true })
+        writeFileAtomic(localAnchorPath, remoteAnchor)
+        for (const [f, content] of sections) writeFileAtomic(path.join(localDirPath, f), content)
+        // Sections removed remotely → remove their local files. agent.md (the
+        // agent-task reports) only when it was deleted there, never one GitHub
+        // does not have YET — see agentFileDeletedOnGithub.
+        for (const lf of fs.readdirSync(localDirPath)) {
+          if (lf.endsWith('.md') && lf !== NOTE_MD && !files.includes(lf) &&
+              (lf !== AGENT_MD || agentFileDeletedOnGithub(prevBases, dir))) {
+            try { fs.unlinkSync(path.join(localDirPath, lf)) } catch { /* ignore */ }
+          }
         }
-      }
+      })
       pulled++; out(`  ${dir}/`)
     } catch (e) { err(`${dir}: ${e.message}`) }
   }
@@ -15296,6 +16394,7 @@ async function cmdPull(opts = {}) {
   // (see nextGithubLastSync). The push that uploads them writes it instead.
   writeGithubLastSync(sync, localOnly.length, startedAt)
   out(`  Done: ${pulled} pulled${skipped ? `, ${skipped} skipped (local is newer — use --force to override)` : ''}`)
+  await drainGithubPending(sync)
   if (unpushedMerges) {
     out(`  ${unpushedMerges} ${unpushedMerges === 1 ? 'note was' : 'notes were'} merged with local changes GitHub does not have yet — run 'noteflow push' to upload ${unpushedMerges === 1 ? 'it' : 'them'}`)
   }
@@ -15307,6 +16406,24 @@ async function cmdPull(opts = {}) {
     out(`  ${metaToPush.join(', ')} ${metaToPush.length === 1 ? 'has' : 'have'} local entries not on GitHub — run 'noteflow push' to upload`)
   }
   return { pulled, skipped, localOnly }
+}
+
+/**
+ * The end of `noteflow pull`: the files an earlier command could not upload
+ * (pendingUpserts) go up, over what the pull has just brought. Nothing else does.
+ */
+async function drainGithubPending(sync) {
+  if (!githubConditionalActive()) return
+  const byDir = new Map()
+  for (const rel of readGithubBasesFile(sync).pendingUpserts) {
+    const dir = noteDirOf(rel)
+    if (fs.existsSync(path.join(NOTES_DIR, dir, NOTE_MD))) byDir.set(dir, [...(byDir.get(dir) || []), rel])
+    else settleGithubPending(sync, [rel]) // the note is gone here: nothing to send
+  }
+  for (const dir of byDir.keys()) {
+    out(`  Uploading what an earlier command could not upload of ${dir}/`)
+    await syncNoteWrite({ dirname: dir, texts: readNoteTexts(dir), files: {} })
+  }
 }
 
 // noteflow migrate — one-time local v1→v2 conversion (flat .md → folders).
@@ -15344,7 +16461,7 @@ async function cmdMigrate() {
       }
       if (!note.id) note.id = nanoid(8)
       const dir = filename.replace(/\.md$/i, '')
-      writeNoteFolder(dir, note, { preserveUpdated: true })
+      createNoteFolder(dir, note, { preserveUpdated: true })
       fs.unlinkSync(path.join(NOTES_DIR, filename))
       migrated++
       out(`  ${filename} → ${dir}/`)

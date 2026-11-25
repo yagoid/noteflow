@@ -316,12 +316,13 @@ describe('a base whose blob can not be downloaded', () => {
 })
 
 describe('requests', () => {
-  it('an answer cut half way ends the command with an error, not in silence', async () => {
+  it('an answer cut half way never ends the command in silence: GitHub is read again, and holds what was sent', async () => {
     await synced(noteFiles(at(1), { s1: 'one' }))
     fail.set(`PUT ${ANCHOR}`, 'cut')
     await run('add', 'x', '--title', 'Plans', '--section', 'S1')
-    expect(logs.join('\n')).toMatch(/Sync failed: note\.md not uploaded to GitHub \(aborted\) — run 'noteflow push'/)
-    expect(files.get(S1)).toContain('x') // the rest of the files did go up
+    expect(logs.join('\n')).toContain('Synced to GitHub')
+    expect(files.get(ANCHOR)).toBe(readLocal(ANCHOR))
+    expect(files.get(S1)).toContain('x')
   })
 
   it('a file that fails does not keep the others of the command from going up, and the exit code does not change', async () => {

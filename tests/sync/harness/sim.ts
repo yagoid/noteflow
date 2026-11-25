@@ -132,6 +132,8 @@ export class Pc {
     this.env = {
       APPDATA: this.appData, XDG_CONFIG_HOME: this.appData, HOME: home, USERPROFILE: home,
       NOTEFLOW_NOTES_DIR: this.notesDir, NOTEFLOW_NO_APP_CHECK: '1',
+      // A killed process keeps its locks here (it shares a pid with the rest): nobody waits for them in real time.
+      NOTEFLOW_STATE_LOCK_WAIT_MS: '100',
     }
     const settings: Record<string, unknown> = { language: 'en' }
     if (sim.backend === 'github') {
@@ -348,6 +350,17 @@ export class Pc {
     })
     if (run.op.state !== 'running') this.cliDone(run)
     return run
+  }
+
+  /** Runs something of the CLI module itself as a process (a piece no command line reaches: the heartbeat of a run). */
+  async call(fn: (cli: Engine) => Promise<unknown>): Promise<void> {
+    const proc = this.sim.world.newProc('cli', `${this.name}.cli${++this.cliSeq}`, this.env, this.notesDir, this.skewMs)
+    const op = await this.sim.world.exec(proc, () => {
+      delete require.cache[CLI_PATH]
+      return fn(require(CLI_PATH) as Engine)
+    })
+    this.sim.world.exited(proc)
+    if (op.state === 'failed') throw op.error
   }
 
   /** Lets a parked CLI command run to its end. */

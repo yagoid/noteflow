@@ -2698,6 +2698,8 @@ async function pullNotesNow(notesDir) {
         pulled++;
     };
     try {
+        // Before the rows are read: what the CLI uploads while they travel is not in them.
+        const cliHashesAtListing = (0, cliSyncState_1.cliCloudBaseHashes)(electron_1.app.getPath('userData'), account.getUserId() ?? null);
         const mainRows = await fetchChangedRows(s, bootstrap);
         // Rows that failed to apply earlier sit below the watermark now: they ride
         // along with this batch (the main fetch wins on duplicates).
@@ -2791,7 +2793,7 @@ async function pullNotesNow(notesDir) {
                     // Nothing journaled, but some file is not what the server knew (or
                     // nothing says it was): an edit made outside the app's view. It beats
                     // the deletion: the folder goes up again, whole, on top of its tombstones.
-                    const dirState = (0, cloudSyncLogic_1.tombstonedDirState)(state.bases, readLocalNoteFiles(localDirPath, dir), (0, cliSyncState_1.cliCloudBaseHashes)(electron_1.app.getPath('userData'), account.getUserId() ?? null));
+                    const dirState = (0, cloudSyncLogic_1.tombstonedDirState)(state.bases, readLocalNoteFiles(localDirPath, dir), cliHashesAtListing);
                     if (crossed.length > 0 || (tombstoneAction === 'none' && dirState !== 'at-base')) {
                         if (await adoptTombstoneBases(notesDir, dir, group, dek, gen, fetchedForDir))
                             stateChanged = true;
@@ -2881,12 +2883,20 @@ async function pullNotesNow(notesDir) {
                         .filter((rel) => !inGroup.has(rel) &&
                         !(0, syncState_1.shouldPullSkipFile)(state, rel) &&
                         ((0, syncState_1.hasPendingUpsert)(state, rel) || !fs_1.default.existsSync(path_1.default.join(notesDir, rel))));
+                    const localRead = localExists ? JSON.stringify(readLocalNoteFiles(localDirPath, dir)) : null;
                     const fetched = await fetchRemoteRows(dek, toFetch);
                     assertGeneration(gen);
                     fetchedForDir.push(...fetched.entries);
                     for (const key of fetched.undecryptable)
                         decryptFailures.add(key);
                     errors.push(...fetched.errors.map((e) => `${dir}: ${e}`));
+                    // Written here during the request (the CLI of this computer, a save): decided
+                    // on what is no longer there — nothing is written, the next pull decides again.
+                    if (localRead !== null && JSON.stringify(readLocalNoteFiles(localDirPath, dir)) !== localRead) {
+                        for (const e of [...group, ...fetchedForDir])
+                            pullAgain.set(e.pathKey, e.relPath);
+                        continue;
+                    }
                     // BEFORE anything is overwritten: a pending local edit that differs
                     // from the version about to be applied is kept as a conflict copy
                     // (LWW would otherwise drop it silently, here and everywhere). The

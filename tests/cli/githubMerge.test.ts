@@ -254,8 +254,8 @@ describe('CLI GitHub push of a note changed there since the last pull', () => {
 
   it('a section deleted here and untouched on GitHub stays deleted there too', async () => {
     pcSave(note(T_PC, { s1: 'MILK\nflour\neggs', s2: 'call mum' }))
-    const files = cliSave(note(T_CLI, { s1: 'milk\nflour\neggs' })) // s2 removed here
-    await cli.syncPushNoteFiles(DIR, files)
+    cliSave(note(T_CLI, { s1: 'milk\nflour\neggs' })) // s2 removed here
+    await cli.cmdPush()
     expect(fs.existsSync(localPath(`${DIR}/s2.md`))).toBe(false)
     expect(gh.files.has(`${DIR}/s2.md`)).toBe(false)
     expect(gh.files.get(ANCHOR)).not.toContain('s2.md')
@@ -264,9 +264,9 @@ describe('CLI GitHub push of a note changed there since the last pull', () => {
 
   it('no remote delete while the merged note.md could not be uploaded (GitHub would still list the section)', async () => {
     pcSave(note(T_PC, { s1: 'MILK\nflour\neggs', s2: 'call mum' }))
-    const files = cliSave(note(T_CLI, { s1: 'milk\nflour\neggs' })) // s2 removed here
+    cliSave(note(T_CLI, { s1: 'milk\nflour\neggs' })) // s2 removed here
     gh.failPuts.add(ANCHOR)
-    await cli.syncPushNoteFiles(DIR, files)
+    await cli.cmdPush()
     expect(gh.files.get(`${DIR}/s2.md`)).toBe('call mum') // GitHub's note.md still lists it
     expect(logs.some((l) => l.includes("could not be uploaded yet — run 'noteflow push'"))).toBe(true)
     // The retry merges again and, once the anchor lands, deletes it.
@@ -298,8 +298,8 @@ describe('CLI GitHub push of a note changed there since the last pull', () => {
   it('a section deleted on GitHub and edited here (not pushed) → deletion applied, a copy of only that section', async () => {
     pcSave(note(T_PC, { s1: 'MILK\nflour\neggs' })) // s2 deleted on the PC
     cliSave(note(T_CLI, { s1: 'milk\nflour\neggs\nbread', s2: 'call mum today' }))
-    // A later command that only rewrites note.md (e.g. `noteflow favorite`) pushes just the anchor.
-    await cli.syncPushNoteFiles(DIR, [NOTE_MD])
+    await cli.cmdPull() // (`noteflow push` would find s2 new there; the pull resolves the folder)
+    await cli.cmdPush()
     expect(fs.existsSync(localPath(`${DIR}/s2.md`))).toBe(false)
     expect(readLocal(`${DIR}/s1.md`)).toBe('MILK\nflour\neggs\nbread')
     expect(gh.files.get(`${DIR}/s1.md`)).toBe('MILK\nflour\neggs\nbread')
@@ -506,8 +506,9 @@ describe('noteflow pull: file by file against the bases', () => {
 
   it('push merge: a section the base note.md listed and the merged one no longer does is deleted there (a real removal)', async () => {
     gh.put(`${DIR}/s1.md`, 'MILK\nflour\neggs') // GitHub changed another section
-    const files = cliSave(note(T_CLI, { s1: 'milk\nflour\neggs' })) // s2 removed here
-    expect((await cli.syncPushNoteFiles(DIR, files)).conflicted).toBe(true)
+    gh.put(ANCHOR, filesOf(note(T_PC, { s1: 'MILK\nflour\neggs', s2: 'call mum' }))[NOTE_MD])
+    cliSave(note(T_CLI, { s1: 'milk\nflour\neggs' })) // s2 removed here
+    await cli.cmdPush()
     expect(gh.files.has(`${DIR}/s2.md`)).toBe(false)
     expect(gh.files.get(`${DIR}/s1.md`)).toBe('MILK\nflour\neggs')
   })
@@ -543,8 +544,8 @@ describe('encrypted note: the conflict copy, as before', () => {
 
   it('both sides changed it → the GitHub version wins the folder, the local one is kept as a copy', async () => {
     pcSave(note(T_PC, {}, { encryption: { v: 1, ct: 'c-pc' } } as Partial<DiskNote>))
-    const files = cliSave(note(T_CLI, {}, { encryption: { v: 1, ct: 'c-cli' } } as Partial<DiskNote>))
-    await cli.syncPushNoteFiles(DIR, files)
+    cliSave(note(T_CLI, {}, { encryption: { v: 1, ct: 'c-cli' } } as Partial<DiskNote>))
+    await cli.cmdPush()
     expect(readLocal(ANCHOR)).toContain('c-pc')
     const copies = otherDirs()
     expect(copies).toHaveLength(1)

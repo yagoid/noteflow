@@ -486,7 +486,7 @@ describe('a process killed before it saved its bases', () => {
     gh.put(S1, 'x\nR2\ny\nC') // the phone goes on from R2
     await cli.cmdPull()
     // The revert is kept (⚠️ or not), never replaced by GitHub's text alone.
-    expect(readLocal(S1)).not.toBe(gh.files.get(S1))
+    expect(readLocal(S1)).not.toBe('x\nR2\ny\nC')
     expect(readLocal(S1)).toContain('R1')
   }
   const O = 'x\nO\ny\nz'
@@ -502,12 +502,12 @@ describe('a process killed before it saved its bases', () => {
 
   it("between writing GitHub's section here and the save (pull, nothing uploaded)", async () => {
     await staleCliBase(O, R1, R2)
-    const real = fs.writeFileSync
+    const real = fs.renameSync
     let state: string | undefined
-    vi.spyOn(fs, 'writeFileSync').mockImplementation(((...a: Parameters<typeof fs.writeFileSync>) => {
+    vi.spyOn(fs, 'renameSync').mockImplementation(((...a: Parameters<typeof fs.renameSync>) => {
       real(...a)
-      if (state === undefined && String(a[0]).endsWith('s1.md')) state = fs.readFileSync(statePath(), 'utf-8')
-    }) as typeof fs.writeFileSync)
+      if (state === undefined && String(a[1]).endsWith('s1.md')) state = fs.readFileSync(statePath(), 'utf-8')
+    }) as typeof fs.renameSync)
     await cli.cmdPull()
     expect(readLocal(S1)).toBe(R2)
     await revertAndMoveOn(state)

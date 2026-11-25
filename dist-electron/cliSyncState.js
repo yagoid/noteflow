@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.cliGithubBaseSha = cliGithubBaseSha;
+exports.cliGithubShas = cliGithubShas;
 exports.cliCloudBaseHashes = cliCloudBaseHashes;
 // The CLI's bases (cli-github-state.json, cli-cloud-state.json) — READ ONLY. The
 // CLI of this machine syncs the same notes dir with its own bases, so the app
@@ -37,13 +38,19 @@ function readCliState(userData, file) {
  * a CLI from before the field says nothing).
  */
 function cliGithubBaseSha(userData, remote, relPath) {
+    return cliGithubShas(userData, remote)[relPath];
+}
+/** All the CLI's GitHub bases (see cliGithubBaseSha; {} = none known). */
+function cliGithubShas(userData, remote) {
     const data = readCliState(userData, 'cli-github-state.json');
     if (!data || data.owner !== remote.owner || data.repo !== remote.repo)
-        return undefined;
+        return {};
     if (remote.notesDir !== undefined && (typeof data.notesDir !== 'string' || !(0, syncOrigin_1.sameNotesDir)(data.notesDir, remote.notesDir)))
-        return undefined;
-    const sha = data.shas?.[relPath];
-    return typeof sha === 'string' ? sha : undefined;
+        return {};
+    const shas = data.shas;
+    if (typeof shas !== 'object' || shas === null)
+        return {};
+    return Object.fromEntries(Object.entries(shas).filter((e) => typeof e[1] === 'string'));
 }
 /** The content hash (hashForBase) of the CLI's Cloud base of each file, for this account ({} = none known). */
 function cliCloudBaseHashes(userData, userId) {

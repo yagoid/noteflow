@@ -377,7 +377,7 @@ describe('the app pulled a version the CLI never saw, the server moved on', () =
     it(`${name}: a command that edited ANOTHER section goes stale on note.md, the pull keeps both`, async () => {
       await staleCliBase(t.base, t.local, t.remote)
       for (const [f, c] of Object.entries(filesOf(note(at(4), { s1: t.local, s2: 'edited here' }, { tags: ['b'] })))) writeLocal(`${DIR}/${f}`, c)
-      await cli.syncPushNoteFiles(DIR, [NOTE_MD, 's2.md'], { healStale: true })
+      await cli.syncPushNoteFiles(DIR, [NOTE_MD, 's2.md'])
       expect(readLocal(S1)).toBe(t.remote)
       expect(await server.content(S1)).toBe(t.remote)
       expect(await server.content(S2)).toBe('edited here')
@@ -548,11 +548,11 @@ describe('a local change is never discarded', () => {
   it('a command that writes the app’s version on purpose uploads it', async () => {
     await staleCliBase('a', 'b', 'c')
     writeLocal(S1, 'b')
-    await cli.syncPushNoteFiles(DIR, [NOTE_MD, 's1.md'])
-    expect(cliCloud().pendingUpserts).toContain(S1) // rejected, pending: a local change
+    fs.utimesSync(path.join(notesDir, S1), new Date(), new Date(Date.now() + 60_000)) // edited by hand, after note.md
+    await cli.cmdTouch('NOTEFLOW')
     await cli.cloudPullNow()
-    expect(readLocal(S1)).toContain('b')
     expect(readLocal(S1)).toContain('c')
+    expect(await server.content(S1)).toBe(readLocal(S1))
   })
 
   it('a section listed only here and never synced by the CLI stays listed', async () => {

@@ -750,7 +750,7 @@ describe('own uploads through the real engine', () => {
     async function taskReport(updated: string): Promise<void> {
       fs.writeFileSync(path.join(notesDir, DIR, 'agent.md'), 'report\n', 'utf-8')
       fs.writeFileSync(path.join(notesDir, ANCHOR), withUpdated(disk(ANCHOR), updated), 'utf-8')
-      await cli.syncPushNoteFiles(DIR, ['note.md', 'agent.md'], { healStale: true })
+      await cli.syncPushNoteFiles(DIR, ['note.md', 'agent.md'])
     }
     /** Both synced, the CLI's own upload of the section (task start) included when `cliWrote`; then the app moves note.md alone. */
     async function bothSynced(cliWrote: boolean): Promise<void> {
@@ -759,7 +759,7 @@ describe('own uploads through the real engine', () => {
       if (cliWrote) {
         fs.writeFileSync(path.join(notesDir, REL), `${V0}- [ ] started\n`, 'utf-8')
         fs.writeFileSync(path.join(notesDir, ANCHOR), withUpdated(disk(ANCHOR), t(1)), 'utf-8')
-        await cli.syncPushNoteFiles(DIR, ['note.md', 's1.md'], { healStale: true })
+        await cli.syncPushNoteFiles(DIR, ['note.md', 's1.md'])
         await cloud.pullNotes(notesDir)
       }
       appSave(disk(REL), t(2))
@@ -787,30 +787,26 @@ describe('own uploads through the real engine', () => {
       await clean(C(false))
     }, 15_000)
 
-    it('the CLI had uploaded the section before (task start): the report uploads the untouched save; the app uploads it too, then C → no block', async () => {
+    it('the CLI had uploaded the section before (task start): the report leaves the untouched save alone; the app uploads it, then C → no block', async () => {
       await bothSynced(true)
+      const before = await serverContent(REL)
       appSave(B(true), t(3))
       await taskReport(t(4))
-      expect(await serverContent(REL)).toBe(B(true)) // a section the command did not touch
-      expect(Date.parse((await serverRowOf(REL)).updated_at)).not.toBe(Date.parse(t(3))) // not the save's time
-      await vi.advanceTimersByTimeAsync(6000) // B's timer fires: the same row, with the anchor the CLI left
+      expect(await serverContent(REL)).toBe(before) // a section the command did not touch
+      await vi.advanceTimersByTimeAsync(6000) // B's timer fires
       await until(() => !cloud.hasPendingRemoteMutations())
       appSave(C(true), t(5))
       await cloud.pullNotes(notesDir)
       await clean(C(true))
     }, 15_000)
 
-    // LIMIT: `updated` moved between the save and the CLI's upload, and the app
-    // saved again before its own timer read the new one: the row carries a time
-    // this device never saw, so it can not be told from another device's.
-    it('…C saved before B\'s timer: not recognised (both versions kept, nothing lost)', async () => {
+    it('…C saved before B\'s timer: B never went up from the CLI, so there is nothing to tell apart', async () => {
       await bothSynced(true)
       appSave(B(true), t(3))
       await taskReport(t(4))
       appSave(C(true), t(5))
       await cloud.pullNotes(notesDir)
-      expect(disk(REL)).toContain('IAtambién')
-      expect(disk(REL)).toContain('IA también')
+      await clean(C(true))
     }, 15_000)
   })
 })

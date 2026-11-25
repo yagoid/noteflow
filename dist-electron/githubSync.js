@@ -1720,7 +1720,7 @@ function groupPathsByDir(paths) {
  * the CLI's, for a file on disk this device never reconciled — baseShaOf),
  * remote (`remoteShaOf`) and local (null = absent / unreadable).
  */
-function dirThreeWayShas(notesDir, dir, remoteShaOf, knownPaths, state) {
+function dirThreeWayShas(notesDir, dir, remoteShaOf, knownPaths, state, listing) {
     const all = new Set(knownPaths);
     try {
         for (const f of fs_1.default.readdirSync(path_1.default.join(notesDir, dir))) {
@@ -1731,8 +1731,27 @@ function dirThreeWayShas(notesDir, dir, remoteShaOf, knownPaths, state) {
     catch { /* folder gone locally */ }
     return [...all].map((p) => {
         const shas = { path: p, base: (0, syncState_1.getCachedSha)(state, p), remote: remoteShaOf(p), local: localBlobSha(notesDir, p) };
-        return (0, syncState_1.isUnknownBaseConflict)(shas) ? { ...shas, base: baseShaOf(p) } : shas;
+        return (0, syncState_1.isUnknownBaseConflict)(shas) ? { ...shas, base: listing.baseOf(p) } : shas;
     });
+}
+function readListingBases(notesDir, remote) {
+    const own = { ...getState().shas };
+    const cli = (0, cliSyncState_1.cliGithubShas)(electron_1.app.getPath('userData'), { ...remote, notesDir });
+    return {
+        baseOf: (rel) => own[rel] ?? cli[rel],
+        movedUnder: (dir) => {
+            const prefix = `${dir}/`;
+            const { shas } = getState();
+            return [...new Set([...Object.keys(own), ...Object.keys(shas)])].some((p) => p.startsWith(prefix) && own[p] !== shas[p]);
+        },
+        moved: (rel) => {
+            const sha = getState().shas[rel];
+            if (sha === undefined)
+                delete own[rel];
+            else
+                own[rel] = sha;
+        },
+    };
 }
 /**
  * No unsynced edit of this note folder is known: its note.md is not newer than
@@ -1795,7 +1814,7 @@ function localDirUntouchedSinceSync(notesDir, dir) {
  *   4. Settle: cancel the push timers under the folder and complete EVERY op
  *      under it (upserts/deletes, stale or not).
  */
-async function resolveRemoteDirConflict(token, owner, repo, notesDir, dir, remoteFiles, treeSeq, needsFullReconcile) {
+async function resolveRemoteDirConflict(token, owner, repo, notesDir, dir, remoteFiles, treeSeq, needsFullReconcile, listing) {
     const deferred = { status: 'deferred', filesWritten: 0 };
     if (hasPendingRemoteMutations())
         return deferred;
@@ -1835,7 +1854,7 @@ async function resolveRemoteDirConflict(token, owner, repo, notesDir, dir, remot
     {
         const state = getState();
         const cachedUnder = Object.keys(state.shas).filter((p) => p.startsWith(`${dir}/`));
-        const pre = dirThreeWayShas(notesDir, dir, (rel) => remote.get(rel)?.sha ?? null, [...remote.keys(), ...cachedUnder], state);
+        const pre = dirThreeWayShas(notesDir, dir, (rel) => remote.get(rel)?.sha ?? null, [...remote.keys(), ...cachedUnder], state, listing);
         const mayBeUntouched = pre.some(syncState_1.isUnknownBaseConflict) && localDirUntouchedSinceSync(notesDir, dir);
         for (const p of pre) {
             if (p.local === null || p.remote === null)
@@ -1860,13 +1879,14 @@ async function resolveRemoteDirConflict(token, owner, repo, notesDir, dir, remot
     // ── Synchronous from here on. ──
     if (hasPendingRemoteMutations() ||
         dirMutatedSince(dir, treeSeq) ||
+        listing.movedUnder(dir) ||
         !(0, syncState_1.shouldRefreshSections)(needsFullReconcile, isCloudSyncEnabledFailClosed())) {
         return deferred;
     }
     const state = getState();
     const prefix = `${dir}/`;
     const cachedUnder = Object.keys(state.shas).filter((p) => p.startsWith(prefix));
-    const paths = dirThreeWayShas(notesDir, dir, (rel) => remote.get(rel)?.sha ?? null, [...remote.keys(), ...cachedUnder], state)
+    const paths = dirThreeWayShas(notesDir, dir, (rel) => remote.get(rel)?.sha ?? null, [...remote.keys(), ...cachedUnder], state, listing)
         .map((p) => ((0, syncState_1.isUnknownBaseConflict)(p) && untouched.get(p.path) === p.local && !(0, syncState_1.hasPendingUpsert)(state, p.path)
         ? { ...p, base: untouched.get(p.path) }
         : p));
@@ -2281,11 +2301,14 @@ async function pullNotesNow(notesDir) {
     // Own pushes that land after the tree listing below must not be compared with
     // (nor cached as) the listed blobs, which are older — see noteOwnRemoteMutation.
     const treeSeq = beginListing();
+    const listing = readListingBases(notesDir, { owner: s.owner, repo: s.repo });
+    const cliBasesAtListing = (0, cliSyncState_1.cliGithubShas)(electron_1.app.getPath('userData'), { owner: s.owner, repo: s.repo });
     const cachePulled = (relPath, sha) => {
         if (mutatedSince(relPath, treeSeq))
             return;
         if ((0, syncState_1.setCachedSha)(state, relPath, sha))
             stateChanged = true;
+        listing.moved(relPath);
     };
     let conflictCopiesMade = 0;
     let conflictMergesMade = 0;
@@ -2476,7 +2499,7 @@ async function pullNotesNow(notesDir) {
                         sectionBlobs.some((b) => (0, syncState_1.getCachedSha)(state, b.path) !== b.sha) ||
                         cachedPaths.some((p) => !treeShaByPath.has(p));
                     if ((treeMoved || (0, syncState_1.hasStaleOpUnder)(state, dir)) && fs_1.default.existsSync(localAnchorPath)) {
-                        const paths = dirThreeWayShas(notesDir, dir, (rel) => treeShaByPath.get(rel) ?? null, [anchorRel, ...sectionBlobs.map((b) => b.path), ...cachedPaths], state);
+                        const paths = dirThreeWayShas(notesDir, dir, (rel) => treeShaByPath.get(rel) ?? null, [anchorRel, ...sectionBlobs.map((b) => b.path), ...cachedPaths], state, listing);
                         // A file whose local content already IS the listed blob is
                         // reconciled whatever the cache said (e.g. an own push of an older
                         // build that never cached it): adopt it as the base, no request.
@@ -2492,7 +2515,7 @@ async function pullNotesNow(notesDir) {
                         // the next local edit PUT over the remote change).
                         const dirPlan = (0, syncState_1.planGithubDirConflict)(state, dir, paths);
                         if (dirPlan.conflict || dirPlan.fastForward) {
-                            const res = await resolveRemoteDirConflict(token, s.owner, s.repo, notesDir, dir, remoteFilesInDir, treeSeq, needsFullReconcile);
+                            const res = await resolveRemoteDirConflict(token, s.owner, s.repo, notesDir, dir, remoteFilesInDir, treeSeq, needsFullReconcile, listing);
                             if (res.status === 'deferred') {
                                 // In-flight mutations or a failed GET: nothing was touched;
                                 // the next pull retries (the stale ops keep the drain off it).
@@ -2540,6 +2563,8 @@ async function pullNotesNow(notesDir) {
                 // The local anchor the decision below is based on (null = absent) —
                 // re-checked right before a wholesale write.
                 const localAnchorRaw = localExists ? fs_1.default.readFileSync(localAnchorPath, 'utf-8') : null;
+                const localSectionShas = () => sectionBlobs.map((b) => localBlobSha(notesDir, b.path)).join(' ');
+                const localSectionsRead = localSectionShas();
                 const localUpdatedTs = localAnchorRaw !== null
                     ? parseUpdatedTimestamp(extractUpdatedTimestamp(localAnchorRaw))
                     : null;
@@ -2563,10 +2588,17 @@ async function pullNotesNow(notesDir) {
                         // sections whose blob changed — the loose-section rule of the Cloud
                         // pull (shouldApplyRemoteSection: section of this version >= local).
                         // Pending local upserts/deletes were already left out by the plan.
+                        // Only over the version this disk last synced (or no file): what another
+                        // process of this computer wrote — the CLI, before or during the GET —
+                        // is never replaced by the version it was made from.
+                        const replaceable = (rel) => {
+                            const here = localBlobSha(notesDir, rel);
+                            return here === null || here === listing.baseOf(rel);
+                        };
                         let wrote = 0;
                         for (const blob of changedSections) {
-                            const remoteSection = await getRemoteFile(token, s.owner, s.repo, blob.path);
-                            if (!remoteSection) {
+                            const remoteSection = replaceable(blob.path) ? await getRemoteFile(token, s.owner, s.repo, blob.path) : null;
+                            if (!remoteSection || !replaceable(blob.path)) {
                                 incomplete = true; // not cached → retried on the next pull
                                 continue;
                             }
@@ -2632,7 +2664,7 @@ async function pullNotesNow(notesDir) {
                     localAnchorNow = fs_1.default.readFileSync(localAnchorPath, 'utf-8');
                 }
                 catch { /* absent */ }
-                if (dirMutatedSince(dir, treeSeq) || localAnchorNow !== localAnchorRaw) {
+                if (dirMutatedSince(dir, treeSeq) || listing.movedUnder(dir) || localAnchorNow !== localAnchorRaw || localSectionShas() !== localSectionsRead) {
                     incomplete = true;
                     continue;
                 }
@@ -2749,7 +2781,7 @@ async function pullNotesNow(notesDir) {
                         continue;
                     const files = fs_1.default.readdirSync(localDirPath).filter((f) => f.endsWith('.md')).map((f) => `${dir}/${f}`);
                     const localShas = Object.fromEntries(files.map((rel) => [rel, localBlobSha(notesDir, rel)]));
-                    const cliBase = (rel) => (0, cliSyncState_1.cliGithubBaseSha)(electron_1.app.getPath('userData'), { owner: s.owner, repo: s.repo }, rel);
+                    const cliBase = (rel) => cliBasesAtListing[rel];
                     if (!(0, syncState_1.localDirIsAtBase)(state, localShas, cliBase)) {
                         restoreRemoteDir(notesDir, dir);
                         continue;

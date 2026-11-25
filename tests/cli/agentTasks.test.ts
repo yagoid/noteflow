@@ -856,13 +856,12 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     expect(read(AGENT_MD)).toBe(serializeAgentDoc(blocks()))
   })
 
-  it('touch / set / add / section rename / rename keep agent.md (other loose .md files still go)', () => {
+  it('touch / set / add / section rename / rename keep agent.md, and touch no file they did not change', () => {
     const id = queue('login')
     ok(['task', 'start', id])
     const before = read(AGENT_MD)
     fs.writeFileSync(file('loose.md'), 'temp')
     ok(['touch', TITLE])
-    expect(fs.existsSync(file('loose.md'))).toBe(false)
     ok(['set', TITLE, 'Notes', '--text', 'rewritten'])
     ok(['add', 'one more line', '--title', TITLE, '--section', 'Notes'])
     ok(['section', 'rename', TITLE, 'Notes', 'Diary'])
@@ -870,6 +869,7 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     ok(['section', 'delete', TITLE, 'Extra', '--yes'])
     ok(['rename', TITLE, 'Plan B'])
     ok(['favorite', 'Plan B'])
+    expect(read('loose.md')).toBe('temp') // (another process may be about to list it)
     expect(read(AGENT_MD)).toBe(before)
     // …and it is never a section.
     const sections = JSON.parse(ok(['sections', 'Plan B', '--json']).stdout) as { name: string }[]
@@ -1239,10 +1239,9 @@ describe('agent.md travels with the note (GitHub)', () => {
     await mod.cmdPull() // synced: every file has a base
     // Elsewhere: another line edited, and agent.md dropped from the folder.
     remoteSave(note('2099-02-01T00:00:00.000Z', `- [ ] Fix it ${ROBOT}k3f9a:running\n- [ ] Other (edited)`))
-    // Here: the report changed and never went up; then a command pushes only note.md.
+    // Here: the report changed and never went up.
     fs.writeFileSync(local(AGENT_MD), agentDoc('k3f9a', 'waiting'))
-    const { conflicted } = await mod.syncPushNoteFiles(DIR, [NOTE_MD])
-    expect(conflicted).toBe(true)
+    await mod.cmdPush()
     expect(fs.readdirSync(notesDir).filter((d) => d !== DIR && fs.statSync(path.join(notesDir, d)).isDirectory())).toEqual([])
     expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(agentDoc('k3f9a', 'waiting'))
     expect(remote.get(`${DIR}/${AGENT_MD}`)).toBe(agentDoc('k3f9a', 'waiting'))
@@ -1299,14 +1298,16 @@ describe('agent.md travels with the note (GitHub)', () => {
       noCopy()
     })
 
-    it('dismissing the last task does not delete an agent.md that changed on GitHub since the last pull', async () => {
+    it('dismissing the last task does not delete an agent.md that changed on GitHub since the last pull: only its own block goes', async () => {
       fs.writeFileSync(local('st.md'), `- [ ] Fix it ${ROBOT}k3f9a:running\n- [ ] Other`)
       const theirs = serializeAgentDoc([one('p0'), two]) // another machine added a block and pushed only that file
       remote.set(`${DIR}/${AGENT_MD}`, theirs)
       await mod.cmdTask(['dismiss', 'k3f9a'], {})
-      expect(fs.existsSync(local(AGENT_MD))).toBe(false)
-      expect(remote.get(`${DIR}/${AGENT_MD}`)).toBe(theirs) // the conditional DELETE answered 'conflict'
-      expect(logs.some((l) => l.includes(`${AGENT_MD} not deleted on GitHub`))).toBe(true)
+      const left = parseAgentDoc(remote.get(`${DIR}/${AGENT_MD}`)!)
+      expect(left.map((b) => b.id)).toEqual(['bbbbb'])
+      expect(left[0].meta).toMatchObject(two.meta)
+      expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(remote.get(`${DIR}/${AGENT_MD}`))
+      expect(logs).toContain('  Synced to GitHub')
     })
   })
 

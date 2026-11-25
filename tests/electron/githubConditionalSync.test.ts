@@ -1211,7 +1211,7 @@ describe('false conflict of 2026-11-24: another process of this machine uploads 
     }
   }
 
-  it('the REAL CLI: task report over a moved note.md uploads the section it did not touch, with the app between saves', async () => {
+  it('the REAL CLI: task report over a moved note.md does not upload the section it did not touch, with the app between saves', async () => {
     const nodeRequire = createRequire(import.meta.url)
     const https = nodeRequire('node:https') as { request: unknown }
     const cliPath = nodeRequire.resolve('../../cli/noteflow.js')
@@ -1251,8 +1251,8 @@ describe('false conflict of 2026-11-24: another process of this machine uploads 
       puts.length = 0
       const { conflicted } = await cli.syncPushNoteFiles(DIR, ['note.md', 'agent.md'])
       expect(conflicted).toBe(true)
-      expect(puts).toEqual([`${DIR}/agent.md`, REL, `${DIR}/note.md`]) // the order seen on 2026-11-24
-      expect(remote.get(REL)).toBe(sec('milk\nB'))
+      expect(puts).toEqual([`${DIR}/agent.md`, `${DIR}/note.md`]) // (on 2026-11-24 the app's unsent save went up in between)
+      expect(remote.get(REL)).toBe(sec('milk\none'))
 
       localEdit('milk\nC', T4)
       await gh.pullNotes(notesDir)
