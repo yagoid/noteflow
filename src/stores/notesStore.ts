@@ -37,6 +37,8 @@ import { discardPendingEdits, flushPendingEdits, hasPendingEdits } from '../lib/
 import { withoutArchivedNotes } from '../lib/archivedNotes'
 import { hoursFromNow, TEMP_NOTE_DEFAULT_HOURS } from '../lib/dateUtils'
 import { isUnsafeEncryptedSectionsWrite, rebaseNotePatch, redecryptWithSession, relockNotes, sameEncryptionBlob } from '../lib/encryptedSession'
+import { mergeContent, mergeInEditorForm, rebaseContent } from '../lib/contentMerge'
+import type { SectionSave } from '../lib/externalContentSync'
 import { keepNotesChangedDuringLoad } from '../lib/reloadGuard'
 import type { ContentPlace } from '../lib/contentView'
 import {
@@ -207,8 +209,15 @@ interface NotesState {
    * from a render snapshot, which could drop another editor's concurrent edit.
    */
   mutateSections: (noteId: string, fn: (sections: NoteSection[]) => NoteSection[] | null) => Promise<void>
-  /** Patches ONE section (content, name, isRawMode, aiHidden…) on the latest state. No-op if it was deleted. */
-  updateSection: (noteId: string, sectionId: string, patch: Partial<Omit<NoteSection, 'id'>>) => Promise<void>
+  /**
+   * Patches ONE section (content, name, isRawMode, aiHidden…) on the latest state. No-op if it
+   * was deleted. `save`: an editor's save of its content (externalContentSync recordSave). The
+   * write can wait in the note's queue, and a write of somebody else can reach the store
+   * meanwhile (the CLI, an agent, another window): a content the edit was not made on is merged
+   * with it, never replaced by it. Without `save` the content is written as it is (a restored
+   * version).
+   */
+  updateSection: (noteId: string, sectionId: string, patch: Partial<Omit<NoteSection, 'id'>>, save?: SectionSave) => Promise<void>
   /**
    * Copies a section (new id, given name) right after the original — with `content` instead of
    * the original's when given (a restored version). Null if missing or the note is locked.
@@ -457,10 +466,10 @@ async function readPlainFromDisk(base: Note): Promise<Note | 'encrypted' | null>
  * note from the store at call time, so inside the queue it starts from the result of
  * the previous write.
  */
-async function applyNoteUpdate(get: StoreGet, set: StoreSet, id: string, patch: NotePatch): Promise<void> {
+async function applyNoteUpdate(get: StoreGet, set: StoreSet, id: string, patch: NotePatch, onWritten?: () => void): Promise<void> {
   const note = get().notes.find((n) => n.id === id)
   if (!note) return
-  if (note.linked) return applyLinkedUpdate(get, set, id, patch)
+  if (note.linked) return applyLinkedUpdate(get, set, id, patch, onWritten)
   // Every section write of a regular note funnels through here: stamp the per-section
   // `updated` of the sections whose content or name really changed (see note-format.md).
   if (patch.sections !== undefined) {
@@ -485,24 +494,56 @@ async function applyNoteUpdate(get: StoreGet, set: StoreSet, id: string, patch: 
   }
 
   // While the write was in flight the note may have been replaced in the store by a
-  // syncNote (another window — a section window or sticky — wrote ANOTHER section of
-  // it). Our `updated` was built from the older copy and would hide that change in
-  // memory. The disk holds both (sections are separate files), so re-read it.
+  // syncNote (another window — a section window or sticky —, the CLI). Our `updated` was
+  // built from the older copy: setting it would take the store (and the editors) back to
+  // before that change for an instant. The disk holds both, so it is re-read instead —
+  // in the note's queue, for the next write to start from it. (A new object all the same:
+  // a re-read started before our write landed must not replace it — see syncNote.)
+  onWritten?.()
   let raced = false
   set((s) => {
     const current = s.notes.find((n) => n.id === id)
     raced = current !== undefined && current !== note
-    return { notes: s.notes.map((n) => (n.id === id ? updated : n)) }
+    return { notes: s.notes.map((n) => (n.id !== id ? n : raced ? { ...n } : updated)) }
   })
   // Every user edit of an existing note (editor, sticky, section window, overviews, menus)
   // funnels through here: log it in the per-device activity log behind Settings → General's
   // chart. Sync pulls, imports, migration and temp-note expiry never come through this path.
   window.noteflow.recordActivityEdit(id)
+  // (Safe for unlocked encrypted notes too: syncNote re-decrypts with the session password.)
+  if (raced) await get().syncNote(updated.filePath)
   if (alarmsMayChange && windowRole !== 'section') {
     window.noteflow.scheduleAlarms(alarmsOf(get().notes))
   }
-  // (Safe for unlocked encrypted notes too: syncNote re-decrypts with the session password.)
-  if (raced) void get().syncNote(updated.filePath)
+}
+
+/**
+ * mutateSections: a queued rewrite of a note's sections from the latest store state.
+ * `onWritten`: once written (or when there was nothing to write), right before the store changes.
+ */
+function writeSections(
+  get: StoreGet,
+  set: StoreSet,
+  noteId: string,
+  fn: (sections: NoteSection[]) => NoteSection[] | null,
+  onWritten?: () => void,
+): Promise<void> {
+  return noteWriteQueue.run(noteId, async () => {
+    const note = get().notes.find((n) => n.id === noteId)
+    if (!note) return
+    // A locked note has no decrypted sections to rewrite.
+    if (note.encryption && !get().sessionPasswords[noteId]) return
+    if (note.encryption && note.sections.length === 0) {
+      console.warn('[notes] Refusing to edit sections of an encrypted note that is not decrypted:', noteId)
+      return
+    }
+    const next = fn(note.sections)
+    if (!next) {
+      onWritten?.()
+      return
+    }
+    await applyNoteUpdate(get, set, noteId, { sections: next }, onWritten)
+  })
 }
 
 // ── Linked notes (an external .md edited in place — lib/linkedNotes.ts) ─────────
@@ -653,7 +694,7 @@ function dropNotes(set: StoreSet, ids: Set<string>): void {
  * edit in memory. Never while read-only (missing / read-only / unreadable file) nor
  * during a conflict. Structural section changes are refused.
  */
-async function applyLinkedUpdate(get: StoreGet, set: StoreSet, id: string, patch: NotePatch): Promise<void> {
+async function applyLinkedUpdate(get: StoreGet, set: StoreSet, id: string, patch: NotePatch, onWritten?: () => void): Promise<void> {
   const note = get().notes.find((n) => n.id === id)
   if (!note?.linked) return
   const current = note.sections[0]
@@ -715,6 +756,7 @@ async function applyLinkedUpdate(get: StoreGet, set: StoreSet, id: string, patch
     ...(contentChanged ? { updated: new Date().toISOString() } : {}),
   }
   if (!updated.group) delete updated.folder
+  onWritten?.()
   let raced = false
   set((s) => {
     const latest = s.notes.find((n) => n.id === id)
@@ -1326,22 +1368,17 @@ export const useNotesStore = create<NotesState>((set, get) => ({
 
   updateNote: (id, patch) => noteWriteQueue.run(id, () => applyNoteUpdate(get, set, id, patch)),
 
-  mutateSections: (noteId, fn) => noteWriteQueue.run(noteId, async () => {
-    const note = get().notes.find((n) => n.id === noteId)
-    if (!note) return
-    // A locked note has no decrypted sections to rewrite.
-    if (note.encryption && !get().sessionPasswords[noteId]) return
-    if (note.encryption && note.sections.length === 0) {
-      console.warn('[notes] Refusing to edit sections of an encrypted note that is not decrypted:', noteId)
-      return
-    }
-    const next = fn(note.sections)
-    if (!next) return
-    await applyNoteUpdate(get, set, noteId, { sections: next })
-  }),
+  mutateSections: (noteId, fn) => writeSections(get, set, noteId, fn),
 
-  updateSection: (noteId, sectionId, patch) =>
-    get().mutateSections(noteId, (sections) => patchSectionInList(sections, sectionId, patch)),
+  updateSection: (noteId, sectionId, patch, save) =>
+    writeSections(get, set, noteId, (sections) => {
+      const current = sections.find((s) => s.id === sectionId)
+      if (!current || patch.content === undefined || !save) return patchSectionInList(sections, sectionId, patch)
+      // As typed: a section in text mode, a linked file.
+      const verbatim = !!(patch.isRawMode ?? current.isRawMode) || !!get().notes.find((n) => n.id === noteId)?.linked
+      const { text } = rebaseContent(save.history, patch.content, current.content, verbatim ? mergeContent : mergeInEditorForm)
+      return patchSectionInList(sections, sectionId, { ...patch, content: text })
+    }, save?.onLanded),
 
   // Persists through the same queued write as updateNote, so encryption, tags and the
   // v2 per-section file diff (one new <id>.md + note.md for the order) are handled in
@@ -1606,11 +1643,27 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     const note = get().notes.find((n) => n.id === id)
     // Linked notes can't be encrypted: their content is a plain file of the user's project.
     if (!note || note.encryption || note.linked) return
-    const encryption = await encryptSections(note.sections, password, options)
-    const updated: Note = { ...note, sections: [], encryption, updated: new Date().toISOString() }
-    // buildNoteWritePayload deletes the plaintext section files on encrypt
-    await writeNoteToDisk(note, updated)
-    set((s) => ({ notes: s.notes.map((n) => (n.id === id ? updated : n)) }))
+    // Conditional on every file it writes or deletes (buildNoteWritePayload deletes the
+    // plaintext section files): what the CLI or an agent wrote since the store copy was read
+    // — the encryption itself takes a while — must go into the ciphertext, not be deleted.
+    let base = note
+    for (let attempt = 1; ; attempt++) {
+      const encryption = await encryptSections(base.sections, password, options)
+      const updated: Note = { ...base, sections: [], encryption, updated: new Date().toISOString() }
+      const result = await writeNoteToDisk(base, updated, 'files')
+      if (result === 'written') {
+        set((s) => ({ notes: s.notes.map((n) => (n.id === id ? updated : n)) }))
+        return
+      }
+      const fresh = result === 'gone' ? null : await readPlainFromDisk(base)
+      if (fresh === 'encrypted') {
+        void get().syncNote(note.filePath)
+        return
+      }
+      if (result === 'gone' || attempt >= NOTE_WRITE_TRIES) throw new Error('The note changed on disk while it was being encrypted')
+      if (fresh) base = fresh
+      await pause(noteWriteBackoffMs(attempt))
+    }
   }),
 
   unlockNote: async (id, password) => {

@@ -245,4 +245,38 @@ describe('notesStore — encrypted save over a pulled note.md', () => {
       .toEqual({ kind: 'merge', merged: 'l1\nabcd\nl3\nl4\nREMOTE', conflict: false })
     expect(editor.outbox).toEqual([])
   })
+
+  it('the same task edited here and moved on by a pull: one line, both; the same words written differently: a ⚠️ block', async () => {
+    const tasks = '- [ ] buy rice 🤖k3f9a:queued\n- [ ] cook it'
+    const sections = [{ id: 'a', name: 'Pasta', content: tasks }, { id: 'b', name: 'Arroz', content: 'boil for long' }]
+    const pulled = () => encryptedNoteMd([
+      { ...sections[0], content: tasks.replace('queued', 'review') },
+      { ...sections[1], content: 'boil for long, theirs' },
+    ])
+    await setup(pulled, sections)
+    await state().updateSection('n1', 'a', { content: tasks.replace('buy rice', 'buy brown rice') })
+    expect(contents(await onDisk()).a).toBe('- [ ] buy brown rice 🤖k3f9a:review\n- [ ] cook it')
+
+    await setup(pulled, sections)
+    await state().updateSection('n1', 'b', { content: 'boil for long, mine' })
+    const b = contents(await onDisk()).b
+    expect(b.split('\n').filter((l) => l.startsWith('> ⚠'))).toHaveLength(3)
+    expect(b).toContain('boil for long, mine')
+    expect(b).toContain('boil for long, theirs')
+  })
+
+  it('a save queued behind a slow one (PBKDF2) that finds a pull in the store: merged, not written over it', async () => {
+    const base = 'l1\n\nl2'
+    const sections = [{ id: 'a', name: 'Pasta', content: base }]
+    await setup(undefined, sections)
+    const editor = createContentSync(base)
+    const first = state().updateSection('n1', 'a', { content: 'l1 x\n\nl2' }, recordSave(editor, 'l1 x\n\nl2', base))
+    const second = state().updateSection('n1', 'a', { content: 'l1 xy\n\nl2' }, recordSave(editor, 'l1 xy\n\nl2', base))
+    await first
+    // Between the two: what a pull left, already in the store.
+    disk = { noteMd: await encryptedNoteMd([{ ...sections[0], content: 'l1 x\n\nl2\n\npulled' }]), sections: [] }
+    useNotesStore.setState({ notes: [await onDisk()] })
+    await second
+    expect(contents(await onDisk()).a).toBe('l1 xy\n\nl2\n\npulled')
+  })
 })

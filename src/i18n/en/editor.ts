@@ -20,6 +20,15 @@ export const editor = {
   showLessSections: 'Show less',
   showLessSectionsHint: 'Fold the sections back to three rows',
 
+  // Around the two versions of a text an unsaved edit and a newer version of the section
+  // (the CLI, a sync, another window) wrote differently (lib/contentMerge). Written into
+  // the note and synced: device-neutral, and `end` must be the one of electron/i18n.ts.
+  conflictMarkers: {
+    local: '⚠️ Sync conflict — version that was being edited:',
+    remote: '⚠️ Sync conflict — version already saved:',
+    end: '⚠️ End of sync conflict',
+  },
+
   // Save-as-template modal.
   saveAsTemplate: 'Save as template',
   saveAsTemplateHint: 'Save this note (title + sections) as a reusable template',

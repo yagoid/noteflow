@@ -24,7 +24,7 @@ import {
   stickyHashWithSection,
 } from '../lib/stickySectionMenu'
 import {
-  createContentSync, mapOffsetThroughChange, needsSave, recordSave, resolveExternalContent, type ContentSync,
+  createContentSync, mapOffsetThroughChange, needsSave, recordSave, resolveExternalContent, type ContentSync, type SectionSave,
 } from '../lib/externalContentSync'
 import { useT } from '../i18n/useT'
 import type { GroupColor, NoteSection } from '../types'
@@ -449,17 +449,18 @@ export function StickyApp() {
     if (unlockedSections || !noteId || !sectionId) return
     const targetNoteId = noteId
     const targetSectionId = sectionId
+    // The sync of the section this edit belongs to: another one may be shown when it fires.
+    const own = rawSyncRef.current?.key === targetSectionId ? rawSyncRef.current.sync : null
     rawSave.schedule(targetNoteId, 600, () => {
       const stored = useNotesStore.getState().notes.find((n) => n.id === targetNoteId)
         ?.sections.find((s) => s.id === targetSectionId)?.content ?? ''
-      const tracked = rawSyncRef.current
-      if (tracked?.key === targetSectionId) {
-        if (!needsSave(tracked.sync, content, stored)) return
-        recordSave(tracked.sync, content, stored)
-      } else if (stored === content) {
+      const sync = rawSyncRef.current?.key === targetSectionId ? rawSyncRef.current.sync : own
+      if (!sync) {
+        if (stored !== content) void updateSection(targetNoteId, targetSectionId, { content })
         return
       }
-      void updateSection(targetNoteId, targetSectionId, { content })
+      if (!needsSave(sync, content, stored)) return
+      void updateSection(targetNoteId, targetSectionId, { content }, recordSave(sync, content, stored))
     }, `${targetNoteId}/${targetSectionId}`)
   }
 
@@ -597,10 +598,10 @@ export function StickyApp() {
   // landed after this render must not be overwritten with our stale copy of it.
   // No "same as the store" check: Editor only calls this for a real change (see
   // its saveContent — the store may not show its last save in flight yet).
-  const handleContentChange = (content: string) => {
+  const handleContentChange = (content: string, save: SectionSave) => {
     // A read-only linked note still takes the last flushed edit (the store keeps it unsaved).
     if (isReadOnly) return
-    void updateSection(note.id, section.id, { content })
+    void updateSection(note.id, section.id, { content }, save)
   }
 
   const handleRawChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {

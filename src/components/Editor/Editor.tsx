@@ -1,11 +1,10 @@
 import { useEditor, EditorContent } from '@tiptap/react'
 import type { Editor as TiptapEditor } from '@tiptap/react'
 import History from '@tiptap/extension-history'
-import { closeHistory, redoDepth, undoDepth } from '@tiptap/pm/history'
+import { redoDepth, undoDepth } from '@tiptap/pm/history'
 import Placeholder from '@tiptap/extension-placeholder'
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { AllSelection, NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
-import { createDocument, getHTMLFromFragment, getSchema } from '@tiptap/core'
+import type { Selection } from '@tiptap/pm/state'
+import { getSchema } from '@tiptap/core'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { schemaExtensions } from './editorExtensions'
@@ -40,7 +39,9 @@ import { createDebouncedSave, type SaveRun } from '../../lib/pendingEdits'
 import { agentNoteEncryptedNow, setAgentNoteId, useAgentNoteEncrypted, useAgentTasksEnabled, useAgentTasksWatch } from './useAgentTask'
 import { AgentQueueBar } from './AgentQueueBar'
 import { AgentSelectionButton } from './AgentSelectionButton'
-import { createContentSync, needsSave, recordSave, resolveExternalContent } from '../../lib/externalContentSync'
+import { createContentSync, needsSave, recordSave, resetContentSync, type SectionSave } from '../../lib/externalContentSync'
+import { setSectionNormalizer } from '../../lib/contentMerge'
+import { applyStoreContent, docFromMarkdown, markdownThroughEditor, replaceDocKeepingSelection } from './externalDoc'
 import { pendingForcedRestore } from '../../lib/sectionRestore'
 import { restoreEditorHistory, snapshotEditorHistory } from '../../lib/editorHistory'
 import { canKeepUndoHistory, richUndoHistory } from './undoHistory'
@@ -48,66 +49,14 @@ import { useT } from '../../i18n/useT'
 import { DRAWING_NODE_NAME } from './drawingCommands'
 import { leaveSelectedAtom } from './selectedAtom'
 
-/**
- * Replaces the editor's document with `doc` (external content) without emitting
- * an update (it isn't a local edit to save) nor adding it to the undo history
- * (Ctrl+Z must not silently revert the external change and save that). Only the
- * changed range is replaced, so node views outside it (a kanban board with an
- * open card field) survive and undo keeps working for edits outside it. The
- * selection is kept: positions before the change stay, after it shift by the
- * size delta, inside it go to the change's start. Doesn't take focus.
- * `undoable`: a restored version (lib/sectionRestore) — still no update emitted,
- * but recorded as ONE undo step of its own (history closed before AND after it: never
- * grouped with a keystroke right before or after), so Ctrl+Z takes the restore back.
- */
-function replaceDocKeepingSelection(editor: TiptapEditor, doc: ProseMirrorNode, undoable = false) {
-  const { state } = editor
-  const start = state.doc.content.findDiffStart(doc.content)
-  if (start == null) return
-  const diffEnd = state.doc.content.findDiffEnd(doc.content)
-  let endA = diffEnd?.a ?? state.doc.content.size
-  let endB = diffEnd?.b ?? doc.content.size
-  // findDiffEnd can run past `start` when the change repeats nearby content.
-  const overlap = start - Math.min(endA, endB)
-  if (overlap > 0) { endA += overlap; endB += overlap }
-  let tr = state.tr
-  try {
-    tr.replace(start, endA, doc.slice(start, endB))
-  } catch {
-    tr = state.tr
-  }
-  // The slice must rebuild exactly `doc`; otherwise replace it whole.
-  if (!tr.doc.eq(doc)) tr = state.tr.replaceWith(0, state.doc.content.size, doc.content)
-  const size = tr.doc.content.size
-  const map = (pos: number) =>
-    Math.max(0, Math.min(size, pos <= start ? pos : pos >= endA ? pos + endB - endA : start))
-  const sel = state.selection
-  let next: Selection
-  if (sel instanceof AllSelection) {
-    next = new AllSelection(tr.doc)
-  } else if (sel instanceof NodeSelection) {
-    const pos = map(sel.from)
-    const node = tr.doc.nodeAt(pos)
-    next = node && node.type === sel.node.type && NodeSelection.isSelectable(node)
-      ? NodeSelection.create(tr.doc, pos)
-      : Selection.near(tr.doc.resolve(pos))
-  } else {
-    next = TextSelection.between(tr.doc.resolve(map(sel.anchor)), tr.doc.resolve(map(sel.head)))
-  }
-  tr.setSelection(next).setMeta('preventUpdate', true)
-  if (undoable) closeHistory(tr)
-  else tr.setMeta('addToHistory', false)
-  editor.view.dispatch(tr)
-  if (undoable) {
-    editor.view.dispatch(closeHistory(editor.state.tr).setMeta('addToHistory', false).setMeta('preventUpdate', true))
-  }
-}
-
 // Linked notes: how this editor renders and serializes plain Markdown, for the store to keep
 // the file's unchanged blocks verbatim when it writes an edit (lib/linkedMarkdown.ts).
 const plainSchema = getSchema(schemaExtensions({ plain: true }))
-setLinkedNormalizer((md) =>
-  htmlToMarkdown(getHTMLFromFragment(createDocument(htmlFromMarkdown(md, { plain: true }), plainSchema).content, plainSchema), { plain: true }))
+setLinkedNormalizer((md) => markdownThroughEditor(md, plainSchema, true))
+// The same for a regular section, for the store to merge a save with a version of it
+// written in somebody else's Markdown (lib/contentMerge.ts).
+const noteSchema = getSchema(schemaExtensions())
+setSectionNormalizer((md) => markdownThroughEditor(md, noteSchema, false))
 
 /** Is the caret in a code block? It takes text only: no HTML images. */
 const inCode = (sel: Selection) => !!sel.$from.parent.type.spec.code
@@ -134,7 +83,9 @@ const DEFAULT_CARET_SCROLL_GAP: CaretScrollGap = { top: 40, bottom: 96 }
 
 interface EditorProps {
   content: string
-  onChange: (markdown: string) => void
+  /** A save. `save`: what the store merges it with anything else it holds by then from
+   *  (notesStore.updateSection). */
+  onChange: (markdown: string, save: SectionSave) => void
   /** Note this content belongs to: its pending (debounced) save is registered under it,
    *  so pruning that note or closing the window can flush it first (lib/pendingEdits). */
   noteId?: string
@@ -398,8 +349,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
     }
     const md = htmlToMarkdown(ed.getHTML(), { plain })
     if (!needsSave(contentSync, md, contentRef.current)) return
-    recordSave(contentSync, md, contentRef.current)
-    onChange(md)
+    onChange(md, recordSave(contentSync, md, contentRef.current))
   }
 
   // Brings the editor in line with the store's content (contentRef): echoes of
@@ -426,9 +376,8 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       appliedRestoreRef.current = restore.token
       deferredSyncRef.current = false
       contentSave.cancel()
-      contentSync.base = contentRef.current
-      contentSync.outbox.length = 0
-      const doc = createDocument(htmlFromMarkdown(contentRef.current, { plain }), ed.schema)
+      resetContentSync(contentSync, contentRef.current)
+      const doc = docFromMarkdown(contentRef.current, ed.schema, plain)
       if (!doc.eq(ed.state.doc)) replaceDocKeepingSelection(ed, doc, true)
       return
     }
@@ -439,25 +388,9 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       return
     }
     deferredSyncRef.current = false
-    const incoming = contentRef.current
-    const parse = (md: string) => createDocument(htmlFromMarkdown(md, { plain }), ed.schema)
-    let incomingDoc: ProseMirrorNode | null = null
-    const parsedIncoming = () => (incomingDoc ??= parse(incoming))
-    const result = resolveExternalContent(contentSync, {
-      incoming,
-      current: htmlToMarkdown(ed.getHTML(), { plain }),
-      pending: localEdit || contentSave.isPending(),
-      // A different serialization of the same document isn't a change.
-      isEquivalent: () => parsedIncoming().eq(ed.state.doc),
-      // Merge in the editor's own serialization (the stored markdown may differ).
-      normalize: (md) => htmlToMarkdown(getHTMLFromFragment(parse(md).content, ed.schema), { plain }),
-    })
-    if (result.kind === 'apply') {
-      replaceDocKeepingSelection(ed, parsedIncoming())
-    } else if (result.kind === 'merge') {
-      replaceDocKeepingSelection(ed, parse(result.merged))
-      if (!localEdit) contentSave.schedule(noteId, 400, (run) => saveContent(ed, run))
-    }
+    const pending = localEdit || contentSave.isPending()
+    const kind = applyStoreContent(ed, contentSync, { incoming: contentRef.current, pending, plain })
+    if (kind === 'merge' && !localEdit) contentSave.schedule(noteId, 400, (run) => saveContent(ed, run))
   }
   const syncExternalContentRef = useRef(syncExternalContent)
   useEffect(() => { syncExternalContentRef.current = syncExternalContent })

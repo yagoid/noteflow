@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { NOTE_WRITE_TRIES, noteWriteBackoffMs, setWindowRole, useNotesStore } from '../../src/stores/notesStore'
 import { createContentSync, recordSave, resolveExternalContent } from '../../src/lib/externalContentSync'
 import { NOTE_MD, noteDirname, parseNoteFolder, serializeNoteFolder } from '../../src/lib/noteUtils'
-import { encryptSections } from '../../src/lib/cryptoUtils'
+import { decryptSections, encryptSections } from '../../src/lib/cryptoUtils'
 import { changedExpectedFiles } from '../../electron/notesWatchFilter'
 import type { Note, NoteSection, NoteWritePayload } from '../../src/types'
 
@@ -164,7 +164,7 @@ describe('notesStore — plain-note save over a CLI write the store has not load
     await state().updateSection('n1', 'a', { content: S1 })
 
     const stored = contents(state().notes[0]).a
-    expect(stored).toBe('l1\nl2\n\ntyped\n- cli X')
+    expect(stored).toBe('l1\nl2\n- cli X\n\ntyped') // the engine's order of two insertions, the same on every device
     expect(resolveExternalContent(editor, { incoming: stored, current: S1, pending: false }))
       .toEqual({ kind: 'merge', merged: stored, conflict: false })
   })
@@ -272,5 +272,68 @@ describe('notesStore — plain-note save over a CLI write the store has not load
     expect(resolveExternalContent(editor, { incoming: stored, current: S2, pending: true }))
       .toEqual({ kind: 'merge', merged: 'l1\nabcd\nl3\n- cli X', conflict: false })
     expect(editor.outbox).toEqual([])
+  })
+
+  it('a save queued while the store takes a CLI write in: merged with it, never written over it', async () => {
+    setup()
+    const editor = createContentSync('one\ntwo\nthree')
+    const content = 'one\ntwo!\nthree'
+    // The note's queue is busy; the CLI's write reaches the store before this save runs.
+    const save = recordSave(editor, content, 'one\ntwo\nthree')
+    const busy = state().mutateSections('n1', () => null)
+    cliEdit((ss) => ss.map((s) => (s.id === 'a' ? { ...s, content: `${s.content}\n- [ ] cli 🤖k3f9a:queued` } : s)))
+    const pending = state().syncNote(FILE_PATH)
+    await pending
+    await busy
+    await state().updateSection('n1', 'a', { content }, save)
+    expect(contents(onDisk()).a).toBe('one\ntwo!\nthree\n- [ ] cli 🤖k3f9a:queued')
+    expect(writes).toHaveLength(1)
+    expect(editor).toEqual({ base: content, outbox: [], expected: [] }) // landed
+  })
+
+  it('a save without history (a restored version) is written as it is', async () => {
+    setup(() => cliEdit((ss) => ss.map((s) => (s.id === 'a' ? { ...s, content: 'cli' } : s))))
+    await state().syncNote(FILE_PATH)
+    await state().updateSection('n1', 'a', { content: 'restored' })
+    expect(contents(onDisk()).a).toBe('restored')
+  })
+
+  it('the store changed while the write was in flight: it never goes back to the older copy', async () => {
+    setup()
+    const seen: string[] = []
+    const off = useNotesStore.subscribe((s) => { if (s.notes[0]) seen.push(contents(s.notes[0]).b) })
+    beforeConditionalWrite = () => {
+      beforeConditionalWrite = null
+      // Another window's write of section b lands in the store while ours is on its way.
+      useNotesStore.setState({ notes: [{ ...state().notes[0], sections: [BASE_SECTIONS[0], { ...BASE_SECTIONS[1], content: 'beans' }] }] })
+      disk = { ...disk, 'b.md': 'beans' }
+    }
+    await state().updateSection('n1', 'a', { content: 'mine' })
+    off()
+    expect(seen.slice(seen.indexOf('beans'))).not.toContain('rice')
+    expect(contents(state().notes[0])).toEqual({ a: 'mine', b: 'beans' })
+    expect(contents(onDisk())).toEqual({ a: 'mine', b: 'beans' })
+  })
+
+  it('encrypting over a CLI write the store has not loaded: it goes into the ciphertext', async () => {
+    setup(() => cliEdit((ss) => [...ss.map((s) => (s.id === 'a' ? { ...s, content: `${s.content}\n- cli X` } : s)), { id: 'c', name: 'Agent', content: 'report' }]))
+    await state().encryptNote('n1', 'pw', { iterations: 100_000 })
+    const note = onDisk()
+    expect(note.encryption).toBeDefined()
+    expect(Object.keys(disk)).toEqual([NOTE_MD])
+    const inside = await decryptSections(note.encryption!, 'pw')
+    expect(Object.fromEntries(inside.map((s) => [s.id, s.content]))).toEqual({ a: 'one\ntwo\nthree\n- cli X', b: 'rice', c: 'report' })
+  })
+
+  it('a note no editor holds: whatever lands on its files, the app writes nothing', async () => {
+    setup()
+    for (const state_ of ['queued', 'running', 'review']) {
+      cliEdit((ss) => ss.map((s) => (s.id === 'a' ? { ...s, content: `- [ ] one 🤖k3f9a:${state_}` } : s)))
+      await state().syncNote(FILE_PATH)
+    }
+    expect(contents(state().notes[0]).a).toContain('review')
+    // A change of its metadata carries note.md alone, never a section's text.
+    await state().updateNote('n1', { favorited: true })
+    expect(writes.map((w) => Object.keys(w.files))).toEqual([[NOTE_MD]])
   })
 })
