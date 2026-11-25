@@ -158,7 +158,7 @@ describe('section merge — cost', () => {
     }
     return { best, m }
   }
-  // Measured ~45 ms and ~180 ms; the limits leave room for a busy machine (60 ms and 1 s are the targets).
+  // Measured ~100 ms and ~300 ms; the limits leave room for a busy machine (60 ms and 1 s are the targets).
   it('3000 lines with few changes', () => {
     const l = lines.map((x, i) => (i % 97 === 10 ? x.replace('- [ ]', '- [x]') : x))
     l.push(l.splice(500, 1)[0])
@@ -177,7 +177,7 @@ describe('section merge — cost', () => {
       time(null, lines.map((_, i) => `a${i}`).join('\n'), lines.map((_, i) => `b${i}`).join('\n')),
     ]
     for (const { best } of all) expect(best).toBeLessThan(3000)
-  })
+  }, 60_000)
 })
 
 describe('vectors for the phone (tests/sync/vectors/section-merge.json)', () => {

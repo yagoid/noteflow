@@ -15,6 +15,10 @@ export interface Node {
   box: boolean
   state: string
   id: string
+  /** A continuation line of an item, or ''. */
+  cont: string
+  /** The 📅 annotation of a task, or ''. */
+  due: string
   /** Children: sub-items of an item, columns of a board, cards of a column, rows / lines / elements of a block. */
   kids: Node[]
 }
@@ -44,8 +48,8 @@ const marker = (n: Node) => (n.id ? ` ${ROBOT}${n.id}:${n.state}` : '')
 
 function itemLines(n: Node, depth: number, ord: number): string[] {
   const pad = '  '.repeat(depth)
-  const head = n.kind === 'ol' ? `${pad}${ord}. ${n.text}` : n.kind === 'bullet' ? `${pad}- ${n.text}` : `${pad}- ${box(n)} ${n.text}${marker(n)}`
-  return [head, ...n.kids.flatMap((k) => itemLines(k, depth + 1, 1))]
+  const head = n.kind === 'ol' ? `${pad}${ord}. ${n.text}` : n.kind === 'bullet' ? `${pad}- ${n.text}` : `${pad}- ${box(n)} ${n.text}${n.due ? ` \u{1F4C5}${n.due}` : ''}${marker(n)}`
+  return [head, ...(n.cont ? [n.cont] : []), ...n.kids.flatMap((k) => itemLines(k, depth + 1, 1))]
 }
 
 function nodeLines(n: Node, ord: number): string[] {
@@ -128,11 +132,13 @@ interface Gen { rng: Rng; u: number; w: number; tag: string; ids: Set<string> }
 const word = (g: Gen) => `${g.tag}${g.w++}`
 const phrase = (g: Gen) => `${g.rng.pick(VERBS)} ${g.rng.pick(NOUNS)} ${word(g)} ${word(g)}`
 function node(g: Gen, kind: NodeKind, text = phrase(g), kids: Node[] = []): Node {
-  return { u: g.u++, kind, text, box: false, state: '', id: '', kids }
+  return { u: g.u++, kind, text, box: false, state: '', id: '', cont: '', due: '', kids }
 }
 function task(g: Gen, kind: NodeKind = 'task'): Node {
   const n = node(g, kind)
   n.box = g.rng.chance(0.2)
+  if (kind === 'task' && g.rng.chance(0.15)) n.cont = `sigue ${phrase(g)}`
+  if (kind === 'task' && g.rng.chance(0.2)) n.due = `2026-12-${10 + g.rng.int(20)}`
   if (g.rng.chance(0.35)) {
     do { n.id = Array.from({ length: 5 }, () => 'abcdefghij0123456789'[g.rng.int(20)]).join('') } while (g.ids.has(n.id))
     g.ids.add(n.id)
@@ -182,7 +188,7 @@ function genOp(g: Gen, doc: Doc, avoid: ReadonlySet<string>): Op | null {
   const all: Array<{ n: Node; list: Doc; i: number; parent: Node | null }> = []
   walk(doc, (n, list, i, parent) => all.push({ n, list, i, parent }))
   const { rng } = g
-  const free = (n: Node) => !under(n).some((u) => ['text', 'box', 'state', 'del', 'pos', 'kids'].some((a) => avoid.has(`${u}:${a}`)))
+  const free = (n: Node) => !under(n).some((u) => ['text', 'box', 'state', 'del', 'pos', 'kids', 'cont', 'due'].some((a) => avoid.has(`${u}:${a}`)))
   const pick = (ok: (x: (typeof all)[number]) => boolean) => {
     const c = all.filter((x) => free(x.n) && ok(x))
     return c.length ? rng.pick(c) : null
@@ -190,7 +196,22 @@ function genOp(g: Gen, doc: Doc, avoid: ReadonlySet<string>): Op | null {
   const leafText = (n: Node) => n.text !== '' && n.kind !== 'raw'
   const inside = new Map<number, Node>() // uid → the block (table, code…) it is a part of
   walk(doc, (n, _l, _i, parent) => { if (parent) inside.set(n.u, parent) })
-  switch (rng.int(10)) {
+  switch (rng.int(13)) {
+    case 10: {
+      const x = pick((y) => y.n.kind === 'task')
+      const text = x && x.n.cont && rng.chance(0.4) ? '' : `sigue ${phrase(g)}`
+      return x && setOp(x.n.u, 'cont', 'continuation', (n) => { n.cont = text })
+    }
+    case 11: {
+      const x = pick((y) => y.n.kind === 'task')
+      const due = x && x.n.due && rng.chance(0.3) ? '' : `2026-12-${10 + rng.int(20)}`
+      return x && setOp(x.n.u, 'due', 'due date', (n) => { n.due = due })
+    }
+    case 12: {
+      // a paragraph or a task at the very top
+      const fresh = rng.chance(0.5) ? node(g, 'para') : task(g)
+      return { name: `add #${fresh.u} at the top`, writes: [], run: (d) => [...clone([fresh]), ...clone(d)] }
+    }
     case 0: case 1: {
       const x = pick((y) => leafText(y.n))
       if (!x) return null
@@ -343,7 +364,7 @@ export function genShape(seed: number): Shape {
   // A sub-item added (or a card moved) under something the other side deleted: an edit of it.
   const texts = (doc: Doc) => {
     const s = new Set<string>()
-    walk(doc, (n) => { for (const w of n.text.split(/[^A-Za-z0-9]+/)) if (/^[blr]\d+$/.test(w)) s.add(w) })
+    walk(doc, (n) => { for (const w of `${n.text} ${n.cont}`.split(/[^A-Za-z0-9]+/)) if (/^[blr]\d+$/.test(w)) s.add(w) })
     return s
   }
   const [tb, tl, tr] = [texts(base), texts(L.doc), texts(R.doc)]

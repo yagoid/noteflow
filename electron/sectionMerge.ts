@@ -54,19 +54,23 @@ export interface SectionMergeResult {
 // ── Lines ────────────────────────────────────────────────────────────────────
 
 interface SplitText {
+  /** A byte order mark at the start (kept aside: it is not part of the first line). */
+  bom: boolean
   lines: string[]
   eol: string | null
   finalNewline: boolean
 }
 
 /** Lines WITHOUT their terminators (LF or CRLF), its line ending and whether it ends with one. */
-function splitLines(text: string): SplitText {
-  if (text === '') return { lines: [], eol: null, finalNewline: false }
+function splitLines(source: string): SplitText {
+  const bom = source.startsWith('\uFEFF')
+  const text = bom ? source.slice(1) : source
+  if (text === '') return { bom, lines: [], eol: null, finalNewline: false }
   const eol = text.includes('\r\n') ? '\r\n' : text.includes('\n') ? '\n' : null
   const lines = text.split(/\r?\n/)
   const finalNewline = lines[lines.length - 1] === ''
   if (finalNewline) lines.pop()
-  return { lines, eol, finalNewline }
+  return { bom, lines, eol, finalNewline }
 }
 
 const isBlank = (line: string) => line.trim() === ''
@@ -139,6 +143,9 @@ function myersMatches<T>(a: readonly T[], b: readonly T[]): Array<[number, numbe
   return out.reverse()
 }
 
+/** Entries of a diff (both sides) above which it is worth looking at what they share first. */
+const LONG_DIFF = 400
+
 /** Longest-common-subsequence matches of two arrays (index pairs, ascending). */
 function lcs<T>(a: readonly T[], b: readonly T[]): Array<[number, number]> {
   let start = 0
@@ -151,13 +158,103 @@ function lcs<T>(a: readonly T[], b: readonly T[]): Array<[number, number]> {
   }
   const out: Array<[number, number]> = []
   for (let i = 0; i < start; i++) out.push([i, i])
-  for (const [i, j] of myersMatches(a.slice(start, endA), b.slice(start, endB))) out.push([i + start, j + start])
+  // In a long one, what only one of them has is left out first: it is in no match, and it is what costs.
+  const all = endA - start + endB - start <= LONG_DIFF
+  const common = (t: readonly T[], from: number, to: number, other: ReadonlySet<T>) =>
+    Array.from({ length: to - from }, (_, i) => from + i).filter((i) => all || other.has(t[i]))
+  const ia = common(a, start, endA, new Set(all ? [] : b.slice(start, endB)))
+  const ib = common(b, start, endB, new Set(all ? [] : a.slice(start, endA)))
+  for (const [i, j] of myersMatches(ia.map((i) => a[i]), ib.map((j) => b[j]))) out.push([ia[i], ib[j]])
   for (let i = 0; i < a.length - endA; i++) out.push([endA + i, endB + i])
   return out
 }
 
-/** Words of a line, without punctuation. */
-const lineWords = (line: string): string[] => line.match(/[\p{L}\p{N}_]+/gu) ?? []
+// ── Words, and how many may be compared ──────────────────────────────────────
+// State of the merge in course (it is synchronous; every entry point resets it).
+
+/** The label lines this merge writes (a caller's own texts are labels too). */
+let ownLabels: ReadonlySet<string> = new Set()
+let ownEnd = ''
+/** Word → number, for this merge. */
+const vocabulary = new Map<string, number>()
+const isNumberWord: boolean[] = []
+let tally = new Int32Array(1024)
+const lineWordCache = new Map<string, Int32Array>()
+/** Words still to be compared in this pass: past it nothing is alike any more (the same for both orders of the sides). */
+let budget = 0
+const PASS_BUDGET = 15_000_000
+
+function resetMerge(labels: readonly string[]): void {
+  ownLabels = new Set(labels)
+  ownEnd = labels[2] ?? ''
+  vocabulary.clear()
+  isNumberWord.length = 0
+  lineWordCache.clear()
+  budget = PASS_BUDGET
+}
+
+function wordIds(text: string): Int32Array {
+  const words = text.match(/[\p{L}\p{N}_]+/gu) ?? text.match(/\S+/g) ?? []
+  const out = new Int32Array(words.length)
+  words.forEach((w, i) => {
+    let id = vocabulary.get(w)
+    if (id === undefined) {
+      id = vocabulary.size
+      vocabulary.set(w, id)
+      isNumberWord.push(/^\d+$/.test(w))
+      if (id >= tally.length) {
+        const bigger = new Int32Array(tally.length * 2)
+        bigger.set(tally)
+        tally = bigger
+      }
+    }
+    out[i] = id
+  })
+  return out
+}
+
+function lineWords(line: string): Int32Array {
+  let w = lineWordCache.get(line)
+  if (!w) {
+    w = wordIds(line)
+    lineWordCache.set(line, w)
+  }
+  return w
+}
+
+interface Likeness {
+  /** Dice coefficient of the two word multisets. */
+  dice: number
+  /** One holds all the words of the other. */
+  contained: boolean
+  /** Neither has a number the other does not. */
+  sameNumbers: boolean
+}
+const UNLIKE: Likeness = { dice: 0, contained: false, sameNumbers: true }
+
+function compareWords(a: Int32Array, b: Int32Array): Likeness {
+  const total = a.length + b.length
+  // Too different in length to be alike whatever they say.
+  if (a.length === 0 || b.length === 0 || 10 * Math.min(a.length, b.length) < total) return UNLIKE
+  budget -= total
+  if (budget < 0) return UNLIKE
+  let common = 0
+  let sameNumbers = true
+  for (let i = 0; i < a.length; i++) tally[a[i]]++
+  for (let i = 0; i < b.length; i++) {
+    const w = b[i]
+    if (tally[w] > 0) {
+      tally[w]--
+      common++
+    } else if (isNumberWord[w]) sameNumbers = false
+  }
+  for (let i = 0; i < a.length; i++) {
+    const w = a[i]
+    if (tally[w] > 0 && isNumberWord[w]) sameNumbers = false
+    tally[w] = 0
+  }
+  return { dice: (2 * common) / total, contained: common === Math.min(a.length, b.length), sameNumbers }
+}
 
 const lineLikeness = (a: string, b: string, least = 0.5): number => {
   const { dice } = compareWords(lineWords(a), lineWords(b))
@@ -215,14 +312,18 @@ function alignLines(base: readonly string[], x: readonly string[], y: readonly s
   const both = (fn: (i: 0 | 1, h: Hole) => void) => {
     for (const i of [0, 1] as const) for (const h of holes(i)) fn(i, h)
   }
-  both((i, h) => { for (const [b, s] of alignHole(h.bs, h.ss, (b, s) => (fits(i, b, s) ? lineLikeness(base[b], texts[i][s]) : 0))) set(i, b, s) })
+  const align = (i: 0 | 1, h: Hole, sim: (b: number, s: number) => number) => {
+    const size = { a: (b: number) => lineWords(base[b]).length, b: (s: number) => lineWords(texts[i][s]).length }
+    for (const [b, s] of alignHole(h.bs, h.ss, (b, s) => (fits(i, b, s) ? sim(b, s) : 0), size)) set(i, b, s)
+  }
+  both((i, h) => align(i, h, (b, s) => lineLikeness(base[b], texts[i][s])))
   both((i, h) => { if (h.bs.length === h.ss.length) h.bs.forEach((b, k) => set(i, b, h.ss[k])) })
   both((i, h) => {
     const o = i === 0 ? 1 : 0
-    for (const [b, s] of alignHole(h.bs, h.ss, (b, s) => (to[o][b] >= 0 && fits(i, b, s) ? lineLikeness(texts[o][to[o][b]], texts[i][s]) : 0))) set(i, b, s)
+    align(i, h, (b, s) => (to[o][b] >= 0 ? lineLikeness(texts[o][to[o][b]], texts[i][s]) : 0))
   })
   // What has anything in common, then what is left as it comes.
-  both((i, h) => { for (const [b, s] of alignHole(h.bs, h.ss, (b, s) => (fits(i, b, s) ? lineLikeness(base[b], texts[i][s], 0.01) : 0))) set(i, b, s) })
+  both((i, h) => align(i, h, (b, s) => lineLikeness(base[b], texts[i][s], 0.01)))
   both((i, h) => {
     let k = 0
     for (const s of h.ss) {
@@ -236,10 +337,10 @@ function alignLines(base: readonly string[], x: readonly string[], y: readonly s
 const range = (from: number, to: number): number[] => Array.from({ length: Math.max(0, to - from) }, (_, k) => from + k)
 
 /**
- * Three-way merge of plain lines (code, table rows, the lines inside one item),
+ * Three-way merge of plain lines (code, the lines inside one item),
  * line by line: contiguous changes do not clash. `mergeLine` settles one line
- * both sides changed; null = it can't, and the merge fails (null). An edited
- * line beats its deletion. What both inserted in one place is kept in an order
+ * both sides changed; null = it can't, and the merge fails (null). An edited line
+ * beats its deletion. What both inserted in one place is kept in an order
  * that does not depend on which side is which.
  */
 function mergeLines(
@@ -249,6 +350,8 @@ function mergeLines(
   mergeLine: (b: string, l: string, r: string) => string | null,
 ): string[] | null {
   const [tl, tr] = alignLines(base, l, r)
+  // A line one side moved and the other edited would be there twice, in two versions.
+  if (movedAndEdited(base, l, tl, r, tr) || movedAndEdited(base, r, tr, l, tl)) return null
   const out: string[] = []
   let b0 = 0
   let l0 = 0
@@ -295,9 +398,25 @@ function mergeLines(
 
 const noLine = () => null
 
+/** Lines of a side no base line became, by text. */
+function newLines(side: readonly string[], to: Int32Array): Set<string> {
+  const matched = new Set(to)
+  return new Set(side.filter((_, k) => !matched.has(k)))
+}
+
+function movedAndEdited(base: readonly string[], side: readonly string[], to: Int32Array, other: readonly string[], otherTo: Int32Array): boolean {
+  let fresh: Set<string> | null = null
+  for (let b = 0; b < base.length; b++) {
+    if (to[b] >= 0 || otherTo[b] < 0 || other[otherTo[b]] === base[b] || base[b].trim().length < 3) continue
+    fresh ??= newLines(side, to)
+    if (fresh.has(base[b])) return true
+  }
+  return false
+}
+
 // ── Blocks ───────────────────────────────────────────────────────────────────
 
-type Kind = 'item' | 'line' | 'head' | 'mark' | 'warn' | 'table' | 'fence' | 'drawing' | 'conflict'
+type Kind = 'item' | 'line' | 'head' | 'mark' | 'warn' | 'row' | 'table' | 'fence' | 'drawing' | 'conflict'
 
 interface Block {
   kind: Kind
@@ -314,9 +433,14 @@ interface Block {
   box: '' | ' ' | 'x'
   /** '<id>:<state>' of the 🤖 marker, or ''. */
   marker: string
+  /** The 📅 ⏰ 🔺 annotations of a checklist item, as written, or ''. */
+  due: string
+  alarm: string
+  rank: string
   /** Kind and key in one string. */
   id: string
-  words?: string[]
+  words?: Int32Array
+  headWords?: Int32Array
   inside?: Inside
 }
 
@@ -327,11 +451,33 @@ const FENCE_RE = /^[ \t]*(`{3,}|~{3,})(.*)$/
 const HEAD_RE = /^#{1,6}[ \t]/
 const MARK_RE = /^[ \t]*<!--/
 const TABLE_RE = /^[ \t]*\|/
-const WARN_RE = /^>[ \t]*⚠/
-const DRAWING_OPEN_RE = /^<!--[ \t]*drawing(?:[ \t]+(.*?))?[ \t]*-->[ \t]*$/
-const DRAWING_CLOSE_RE = /^<!--[ \t]*\/drawing[ \t]*-->[ \t]*$/
-// What closes a ⚠️ block, in the two languages every client has written it in.
-const END_LABEL_RE = /^>[ \t]*⚠️? (?:End of sync conflict|Fin del conflicto de sincronización)/
+
+// The lines of a ⚠️ block, as every client has written them (electron/i18n.ts,
+// cli/noteflow.js and the phone, English and Spanish, since 5228a83) — and only
+// those: any other `> ⚠️ …` is a quote of the user. Text after the label is a note
+// someone wrote on it.
+const WHEN = '(?: \\(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\))?'
+const VERSION_RE = new RegExp(
+  `^>[ \\t]*\u26A0\uFE0F? (?:Sync conflict${WHEN} \u2014 (?:version already synced|this device[\u2019']s version|version from [^:]+)` +
+  `|Conflicto de sincronizaci\u00F3n${WHEN} \u2014 (?:versi\u00F3n ya sincronizada|versi\u00F3n de [^:]+)):(.*)$`,
+)
+const END_RE = /^>[ \t]*\u26A0\uFE0F? (?:End of sync conflict|Fin del conflicto de sincronizaci\u00F3n)(?![\p{L}\p{N}_])(.*)$/u
+
+interface Label {
+  end: boolean
+  note: string
+}
+
+function labelOf(line: string): Label | null {
+  if (line[0] !== '>') return null
+  if (ownLabels.has(line)) return { end: line === ownEnd, note: '' }
+  const v = VERSION_RE.exec(line)
+  if (v) return { end: false, note: v[1].trim() }
+  const e = END_RE.exec(line)
+  return e ? { end: true, note: e[1].trim() } : null
+}
+
+const isLabel = (line: string) => labelOf(line) !== null
 
 const markerId = (b: Block) => b.marker.slice(0, 5)
 
@@ -341,9 +487,19 @@ interface Head {
   ord: string
   box: '' | ' ' | 'x'
   marker: string
-  /** The line's text, as written, without its marker. */
+  due: string
+  alarm: string
+  rank: string
+  /** The line's text, as written, without its marker nor its annotations. */
   body: string
 }
+
+// What the app keeps apart from a task's text (src/lib/markdownInline.ts), written in this order before the 🤖 marker.
+const NOTES = [
+  ['due', /(^|[ \t])(\u{1F4C5}\d{4}-\d{2}-\d{2})(?=[ \t]|$)/u],
+  ['alarm', /(^|[ \t])(\u23F0\d{2}:\d{2})(?=[ \t]|$)/u],
+  ['rank', /(^|[ \t])(\u{1F53A}(?:low|medium|high))(?=[ \t]|$)/u],
+] as const
 
 function parseHead(line: string): Head {
   const m = ITEM_RE.exec(line) as RegExpExecArray
@@ -356,19 +512,31 @@ function parseHead(line: string): Head {
     rest = rest.slice(bm[0].length)
   }
   const mk = MARKER_RE.exec(rest)
-  return {
+  const head: Head = {
     indent: m[1],
     bullet: ordered ? 'ol' : m[2],
     ord: m[3] ?? '',
     box,
     marker: mk ? `${mk[2]}:${mk[3]}` : '',
+    due: '',
+    alarm: '',
+    rank: '',
     body: mk ? withoutMarker(rest) : rest,
   }
+  if (box) {
+    for (const [name, re] of NOTES) {
+      const note = re.exec(head.body)
+      if (!note) continue
+      head[name] = note[2]
+      head.body = trimEnd(head.body.replace(re, ''))
+    }
+  }
+  return head
 }
 
 /** Text without its first marker (and the blanks around it at either end), as `task dismiss` leaves it. */
 function withoutMarker(text: string): string {
-  return text.replace(MARKER_RE, '').replace(/[ \t]+$/, '')
+  return trimEnd(text.replace(MARKER_RE, ''))
 }
 
 /** An item's first line with these attributes; what already is so stays as written. */
@@ -383,38 +551,66 @@ function dress(line: string, want: Omit<Head, 'body'>): string {
     rest = rest.slice(open.length)
   }
   if (p.box !== want.box) open = want.box ? ` [${want.box}]` : ''
+  const adds = NOTES.some(([name]) => !p[name] && want[name])
+  if (adds) {
+    // A new annotation: all of them at the end, in order, and the marker last.
+    rest = [trimEnd(p.body), ...NOTES.map(([name]) => want[name]), want.marker ? `\u{1F916}${want.marker}` : ''].filter((v, i) => i === 0 || v !== '').join(' ')
+    return want.indent + bullet + open + rest
+  }
+  for (const [name, re] of NOTES) {
+    if (p[name] !== want[name]) rest = want[name] ? rest.replace(re, (_m, sp: string) => `${sp}${want[name]}`) : trimEnd(rest.replace(re, ''))
+  }
   if (p.marker !== want.marker) {
     if (p.marker && want.marker) {
       rest = rest.replace(MARKER_RE, (_m, sp: string) => `${sp}\u{1F916}${want.marker}`)
     } else if (p.marker) {
       rest = withoutMarker(rest)
     } else {
-      const text = rest.replace(/[ \t]+$/, '')
-      rest = `${text} \u{1F916}${want.marker}`
+      rest = `${trimEnd(rest)} \u{1F916}${want.marker}`
     }
   }
   return want.indent + bullet + open + rest
 }
 
 /** A head line with every attribute neutral: what two versions of a text are compared by. */
-const PLAIN = { indent: '', bullet: '-', ord: '', box: '', marker: '' } as const
+const PLAIN = { indent: '', bullet: '-', ord: '', box: '', marker: '', due: '', alarm: '', rank: '' } as const
 
-const trimEnd = (s: string) => s.replace(/[ \t]+$/, '')
+/** Text without the blanks at its end (no regular expression: those are quadratic on a long run of blanks). */
+function trimEnd(s: string): string {
+  let n = s.length
+  while (n > 0 && (s[n - 1] === ' ' || s[n - 1] === '\t')) n--
+  return n === s.length ? s : s.slice(0, n)
+}
+
+/** A one-line HTML comment at column 0: its name (`kanban`, `/drawing`…) and what follows it. */
+function commentOf(line: string): { name: string; rest: string } | null {
+  if (!line.startsWith('<!--')) return null
+  const t = trimEnd(line)
+  if (t.length < 7 || !t.endsWith('-->')) return null
+  const inner = t.slice(4, -3).trim()
+  const m = /^\/?[\w-]+/.exec(inner)
+  if (!m || inner.includes('-->')) return null
+  const rest = inner.slice(m[0].length)
+  return rest === '' || rest[0] === ' ' || rest[0] === '\t' ? { name: m[0], rest: rest.trim() } : null
+}
 
 function makeItem(lines: string[]): Block {
   const p = parseHead(lines[0])
   const key = [p.body.trim(), ...lines.slice(1).map(trimEnd)].join('\n')
-  return { kind: 'item', lines, key, id: `item\n${key}`, level: p.indent.length, indent: p.indent, bullet: p.bullet, ord: p.ord, box: p.box, marker: p.marker }
+  return { kind: 'item', lines, key, id: `item\n${key}`, level: p.indent.length, indent: p.indent, bullet: p.bullet, ord: p.ord, box: p.box, marker: p.marker, due: p.due, alarm: p.alarm, rank: p.rank }
 }
 
 function plain(kind: Kind, lines: string[]): Block {
   const key = kind === 'conflict' ? conflictKey(lines) : lines.map(trimEnd).join('\n')
-  return { kind, lines, key, id: `${kind}\n${key}`, level: -1, indent: '', bullet: '', ord: '', box: '', marker: '' }
+  return { kind, lines, key, id: `${kind}\n${key}`, level: -1, indent: '', bullet: '', ord: '', box: '', marker: '', due: '', alarm: '', rank: '' }
 }
 
-/** A ⚠️ block without its labels (the device and the time change from one merge to another). */
+/** A ⚠️ block without the device and the time of its labels (they change from one merge to another). */
 function conflictKey(lines: readonly string[]): string {
-  return lines.map((l) => (WARN_RE.test(l) ? '>' : trimEnd(l))).join('\n')
+  return lines.map((l) => {
+    const label = labelOf(l)
+    return label ? `> ${label.note}` : trimEnd(l)
+  }).join('\n')
 }
 
 /** Can `line` carry on the text of the list item right above it? (agentTaskContinues; a heading, a table and a quote stay on their own.) */
@@ -446,27 +642,40 @@ function drawingEnd(lines: readonly string[], i: number): number {
   j = fenceEnd(lines, j)
   if (j < 0) return -1
   while (j < lines.length && isBlank(lines[j])) j++
-  return j < lines.length && DRAWING_CLOSE_RE.test(lines[j]) ? j + 1 : -1
+  const close = j < lines.length ? commentOf(lines[j]) : null
+  return close && close.name === '/drawing' && close.rest === '' ? j + 1 : -1
 }
 
+/** The label lines of a text, in order. */
+function labelsOf(lines: readonly string[]): Array<{ i: number; end: boolean }> {
+  const out: Array<{ i: number; end: boolean }> = []
+  lines.forEach((l, i) => {
+    const label = labelOf(l)
+    if (label) out.push({ i, end: label.end })
+  })
+  return out
+}
+
+/** How many labels a ⚠️ block may have (nested ones included): bounds the search for its end. */
+const MAX_LABELS = 600
+
 /**
- * Index after the ⚠️ block that starts at `i`, or -1 (a marker line on its own).
- * Every block has two version labels and one end: the block closes where those
- * counts balance — so a block an older client nested inside another one is part
- * of it, whichever version label comes first.
+ * Line index after the ⚠️ block whose first label is labels[k], or -1 (a label on
+ * its own). Every block has two version labels and one end: the block closes
+ * where those counts balance — so a block an older client nested inside another
+ * one is part of it, whichever version label comes first.
  */
-function conflictEnd(lines: readonly string[], i: number, endLabel: string): number {
-  const isEnd = (line: string) => line === endLabel || END_LABEL_RE.test(line) || !/:[ \t]*$/.test(line)
-  const known = (line: string) => line === endLabel || END_LABEL_RE.test(line)
+function conflictEnd(labels: ReadonlyArray<{ i: number; end: boolean }>, k: number): number {
   let open = 0
   let ends = 0
-  for (let j = i; j < lines.length; j++) {
-    if (!WARN_RE.test(lines[j])) continue
-    if (known(lines[j]) || (j > i && isEnd(lines[j]) && open === 2 * (ends + 1))) {
-      ends++
-      if (open === 2 * ends) return j + 1
-      if (open < 2 * ends) return -1
-    } else open++
+  for (let j = k; j < labels.length && j < k + MAX_LABELS; j++) {
+    if (!labels[j].end) {
+      open++
+      continue
+    }
+    ends++
+    if (open === 2 * ends) return labels[j].i + 1
+    if (open < 2 * ends) return -1
   }
   return -1
 }
@@ -478,7 +687,9 @@ interface Doc {
 }
 
 /** `fences`: code fences are blocks (false when some text leaves one open — see mergeTexts). */
-function tokenize(lines: readonly string[], fences: boolean, endLabel: string): Doc {
+function tokenize(lines: readonly string[], fences: boolean): Doc {
+  const labels = labelsOf(lines)
+  let nextLabel = 0
   const blocks: Block[] = []
   const gaps: string[][] = []
   let gap: string[] = []
@@ -496,14 +707,15 @@ function tokenize(lines: readonly string[], fences: boolean, endLabel: string): 
       i++
       continue
     }
-    if (WARN_RE.test(line)) {
-      const end = conflictEnd(lines, i, endLabel)
+    while (nextLabel < labels.length && labels[nextLabel].i < i) nextLabel++
+    if (nextLabel < labels.length && labels[nextLabel].i === i) {
+      const end = conflictEnd(labels, nextLabel)
       if (end > 0) push(plain('conflict', lines.slice(i, end)))
       else push(plain('warn', [line]))
       i = end > 0 ? end : i + 1
       continue
     }
-    if (fences && DRAWING_OPEN_RE.test(line)) {
+    if (fences && commentOf(line)?.name === 'drawing') {
       const end = drawingEnd(lines, i)
       if (end > 0) {
         push(plain('drawing', lines.slice(i, end)))
@@ -563,8 +775,8 @@ const keyOf = (b: Block) => b.id
 /** Texts and agent ids of the lines inside a ⚠️ block (any depth). */
 function insideOf(b: Block): Inside {
   if (b.inside) return b.inside
-  const body = b.lines.filter((l) => !WARN_RE.test(l))
-  const doc = tokenize(body, !leavesFenceOpen(body), '')
+  const body = b.lines.filter((l) => !isLabel(l))
+  const doc = tokenize(body, !leavesFenceOpen(body))
   const inside: Inside = { keys: new Set(), ids: new Set() }
   for (const x of doc.blocks) {
     inside.keys.add(keyOf(x))
@@ -605,7 +817,7 @@ class Held {
 /** The two versions of a plain (not nested) ⚠️ block, without the blank lines around them; null for any other. */
 function versionsOf(b: Block): { labels: string[]; parts: string[][] } | null {
   const at: number[] = []
-  b.lines.forEach((l, i) => { if (WARN_RE.test(l)) at.push(i) })
+  b.lines.forEach((l, i) => { if (isLabel(l)) at.push(i) })
   if (at.length !== 3 || at[0] !== 0 || at[2] !== b.lines.length - 1) return null
   const part = (from: number, to: number) => {
     const p = b.lines.slice(from + 1, to)
@@ -625,36 +837,21 @@ const NEAR_OTHER_NUMBERS = 0.85
 /** In the same place, between the same neighbours. */
 const IN_PLACE = 0.65
 
-function wordsOf(b: Block): string[] {
-  if (!b.words) {
-    b.words = []
-    for (const w of b.key.split(/\s+/)) {
-      const core = w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
-      if (core) b.words.push(core)
-    }
-    if (b.words.length === 0) b.words.push(...b.key.split(/\s+/).filter(Boolean))
-  }
-  return b.words
+function wordsOf(b: Block): Int32Array {
+  return (b.words ??= wordIds(b.key))
 }
 
-const isNumber = (w: string) => /^\d+(?:[.,:/-]\d+)*$/.test(w)
+/** The words of an item's first line. */
+function headWordsOf(b: Block): Int32Array {
+  return (b.headWords ??= b.kind === 'item' && b.lines.length > 1 ? wordIds(headOf(b)) : wordsOf(b))
+}
 
-/** Dice coefficient of the two word multisets, and what only one of them has. */
-function compareWords(a: readonly string[], b: readonly string[]): { dice: number; contained: boolean; sameNumbers: boolean } {
-  if (a.length === 0 || b.length === 0) return { dice: 0, contained: false, sameNumbers: true }
-  const count = new Map<string, number>()
-  for (const w of a) count.set(w, (count.get(w) ?? 0) + 1)
-  let common = 0
-  let sameNumbers = true
-  for (const w of b) {
-    const c = count.get(w) ?? 0
-    if (c > 0) {
-      common++
-      count.set(w, c - 1)
-    } else if (isNumber(w)) sameNumbers = false
-  }
-  for (const [w, c] of count) if (c > 0 && isNumber(w)) sameNumbers = false
-  return { dice: (2 * common) / (a.length + b.length), contained: common === Math.min(a.length, b.length), sameNumbers }
+/** Two blocks, by their words: whole, or by their first line (an item is its first line; the lines under it come and go). */
+function compareBlocks(a: Block, b: Block): Likeness {
+  const whole = compareWords(wordsOf(a), wordsOf(b))
+  if (a.kind !== 'item' || (a.lines.length === 1 && b.lines.length === 1)) return whole
+  const head = compareWords(headWordsOf(a), headWordsOf(b))
+  return head.dice > whole.dice ? head : whole
 }
 
 /** Can one be the other, edited? (Comments and ⚠️ are only told by their whole text.) */
@@ -662,16 +859,20 @@ const comparable = (a: Block, b: Block) => a.kind === b.kind && a.kind !== 'conf
 
 /** Likeness of two versions wherever they are: 0 unless they are almost the same text. */
 function nearness(a: Block, b: Block): number {
-  const { dice, sameNumbers } = compareWords(wordsOf(a), wordsOf(b))
+  const { dice, sameNumbers } = compareBlocks(a, b)
   return dice >= (sameNumbers ? NEAR : NEAR_OTHER_NUMBERS) ? dice : 0
 }
 
-/** Likeness of two versions that stand in the same place: 0 when they are not clearly one edited text. */
-function likeness(a: Block, b: Block): number {
-  const { dice, contained, sameNumbers } = compareWords(wordsOf(a), wordsOf(b))
+/**
+ * Likeness of two versions that stand in the same place: 0 when they are not
+ * clearly one edited text. `other`: what the other side made of `a`.
+ */
+function likeness(a: Block, b: Block, other?: Block): number {
+  const { dice, contained, sameNumbers } = compareBlocks(a, b)
   let s = sameNumbers || dice >= NEAR ? dice : 0
   // Another box or another agent task besides: some words in common are not enough (a box must never go to another line).
-  if (s < NEAR && a.kind === 'item' && (a.box !== b.box || markerId(a) !== markerId(b))) s = 0
+  const odd = a.kind === 'item' && ((a.box !== b.box && b.box !== other?.box) || (markerId(a) !== markerId(b) && (!other || markerId(other) !== markerId(b))))
+  if (s < NEAR && odd) s = 0
   if (s < IN_PLACE && sameNumbers) {
     if (contained) s = IN_PLACE
     else {
@@ -679,15 +880,19 @@ function likeness(a: Block, b: Block): number {
       const x = a.key
       const y = b.key
       const max = Math.max(x.length, y.length)
-      let p = 0
-      while (p < x.length && p < y.length && x[p] === y[p]) p++
-      let q = 0
-      while (q < x.length - p && q < y.length - p && x[x.length - 1 - q] === y[y.length - 1 - q]) q++
-      if (Math.min(x.length, y.length) >= 4 && p + q >= 0.75 * max) s = IN_PLACE
+      const min = Math.min(x.length, y.length)
+      if (min >= 4 && min >= 0.75 * max && budget > 0) {
+        let p = 0
+        while (p < min && x[p] === y[p]) p++
+        let q = 0
+        while (q < min - p && x[x.length - 1 - q] === y[y.length - 1 - q]) q++
+        budget -= p + q
+        if (p + q >= 0.75 * max) s = IN_PLACE
+      }
     }
   }
   // An item rewritten that keeps a continuation line of its own.
-  if (s < IN_PLACE && a.lines.length > 1 && b.lines.length > 1) {
+  if (s < IN_PLACE && a.lines.length > 1 && b.lines.length > 1 && a.lines.length * b.lines.length <= 400) {
     if (a.lines.slice(1).some((l) => l.trim().length >= 8 && b.lines.indexOf(l, 1) > 0)) s = IN_PLACE
   }
   return s >= IN_PLACE ? s : 0
@@ -796,17 +1001,21 @@ function matchExact(base: readonly Block[], side: readonly Block[]): Match {
   return m
 }
 
-const BOARD_OPEN_RE = /^<!--[ \t]*kanban(?:[ \t]|-->)/
-const BOARD_CLOSE_RE = /^<!--[ \t]*\/kanban[ \t]*-->/
+
+/** 1 opens a kanban board, -1 closes one, 0 anything else. */
+function boardMark(b: Block): number {
+  const c = b.kind === 'mark' ? commentOf(b.lines[0]) : null
+  return c?.name === 'kanban' ? 1 : c?.name === '/kanban' ? -1 : 0
+}
 
 /** The kanban boards of a text: the positions of their two markers. */
 function boardsOf(blocks: readonly Block[]): Array<[number, number]> {
   const out: Array<[number, number]> = []
   let open = -1
   blocks.forEach((b, i) => {
-    if (b.kind !== 'mark') return
-    if (BOARD_OPEN_RE.test(b.lines[0])) open = i
-    else if (open >= 0 && BOARD_CLOSE_RE.test(b.lines[0])) {
+    const mark = boardMark(b)
+    if (mark > 0) open = i
+    else if (open >= 0 && mark < 0) {
       out.push([open, i])
       open = -1
     }
@@ -850,6 +1059,8 @@ function matchBoards(base: readonly Block[], side: readonly Block[], m: Match): 
   }
 }
 
+/** An item by its first line (the others come and go); anything else, whole. */
+const headKeyOf = (b: Block) => (b.kind === 'item' && b.lines.length > 1 ? `item\n${headOf(b)}` : b.id)
 const headOf = (b: Block) => (b.lines.length > 1 ? b.key.split('\n', 1)[0] : b.key)
 
 /** Where a block is: the heading above it and the item it hangs from. */
@@ -912,7 +1123,7 @@ function nearPairs(a: readonly Block[], freeA: readonly number[], b: readonly Bl
     for (const i of freeA) for (const j of freeB) consider(i, j)
   } else {
     const COMMON = 12
-    const at = new Map<string, number[]>()
+    const at = new Map<number, number[]>()
     for (const j of freeB) {
       for (const w of new Set(wordsOf(b[j]))) {
         const list = at.get(w)
@@ -933,10 +1144,20 @@ function nearPairs(a: readonly Block[], freeA: readonly number[], b: readonly Bl
 }
 
 /** In one hole: the best pairing IN ORDER of the blocks alike enough (as a diff aligns lines). */
-function alignHole(as: readonly number[], bs: readonly number[], sim: (a: number, b: number) => number): Array<[number, number]> {
+function alignHole(
+  as: readonly number[],
+  bs: readonly number[],
+  sim: (a: number, b: number) => number,
+  size: { a: (i: number) => number; b: (i: number) => number },
+): Array<[number, number]> {
   const n = as.length
   const m = bs.length
   if (n * m > MAX_CELLS) return []
+  // More words than may still be compared: nothing is aligned (never half of it).
+  let words = 0
+  for (const i of as) words += m * size.a(i)
+  for (const j of bs) words += n * size.b(j)
+  if (words > budget) return []
   const w = m + 1
   const s = new Float64Array(n * m)
   const score = new Float64Array((n + 1) * w)
@@ -961,6 +1182,8 @@ function alignHole(as: readonly number[], bs: readonly number[], sim: (a: number
   }
   return out
 }
+
+const sizesOf = (A: readonly Block[], B: readonly Block[]) => ({ a: (i: number) => wordsOf(A[i]).length, b: (j: number) => wordsOf(B[j]).length })
 
 /** A block with nothing but text: replaced in its place it is the same block (there is no box nor marker to hand to another line). */
 const isText = (b: Block) => b.kind !== 'item' && b.kind !== 'conflict' && b.kind !== 'warn'
@@ -1032,6 +1255,11 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
     const tl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : keyOf(b)))
     const tr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : keyOf(b)))
     for (const [l, r] of lcs(tl, tr)) if (ml.toBase[l] < 0 && mr.toBase[r] < 0) tie(l, r)
+    if (L.some((b) => b.kind === 'item' && b.lines.length > 1) || R.some((b) => b.kind === 'item' && b.lines.length > 1)) {
+      const hl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : tieL[i] >= 0 ? `=${i}` : headKeyOf(b)))
+      const hr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : tieR[i] >= 0 ? `=${tieR[i]}` : headKeyOf(b)))
+      for (const [l, r] of lcs(hl, hr)) if (ml.toBase[l] < 0 && mr.toBase[r] < 0 && tieL[l] < 0 && tieR[r] < 0 && headOf(L[l]) !== '') tie(l, r)
+    }
     tieLeftovers(L, R, (l) => ml.toBase[l] < 0 && tieL[l] < 0, (r) => mr.toBase[r] < 0 && tieR[r] < 0, tie)
   }
   /** Base blocks a ⚠️ block of a side holds: nothing else there is one of them. */
@@ -1068,27 +1296,29 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
   // A base block one side has, edited, and the other side has no more — but there is exactly that edited text: it took the edit.
   const takenEdits = () => {
     for (const [m, S, o, O] of [[ml, L, mr, R], [mr, R, ml, L]] as const) {
-      const byKey = new Map<string, number[]>()
-      S.forEach((b, i) => {
-        if (m.toBase[i] >= 0) return
-        const k = keyOf(b)
-        const list = byKey.get(k)
-        if (list) list.push(i)
-        else byKey.set(k, [i])
-      })
-      if (byKey.size === 0) continue
-      for (let b = 0; b < B.length; b++) {
-        if (o.toSide[b] < 0 || m.toSide[b] >= 0) continue
-        const ob = O[o.toSide[b]]
-        if (keyOf(ob) === keyOf(B[b])) continue
-        const list = byKey.get(keyOf(ob))
-        if (list && list.length) pairUp(m, list.shift() as number, b)
+      for (const of of [keyOf, headKeyOf]) {
+        const byKey = new Map<string, number[]>()
+        S.forEach((b, i) => {
+          if (m.toBase[i] >= 0) return
+          const k = of(b)
+          const list = byKey.get(k)
+          if (list) list.push(i)
+          else byKey.set(k, [i])
+        })
+        if (byKey.size === 0) continue
+        for (let b = 0; b < B.length; b++) {
+          if (o.toSide[b] < 0 || m.toSide[b] >= 0) continue
+          const ob = O[o.toSide[b]]
+          if (of(ob) === of(B[b]) || ob.key === '') continue
+          const list = byKey.get(of(ob))
+          if (list && list.length) pairUp(m, list.shift() as number, b)
+        }
       }
     }
   }
   takenEdits()
-  matchMarked(B, L, ml)
-  matchMarked(B, R, mr)
+  matchMarked(B, L, ml, R)
+  matchMarked(B, R, mr, L)
   bind('L')
   bind('R')
   // Edited blocks.
@@ -1129,13 +1359,13 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
     }
   }
   // (A side with a ⚠️ block last: what it replaced there is known once the other side is.)
-  const sides = [['L', ml, L], ['R', mr, R]] as const
-  for (const [side, m, S] of L.some((b, i) => b.kind === 'conflict' && ml.toBase[i] < 0) ? [sides[1], sides[0]] : sides) {
+  const sides = [['L', ml, L, mr, R], ['R', mr, R, ml, L]] as const
+  for (const [side, m, S, o, O] of L.some((b, i) => b.kind === 'conflict' && ml.toBase[i] < 0) ? [sides[1], sides[0]] : sides) {
     bind(side)
     const lines = new Set(S.flatMap((b) => b.lines))
     for (const hole of holesOf(B, S, m, (b) => m.toSide[b] < 0 && !held[side].has(b), (s) => m.toBase[s] < 0)) {
-      const sim = (b: number, s: number) => (comparable(B[b], S[s]) ? likeness(B[b], S[s]) : 0)
-      const alike = alignHole(hole.bs, hole.ss, sim)
+      const sim = (b: number, s: number) => (comparable(B[b], S[s]) ? likeness(B[b], S[s], o.toSide[b] >= 0 ? O[o.toSide[b]] : undefined) : 0)
+      const alike = alignHole(hole.bs, hole.ss, sim, sizesOf(B, S))
       for (const [b, s] of alike) pair(side, s, b)
       // (A loose line still there as it was — now under an item, say — was not replaced.)
       for (const [b, s] of pairText(hole.bs, hole.ss, B, S, alike)) if (B[b].lines.length > 1 || !lines.has(B[b].lines[0])) pair(side, s, b)
@@ -1153,7 +1383,7 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
     if (openT.length === 0) continue
     for (const p of nearPairs(O, openT, S, range(0, S.length).filter((s) => m.toBase[s] < 0 && across.toBase[s] < 0))) pair(side, p.b, o.toBase[p.a])
     for (const hole of holesOf(O, S, across, open, (s) => m.toBase[s] < 0 && across.toBase[s] < 0)) {
-      for (const [t, s] of alignHole(hole.bs, hole.ss, (t, s) => (comparable(O[t], S[s]) ? Math.min(likeness(B[o.toBase[t]], S[s]), likeness(O[t], S[s])) : 0))) pair(side, s, o.toBase[t])
+      for (const [t, s] of alignHole(hole.bs, hole.ss, (t, s) => (comparable(O[t], S[s]) ? Math.min(likeness(B[o.toBase[t]], S[s], O[t]), likeness(O[t], S[s])) : 0), sizesOf(O, S))) pair(side, s, o.toBase[t])
     }
   }
   takenEdits()
@@ -1176,12 +1406,15 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
 }
 
 /** ⚠️ blocks retouched inside: those that still share a version's text, or most of their words. */
-function matchMarked(B: readonly Block[], S: readonly Block[], m: Match): void {
+function matchMarked(B: readonly Block[], S: readonly Block[], m: Match, O: readonly Block[]): void {
   if (!S.some((c, s) => c.kind === 'conflict' && m.toBase[s] < 0)) return
   B.forEach((b, i) => {
     if (b.kind !== 'conflict' || m.toSide[i] >= 0) return
     const inside = insideOf(b)
-    const s = S.findIndex((c, k) => c.kind === 'conflict' && m.toBase[k] < 0 && ([...insideOf(c).keys].some((key) => inside.keys.has(key)) || compareWords(wordsOf(b), wordsOf(c)).dice >= IN_PLACE))
+    const alike = range(0, S.length).filter((k) => S[k].kind === 'conflict' && m.toBase[k] < 0 &&
+      ([...insideOf(S[k]).keys].some((key) => inside.keys.has(key)) || compareBlocks(b, S[k]).dice >= IN_PLACE))
+    // Rather the one the other side has too (both kept, an earlier merge).
+    const s = alike.find((k) => O.some((c) => c.id === S[k].id)) ?? alike[0] ?? -1
     if (s >= 0) pairUp(m, s, i)
   })
 }
@@ -1287,7 +1520,7 @@ function identifyTwo(L: readonly Block[], R: readonly Block[]): Identity {
   for (const p of nearPairs(L, free(L, freeL), R, free(R, freeR))) if (freeL(p.a) && freeR(p.b)) pairUp(m, p.b, p.a)
   for (const hole of holesOf(L, R, m, freeL, freeR)) {
     const sim = (l: number, r: number) => (comparable(L[l], R[r]) ? likeness(L[l], R[r]) : 0)
-    const alike = alignHole(hole.bs, hole.ss, sim)
+    const alike = alignHole(hole.bs, hole.ss, sim, sizesOf(L, R))
     for (const [l, r] of alike) pairUp(m, r, l)
     for (const [l, r] of pairText(hole.bs, hole.ss, L, R, alike)) if (freeL(l) && freeR(r)) pairUp(m, r, l)
   }
@@ -1334,6 +1567,14 @@ function tieMarker(l: string, r: string): string {
   return `${l.slice(0, 5)}:${furtherState(l.slice(6), r.slice(6))}`
 }
 
+const RANKS = ['\u{1F53A}high', '\u{1F53A}medium', '\u{1F53A}low']
+/** Two annotations: one beats none; the sooner date and time, the higher importance. */
+const tieNote = (l: string, r: string): string => {
+  if (!l || !r) return l || r
+  const [pl, pr] = [RANKS.indexOf(l), RANKS.indexOf(r)]
+  return pl >= 0 && pr >= 0 ? (pl <= pr ? l : r) : smaller(l, r)
+}
+
 const tieBox = (l: Block['box'], r: Block['box']): Block['box'] => (l === 'x' || r === 'x' ? 'x' : l || r)
 
 /**
@@ -1342,7 +1583,7 @@ const tieBox = (l: Block['box'], r: Block['box']): Block['box'] => (l === 'x' ||
  * the number nor a marker dropped (`task dismiss`).
  */
 function changed(a: Block, b: Block): boolean {
-  return a.key !== b.key || a.box !== b.box || (a.marker !== b.marker && a.marker !== '')
+  return a.key !== b.key || a.box !== b.box || (['marker', 'due', 'alarm', 'rank'] as const).some((k) => a[k] !== b[k] && a[k] !== '')
 }
 
 /** The two versions of a conflict; `x` = the side whose label is labels[0]. */
@@ -1355,6 +1596,12 @@ interface Ctx {
   /** The `> ` label lines: side X, side Y, end. */
   labels: [string, string, string]
   conflicts: number
+  /** Texts that are in the result within a longer one (longerText): not lost. */
+  absorbed: Set<string>
+}
+
+function absorb(ctx: Ctx, lines: readonly string[]): void {
+  for (const line of lines) ctx.absorbed.add(bareText(line))
 }
 
 function conflictBlock(ctx: Ctx, v: Versions): Block {
@@ -1373,11 +1620,42 @@ const NL = '\n'
 /**
  * Of two texts, the one that is the other plus something (words added in one
  * place, or the last word typed further): it holds everything the other says, so
- * it is not a conflict — someone kept typing on a version already synced. Null
- * when neither is.
+ * it is not a conflict — someone kept typing on a version already synced. Not when
+ * the shorter one took out of the base (`b`; undefined = unknown) something that
+ * the longer one has: that deletion would be undone. Null when neither is.
  */
-function longerText(x: string, y: string): 'x' | 'y' | null {
-  return extendedBy(x, y) ? 'y' : extendedBy(y, x) ? 'x' : null
+function longerText(b: string | undefined, x: string, y: string): 'x' | 'y' | null {
+  const more = extendedBy(x, y) ? 'y' : extendedBy(y, x) ? 'x' : null
+  if (more === null || b === undefined) return more
+  const [short, long] = more === 'x' ? [y, x] : [x, y]
+  if (b === short || extendedBy(b, short)) return more
+  const wordsOf = (t: string) => t.split(/\s+/).filter((w) => w !== '')
+  const [inBase, inShort] = [wordsOf(b), wordsOf(short)]
+  if (long.startsWith(short) && /^\S/.test(long.slice(short.length))) return wordsWithin(b, short) ? more : null
+  const took = without(inBase, inShort)
+  return without(wordsOf(long), inShort).some((w) => took.includes(w)) ? null : more
+}
+
+/** The words of `a` that are not in `b`, each as many times as it has more of it. */
+function without(a: readonly string[], b: readonly string[]): string[] {
+  const left = new Map<string, number>()
+  for (const w of b) left.set(w, (left.get(w) ?? 0) + 1)
+  return a.filter((w) => {
+    const n = left.get(w) ?? 0
+    if (n > 0) left.set(w, n - 1)
+    return n === 0
+  })
+}
+
+/** Are the words of `a` in `b`, in order? */
+function wordsWithin(a: string, b: string): boolean {
+  const wb = b.split(/\s+/)
+  let j = 0
+  for (const w of a.split(/\s+/)) {
+    while (j < wb.length && wb[j] !== w) j++
+    if (j++ >= wb.length) return false
+  }
+  return true
 }
 
 /** Is `b` the text `a` plus something in one place? */
@@ -1403,10 +1681,13 @@ function mergeVersions(ctx: Ctx, b: Block | undefined, x: Block, y: Block): Out[
   }
   if (x.kind === 'item' && y.kind === 'item') return [mergeItems(ctx, b, x, y)]
   if (x.key === y.key) return [x.lines.join('\n') <= y.lines.join('\n') ? x : y]
-  const merged = b ? mergeBody(b, x, y) : null
+  const merged = b ? mergeBody(ctx, b, x, y) : null
   if (merged && merged.length > 0) return [plain(x.kind, merged)]
-  const more = x.kind === 'line' || x.kind === 'head' ? longerText(x.key, y.key) : null
-  if (more !== null) return [more === 'x' ? x : y]
+  const more = x.kind === 'line' || x.kind === 'head' ? longerText(b?.key, x.key, y.key) : null
+  if (more !== null) {
+    absorb(ctx, more === 'x' ? y.lines : x.lines)
+    return [more === 'x' ? x : y]
+  }
   if (x.kind === 'line' || x.kind === 'head') return [{ prose: { x: x.lines, y: y.lines } }]
   return [conflictBlock(ctx, { x: x.lines, y: y.lines })]
 }
@@ -1418,7 +1699,8 @@ function mergeItems(ctx: Ctx, b: Block | undefined, x: Block, y: Block): Block {
   if (bullet === 'ol' && !ord) ord = x.ord || y.ord
   const box = three(b?.box, x.box, y.box, tieBox)
   const marker = three(b?.marker, x.marker, y.marker, tieMarker)
-  const want = { indent, bullet, ord: bullet === 'ol' ? ord : '', box: bullet === 'ol' ? '' as const : box, marker }
+  const note = (k: 'due' | 'alarm' | 'rank') => three(b?.[k], x[k], y[k], tieNote)
+  const want = { indent, bullet, ord: bullet === 'ol' ? ord : '', box: bullet === 'ol' ? '' as const : box, marker, due: note('due'), alarm: note('alarm'), rank: note('rank') }
   const dressed = (lines: readonly string[], withMarker = marker) => [dress(lines[0], { ...want, marker: withMarker }), ...lines.slice(1)]
   const raw = (v: Block) => [dress(v.lines[0], PLAIN), ...v.lines.slice(1)]
   const rx = raw(x)
@@ -1434,8 +1716,11 @@ function mergeItems(ctx: Ctx, b: Block | undefined, x: Block, y: Block): Block {
     const lines = mergeLines(rb, rx, ry, noLine)
     if (lines && lines.length > 0 && (lines[0] === rx[0] || lines[0] === ry[0]) && lines.slice(1).every((l) => !ITEM_RE.test(l))) return makeItem(dressed(lines))
   }
-  const more = longerText(rx.join(NL), ry.join(NL))
-  if (more !== null) return makeItem(dressed(more === 'x' ? x.lines : y.lines))
+  const more = longerText(rb?.join(NL), rx.join(NL), ry.join(NL))
+  if (more !== null) {
+    absorb(ctx, more === 'x' ? y.lines : x.lines)
+    return makeItem(dressed(more === 'x' ? x.lines : y.lines))
+  }
   // Both rewrote the text: both versions, the agent id on the first one only.
   const firstIsX = rx.join('\n') <= ry.join('\n')
   const vx = dressed(x.lines, firstIsX ? marker : '')
@@ -1449,27 +1734,252 @@ function mergeItems(ctx: Ctx, b: Block | undefined, x: Block, y: Block): Block {
 /** The cells of a table row, as written. */
 const cellsOf = (row: string) => row.split(/(?<!\\)\|/)
 
-function mergeRow(b: string, x: string, y: string): string | null {
+function mergeRow(ctx: Ctx, b: string, x: string, y: string): string | null {
   const [cb, cx, cy] = [cellsOf(b), cellsOf(x), cellsOf(y)]
   if (cb.length !== cx.length || cb.length !== cy.length) return null
+  // A side that kept nothing of the row replaced it: no cell of the other one goes into another row.
+  const filled = cb.filter((c) => c.trim() !== '').length
+  const kept = (c: readonly string[], d: readonly string[]) => c.some((v, i) => v.trim() !== '' && (v.trim() === cb[i].trim() || v.trim() === d[i].trim()))
+  if (filled > 1 && !(kept(cx, cy) && kept(cy, cx))) return null
   const out: string[] = []
   for (let i = 0; i < cb.length; i++) {
-    if (cx[i].trim() === cy[i].trim()) out.push(smaller(cx[i], cy[i]))
-    else if (cx[i].trim() === cb[i].trim()) out.push(cy[i])
-    else if (cy[i].trim() === cb[i].trim()) out.push(cx[i])
+    const [tb, tx, ty] = [cb[i].trim(), cx[i].trim(), cy[i].trim()]
+    if (tx === ty) out.push(smaller(cx[i], cy[i]))
+    else if (tx === tb) out.push(cy[i])
+    else if (ty === tb) out.push(cx[i])
     else {
-      const more = longerText(cx[i].trim(), cy[i].trim())
+      const more = longerText(tb, tx, ty)
       if (more === null) return null
+      ctx.absorbed.add(`|${more === 'x' ? ty : tx}`)
       out.push(more === 'x' ? cx[i] : cy[i])
     }
   }
   return out.join('|')
 }
 
+/** The cells of a row without its outer bars, trimmed. */
+function valuesOf(row: string): string[] {
+  const c = cellsOf(row).map((v) => v.trim())
+  if (c.length > 1 && c[0] === '') c.shift()
+  if (c.length > 1 && c[c.length - 1] === '') c.pop()
+  return c
+}
+
+const isRule = (row: string) => valuesOf(row).every((c) => /^:?-+:?$/.test(c))
+
+/**
+ * A table three ways: rows by their text, a row both edited cell by cell. When
+ * one side added, deleted or moved columns, the other one's rows are first read
+ * in those columns, by their header — a value never goes to another column;
+ * when that cannot be told (both changed the columns, two with one name, a value
+ * in a deleted column), null.
+ */
+function mergeTable(ctx: Ctx, b: readonly string[], x: readonly string[], y: readonly string[]): string[] | null {
+  const whole = (t: readonly string[]) => t.length >= 2 && isRule(t[1])
+  if (!whole(b) || !whole(x) || !whole(y)) {
+    const width = valuesOf(b[0]).length
+    return [...b, ...x, ...y].every((row) => valuesOf(row).length === width) ? mergeRows(ctx, b, x, y, false) : null
+  }
+  const [hb, hx, hy] = [b, x, y].map((t) => valuesOf(t[0]))
+  /** The same columns in the same places (some may have another name). */
+  const inPlace = (h: readonly string[], g: readonly string[]) => h.length === g.length && g.every((name, i) => h.indexOf(name) < 0 || h[i] === name)
+  /** The values under a column. */
+  const under = (t: readonly string[], i: number) => new Set(t.slice(2).map((r) => valuesOf(r)[i] ?? '').filter((v) => v !== ''))
+  const shared = (p: ReadonlySet<string>, q: ReadonlySet<string>) => [...p].filter((v) => q.has(v)).length
+  const [px, py] = [inPlace(hb, hx), inPlace(hb, hy)]
+  // Another name and other values: another column, not the same one renamed.
+  const inBase = new Set(b.map((r) => valuesOf(r).join(' | ')))
+  const replaced = (t: readonly string[], k: number, was: ReadonlySet<string>, u: readonly string[], other: ReadonlySet<string> | null) => {
+    const now = under(t, k)
+    // No rows to tell: the same column, unless the other side brings rows to put under it.
+    if (t.length <= 2) return other === null ? u.length > 2 : u.slice(2).some((r) => !inBase.has(valuesOf(r).join(' | ')))
+    if (was.size === 0) return false
+    if (now.size === 0) return other === null || other.size > 0
+    return shared(now, was) + (other ? shared(now, other) : 0) === 0
+  }
+  for (const [t, h, same, u, g, also] of [[x, hx, px, y, hy, py], [y, hy, py, x, hx, px]] as const) {
+    for (let i = 0; same && i < hb.length; i++) {
+      if (h[i] === hb[i] || (also && h[i] === g[i])) continue
+      if (replaced(t, i, under(b, i), u, also ? under(u, i) : null)) return null
+    }
+  }
+  if (px && py) return mergeRows(ctx, b, x, y, true)
+  const both = !px && !py
+  // Both: the same columns, one of them with another name at most on each side.
+  if (both && (!inPlace(hx, hy) || hx.some((name, i) => name !== hy[i] && hb.includes(name) === hb.includes(hy[i])))) return null
+  // `s` changed the columns; `o` did not (or the same way: `both`).
+  const [side, hs, o, ho] = px ? [y, hy, x, hx] : [x, hx, y, hy]
+  if ([hb, hs, ho].some((h) => new Set(h).size < h.length || h.includes(''))) return null
+  // Each column of `side`: its place in the base, by its name there or the one the other side gave it.
+  const from = hs.map((name, k) => {
+    const i = hb.indexOf(name)
+    if (i >= 0) return i
+    return both ? hb.indexOf(ho[k]) : ho.findIndex((n, q) => n === name && hb[q] !== n)
+  })
+  if (both) {
+    for (let k = 0; k < from.length; k++) {
+      if (hx[k] === hy[k] || from[k] < 0) continue
+      const was = under(b, from[k])
+      if (replaced(x, k, was, y, under(y, k)) || replaced(y, k, was, x, under(x, k))) return null
+    }
+  }
+  const gone = hb.map((_, i) => i).filter((i) => !from.includes(i))
+  // Columns gone and columns new at once: they may be one, renamed.
+  if (gone.length > 0 && from.includes(-1)) return null
+  const row = (cells: readonly string[]) => `| ${cells.join(' | ')} |`
+  const ragged = (t: readonly string[], n: number) => t.some((r) => valuesOf(r).length !== n)
+  if (ragged(b, hb.length) || ragged(o, ho.length) || ragged(side, hs.length)) return null
+  if (!both) {
+    const baseRows = new Set(b.map((r) => row(valuesOf(r))))
+    const [, to] = alignLines(b, b, o)
+    const rowBefore = new Map<number, number>()
+    to.forEach((k, i) => { if (k >= 0) rowBefore.set(k, i) })
+    for (let k = 2; k < o.length; k++) {
+      const cells = valuesOf(o[k])
+      if (baseRows.has(row(cells))) continue
+      const was = rowBefore.has(k) ? valuesOf(b[rowBefore.get(k) as number]) : null
+      if (gone.some((i) => cells[i] !== '' && cells[i] !== was?.[i])) return null
+    }
+    // Names that changed places and whose values did not follow: renames, then.
+    if (gone.length === 0 && !from.includes(-1)) {
+      const known = (i: number) => new Set([...under(b, i), ...under(o, i)])
+      let byName = 0
+      let byPlace = 0
+      from.forEach((i, k) => {
+        const values = under(side, k)
+        byName += shared(values, known(i))
+        byPlace += shared(values, known(k))
+      })
+      if (byPlace >= byName && (byName > 0 || byPlace > 0)) return null
+    }
+  }
+  const project = (t: readonly string[]) => t.map((r, k) => {
+    const cells = valuesOf(r)
+    return row(from.map((i) => (i >= 0 ? cells[i] : k === 1 ? '---' : '')))
+  })
+  const ns = side.map((r) => row(valuesOf(r)))
+  const out = mergeRows(ctx, project(b), ns, both ? o.map((r) => row(valuesOf(r))) : project(o), true)
+  if (!out) return null
+  // A row of the side that changed the columns, as it wrote it.
+  const written = new Map(ns.map((r, k) => [r, side[k]]))
+  return out.map((r) => written.get(r) ?? r)
+}
+
+/**
+ * The rows of three tables with the same columns, found wherever they are (the
+ * same row anywhere; else as the lines of a text); null when a cell clashes.
+ * `headed`: the first two rows are the header and its rule, and stay on top.
+ */
+function mergeRows(ctx: Ctx, b: readonly string[], x: readonly string[], y: readonly string[], headed: boolean): string[] | null {
+  const key = (r: string) => valuesOf(r).join(' | ')
+  const kb = b.map(key)
+  const sides = [x, y] as const
+  const ks = [x.map(key), y.map(key)] as const
+  const to = [new Int32Array(b.length).fill(-1), new Int32Array(b.length).fill(-1)] as const
+  const from = [new Int32Array(x.length).fill(-1), new Int32Array(y.length).fill(-1)] as const
+  const match = (i: 0 | 1, r: number, k: number) => {
+    if (to[i][r] >= 0 || from[i][k] >= 0) return
+    to[i][r] = k
+    from[i][k] = r
+  }
+  for (const i of [0, 1] as const) {
+    if (headed) for (const r of [0, 1]) match(i, r, r)
+    for (const [r, k] of lcs(kb, ks[i])) match(i, r, k)
+    const free = new Map<string, number[]>()
+    ks[i].forEach((t, k) => { if (from[i][k] < 0) free.set(t, [...(free.get(t) ?? []), k]) })
+    kb.forEach((t, r) => {
+      const k = to[i][r] < 0 ? free.get(t)?.shift() : undefined
+      if (k !== undefined) match(i, r, k)
+    })
+  }
+  // The rows that keep most of their cells, wherever they are; what one side made of a row and the other one has.
+  const cells = { b: b.map(valuesOf), s: [x.map(valuesOf), y.map(valuesOf)] as const }
+  for (const i of [0, 1] as const) {
+    const pairs: Array<{ r: number; k: number; n: number }> = []
+    const freeB = range(0, b.length).filter((r) => to[i][r] < 0)
+    const freeS = range(0, sides[i].length).filter((k) => from[i][k] < 0)
+    if (freeB.length * freeS.length > 40_000) continue
+    for (const r of freeB) {
+      for (const k of freeS) {
+        const [cb, cs] = [cells.b[r], cells.s[i][k]]
+        let n = 0
+        for (let c = 0; c < cb.length; c++) if (cb[c] !== '' && cb[c] === cs[c]) n++
+        if (n > 0 && 2 * n >= cb.filter((v) => v !== '').length) pairs.push({ r, k, n })
+      }
+    }
+    pairs.sort((p, q) => q.n - p.n || Math.abs(p.r - p.k) - Math.abs(q.r - q.k) || p.r - q.r || p.k - q.k)
+    for (const q of pairs) match(i, q.r, q.k)
+  }
+  for (const i of [0, 1] as const) {
+    const o = i === 0 ? 1 : 0
+    for (let r = 0; r < b.length; r++) {
+      if (to[i][r] >= 0 || to[o][r] < 0) continue
+      const text = ks[o][to[o][r]]
+      const k = ks[i].findIndex((t, q) => t === text && from[i][q] < 0)
+      if (k >= 0) match(i, r, k)
+    }
+  }
+  // The rows some side edited or dropped, as lines.
+  const rest = range(0, b.length).filter((r) => to[0][r] < 0 || to[1][r] < 0)
+  const restOf = (i: 0 | 1) => range(0, sides[i].length).filter((k) => from[i][k] < 0 || rest.includes(from[i][k]))
+  const left = [restOf(0), restOf(1)] as const
+  const lines = alignLines(rest.map((r) => kb[r]), left[0].map((k) => ks[0][k]), left[1].map((k) => ks[1][k]))
+  for (const i of [0, 1] as const) {
+    const o = i === 0 ? 1 : 0
+    lines[i].forEach((n, n2) => {
+      if (n < 0) return
+      const [r, k] = [rest[n2], left[i][n]]
+      // A row both sides have and the base does not: an edit of `r` for both of them or for none.
+      const twin = from[i][k] < 0 ? ks[o].findIndex((t, q) => t === ks[i][k] && from[o][q] < 0) : -1
+      if (twin >= 0 && to[o][r] >= 0) return
+      match(i, r, k)
+      if (twin >= 0) match(o, r, twin)
+    })
+  }
+  const result: string[] = []
+  const pos: number[] = []
+  const of = [new Int32Array(x.length).fill(-1), new Int32Array(y.length).fill(-1)] as const
+  const add = (line: string, r: number, k: number, q: number) => {
+    if (k >= 0) of[0][k] = result.length
+    if (q >= 0) of[1][q] = result.length
+    result.push(line)
+    pos.push(r)
+  }
+  for (let r = 0; r < b.length; r++) {
+    const [k, q] = [to[0][r], to[1][r]]
+    if (k >= 0 && q >= 0) {
+      const [tx, ty] = [ks[0][k], ks[1][q]]
+      const line = tx === ty ? smaller(x[k], y[q]) : tx === kb[r] ? y[q] : ty === kb[r] ? x[k] : mergeRow(ctx, b[r], x[k], y[q])
+      if (line === null) return null
+      add(line, r, k, q)
+    } else if (k >= 0 && ks[0][k] !== kb[r]) add(x[k], r, k, -1)
+    else if (q >= 0 && ks[1][q] !== kb[r]) add(y[q], r, -1, q)
+  }
+  const fresh = new Map<string, number[]>()
+  ks[1].forEach((t, q) => { if (from[1][q] < 0) fresh.set(t, [...(fresh.get(t) ?? []), q]) })
+  ks[0].forEach((t, k) => {
+    if (from[0][k] >= 0) return
+    const q = fresh.get(t)?.shift() ?? -1
+    add(q >= 0 ? smaller(x[k], y[q]) : x[k], -1, k, q)
+  })
+  for (const qs of fresh.values()) for (const q of qs) add(y[q], -1, -1, q)
+  const order = mergeOrder({
+    hasBase: true,
+    whole: null,
+    seqX: [...of[0]].filter((e) => e >= 0),
+    seqY: [...of[1]].filter((e) => e >= 0),
+    basePos: (e) => pos[e],
+    level: () => -1,
+    text: (e) => result[e],
+  })
+  if (headed && (order.length < 2 || pos[order[0]] !== 0 || pos[order[1]] !== 1)) return null
+  return order.map((e) => result[e])
+}
+
 /** A table, a code block, a drawing or a comment both sides changed: its lines, or null when they clash. */
-function mergeBody(b: Block, x: Block, y: Block): string[] | null {
+function mergeBody(ctx: Ctx, b: Block, x: Block, y: Block): string[] | null {
   if (b.kind !== x.kind) return null
-  if (x.kind === 'table') return mergeLines(b.lines, x.lines, y.lines, mergeRow)
+  if (x.kind === 'table') return mergeTable(ctx, b.lines, x.lines, y.lines)
   if (x.kind === 'fence') {
     const out = mergeLines(b.lines, x.lines, y.lines, noLine)
     return out && out.length > 0 && opensFence(out[0]) && fenceEnd(out, 0) === out.length ? out : null
@@ -1487,11 +1997,16 @@ function mergeAttrs(b: string, x: string, y: string): string | null {
   if (trimEnd(x) === trimEnd(y) || trimEnd(y) === trimEnd(b)) return x
   if (trimEnd(x) === trimEnd(b)) return y
   const parse = (line: string) => {
-    const m = /^<!--[ \t]*(kanban|drawing)((?:[ \t]+[\w-]+="[^"]*")*)[ \t]*-->[ \t]*$/.exec(line)
-    if (!m) return null
+    const c = commentOf(line)
+    if (!c || (c.name !== 'kanban' && c.name !== 'drawing')) return null
     const attrs = new Map<string, string>()
-    for (const a of m[2].matchAll(/([\w-]+)="([^"]*)"/g)) attrs.set(a[1], a[2])
-    return { name: m[1], attrs }
+    const one = /[ \t]*([\w-]+)="([^"]*)"/y
+    while (one.lastIndex < c.rest.length) {
+      const a = one.exec(c.rest)
+      if (!a) return null
+      attrs.set(a[1], a[2])
+    }
+    return { name: c.name, attrs }
   }
   const [pb, px, py] = [parse(b), parse(x), parse(y)]
   if (!pb || !px || !py || px.name !== py.name) return null
@@ -1549,6 +2064,19 @@ function mergeScene(b: readonly string[], x: readonly string[], y: readonly stri
       if (lb === undefined || lb !== line) merged.set(id, line)
     }
   }
+  // What an element of the result needs stays: the image file it shows, the container its text is in.
+  const pending = [...merged.values()]
+  while (pending.length > 0) {
+    const line = pending.pop() as string
+    for (const [kind, re] of [['file', /"fileId":"([^"]+)"/], ['el', /"containerId":"([^"]+)"/]] as const) {
+      const m = line.startsWith('{"id"') ? re.exec(line) : null
+      const id = m ? `${kind} ${m[1]}` : ''
+      const need = m && !merged.has(id) ? px.get(id) ?? py.get(id) : undefined
+      if (need === undefined) continue
+      merged.set(id, need)
+      pending.push(need)
+    }
+  }
   const ids = [...pb.keys(), ...[...px.keys(), ...py.keys()].filter((id) => !pb.has(id))]
   const num = new Map([...new Set(ids)].map((id, i) => [id, i]))
   const seq = (p: ReadonlyMap<string, string>) => [...p.keys()].filter((id) => merged.has(id)).map((id) => num.get(id) as number)
@@ -1577,13 +2105,16 @@ function mergeConflicts(b: Block | undefined, x: Block, y: Block): Out[] {
   if (vx && vy && vb) {
     const parts: string[][] = []
     for (const k of [0, 1]) {
-      const ctx: Ctx = { labels: ['', '', ''], conflicts: 0 }
-      const merged = mergeTexts(ctx, vb.parts[k], vx.parts[k], vy.parts[k], '')
+      const ctx: Ctx = { labels: ['', '', ''], conflicts: 0, absorbed: new Set() }
+      const merged = mergeTexts(ctx, vb.parts[k], vx.parts[k], vy.parts[k])
       if (ctx.conflicts > 0) break
       parts.push(merged)
     }
-    if (parts.length === 2) {
-      const label = (k: number) => three(vb.labels[k], vx.labels[k], vy.labels[k], smaller)
+    const noteOf = (line: string) => labelOf(line)?.note ?? ''
+    const label = (k: number) => three(vb.labels[k], vx.labels[k], vy.labels[k], (p, q) => (noteOf(p) === noteOf(q) ? smaller(p, q) : noteOf(p) === noteOf(vb.labels[k]) ? q : p))
+    // Two notes on one label: both blocks (below), so that neither is lost.
+    const clash = [0, 1, 2].some((k) => noteOf(vx.labels[k]) !== noteOf(vy.labels[k]) && noteOf(vx.labels[k]) !== noteOf(vb.labels[k]) && noteOf(vy.labels[k]) !== noteOf(vb.labels[k]))
+    if (parts.length === 2 && !clash) {
       return [plain('conflict', [label(0), '', ...parts[0], '', label(1), '', ...parts[1], '', label(2)])]
     }
   }
@@ -1630,7 +2161,8 @@ function mergeIntoConflict(b: Block | undefined, c: Block, o: Block): Out[] {
     }
     done = true
     const box = three(base?.box, item.box, o.box, tieBox)
-    lines.push(dress(o.lines[0], { ...item, box, marker: item.marker }), ...o.lines.slice(1))
+    const note = (k: 'due' | 'alarm' | 'rank') => three(base?.[k], item[k], o[k], tieNote)
+    lines.push(dress(o.lines[0], { ...item, box, marker: item.marker, due: note('due'), alarm: note('alarm'), rank: note('rank') }), ...o.lines.slice(1))
   }
   return [withStateInside(plain('conflict', lines), base, o)]
 }
@@ -2002,15 +2534,78 @@ function read(cache: Read, text: string) {
   return r
 }
 
+/** Paragraphs at most in a run read as one split or joined. */
+const MAX_RUN = 8
+
+/** A document with the blocks [from, to) as one loose text, the blank lines between them included. */
+function joined(doc: Doc, from: number, to: number): Doc {
+  if (to - from < 2) return doc
+  const lines: string[] = []
+  for (let i = from; i < to; i++) lines.push(...(i > from ? doc.gaps[i] : []), ...doc.blocks[i].lines)
+  return {
+    blocks: [...doc.blocks.slice(0, from), plain('line', lines), ...doc.blocks.slice(to)],
+    gaps: [...doc.gaps.slice(0, from + 1), ...doc.gaps.slice(to)],
+  }
+}
+
+/**
+ * A side that split a paragraph in several, or joined several in one, while the
+ * other one edited it: both are read as ONE text on the three sides (so it is the
+ * same edit or a conflict — never a sentence left over in its old version).
+ */
+function regroup(B: Doc, X: Doc, Y: Doc): [Doc, Doc, Doc] {
+  let docs: [Doc, Doc, Doc] = [B, X, Y]
+  for (let round = 0; round < 4; round++) {
+    const next = regroupOne(docs)
+    if (!next) break
+    docs = next
+  }
+  return docs
+}
+
+function regroupOne([B, X, Y]: [Doc, Doc, Doc]): [Doc, Doc, Doc] | null {
+  const keys = (d: Doc) => d.blocks.map(keyOf)
+  for (const [S, O, swap] of [[X, Y, false], [Y, X, true]] as const) {
+    const same = [...lcs(keys(B), keys(S)), [B.blocks.length, S.blocks.length] as [number, number]]
+    const other = new Map(lcs(keys(B), keys(O)))
+    let b0 = 0
+    let s0 = 0
+    for (const [b1, s1] of same) {
+      const [nb, ns] = [b1 - b0, s1 - s0]
+      const [from, sFrom] = [b0, s0]
+      b0 = b1 + 1
+      s0 = s1 + 1
+      if (nb === ns || (nb !== 1 && ns !== 1) || nb < 1 || ns < 1 || nb > MAX_RUN || ns > MAX_RUN) continue
+      const run = (d: Doc, i: number, j: number) => d.blocks.slice(i, j)
+      const [rb, rs] = [run(B, from, b1), run(S, sFrom, s1)]
+      if ([...rb, ...rs].some((b) => b.kind !== 'line')) continue
+      const words = (bs: readonly Block[]) => lineWords(bs.map((b) => b.key).join(' '))
+      const [wb, ws] = [words(rb), words(rs)]
+      if (Math.min(wb.length, ws.length) < 3 || compareWords(wb, ws).dice < 0.8) continue
+      // The same stretch of the other side, between what it has from before and after.
+      const oFrom = from === 0 ? 0 : (other.get(from - 1) ?? -2) + 1
+      const oTo = b1 === B.blocks.length ? O.blocks.length : other.get(b1) ?? -1
+      if (oFrom < 0 || oTo <= oFrom || oTo - oFrom > MAX_RUN) continue
+      const ro = run(O, oFrom, oTo)
+      if (ro.some((b) => b.kind !== 'line') || (ro.length === rb.length && ro.every((b, i) => b.key === rb[i].key))) continue
+      if (ro.length === 1 && rs.length === 1 && rb.length === 1) continue
+      const [db, ds, dO] = [joined(B, from, b1), joined(S, sFrom, s1), joined(O, oFrom, oTo)]
+      if (db === B && ds === S && dO === O) continue
+      return swap ? [db, dO, ds] : [db, ds, dO]
+    }
+  }
+  return null
+}
+
 /** The lines of the merge of three texts (base null = unknown). */
-function mergeTexts(ctx: Ctx, base: readonly string[] | null, x: readonly string[], y: readonly string[], endLabel: string): string[] {
+function mergeTexts(ctx: Ctx, base: readonly string[] | null, x: readonly string[], y: readonly string[]): string[] {
   if (sameLines(x, y)) return [...x]
   if (base && sameLines(base, x)) return [...y]
   if (base && sameLines(base, y)) return [...x]
   const fences = !leavesFenceOpen(x) && !leavesFenceOpen(y) && !(base && leavesFenceOpen(base))
-  const B = base ? tokenize(base, fences, endLabel) : null
-  const X = tokenize(x, fences, endLabel)
-  const Y = tokenize(y, fences, endLabel)
+  const B = base ? tokenize(base, fences) : null
+  const X = tokenize(x, fences)
+  const Y = tokenize(y, fences)
   return mergeDocs(ctx, B, X, Y)
 }
 
@@ -2025,6 +2620,7 @@ function mergeDocs(ctx: Ctx, B: Doc | null, X: Doc, Y: Doc): string[] {
     return b && !changed(only, b) ? null : [only]
   })
   dropHeld(elems, result, X.blocks, Y.blocks, ofL, ofR)
+  if (B) dropRepeated(elems, result, B.blocks, X.blocks, Y.blocks, ofL, ofR)
   // What a kept block hangs from is kept with it: an item never ends up under another one.
   for (const [blocks, of, other] of [[X.blocks, ofL, 'r'], [Y.blocks, ofR, 'l']] as const) {
     for (let i = 0; i < blocks.length; i++) {
@@ -2047,7 +2643,7 @@ function mergeDocs(ctx: Ctx, B: Doc | null, X: Doc, Y: Doc): string[] {
         .map((v) => ('prose' in v ? [v.prose.x.join('\n'), v.prose.y.join('\n')].sort().join('\n') : v.kind === 'item' ? v.key : v.lines.join('\n')))
         .join('\n')
         .split('\n')
-        .filter((l) => !isBlank(l) && !WARN_RE.test(l))
+        .filter((l) => !isBlank(l) && !isLabel(l))
         .join('\n')
       textCache.set(e, t)
     }
@@ -2058,22 +2654,22 @@ function mergeDocs(ctx: Ctx, B: Doc | null, X: Doc, Y: Doc): string[] {
   const seqOf = (of: Int32Array, stand: ReadonlyMap<number, number>) => [...of].map((e) => stand.get(e) ?? e).filter((e) => result[e] !== null)
   const order = mergeOrder({
     hasBase: B !== null,
-    whole: holdsAll(elems, result, X.blocks, ofL, 'l') ? (holdsAll(elems, result, Y.blocks, ofR, 'r') ? null : 'x') : holdsAll(elems, result, Y.blocks, ofR, 'r') ? 'y' : null,
+    whole: whichHolds(elems, result, X.blocks, ofL, Y.blocks, ofR),
     seqX: seqOf(ofL, stands.x),
     seqY: seqOf(ofR, stands.y),
     basePos: (e) => stands.place.get(e) ?? elems[e].b,
     level: (e) => blockOf(e).level,
-    board: (e) => (blockOf(e).kind !== 'mark' ? 0 : BOARD_OPEN_RE.test(blockOf(e).lines[0]) ? 1 : BOARD_CLOSE_RE.test(blockOf(e).lines[0]) ? -1 : 0),
+    board: (e) => boardMark(blockOf(e)),
     text,
   })
-  renumber(elems, result, order, X.blocks, Y.blocks)
+  renumber(elems, result, order, B ? B.blocks : null, X.blocks, Y.blocks)
   return render(ctx, elems, result, order, B, X, Y)
 }
 
 /** The same block, its number in a list aside. */
 function sameBlock(a: Block, b: Block): boolean {
   if (a.kind !== 'item' || b.kind !== 'item') return sameLines(a.lines, b.lines)
-  return a.key === b.key && a.box === b.box && a.marker === b.marker && a.indent === b.indent && a.bullet === b.bullet
+  return a.key === b.key && a.box === b.box && a.marker === b.marker && a.due === b.due && a.alarm === b.alarm && a.rank === b.rank && a.indent === b.indent && a.bullet === b.bullet
 }
 
 /** Does a side have every block of the result, as it is there, and nothing else? */
@@ -2084,6 +2680,12 @@ function holdsAll(elems: readonly Elem[], result: ReadonlyArray<Out[] | null>, S
     if (v === null) return true
     return e[side] >= 0 && v.length === 1 && !('prose' in v[0]) && sameBlock(v[0], S[e[side]])
   })
+}
+
+/** The side (if it is one alone) that has the whole result. */
+function whichHolds(elems: readonly Elem[], result: ReadonlyArray<Out[] | null>, X: readonly Block[], ofX: Int32Array, Y: readonly Block[], ofY: Int32Array): 'x' | 'y' | null {
+  const [x, y] = [holdsAll(elems, result, X, ofX, 'l'), holdsAll(elems, result, Y, ofY, 'r')]
+  return x === y ? null : x ? 'x' : 'y'
 }
 
 /**
@@ -2152,8 +2754,44 @@ function dropHeld(elems: readonly Elem[], result: Array<Out[] | null>, X: readon
   }
 }
 
+/**
+ * Blocks the base does not have, more times on a side than on the other one that
+ * has them, with nothing of the base in between: what an older client leaves when
+ * it merges a copy that already had them. Once — else every round between an old
+ * and a new client would add one.
+ */
+function dropRepeated(elems: readonly Elem[], result: Array<Out[] | null>, B: readonly Block[], X: readonly Block[], Y: readonly Block[], ofX: Int32Array, ofY: Int32Array): void {
+  const inBase = new Set(B.map(keyOf))
+  const count = (S: readonly Block[]) => {
+    const c = new Map<string, number>()
+    for (const b of S) c.set(b.id, (c.get(b.id) ?? 0) + 1)
+    return c
+  }
+  const [cx, cy] = [count(X), count(Y)]
+  for (const [S, of, mine, theirs] of [[X, ofX, cx, cy], [Y, ofY, cy, cx]] as const) {
+    let place = new Map<string, number>()
+    for (let i = 0; i < S.length; i++) {
+      const b = S[i]
+      if (inBase.has(b.id)) {
+        place = new Map()
+        continue
+      }
+      const before = place.get(b.id)
+      place.set(b.id, i)
+      const there = theirs.get(b.id) ?? 0
+      if (before === undefined || there === 0 || (mine.get(b.id) as number) <= there) continue
+      if (b.kind === 'conflict' || b.kind === 'warn' || !/[\p{L}\p{N}]/u.test(b.key)) continue
+      // Of the two, the one the other side does not have.
+      const k = [i, before].find((n) => elems[of[n]].l < 0 || elems[of[n]].r < 0)
+      if (k === undefined) continue
+      result[of[k]] = null
+      mine.set(b.id, (mine.get(b.id) as number) - 1)
+    }
+  }
+}
+
 /** The numbers of an ordered list, when both sides keep it numbered in a row. */
-function renumber(elems: readonly Elem[], result: Array<Out[] | null>, order: readonly number[], X: readonly Block[], Y: readonly Block[]): void {
+function renumber(elems: readonly Elem[], result: Array<Out[] | null>, order: readonly number[], B: readonly Block[] | null, X: readonly Block[], Y: readonly Block[]): void {
   const item = (e: number): Block | null => {
     const v = result[e] as Out[]
     if (v.length !== 1 || 'prose' in v[0] || v[0].kind !== 'item') return null
@@ -2197,12 +2835,16 @@ function renumber(elems: readonly Elem[], result: Array<Out[] | null>, order: re
       if (b.bullet !== 'ol') break
       run.push(order[j])
     }
-    const sequential = run.every((e) => {
+    // The numbers are the user's (2023., 2024.…) unless they only count: from 1, or from where all three texts start.
+    const starts = run.flatMap((e) => [...(elems[e].l >= 0 ? [startOf(X, elems[e].l)] : []), ...(elems[e].r >= 0 ? [startOf(Y, elems[e].r)] : [])])
+    const before = B ? run.flatMap((e) => (elems[e].b >= 0 && B[elems[e].b].bullet === 'ol' ? [startOf(B, elems[e].b)] : [])) : []
+    const counted = starts.every((n) => n === starts[0]) && (starts[0] === 1 || before.every((n) => n === starts[0]))
+    const sequential = counted && run.every((e) => {
       const { l, r } = elems[e]
       return (l < 0 || (X[l].bullet === 'ol' && inARow(X, l))) && (r < 0 || (Y[r].bullet === 'ol' && inARow(Y, r)))
     })
     if (sequential) {
-      const start = Math.min(...run.flatMap((e) => [elems[e].l >= 0 ? startOf(X, elems[e].l) : Infinity, elems[e].r >= 0 ? startOf(Y, elems[e].r) : Infinity]))
+      const start = starts[0]
       run.forEach((e, k) => {
         const b = item(e) as Block
         const ord = String(start + k)
@@ -2334,6 +2976,43 @@ function singleIds(out: string[], x: readonly string[], y: readonly string[]): s
   return lines
 }
 
+/**
+ * A line under an item the result has more times than any of the texts, and the
+ * base has: it was under one item, and each side put another item above it (or
+ * edited the one it was under). Once is enough.
+ */
+function onceUnder(out: string[], base: readonly string[], x: readonly string[], y: readonly string[]): string[] {
+  const count = (lines: readonly string[]) => {
+    const c = new Map<string, number>()
+    for (const l of lines) c.set(l, (c.get(l) ?? 0) + 1)
+    return c
+  }
+  const co = count(out)
+  const [cb, cx, cy] = [base, x, y].map(count)
+  const extra = new Map<string, number>()
+  for (const [line, n] of co) {
+    const most = Math.max(cb.get(line) ?? 0, cx.get(line) ?? 0, cy.get(line) ?? 0)
+    if (n > most && cb.has(line) && continues(line) && line.trim().length >= 3) extra.set(line, n - most)
+  }
+  if (extra.size === 0) return out
+  const drop = new Set<number>()
+  let under = false
+  let fence = false
+  let marked = 0
+  out.forEach((line, i) => {
+    const label = labelOf(line)
+    if (label) marked += label.end ? -2 : 1
+    if (opensFence(line) || (fence && FENCE_RE.test(line))) fence = !fence
+    if (ITEM_RE.test(line)) under = true
+    else if (!continues(line)) under = false
+    else if (under && !fence && marked <= 0 && (extra.get(line) ?? 0) > 0 && out.indexOf(line) < i) {
+      extra.set(line, (extra.get(line) as number) - 1)
+      drop.add(i)
+    }
+  })
+  return drop.size === 0 ? out : out.filter((_, i) => !drop.has(i))
+}
+
 /** A line without what is not its text: indentation, bullet, number, box, marker, blanks. */
 function bareText(line: string): string {
   return (ITEM_RE.test(line) ? parseHead(line).body : line).trim()
@@ -2341,16 +3020,23 @@ function bareText(line: string): string {
 
 /**
  * Does `out` miss a text that had to survive: one a side wrote, or one the three
- * texts have once? Tables and drawings are left out (their rows merge by parts),
- * and so are the fences of a code block.
+ * texts have once? Of a table, its cells; of a label, the note on it; not the
+ * markers of a board or a drawing (their attributes merge) nor the fences of a
+ * block. `absorbed`: texts that are within a longer one.
  */
-function losesText(base: readonly string[] | null, x: readonly string[], y: readonly string[], out: readonly string[]): boolean {
+function losesText(base: readonly string[] | null, x: readonly string[], y: readonly string[], out: readonly string[], absorbed: ReadonlySet<string>): boolean {
   const count = (lines: readonly string[]) => {
     const c = new Map<string, number>()
+    const add = (t: string) => c.set(t, (c.get(t) ?? 0) + 1)
     for (const line of lines) {
-      if (isBlank(line) || WARN_RE.test(line) || TABLE_RE.test(line) || MARK_RE.test(line) || FENCE_RE.test(line) || line[0] === '{') continue
-      const t = bareText(line)
-      c.set(t, (c.get(t) ?? 0) + 1)
+      if (isBlank(line) || FENCE_RE.test(line)) continue
+      const label = labelOf(line)
+      const comment = label ? null : commentOf(line)
+      if (label) {
+        if (label.note) add(label.note)
+      } else if (TABLE_RE.test(line)) {
+        for (const v of valuesOf(line)) if (v !== '' && !/^:?-+:?$/.test(v)) add(`|${v}`)
+      } else if (!comment || !/^\/?(?:kanban|drawing)$/.test(comment.name)) add(bareText(line))
     }
     return c
   }
@@ -2358,13 +3044,9 @@ function losesText(base: readonly string[] | null, x: readonly string[], y: read
   const cb = count(base ?? [])
   const cx = count(x)
   const cy = count(y)
-  const there = (t: string) => {
-    if (co.has(t)) return true
-    for (const o of co.keys()) if (extendedBy(t, o)) return true // the other side kept typing on it
-    return false
-  }
-  for (const [t, n] of cx) if (!co.has(t) && (!cb.has(t) || (n === 1 && cb.get(t) === 1 && cy.get(t) === 1)) && !there(t)) return true
-  for (const t of cy.keys()) if (!co.has(t) && !cb.has(t) && !there(t)) return true
+  const there = (t: string) => co.has(t) || absorbed.has(t)
+  for (const [t, n] of cx) if (!there(t) && (!cb.has(t) || (n === 1 && cb.get(t) === 1 && cy.get(t) === 1))) return true
+  for (const t of cy.keys()) if (!there(t) && !cb.has(t)) return true
   return false
 }
 
@@ -2393,24 +3075,28 @@ function mergeOnce(cache: Read, base: string | null, a: string, b: string, label
   const y = read(cache, swap ? a : b)
   const o = base === null ? null : read(cache, base)
   const ls: [string, string, string] = [swap ? labels.b : labels.a, swap ? labels.a : labels.b, labels.end]
-  let ctx: Ctx = { labels: ls, conflicts: 0 }
+  let ctx: Ctx = { labels: ls, conflicts: 0, absorbed: new Set() }
   let lines: string[]
+  budget = PASS_BUDGET
   if (sameLines(x.lines, y.lines) || (o && sameLines(o.lines, y.lines))) lines = [...x.lines]
   else if (o && sameLines(o.lines, x.lines)) lines = [...y.lines]
+  else if (Math.max(x.lines.length, y.lines.length, o ? o.lines.length : 0) > MAX_LINES) lines = coarse(ctx, x.lines, y.lines)
   else {
     const fences = !x.open && !y.open && !(o && o.open)
-    const doc = (r: ReturnType<typeof read>) => (r.docs[fences ? 1 : 0] ??= tokenize(r.lines, fences, labels.end))
-    lines = mergeDocs(ctx, o ? doc(o) : null, doc(x), doc(y))
+    const doc = (r: ReturnType<typeof read>) => (r.docs[fences ? 1 : 0] ??= tokenize(r.lines, fences))
+    const [db, dx, dy] = o ? regroup(doc(o), doc(x), doc(y)) : [null, doc(x), doc(y)]
+    lines = mergeDocs(ctx, db, dx, dy)
   }
-  if (net && losesText(o ? o.lines : null, x.lines, y.lines, lines)) {
-    ctx = { labels: ls, conflicts: 0 }
+  if (net && losesText(o ? o.lines : null, x.lines, y.lines, lines, ctx.absorbed)) {
+    ctx = { labels: ls, conflicts: 0, absorbed: new Set() }
     lines = coarse(ctx, x.lines, y.lines)
   }
+  if (o) lines = onceUnder(lines, o.lines, x.lines, y.lines)
   lines = singleIds(lines, x.lines, y.lines)
   const finalNewline = o && x.finalNewline === o.finalNewline ? y.finalNewline : o && y.finalNewline === o.finalNewline ? x.finalNewline : x.finalNewline || y.finalNewline
   const eols = [x.eol, y.eol].filter((e) => e !== null)
   const eol = eols.length > 0 && eols.every((e) => e === '\r\n') ? '\r\n' : '\n'
-  return { text: lines.length === 0 ? '' : lines.join(eol) + (finalNewline ? eol : ''), conflicts: ctx.conflicts }
+  return { text: (x.bom && y.bom ? '\uFEFF' : '') + (lines.length === 0 ? '' : lines.join(eol) + (finalNewline ? eol : '')), conflicts: ctx.conflicts }
 }
 
 interface Labels {
@@ -2418,6 +3104,9 @@ interface Labels {
   b: string
   end: string
 }
+
+/** Sections with more lines than this are not merged: both versions, between markers. */
+const MAX_LINES = 40_000
 
 /** With more conflicts than this the merge is done once (no check that the result is final). */
 const MAX_CHECKED_CONFLICTS = 200
@@ -2446,6 +3135,7 @@ export function mergeSectionText(
   labels: SectionConflictLabels = DEFAULT_SECTION_CONFLICT_LABELS,
 ): SectionMergeResult {
   const ls: Labels = { a: `> ${labels.local}`, b: `> ${labels.remote}`, end: `> ${labels.end}` }
+  resetMerge([ls.a, ls.b, ls.end])
   const cache: Read = new Map()
   const first = mergeOnce(cache, base, local, remote, ls, true)
   if (first.text === local || first.text === remote || first.conflicts > MAX_CHECKED_CONFLICTS) return { content: first.text, conflicts: first.conflicts }
@@ -2488,24 +3178,26 @@ const META_RE = /^([A-Za-z][A-Za-z0-9]*):[ \t]?(.*)$/
 interface TaskBlock {
   id: string
   meta: Map<string, string>
+  /** Lines of the header that are not `key: value`: kept as they are. */
+  odd: string[]
   body: string[]
 }
 
 interface TaskDoc {
   blocks: TaskBlock[]
-  /** Nothing in the text but blocks (and the ⚠️ marks of an older merge): reading and writing it loses nothing. */
-  lossless: boolean
+  /** Lines outside any block (no reader looks at them): kept above the blocks. */
+  loose: string[]
 }
 
 /** Same reading as parseAgentDoc, but for a repeated id: its blocks are joined. */
 function readTaskDoc(text: string): TaskDoc {
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
   const blocks: TaskBlock[] = []
-  let lossless = true
+  const loose: string[] = []
   for (let i = 0; i < lines.length;) {
     const open = TASK_OPEN_RE.exec(lines[i])
     if (!open) {
-      if (!isBlank(lines[i]) && !WARN_RE.test(lines[i])) lossless = false
+      if (!isBlank(lines[i]) && !isLabel(lines[i])) loose.push(trimEnd(lines[i]))
       i++
       continue
     }
@@ -2521,34 +3213,38 @@ function readTaskDoc(text: string): TaskDoc {
     }
     const sep = inner.indexOf('---')
     const meta = new Map<string, string>()
+    const odd: string[] = []
     for (const line of sep < 0 ? inner : inner.slice(0, sep)) {
       const m = META_RE.exec(line)
       if (m) meta.set(m[1], m[2].trim())
-      else if (!isBlank(line) && !WARN_RE.test(line)) lossless = false
+      else if (!isBlank(line) && !isLabel(line)) odd.push(trimEnd(line))
     }
     const body = sep < 0 ? [] : inner.slice(sep + 1)
     while (body.length && isBlank(body[0])) body.shift()
     while (body.length && isBlank(body[body.length - 1])) body.pop()
-    if (body.length) body[body.length - 1] = body[body.length - 1].replace(/\s+$/, '')
+    if (body.length) body[body.length - 1] = body[body.length - 1].trimEnd()
     for (const [k, v] of meta) if (v === '') meta.delete(k)
     const twin = blocks.find((b) => b.id === open[1])
-    if (!twin) blocks.push({ id: open[1], meta, body })
+    if (!twin) blocks.push({ id: open[1], meta, odd, body })
     else {
       for (const [k, v] of meta) if (!twin.meta.has(k)) twin.meta.set(k, v)
+      twin.odd = unionLines(twin.odd, odd)
       twin.body = unionLines(twin.body, body)
     }
   }
-  return { blocks, lossless }
+  return { blocks, loose }
 }
 
-function writeTaskDoc(blocks: readonly TaskBlock[]): string {
+function writeTaskDoc(blocks: readonly TaskBlock[], loose: readonly string[] = []): string {
   const parts = blocks.map((b) => [
     `<!-- task:${b.id} -->`,
     ...[...AGENT_DOC_KEYS.filter((k) => b.meta.has(k)), ...[...b.meta.keys()].filter((k) => !AGENT_DOC_KEYS.includes(k))].map((k) => `${k}: ${b.meta.get(k)}`),
+    ...b.odd,
     '---',
     ...b.body.map((line) => (TASK_OPEN_RE.test(line) || TASK_CLOSE_RE.test(line) ? `\\${line}` : line)),
     `<!-- /task:${b.id} -->`,
   ].join('\n'))
+  if (loose.length) parts.unshift(loose.join('\n'))
   return parts.length ? `${parts.join('\n\n')}\n` : ''
 }
 
@@ -2576,7 +3272,8 @@ function mergeTask(b: TaskBlock | undefined, x: TaskBlock, y: TaskBlock): TaskBl
   // Keys this version does not know follow the known ones in an order of their own (not the sides').
   for (const k of [...new Set([...x.meta.keys(), ...y.meta.keys()])].sort()) {
     const [vx, vy] = [x.meta.get(k) ?? '', y.meta.get(k) ?? '']
-    const value = three(b ? b.meta.get(k) ?? '' : undefined, vx, vy, () => {
+    // A signal only moves forward, whatever the clock of a device says.
+    const value = k === 'lastSignal' ? (vx > vy ? vx : vy) : three(b ? b.meta.get(k) ?? '' : undefined, vx, vy, () => {
       if (!b && (!vx || !vy)) return vx || vy
       if (vx && vy) {
         if (LATEST_KEYS.has(k)) return vx > vy ? vx : vy
@@ -2588,24 +3285,27 @@ function mergeTask(b: TaskBlock | undefined, x: TaskBlock, y: TaskBlock): TaskBl
     })
     if (value !== '') meta.set(k, value)
   }
-  const body = sameLines(x.body, y.body) ? x.body
-    : b && sameLines(x.body, b.body) ? y.body
-      : b && sameLines(y.body, b.body) ? x.body
-        : (b ? mergeLines(b.body, x.body, y.body, noLine) : null) ?? unionLines(x.body, y.body)
-  return { id: x.id, meta, body }
+  return { id: x.id, meta, odd: mergeText(b?.odd, x.odd, y.odd), body: mergeText(b?.body, x.body, y.body) }
+}
+
+/** Lines three ways, every line of both when they clash (or the base is unknown). */
+function mergeText(b: readonly string[] | undefined, x: readonly string[], y: readonly string[]): string[] {
+  if (sameLines(x, y) || (b && sameLines(y, b))) return [...x]
+  if (b && sameLines(x, b)) return [...y]
+  return (b ? mergeLines(b, x, y, noLine) : null) ?? unionLines(x, y)
 }
 
 /** Did a side change a block since the base? (`orphanedAt` is bookkeeping any device does.) */
 function taskChanged(b: TaskBlock, s: TaskBlock): boolean {
-  if (!sameLines(b.body, s.body)) return true
+  if (!sameLines(b.body, s.body) || !sameLines(b.odd, s.odd)) return true
   for (const k of new Set([...b.meta.keys(), ...s.meta.keys()])) {
     if (k !== 'orphanedAt' && b.meta.get(k) !== s.meta.get(k)) return true
   }
   return false
 }
 
-function sameTaskDoc(a: readonly TaskBlock[], b: readonly TaskBlock[]): boolean {
-  const sorted = (d: readonly TaskBlock[]) => writeTaskDoc(d.map((t) => ({ ...t, meta: new Map([...t.meta].sort(([p], [q]) => (p < q ? -1 : 1))) })))
+function sameTaskDoc(a: TaskDoc, b: TaskDoc): boolean {
+  const sorted = (d: TaskDoc) => writeTaskDoc(d.blocks.map((t) => ({ ...t, meta: new Map([...t.meta].sort(([p], [q]) => (p < q ? -1 : 1))) })), d.loose)
   return sorted(a) === sorted(b)
 }
 
@@ -2615,21 +3315,17 @@ function sameTaskDoc(a: readonly TaskBlock[], b: readonly TaskBlock[]): boolean 
  * the other side deleted it without this one changing it; one both have merges
  * key by key — of two changes of one key, the later time, the state further
  * along, else what the side with the later `lastSignal` says — and its body by
- * lines, every line of both. Never ⚠️ marks. A text with anything else in it
- * (nothing to parse it by) is merged by lines, every line of both.
+ * lines, every line of both. Never ⚠️ marks. Anything else in the file (no
+ * reader looks at it) is kept, apart from the blocks.
  */
 export function mergeAgentDoc(base: string | null, local: string, remote: string): SectionMergeResult {
+  resetMerge([])
   if (local === remote || (base !== null && base === remote)) return { content: local, conflicts: 0 }
   if (base !== null && base === local) return { content: remote, conflicts: 0 }
   const [a, z] = local <= remote ? [local, remote] : [remote, local]
   const x = readTaskDoc(a)
   const y = readTaskDoc(z)
   const o = base === null ? null : readTaskDoc(base)
-  if (!x.lossless || !y.lossless) {
-    const [lx, ly] = [splitLines(a).lines, splitLines(z).lines]
-    const lines = (base === null ? null : mergeLines(splitLines(base).lines, lx, ly, noLine)) ?? unionLines(lx, ly)
-    return { content: lines.length ? `${lines.join('\n')}\n` : '', conflicts: 0 }
-  }
   const ids = [...new Set([...(o ? o.blocks : []), ...x.blocks, ...y.blocks].map((b) => b.id))]
   const at = (d: TaskDoc | null, id: string) => d?.blocks.find((b) => b.id === id)
   const merged = new Map<string, TaskBlock>()
@@ -2651,9 +3347,9 @@ export function mergeAgentDoc(base: string | null, local: string, remote: string
     level: () => -1,
     text: (e) => `${merged.get(ids[e])?.meta.get('createdAt') ?? ''} ${ids[e]}`,
   })
-  const blocks = order.map((e) => merged.get(ids[e]) as TaskBlock)
+  const doc: TaskDoc = { blocks: order.map((e) => merged.get(ids[e]) as TaskBlock), loose: mergeText(o?.loose, x.loose, y.loose) }
   // Nothing but another way of writing one side: that side, as it is.
-  if (sameTaskDoc(blocks, x.blocks)) return { content: a, conflicts: 0 }
-  if (sameTaskDoc(blocks, y.blocks)) return { content: z, conflicts: 0 }
-  return { content: writeTaskDoc(blocks), conflicts: 0 }
+  if (sameTaskDoc(doc, x)) return { content: a, conflicts: 0 }
+  if (sameTaskDoc(doc, y)) return { content: z, conflicts: 0 }
+  return { content: writeTaskDoc(doc.blocks, doc.loose), conflicts: 0 }
 }

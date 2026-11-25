@@ -22,7 +22,8 @@ export function genWild(seed: number): Wild {
       `> ${WARN}️ End of sync conflict`, `> ${WARN}️ Fin del conflicto de sincronización`, `>${WARN} odd`, '', '  ', '```', '```js', '~~~',
       `| ${w()} | ${w()} |`, '| --- | --- |', `## ${w()}`, w(), `${w()} ${w()}`, '<!-- kanban -->', '<!-- /kanban -->', '<!-- drawing -->', '<!-- /drawing -->',
       `{"id":"a","x":${int(9)}}`, '---', `> quote ${w()}`, `\ttab ${w()}`, `- [ ] [x](y) ${w()}`, `* [X] ${w()}`, '\r', `- [ ] ${ROBOT}aaaa1:queued`, `- [ ] trailing ${w()}   `, `$& $1 ${w()}`,
-    ][int(39)]
+      `> ${WARN}️ Ojo ${w()}`, `> ${WARN}️ Sync conflict ${w()}`, `> ${WARN}️ Sync conflict — version already synced: ${w()}`, `> ${WARN}️ Versión ya sincronizada: ${w()}`, `> ${WARN}️ End of sync conflict ${w()}`, `- [ ] ${w()} 📅2026-12-0${1 + int(9)}`,
+    ][int(45)]
   }
   const base = Array.from({ length: int(14) }, () => line('b'))
   const edit = (tag: string): string[] => {
