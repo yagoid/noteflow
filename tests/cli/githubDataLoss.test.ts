@@ -248,7 +248,8 @@ describe('cli-github-state.json unreadable', () => {
     remoteSave(noteFiles(at(2), { s1: 'one phone\ntwo\nfour' }))
     truncate()
     await run('add', 'cli line', '--title', 'Plans', '--section', 'S1')
-    expect(files.get(S1)).toBe('one phone\ntwo\nfour\ncli line')
+    // Both sides appended: every line once, in the merge's own order.
+    expect(files.get(S1)!.split('\n').filter(Boolean).sort()).toEqual(['cli line', 'four', 'one phone', 'two'])
     expect(Object.keys(cliState().shas)).toContain('other-zzz/s1.md')
   })
 

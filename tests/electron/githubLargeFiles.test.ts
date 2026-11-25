@@ -383,8 +383,7 @@ describe('pull of files over the Contents API limit', () => {
     }
     await gh.pullNotes(notesDir)
     expect(readLocal(`${DIR}/s1.md`)).toContain('edited here')
-    for (const line of BIG.split('
-').filter(Boolean)) expect(readLocal(`${DIR}/s1.md`)).toContain(line)
+    for (const line of BIG.split('\n').filter(Boolean)) expect(readLocal(`${DIR}/s1.md`)).toContain(line)
   })
 
   it('a big upload gets a timeout scaled with its size', async () => {
