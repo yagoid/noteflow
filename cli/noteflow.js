@@ -2087,7 +2087,7 @@ const pairUp = (m, s, b) => {
     m.toBase[s] = b;
     m.toSide[b] = s;
 };
-const MAX_ALIKE = 100;
+const MAX_ALIKE = 40;
 function matchExact(base, side) {
     const m = { toBase: new Int32Array(side.length).fill(-1), toSide: new Int32Array(base.length).fill(-1) };
     const cb = idCounts(base);
@@ -2480,7 +2480,7 @@ function identify(B, L, R) {
                 if (same(l, r) && headOf(L[l]) !== '')
                     tie(l, r);
         }
-        tieLeftovers(L, R, placeL, placeR, same, tie);
+        tieLeftovers(L, R, placeL, placeR, (l) => ml.toBase[l] < 0 && tieL[l] < 0, (r) => mr.toBase[r] < 0 && tieR[r] < 0, same, tie);
     }
     const held = { L: new Set(), R: new Set() };
     const bind = (side, last = false) => {
@@ -2764,7 +2764,7 @@ function keepsChild(B, b, S, s, m) {
         return false;
     return S[s].kind === 'item' && S[s].level === B[b].level && m.toBase[s + 1] === b + 1 && B[b + 1].level > B[b].level && S[s + 1].level > S[s].level;
 }
-function tieLeftovers(L, R, placeL, placeR, same, tie) {
+function tieLeftovers(L, R, placeL, placeR, freeL, freeR, same, tie) {
     const byId = new Map();
     L.forEach((b, i) => { if (b.marker && !byId.has(markerId(b)))
         byId.set(markerId(b), i); });
@@ -2782,7 +2782,7 @@ function tieLeftovers(L, R, placeL, placeR, same, tie) {
             byKey.set(k, [i]);
     };
     L.forEach((b, i) => {
-        if (b.key === '' || b.kind === 'mark')
+        if (b.key === '' || b.kind === 'mark' || !freeL(i))
             return;
         add(tokenOf(b), i);
         if (b.twin === 'new')
@@ -2794,9 +2794,18 @@ function tieLeftovers(L, R, placeL, placeR, same, tie) {
                 const list = byKey.get(of(b));
                 if (!list)
                     return;
-                const l = list.find((x) => same(x, r) && (particular ? b.kind !== 'line' && b.kind !== 'head' && (wordsOf(b).length >= 4 || b.key.length >= 24) || b.kind === 'conflict' : placeL[x].key === placeR[r].key));
-                if (l !== undefined)
-                    tie(l, r);
+                if (!freeR(r))
+                    return;
+                const l = list.slice(0, MAX_ALIKE).find((x) => same(x, r) && (particular ? b.kind !== 'line' && b.kind !== 'head' && (wordsOf(b).length >= 4 || b.key.length >= 24) || b.kind === 'conflict' : placeL[x].key === placeR[r].key));
+                if (l === undefined)
+                    return;
+                tie(l, r);
+                for (const k of [tokenOf(L[l]), `any ${L[l].id}`]) {
+                    const rest = byKey.get(k);
+                    const at = rest ? rest.indexOf(l) : -1;
+                    if (rest && at >= 0)
+                        rest.splice(at, 1);
+                }
             });
         }
     }
@@ -3980,7 +3989,6 @@ function mergeTexts(ctx, base, x, y) {
 }
 function mergeDocs(ctx, B, X, Y) {
     markTwins(B ? B.blocks : null, X.blocks, Y.blocks);
-    ctx.twins || (ctx.twins = [X, Y].some((d) => d.blocks.some((b) => b.twin === 'several')));
     const { elems, ofL, ofR } = identify(B ? B.blocks : null, X.blocks, Y.blocks);
     const result = elems.map((e) => {
         const b = B && e.b >= 0 ? B.blocks[e.b] : undefined;
@@ -3992,10 +4000,14 @@ function mergeDocs(ctx, B, X, Y) {
         return b && !changed(only, b) ? null : [only];
     });
     dropHeld(elems, result, X.blocks, Y.blocks, ofL, ofR);
-    for (const [blocks, of, other] of [[X.blocks, ofL, 'r'], [Y.blocks, ofR, 'l']]) {
+    const [px, py, pb] = parentsOf(elems, B ? B.blocks : [], X.blocks, Y.blocks, ofL, ofR);
+    for (const [blocks, of, other, mine, theirs] of [[X.blocks, ofL, 'r', px, py], [Y.blocks, ofR, 'l', py, px]]) {
         for (let i = 0; i < blocks.length; i++) {
             const e = of[i];
-            if (blocks[i].level <= 0 || result[e] === null || elems[e][other] >= 0)
+            if (blocks[i].level <= 0 || result[e] === null)
+                continue;
+            const was = pb.get(e);
+            if (elems[e][other] >= 0 && (elems[e].b < 0 || mine.get(e) === was || theirs.get(e) !== was || (was !== undefined && result[was] !== null)))
                 continue;
             let lv = blocks[i].level;
             for (let k = i - 1; k >= 0 && lv > 0; k--) {
@@ -4026,7 +4038,7 @@ function mergeDocs(ctx, B, X, Y) {
     const blockOf = (e) => (elems[e].l >= 0 ? X.blocks[elems[e].l] : Y.blocks[elems[e].r]);
     const stands = standIns(B ? B.blocks : [], X.blocks, Y.blocks, elems, ofL, ofR, result);
     const seqOf = (of, stand) => [...of].map((e) => stand.get(e) ?? e).filter((e) => result[e] !== null);
-    const order = underTheirOwn(elems, result, X.blocks, Y.blocks, ofL, ofR, mergeOrder({
+    const order = underTheirOwn(elems, result, B ? B.blocks : [], X.blocks, Y.blocks, ofL, ofR, mergeOrder({
         hasBase: B !== null,
         whole: whichHolds(elems, result, X.blocks, ofL, Y.blocks, ofR),
         seqX: seqOf(ofL, stands.x),
@@ -4039,11 +4051,7 @@ function mergeDocs(ctx, B, X, Y) {
     renumber(elems, result, order, B ? B.blocks : null, X.blocks, Y.blocks);
     return render(ctx, elems, result, order, B, X, Y);
 }
-function underTheirOwn(elems, result, X, Y, ofX, ofY, order) {
-    const item = (e) => {
-        const v = result[e];
-        return v && v.length === 1 && !('prose' in v[0]) && v[0].kind === 'item' ? v[0] : null;
-    };
+function parentsOf(elems, B, X, Y, ofX, ofY) {
     const parents = (S, of) => {
         const out = new Map();
         const open = [];
@@ -4060,9 +4068,19 @@ function underTheirOwn(elems, result, X, Y, ofX, ofY, order) {
         });
         return out;
     };
+    const ofB = new Int32Array(B.length).fill(-1);
+    elems.forEach((e, i) => { if (e.b >= 0)
+        ofB[e.b] = i; });
+    return [parents(X, ofX), parents(Y, ofY), parents(B, ofB)];
+}
+function underTheirOwn(elems, result, B, X, Y, ofX, ofY, order) {
+    const item = (e) => {
+        const v = result[e];
+        return v && v.length === 1 && !('prose' in v[0]) && v[0].kind === 'item' ? v[0] : null;
+    };
     if (!order.some((e) => (item(e)?.level ?? 0) > 0))
         return order;
-    const [px, py] = [parents(X, ofX), parents(Y, ofY)];
+    const [px, py, pb] = parentsOf(elems, B, X, Y, ofX, ofY);
     let out = order;
     const hangs = new Map();
     const above = [];
@@ -4081,7 +4099,11 @@ function underTheirOwn(elems, result, X, Y, ofX, ofY, order) {
         const own = item(e);
         if (!own || own.level <= 0)
             continue;
-        const want = elems[e].l < 0 ? py.get(e) : elems[e].r < 0 || px.get(e) === py.get(e) ? px.get(e) : undefined;
+        const [inX, inY] = [px.get(e), py.get(e)];
+        const there = (n) => n !== undefined && result[n] !== null;
+        let want = elems[e].l < 0 ? inY : elems[e].r < 0 || inX === inY || inY === pb.get(e) ? inX : inX === pb.get(e) ? inY : undefined;
+        if (elems[e].l >= 0 && elems[e].r >= 0 && want !== undefined && !there(want) && !hangs.has(e))
+            want = want === inX ? inY : inX;
         const top = want === undefined ? null : item(want);
         if (want === undefined || hangs.get(e) === want || !top || top.level >= own.level)
             continue;
@@ -4098,7 +4120,7 @@ function underTheirOwn(elems, result, X, Y, ofX, ofY, order) {
         const rest = [...out.slice(0, at), ...out.slice(end)];
         if (moved.includes(want))
             continue;
-        const [S, of, s] = elems[e].l >= 0 ? [X, ofX, elems[e].l] : [Y, ofY, elems[e].r];
+        const [S, of, s] = elems[e].l >= 0 && inX === want ? [X, ofX, elems[e].l] : [Y, ofY, elems[e].r];
         const w = rest.indexOf(want);
         let last = w + 1;
         while (last < rest.length && (item(rest[last])?.level ?? -1) > top.level)
@@ -4116,6 +4138,19 @@ function underTheirOwn(elems, result, X, Y, ofX, ofY, order) {
         if (S[s].kind === 'item')
             out = [...rest.slice(0, to), ...moved, ...rest.slice(to)];
     }
+    let top = -1;
+    out.forEach((e, i) => {
+        const b = item(e);
+        const v = i > 0 ? result[out[i - 1]] : [];
+        const marked = v.some((x) => 'prose' in x || x.kind === 'conflict');
+        const flat = [X[elems[e].l], Y[elems[e].r]].some((x) => x?.kind === 'item' && x.level === 0);
+        if (b && b.level > 0 && top < 0 && !marked && flat)
+            result[e] = [makeItem([dress(b.lines[0], { ...parseHead(b.lines[0]), indent: '' }), ...b.lines.slice(1)])];
+        const now = item(e);
+        top = now ? (top < 0 ? now.level : Math.min(top, now.level)) : marked ? top : -1;
+        if (now && now.level === 0)
+            top = 0;
+    });
     return out;
 }
 function sameBlock(a, b) {
@@ -4514,28 +4549,6 @@ function placedLines(lines) {
         return `${line}\n${head}\n${parent}`;
     });
 }
-function losesTwin(x, y, out) {
-    const count = (lines) => {
-        const c = new Map();
-        const add = (t) => c.set(t, (c.get(t) ?? 0) + 1);
-        const bare = (line) => textsOf(line).join('\n');
-        for (const placed of placedLines(lines)) {
-            const [line, head, parent] = placed.split('\n');
-            if (parent === undefined || bare(line) === '')
-                continue;
-            const at = `${head}\n${parent && textsOf(parent)[0]}`;
-            add(`text ${at}\n${textsOf(line)[0]}`);
-            add(`place ${at}\n${bare(line)}`);
-        }
-        return c;
-    };
-    const [cx, cy, co] = [x, y, out].map(count);
-    const fewer = (t) => (co.get(t) ?? 0) < Math.min(cx.get(t) ?? 0, cy.get(t) ?? 0);
-    for (const t of cx.keys())
-        if (t.startsWith('place ') && fewer(t) && fewer(`text ${t.slice(6).split('\n').slice(0, 3).join('\n')}`))
-            return true;
-    return false;
-}
 function coarse(ctx, x, y) {
     let p = 0;
     while (p < x.length && p < y.length && x[p] === y[p])
@@ -4577,7 +4590,7 @@ function mergeOnce(cache, base, a, b, labels, net) {
         const [db, dx, dy] = o ? regroup(doc(o), doc(x), doc(y)) : [null, doc(x), doc(y)];
         lines = mergeDocs(ctx, db, dx, dy);
     }
-    if (net && (losesText(o ? o.lines : null, x.lines, y.lines, lines, ctx.absorbed) || (ctx.conflicts === 0 && ctx.twins && losesTwin(x.lines, y.lines, lines)))) {
+    if (net && losesText(o ? o.lines : null, x.lines, y.lines, lines, ctx.absorbed)) {
         ctx = { labels: ls, conflicts: 0, absorbed: new Set() };
         lines = coarse(ctx, x.lines, y.lines);
     }

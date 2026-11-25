@@ -503,4 +503,30 @@ describe('fourth round', () => {
     expect(merge(T('A'), J(T('A'), add('B', 'probar')), J(T('A'), add('B', 'probar', 'otra')))).toEqual({ content: J(T('A'), add('B', 'probar', 'otra')), conflicts: 0 })
     expect(merge('a', J('a', '- cli'), J('a', '- cli', 'typed')).content).toBe(J('a', '- cli', 'typed'))
   })
+
+  it('each side on another copy of one text: both changes, no conflict', () => {
+    for (const q of [(t: string) => `- ${t}`, (t: string) => T(t)]) {
+      const list = (one: string | null, two: string | null) => J(...['a', one, 'm', two, 'z'].flatMap((t) => (t === null ? [] : [q(t)])))
+      const b = list('riego', 'riego')
+      expect(merge(b, list('riego uno', 'riego'), list('riego', 'riego dos'))).toEqual({ content: list('riego uno', 'riego dos'), conflicts: 0 })
+      expect(merge(b, list(null, 'riego'), list('riego', 'riego dos'))).toEqual({ content: list(null, 'riego dos'), conflicts: 0 })
+      expect(merge(b, list('riego uno', 'riego'), list('riego', null))).toEqual({ content: list('riego uno', null), conflicts: 0 })
+    }
+    const boxes = (one: string, two: string) => J(T('a'), T('riego', one), T('m'), T('riego', two), T('z'))
+    expect(merge(boxes(' ', ' '), boxes('x', ' '), boxes(' ', 'x'))).toEqual({ content: boxes('x', 'x'), conflicts: 0 })
+    expect(merge(boxes(' ', 'x'), boxes('x', 'x'), boxes(' ', ' '), true)).toEqual({ content: boxes('x', ' '), conflicts: 0 })
+    expect(merge(boxes(' ', 'x'), boxes(' ', 'x').replace(`${T('riego')}\n`, ''), boxes(' ', 'x').replace(T('riego', 'x'), T('riego dos', 'x')))).toEqual({ content: J(T('a'), T('m'), T('riego dos', 'x'), T('z')), conflicts: 0 })
+  })
+
+  it('a subtask whose parent went away or moved: under one that is there, or not indented', () => {
+    // Put under an item the other side deleted: that one stays.
+    expect(merge(J(T('sol'), T('rosa'), T('cubo')), J(T('sol'), '  - [ ] rosa', T('cubo')), J(T('rosa'), T('cubo'))).content).toBe(J(T('sol'), '  - [ ] rosa', T('cubo')))
+    // Moved from a parent to one the other side deleted: with the parent it had.
+    expect(merge(J(T('vino'), add('mar', 'sol', 'lima')), add('mar', 'sol', 'lima'), J(add('vino', 'sol'), add('mar', 'lima')), true).content.split('\n').slice().sort()).toEqual(add('mar', 'sol', 'lima').split('\n').sort())
+    // A card moved on one side, its column on the other.
+    const board = (...cols: string[]) => J('<!-- kanban -->', ...cols, '<!-- /kanban -->')
+    const col = (name: string, ...cards: string[]) => J(`- ${name}`, ...cards.map((c) => `  - [ ] ${c}`))
+    const m = merge(board(col('Todo', 'pan'), col('Doing', 'luz')), board(col('Doing', 'luz'), col('Todo', 'pan')), board(col('Todo', 'pan', 'luz'), col('Doing')))
+    expect(m).toEqual({ content: board(col('Doing'), col('Todo', 'pan', 'luz')), conflicts: 0 })
+  })
 })

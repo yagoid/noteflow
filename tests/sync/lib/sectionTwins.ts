@@ -124,11 +124,13 @@ export function judgeTwins(c: TwinsCase, text: string): string[] {
     const fresh = (s: readonly Task[]) => s.filter((x) => x.text === t && !of(c.base, x.uid)).length
     if (count(got.map((g) => g.bare), t) < kept + Math.max(fresh(c.local), fresh(c.remote))) out.push(`~fewer: ${t}`)
   }
-  // What both sides have, as many times as both have it (or its text, with another date).
+  // What both sides have, as many times as both have it (or its text, with another date) — unless one changed a copy: the one it changed may be the one that is left.
   const bare = (n: string) => n.split('/').slice(0, 2).join('/')
   for (const x of new Set(names.l)) {
     const min = (n: (s: readonly string[]) => number) => Math.min(n(names.l), n(names.r))
     if (count(names.m, x) >= min((s) => count(s, x))) continue
+    const touched = (s: readonly Task[], b: Task) => { const k = of(s, b.uid); return k !== undefined && nameOf(s, k) !== nameOf(c.base, b) }
+    if (c.base.some((b) => bare(nameOf(c.base, b)) === bare(x) && (touched(c.local, b) || touched(c.remote, b)))) continue
     if (count(names.m.map(bare), bare(x)) < min((s) => count(s.map(bare), bare(x)))) out.push(`gone: ${x}`)
   }
   if (!marked && /^ /.test(text) && twinsText(c.local)[0] !== ' ' && twinsText(c.remote)[0] !== ' ') out.push('no parent: the first line')
@@ -150,4 +152,45 @@ export function judgeTwins(c: TwinsCase, text: string): string[] {
     }
   }
   return out
+}
+
+// ── One text twice or more, each side on another copy ────────────────────────
+
+export interface CopiesCase {
+  base: string
+  local: string
+  remote: string
+  /** With every change (null: both deleted one, and which ones cannot be told). */
+  expected: string | null
+}
+
+export function genCopies(seed: number): CopiesCase {
+  const next = mulberry32(seed)
+  const int = (n: number) => Math.floor(next() * n)
+  const task = int(2) === 0
+  const text = TEXTS[int(TEXTS.length)]
+  const line = (t: string, box = ' ') => (task ? `- [${box}] ${t}` : `- ${t}`)
+  const lines: string[] = []
+  const copies: number[] = []
+  const n = 2 + int(3)
+  for (let i = 0; i < n; i++) {
+    for (let k = int(3); k > 0; k--) lines.push(line(`tarea ${lines.length} propia`))
+    copies.push(lines.length)
+    lines.push(line(text))
+  }
+  lines.push(line(`tarea ${lines.length} propia`))
+  const [a, b] = [int(n), int(n - 1)]
+  const at = [copies[a], copies[b < a ? b : b + 1]]
+  const what = [int(task ? 3 : 2), int(task ? 3 : 2)]
+  const change = (s: readonly (string | null)[], side: 0 | 1) => s.map((l, i) => {
+    if (i !== at[side]) return l
+    return what[side] === 0 ? null : what[side] === 1 ? line(`${text} ${side === 0 ? 'uno' : 'dos'}`) : line(text, 'x')
+  })
+  const write = (s: readonly (string | null)[]) => s.filter((l) => l !== null).join('\n')
+  return {
+    base: write(lines),
+    local: write(change(lines, 0)),
+    remote: write(change(lines, 1)),
+    expected: what[0] === 0 && what[1] === 0 ? null : write(change(change(lines, 0), 1)),
+  }
 }

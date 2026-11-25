@@ -22,7 +22,7 @@ import { ROBOT, formatCase, genCase, judge, shrink, truthOf, type Case } from '.
 import { genShape } from './lib/sectionShapes'
 import { genWild, wildWords } from './lib/sectionWild'
 import { genTable, misplaced, valuesIn } from './lib/sectionTables'
-import { genTwins, judgeTwins, twinsText } from './lib/sectionTwins'
+import { genCopies, genTwins, judgeTwins, twinsText } from './lib/sectionTwins'
 
 const require = createRequire(import.meta.url)
 const cli = require('../../cli/noteflow.js') as { mergeSectionText: typeof appMerge }
@@ -181,6 +181,19 @@ describe('section merge — properties', () => {
     if (PINNED) expect(summary(c)).toEqual(KNOWN_TWINS)
   }, 1_800_000)
 
+  it(`one text several times, each side on another copy: ${N} seeds from ${FIRST}`, () => {
+    const c: Count = {}
+    for (let seed = FIRST; seed < FIRST + N; seed++) {
+      const t = genCopies(seed)
+      const { m } = check(c, seed, t.base, t.local, t.remote)
+      if (m.conflicts > 0) add(c, 'false conflict', seed)
+      if (t.expected !== null && m.content !== t.expected) add(c, m.content.split('\n').sort().join('\n') === t.expected.split('\n').sort().join('\n') ? '~another order' : '~not the expected text', seed)
+    }
+    report.push(`copies ${FIRST}…${FIRST + N - 1}: ${JSON.stringify(summary(c))}`)
+    expect(never(c), report.join('\n')).toEqual({})
+    if (PINNED) expect(summary(c)).toEqual(KNOWN_COPIES)
+  }, 1_800_000)
+
   it('report', () => {
     if (process.env.SECTION_MERGE_OUT) fs.writeFileSync(process.env.SECTION_MERGE_OUT, `${report.join('\n')}\n`)
   })
@@ -222,6 +235,7 @@ function broken(text: string, boards = true): string[] {
 
 /** Pinned results of the default run (1500 seeds from 1): an improvement updates them on purpose, a worsening is a bug. */
 const KNOWN_CHECKLISTS: Record<string, number> = { '~another order': 9, '~not the expected lines': 14, '~true conflicts with marks': 12, '~no base: marks': 473 }
-const KNOWN_SHAPES: Record<string, number> = { '~not the expected text': 2 }
+const KNOWN_SHAPES: Record<string, number> = { '~not the expected text': 1 }
 const KNOWN_TABLES: Record<string, number> = { '~conflicts': 397, '~merged again, a conflict': 4, '~not final': 4 }
 const KNOWN_TWINS: Record<string, number> = { '~not final': 82, '~no base: not final': 5 }
+const KNOWN_COPIES: Record<string, number> = { '~another order': 36 }

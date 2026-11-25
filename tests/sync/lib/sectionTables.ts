@@ -90,6 +90,8 @@ export const valuesIn = (text: string): string[] => text.match(VALUE) ?? []
 export function misplaced(t: TableCase, text: string): boolean {
   let head: string[] = []
   let columns: Array<string | undefined> = []
+  // Columns whose names tell nothing, on a side with no value of the base left: nothing tells which is which.
+  const blind = [t.local, t.remote].filter((s) => !valuesIn(t.base).some((v) => s.includes(v))).flatMap((s) => s.split('\n'))
   for (const line of text.split(/\r?\n/)) {
     if (!line.startsWith('|')) {
       head = []
@@ -101,6 +103,7 @@ export function misplaced(t: TableCase, text: string): boolean {
     else {
       const at = cells.map((v) => /^([a-z]+\d+)r(\d+)v\d+$/.exec(v))
       if (new Set(at.flatMap((m) => (m ? [m[2]] : []))).size > 1) return true
+      if (new Set(head).size < head.length && blind.includes(line)) continue
       for (const [i, m] of at.entries()) {
         if (!m) continue
         if (!t.names.get(m[1])?.has(head[i]) || (columns[i] ?? m[1]) !== m[1]) return true
