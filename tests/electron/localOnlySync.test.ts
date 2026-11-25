@@ -154,9 +154,11 @@ afterEach(() => {
 describe('GitHub Sync never touches a local-only note', () => {
   it('the pull deletion rule keeps it although the repo lacks it (an ordinary note in the same spot is deleted)', async () => {
     writeLocal(WELCOME, files('aaaa1111', OLD, { localOnly: true }))
-    writeLocal('gone-cccc3333', files('cccc3333', OLD)) // deleted elsewhere: absent remotely, older than lastSync
     writeLocal(SYNCED, files('bbbb2222', OLD))
     putRemote(SYNCED, files('bbbb2222', OLD))
+    putRemote('gone-cccc3333', files('cccc3333', OLD))
+    await gh.pullNotes(notesDir)
+    for (const rel of [...remote.keys()]) if (rel.startsWith('gone-cccc3333/')) remote.delete(rel) // deleted elsewhere
 
     const res = await gh.pullNotes(notesDir)
     expect(res.errors).toEqual([])

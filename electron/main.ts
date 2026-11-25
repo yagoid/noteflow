@@ -229,11 +229,12 @@ function notifyPushState(): void {
  * and nothing would re-read the status once the delete landed. In flight it
  * shows as "uploading"; when it settles the push-state event refreshes the
  * status (synced, or the error/journal entry if it failed). No-op tracking
- * when no backend is connected (the backend returns right away).
+ * when no backend is connected (the backend returns right away). `contents`:
+ * what the disk held of it, relPath → text (SyncProvider.scheduleDelete).
  */
-function scheduleRemoteDelete(kind: 'dir' | 'file', key: string): void {
+function scheduleRemoteDelete(kind: 'dir' | 'file', key: string, contents: Record<string, string>): void {
   const sync = getActiveSyncProvider()
-  const work = () => (kind === 'dir' ? sync.scheduleDeleteDir(key) : sync.scheduleDelete(key))
+  const work = () => (kind === 'dir' ? sync.scheduleDeleteDir(key, contents) : sync.scheduleDelete(key, contents))
   if (!sync.isConnected()) {
     void work()
     return
@@ -241,6 +242,20 @@ function scheduleRemoteDelete(kind: 'dir' | 'file', key: string): void {
   trackInFlight(pendingRemoteDeletes, key, work, notifyPushState).catch((err) => {
     console.error('[Sync] remote delete failed:', String(err))
   })
+}
+
+/** The text of every note file of a folder about to be deleted ('<dir>/<file>.md' → text). */
+function noteDirContents(dir: string): Record<string, string> {
+  const contents: Record<string, string> = {}
+  try {
+    for (const f of fs.readdirSync(path.join(NOTES_DIR, dir))) {
+      if (!f.endsWith('.md')) continue
+      try {
+        contents[`${dir}/${f}`] = fs.readFileSync(path.join(NOTES_DIR, dir, f), 'utf-8')
+      } catch { /* unreadable: its base decides */ }
+    }
+  } catch { /* gone */ }
+  return contents
 }
 
 // ── Alarm engine ─────────────────────────────────────────────────────────────
@@ -297,9 +312,10 @@ function checkExpiredNotes(): void {
         try {
           for (const f of fs.readdirSync(dirPath)) markInternalWrite(`${dir}/${f}`)
         } catch { /* ignore */ }
+        const contents = noteDirContents(dir)
         fs.rmSync(dirPath, { recursive: true, force: true })
         BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('notes-updated'))
-        scheduleRemoteDelete('dir', dir)
+        scheduleRemoteDelete('dir', dir, contents)
       } catch {
         // ignore per-note errors
       }
@@ -2774,7 +2790,9 @@ function applyNoteWrite(payload: NoteWritePayload, senderId?: number, opts?: { d
   for (const [f, content] of writes) {
     fs.writeFileSync(path.join(dirPath, f), content, 'utf-8')
   }
+  const deletedContents: Record<string, string> = {}
   for (const f of deletes) {
+    try { deletedContents[`${dir}/${f}`] = fs.readFileSync(path.join(dirPath, f), 'utf-8') } catch { /* gone or unreadable */ }
     try { fs.unlinkSync(path.join(dirPath, f)) } catch { /* already gone */ }
   }
   // A note that is (now) encrypted keeps no agent.md: its reports are plain text.
@@ -2790,7 +2808,10 @@ function applyNoteWrite(payload: NoteWritePayload, senderId?: number, opts?: { d
 
   const sync = getActiveSyncProvider()
   const connected = sync.isConnected()
-  for (const f of deletes) scheduleRemoteDelete('file', `${dir}/${f}`)
+  for (const f of deletes) {
+    const rel = `${dir}/${f}`
+    scheduleRemoteDelete('file', rel, rel in deletedContents ? { [rel]: deletedContents[rel] } : {})
+  }
 
   // Keep the semantic index up to date (debounced; no-op when AI is disabled).
   if (aiIndex.isEnabled()) aiIndex.scheduleIndex(dirPath)
@@ -2840,11 +2861,12 @@ function applyNoteDelete(dirOrPath: string): void {
   try {
     for (const f of fs.readdirSync(dirPath)) markInternalWrite(`${dir}/${f}`)
   } catch { /* ignore */ }
+  const contents = noteDirContents(dir)
   fs.rmSync(dirPath, { recursive: true, force: true })
   BrowserWindow.getAllWindows().forEach((win) => {
     win.webContents.send('notes-updated')
   })
-  scheduleRemoteDelete('dir', dir)
+  scheduleRemoteDelete('dir', dir, contents)
   aiIndex.removeFromIndex(dirPath)
 }
 
@@ -3095,7 +3117,7 @@ const agentFileDeps: agentTasksFile.AgentNoteDeps = {
       sync.schedulePush(rel, content)
     }
   },
-  pushDelete: (rel) => scheduleRemoteDelete('file', rel),
+  pushDelete: (rel, deleted) => scheduleRemoteDelete('file', rel, deleted === null ? {} : { [rel]: deleted }),
   notifyChanged: (dir) => broadcastAgentTasksChanged(dir),
   readNoteMd(dir) {
     try {

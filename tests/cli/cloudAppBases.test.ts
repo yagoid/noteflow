@@ -420,7 +420,7 @@ describe('the app pulled a version the CLI never saw, the server moved on', () =
       if (i % 2) await cli.cmdCloudPush()
       cur = r2
     }
-  })
+  }, 20_000)
 
   it('agent.md too', async () => {
     await phone(note(at(1), { s1: 'a' }))

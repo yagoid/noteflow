@@ -47,6 +47,8 @@ import { supabaseRest } from './cloudKeys'
 import { cloudAccessErrorMessage, CLOUD_UNREACHABLE_ERROR, CLOUD_SESSION_LOCKED_ERROR } from './cloudAccessErrors'
 import { isCloudConfigured } from './cloudConfig'
 import { readSettingsFile, writeSettingsFile } from './settingsFile'
+import { readStateFile, writeStateFile } from './syncStateFile'
+import { cliCloudBaseHashes } from './cliSyncState'
 import { NOTE_MD, listNoteDirs } from './noteFormat'
 import { AGENT_MD, isAgentFilePath, userFacingSectionFiles } from './agentTasks'
 import { isLocalOnlyDir, isLocalOnlyNoteMd, isLocalOnlySyncPath } from './localOnlyNotes'
@@ -66,7 +68,6 @@ import {
   resolveRowUpdatedAt,
   shouldApplyRemoteDir,
   shouldApplyRemoteSection,
-  shouldApplyRemoteDeletion,
   groupEntriesByDir,
   planPullQuery,
   collectSeqPages,
@@ -83,6 +84,9 @@ import {
   planThreeWayDir,
   conditionalDeleteQuery,
   conditionalDeleteOutcome,
+  deletableRow,
+  tombstonedDirState,
+  TOMBSTONE_BASE_HASH,
   agentDeleteYieldsToRow,
   type ConditionalDeleteOutcome,
   filesNeedingCatchUp,
@@ -109,11 +113,12 @@ import {
   type SnapshotFlushDeps,
   type SnapshotFlushOutcome,
   planConflictCopy,
+  conflictCopyTitle,
   anchorTitle,
   type SectionConflictLabels,
   DEFAULT_SECTION_CONFLICT_LABELS,
 } from './cloudSyncLogic'
-import { type ConflictCopiesNotice, appendConflictCopyNotice, writeConflictCopy } from './conflictCopy'
+import { type ConflictCopiesNotice, appendConflictCopyNotice, writeConflictCopy, writeRecoveredNote } from './conflictCopy'
 import { writeBaseBlob, readBaseBlob, pruneBaseBlobs, clearBaseBlobs } from './cloudBaseStore'
 import {
   type SyncState,
@@ -138,6 +143,8 @@ import {
   setCloudBase,
   dropCloudBasesUnder,
   journalMarkConflictCopied,
+  journalDropDeletes,
+  sectionDeleteWaitsForAnchor,
 } from './syncState'
 import { type SyncHistoryEntry, createSyncHistory } from './syncHistory'
 import {
@@ -546,20 +553,42 @@ function getSyncStatePath(): string {
 
 function getState(): SyncState {
   if (!syncState) {
-    let raw: string | null = null
-    try {
-      raw = fs.readFileSync(getSyncStatePath(), 'utf-8')
-    } catch {
-      raw = null
-    }
+    // Missing or unusable (main file and its copy) → empty: see basesLost.
+    const { raw, fromCopy } = readStateFile(getSyncStatePath())
     syncState = parseSyncState(raw)
+    if (fromCopy) {
+      journalDropDeletes(syncState)
+      // The copy may lack bases: rebuilt by content (the bases bootstrap) before
+      // anything is uploaded. Recorded now — the next write of the state makes
+      // it look whole again.
+      try {
+        if ((cloudSettings ?? loadCloudSyncSettings()).basesBootstrapped) patchSettings({ basesBootstrapped: undefined })
+      } catch (err) {
+        console.error('[CloudSync] could not record that the bases must be rebuilt:', redactError(err))
+      }
+    }
   }
   return syncState
 }
 
-function persistState(): void {
+// A bootstrap ran in this session with no base at all: whatever it left is
+// what there is (nothing on the server), not a state to rebuild on every pull.
+let lostBasesRebuilt = false
+
+/** The bases are gone (state file lost) although this device had reconciled notes: see needsBasesBootstrap. */
+function basesLost(s: CloudSyncSettings, notesDir: string): boolean {
+  if (lostBasesRebuilt || s.basesBootstrapped !== true || Object.keys(getState().bases).length > 0) return false
   try {
-    fs.writeFileSync(getSyncStatePath(), serializeSyncState(getState()), 'utf-8')
+    return listNoteDirs(notesDir).some((dir) => !isLocalOnlyDir(notesDir, dir))
+  } catch {
+    return false
+  }
+}
+
+/** `fresh`: reset on purpose (another account) — see writeStateFile. */
+function persistState(opts: { fresh?: boolean } = {}): void {
+  try {
+    writeStateFile(getSyncStatePath(), serializeSyncState(getState()), opts)
   } catch (err) {
     console.error('[CloudSync] failed to persist cloud-sync-state.json:', String(err))
   }
@@ -787,7 +816,7 @@ function resetCloudSyncState(userId: string): void {
   pushTimers.forEach((t) => clearTimeout(t))
   pushTimers.clear()
   syncState = emptySyncState()
-  persistState()
+  persistState({ fresh: true })
   noteKeyCache.clear()
   noteKeyCacheDekId = null
   entitlementBlocked = false
@@ -915,7 +944,7 @@ function adoptCloudOrigin(id: Extract<SyncIdentity, { kind: 'cloud' }>, opts: { 
   if (opts.reset) {
     const empty = emptySyncState()
     try {
-      fs.writeFileSync(getSyncStatePath(), serializeSyncState(empty), 'utf-8')
+      writeStateFile(getSyncStatePath(), serializeSyncState(empty), { fresh: true })
     } catch (err) {
       console.error('[CloudSync] could not reset cloud-sync-state.json — the notes dir origin is not changed:', String(err))
       return false
@@ -1605,87 +1634,22 @@ function recordUploadedBase(
 }
 
 /**
- * Propagates deletions for a set of relPaths: tombstones (deleted=true,
- * content_ct blanked) so other devices pick them up on their incremental pull.
- * RLS gates UPDATE on the entitlement, so without a subscription this falls
- * back to a physical DELETE (allowed by ownership alone) — the row disappears
+ * Remote delete of ONE row, only while it is still at `seq` (a compare-and-swap,
+ * conditionalDeleteQuery): a tombstone (deleted=true, content_ct blanked), so
+ * other devices pick it up on their incremental pull. RLS gates UPDATE on the
+ * entitlement, so without a subscription this falls back to a physical DELETE
+ * (allowed by ownership alone) with the same condition — the row disappears
  * but, by design, other devices are not notified (they can't push either).
+ * Entitlements never fetched (offline boot, keychain locked…) or only restored
+ * from the on-disk cache are UNVERIFIED: the tombstone is tried, but NEVER a
+ * physical DELETE on that guess — the note would resurrect on other devices.
+ * 'defer' throws then, keeping the op journaled (planRemoteDelete).
  */
-async function removeRemotePaths(relPaths: string[]): Promise<void> {
-  if (relPaths.length === 0) return
-  await trackActivity(async () => {
-    const dek = requireDek()
-    const pathKeys = await Promise.all(relPaths.map((p) => derivePathKeyHmac(dek, p)))
-    await removeRemoteByPathKeys(pathKeys)
-    return pathKeys.length
-  })
-}
-
-/**
- * Remote delete of ONE agent.md, only while the server still holds the version
- * this device last reconciled (conditionalDeleteQuery — never a blind
- * tombstone: another machine's reports could be in a newer version). Same
- * entitlement rules as removeRemoteByPathKeys (tombstone; physical DELETE on a
- * verified 403), with the same condition. 'deleted' also forgets the base (the
- * name can come back: a new agent.md must not go up against the base of the
- * deleted one). 'changed' / 'no-base': nothing was deleted — the server's
- * version comes (back) with a pull. Throws on a request error.
- */
-async function removeRemoteAgentFile(relPath: string): Promise<ConditionalDeleteOutcome> {
-  let outcome: ConditionalDeleteOutcome = 'no-base'
-  await trackActivity(async () => {
-    const dek = requireDek()
-    const query = conditionalDeleteQuery(await derivePathKeyHmac(dek, relPath), getCloudBase(getState(), relPath))
-    if (query === null) return 0
-    assertOriginOpen()
-    const headers = { Prefer: 'return=representation' }
-    const status = account.getAccountStatus()
-    const decision = {
-      entitled: status.entitlements.cloud,
-      verified: status.entitlementsKnown && !account.areEntitlementsFromCache(),
-    }
-    if (planRemoteDelete(decision) === 'tombstone') {
-      const res = await restWithRetry(() =>
-        supabaseRest(query, {
-          method: 'PATCH',
-          headers,
-          body: { deleted: true, content_ct: '', updated_at: new Date().toISOString() },
-        })
-      )
-      const next = planRemoteDelete({ ...decision, patchStatus: res.status })
-      if (next === 'fail') throw new Error(`Cloud delete failed (HTTP ${res.status})`)
-      if (next === 'defer') throw new Error('Cloud delete deferred: subscription status not verified yet')
-      if (next === 'done') {
-        outcome = conditionalDeleteOutcome(res.json)
-        return outcome === 'deleted' ? 1 : 0
-      }
-      // 'delete': 403 despite a VERIFIED local entitlement — the physical delete, same condition.
-    }
-    const res = await restWithRetry(() => supabaseRest(query, { method: 'DELETE', headers }))
-    if (res.status >= 400) throw new Error(`Cloud delete failed (HTTP ${res.status})`)
-    outcome = conditionalDeleteOutcome(res.json)
-    return outcome === 'deleted' ? 1 : 0
-  })
-  return outcome
-}
-
-/** The remote delete of one note file: conditional for agent.md, the plain tombstone for a section. */
-async function removeRemoteNoteFile(relPath: string, gen: number): Promise<void> {
-  if (!isAgentFilePath(relPath)) return removeRemotePaths([relPath])
-  const outcome = await removeRemoteAgentFile(relPath)
-  if (outcome === 'deleted' && gen === stateGeneration && setCloudBase(getState(), relPath, null)) persistState()
-}
-
-async function removeRemoteByPathKeys(pathKeys: string[]): Promise<void> {
-  if (pathKeys.length === 0) return
+async function deleteRowAt(pathKey: string, seq: number): Promise<ConditionalDeleteOutcome> {
+  const query = conditionalDeleteQuery(pathKey, { seq })
+  if (query === null) return 'changed'
   assertOriginOpen() // defence in depth: the entry points already refuse while the choice is pending
-  const filter = `path_key=in.(${pathKeys.map((k) => `"${k}"`).join(',')})`
-
-  // Entitlements never fetched (offline boot, keychain locked…) or only restored
-  // from the on-disk cache are UNVERIFIED: try the tombstone, but NEVER fall back
-  // to a physical DELETE on that guess — a DELETE leaves the other devices
-  // un-notified, so the note would resurrect there. 'defer' throws, keeping the
-  // op journaled until a fetch in this run verifies them (see planRemoteDelete).
+  const headers = { Prefer: 'return=representation' }
   const status = account.getAccountStatus()
   const decision = {
     entitled: status.entitlements.cloud,
@@ -1693,25 +1657,184 @@ async function removeRemoteByPathKeys(pathKeys: string[]): Promise<void> {
   }
   if (planRemoteDelete(decision) === 'tombstone') {
     const res = await restWithRetry(() =>
-      supabaseRest(`/rest/v1/files?${filter}`, {
+      supabaseRest(query, {
         method: 'PATCH',
-        headers: { Prefer: 'return=minimal' },
+        headers,
         body: { deleted: true, content_ct: '', updated_at: new Date().toISOString() },
       })
     )
     const next = planRemoteDelete({ ...decision, patchStatus: res.status })
-    if (next === 'done') return
     if (next === 'fail') throw new Error(`Cloud delete failed (HTTP ${res.status})`)
     if (next === 'defer') throw new Error('Cloud delete deferred: subscription status not verified yet')
-    // 'delete': 403 despite a VERIFIED local entitlement (stale) — fall through to physical delete.
+    if (next === 'done') return conditionalDeleteOutcome(res.json)
+    // 'delete': 403 despite a VERIFIED local entitlement — the physical delete, same condition.
   }
-  const res = await restWithRetry(() =>
-    supabaseRest(`/rest/v1/files?${filter}`, {
-      method: 'DELETE',
-      headers: { Prefer: 'return=minimal' },
-    })
-  )
+  const res = await restWithRetry(() => supabaseRest(query, { method: 'DELETE', headers }))
   if (res.status >= 400) throw new Error(`Cloud delete failed (HTTP ${res.status})`)
+  return conditionalDeleteOutcome(res.json)
+}
+
+/** hashForBase of the versions of a file this device sent or was about to send in this session. */
+function ownVersionHashes(relPath: string): string[] {
+  return [
+    ...(inFlightUploads.get(relPath) ?? []),
+    ...[sentUploads, unconfirmedUploads, scheduledSaves].flatMap((m) => (m.get(relPath) ?? []).map((v) => v.hash)),
+  ]
+}
+
+/** The live row of a path right now: null = absent or a tombstone; `hash` '' = unreadable. */
+async function readLiveRow(
+  dek: Uint8Array,
+  pathKey: string,
+): Promise<{ seq: number | null; hash: string; content: string | null } | null> {
+  const row = (await fetchRowsByPathKeys([pathKey]))[0]
+  if (!row || row.deleted) return null
+  try {
+    const entry = await decryptFileRow(dek, row)
+    return { seq: parseRowSeq(row.seq), hash: hashForBase(entry.relPath, entry.content), content: entry.content }
+  } catch {
+    return { seq: parseRowSeq(row.seq), hash: '', content: null }
+  }
+}
+
+/**
+ * A row of a note whose deletion has begun holds an edit that crossed it: it
+ * gets a new seq, above the note.md tombstone's — that is how every device that
+ * has the note knows to bring it back whole (liveRowsAfter). Best effort.
+ */
+async function touchRow(pathKey: string): Promise<void> {
+  const row = (await fetchRowsByPathKeys([pathKey]))[0]
+  const query = row && !row.deleted ? conditionalDeleteQuery(pathKey, { seq: parseRowSeq(row.seq) ?? NaN }) : null
+  if (query === null) return
+  await supabaseRest(query, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { updated_at: new Date().toISOString() } })
+}
+
+const DELETE_ATTEMPTS = 3
+
+/**
+ * Deletes a row only if what it holds is a version this disk held (deletableRow);
+ * 'changed' = it holds something else: nothing was deleted. `seq`: the version
+ * already checked by the caller, if any.
+ */
+async function deleteRowIfHeldHere(
+  dek: Uint8Array,
+  relPath: string,
+  pathKey: string,
+  seq: number | null,
+  diskHash: string | undefined,
+): Promise<ConditionalDeleteOutcome> {
+  const base = getCloudBase(getState(), relPath)
+  if (seq !== null && (await deleteRowAt(pathKey, seq)) === 'deleted') return 'deleted'
+  for (let i = 0; i < DELETE_ATTEMPTS; i++) {
+    const row = await readLiveRow(dek, pathKey)
+    if (row === null) return 'deleted'
+    if (row.seq === null || !deletableRow(row, base, diskHash, ownVersionHashes(relPath))) return 'changed'
+    if ((await deleteRowAt(pathKey, row.seq)) === 'deleted') return 'deleted'
+  }
+  return 'changed'
+}
+
+/**
+ * The remote delete of one note file (a dropped section, agent.md). `disk`:
+ * SyncJournalOp.disk. 'changed' → nothing was deleted: the server holds a
+ * version this disk never had, which must come back (remoteEditBeatsDelete).
+ */
+async function removeRemoteNoteFile(
+  relPath: string,
+  gen: number,
+  disk: Readonly<Record<string, string>> | undefined,
+): Promise<ConditionalDeleteOutcome> {
+  let outcome = 'changed' as ConditionalDeleteOutcome
+  await trackActivity(async () => {
+    const dek = requireDek()
+    const pathKey = await derivePathKeyHmac(dek, relPath)
+    const base = getCloudBase(getState(), relPath)
+    outcome = await deleteRowIfHeldHere(dek, relPath, pathKey, base?.seq ?? null, disk?.[relPath])
+    return outcome === 'deleted' ? 1 : 0
+  })
+  // The name can come back (agent.md): a new file must not go up against the base of the deleted one.
+  if (outcome === 'deleted' && gen === stateGeneration && setCloudBase(getState(), relPath, null)) persistState()
+  return outcome
+}
+
+/** Rows the next pull must fetch again although they may sit below the watermark. */
+async function requestRows(relPaths: string[]): Promise<void> {
+  const dek = requireDek()
+  const add: PullRetrySet = {}
+  for (const relPath of relPaths) add[await derivePathKeyHmac(dek, relPath)] = { relPath, attempts: 0 }
+  const s = cloudSettings ?? loadCloudSyncSettings()
+  patchSettings({ pullRetry: { ...add, ...parsePullRetry(s.pullRetry) } })
+}
+
+/**
+ * A `delete` found a version of the file this disk never held: the remote edit
+ * beats the local deletion. The op is done (it must not be retried) and the
+ * file comes back with the next pull, requested right away. A section needs
+ * its note.md too: the one waiting to go up no longer lists it, so it is held
+ * (stale) until that pull lists the section again.
+ */
+async function remoteEditBeatsDelete(relPath: string, gen: number): Promise<void> {
+  const dir = noteDirOf(relPath)
+  const anchorRel = `${dir}/${NOTE_MD}`
+  if (!isAgentFilePath(relPath) && (await recoverSectionOfEncryptedNote(relPath, gen))) return
+  await requestRows(isAgentFilePath(relPath) ? [relPath] : [relPath, anchorRel])
+  if (gen !== stateGeneration) return
+  const state = getState()
+  journalComplete(state, relPath, 'delete')
+  if (!isAgentFilePath(relPath)) {
+    const timer = pushTimers.get(anchorRel)
+    if (timer) clearTimeout(timer)
+    pushTimers.delete(anchorRel)
+    journalMarkStale(state, anchorRel)
+  }
+  persistState()
+  console.warn('[CloudSync] deletion of a section not applied: it changed on the server since the last sync — it comes back with the next pull')
+  notifyStaleUpload(gen)
+}
+
+/** The note.md of this folder on disk is encrypted (it holds everything: the note has no section files any more). */
+function isEncryptedOnDisk(relPath: string): boolean {
+  try {
+    return /^encryption:/m.test(fs.readFileSync(path.join(requireNotesDir(), `${noteDirOf(relPath)}/${NOTE_MD}`), 'utf-8'))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A section of a note encrypted here was edited on another device: that edit
+ * can't go back next to the ciphertext, nor be lost. It is kept as a note of
+ * its own (a conflict copy, with its notice) and its row is deleted then.
+ * False = not this case (or the row can't be read: nothing was done).
+ */
+async function recoverSectionOfEncryptedNote(relPath: string, gen: number): Promise<boolean> {
+  if (!isEncryptedOnDisk(relPath)) return false
+  const dek = requireDek()
+  const pathKey = await derivePathKeyHmac(dek, relPath)
+  const row = await readLiveRow(dek, pathKey)
+  if (!row || row.content === null || row.seq === null || gen !== stateGeneration) return false
+  const notesDir = requireNotesDir()
+  const now = new Date()
+  const title = conflictCopyTitle(
+    anchorTitle(fs.readFileSync(path.join(notesDir, `${noteDirOf(relPath)}/${NOTE_MD}`), 'utf-8')), conflictCopyLabel(), now,
+  )
+  const copy = writeRecoveredNote(notesDir, title, row.content, now)
+  for (const [name, content] of Object.entries(copy.files)) schedulePushUnguarded(`${copy.dir}/${name}`, content)
+  conflictCopies = appendConflictCopyNotice(conflictCopies, copy.title, now.toISOString())
+  statusListener?.()
+  await deleteRowAt(pathKey, row.seq) // written again meanwhile: the next drain keeps that version too
+  if (gen !== stateGeneration) return true
+  if ((await readLiveRow(dek, pathKey)) === null) {
+    setCloudBase(getState(), relPath, null)
+    journalComplete(getState(), relPath, 'delete')
+  }
+  persistState()
+  return true
+}
+
+/** hashForBase of the note files a deletion removed from disk (SyncJournalOp.disk). */
+function deletedHashes(contents: Readonly<Record<string, string>> | undefined): Record<string, string> | undefined {
+  return contents && Object.fromEntries(Object.entries(contents).map(([rel, text]) => [rel, hashForBase(rel, text)]))
 }
 
 /**
@@ -1725,7 +1848,7 @@ async function removeRemoteByPathKeys(pathKeys: string[]): Promise<void> {
  * completed anyway and the note resurrected on every other device. A failed
  * page throws, so the deleteDir stays journaled (retried), never half-done.
  */
-async function listRemotePaths(dek: Uint8Array): Promise<Array<{ relPath: string; pathKey: string }>> {
+async function listRemotePaths(dek: Uint8Array): Promise<Array<{ relPath: string; pathKey: string; seq: number | null }>> {
   const rows = await collectSeqPages<{ path_key: string; path_ct: string; key_ct: string; seq: unknown }>(
     async (after) => {
       const res = await supabaseRest(
@@ -1736,12 +1859,12 @@ async function listRemotePaths(dek: Uint8Array): Promise<Array<{ relPath: string
     },
     0,
   )
-  const out: Array<{ relPath: string; pathKey: string }> = []
+  const out: Array<{ relPath: string; pathKey: string; seq: number | null }> = []
   for (const raw of rows) {
     try {
       const noteKey = await unwrapKey(raw.key_ct, dek)
       const relPath = await decryptContent(noteKey, raw.path_ct)
-      out.push({ relPath, pathKey: raw.path_key })
+      out.push({ relPath, pathKey: raw.path_key, seq: parseRowSeq(raw.seq) })
     } catch {
       // Undecryptable row — skip (can't belong to this DEK).
     }
@@ -1795,6 +1918,7 @@ export function schedulePush(
   }
   noteAppSave(relPath, content)
   schedulePushUnguarded(relPath, content, onStart, onComplete)
+  resurrectWholeNote(relPath)
 }
 
 /**
@@ -1907,6 +2031,7 @@ export async function pushPathsNow(
   const errors: string[] = []
   let stateChanged = false
   const gen = stateGeneration
+  for (const relPath of relPaths) resurrectWholeNote(relPath)
   for (const relPath of relPaths) {
     if (gen !== stateGeneration) break // account switched: the rest belongs to nobody now
     const existing = pushTimers.get(relPath)
@@ -1983,8 +2108,11 @@ export async function flushPathForSnapshot(
 
 // ── Delete (tombstones) ───────────────────────────────────────────────────────
 
-/** Tombstones a single remote file ('<dir>/<file>.md') — dropped sections. */
-export async function scheduleDelete(relPath: string): Promise<void> {
+/**
+ * Tombstones a single remote file ('<dir>/<file>.md') — dropped sections.
+ * `contents`: what the disk held of it (relPath → text) when it was deleted.
+ */
+export async function scheduleDelete(relPath: string, contents?: Readonly<Record<string, string>>): Promise<void> {
   const s = cloudSettings ?? loadCloudSyncSettings()
   if (!s.enabled || !isCloudConfigured()) return
   if (isLocalOnlySyncPath(notesDirPath, relPath)) return // never synced: nothing remote to tombstone
@@ -1998,13 +2126,18 @@ export async function scheduleDelete(relPath: string): Promise<void> {
     clearTimeout(existing)
     pushTimers.delete(relPath)
   }
-  if (journalRecord(getState(), relPath, 'delete', new Date().toISOString())) persistState()
+  if (journalRecord(getState(), relPath, 'delete', new Date().toISOString(), { disk: deletedHashes(contents) })) persistState()
+  // The note has just been encrypted: its sections go once the encrypted note.md
+  // is up (the drain) — if the server's note wins instead, they must still be there.
+  if (!isAgentFilePath(relPath) && isEncryptedOnDisk(relPath)) return
 
   const gen = stateGeneration
   pendingMutations++
   try {
-    await removeRemoteNoteFile(relPath, gen)
-    if (gen === stateGeneration && journalComplete(getState(), relPath, 'delete')) persistState()
+    const outcome = await removeRemoteNoteFile(relPath, gen, getState().ops[relPath]?.disk)
+    if (gen !== stateGeneration) return
+    if (outcome === 'changed') await remoteEditBeatsDelete(relPath, gen)
+    else if (journalComplete(getState(), relPath, 'delete')) persistState()
   } catch (err: unknown) {
     if (gen !== stateGeneration) return
     journalFail(getState(), relPath, 'delete')
@@ -2016,8 +2149,11 @@ export async function scheduleDelete(relPath: string): Promise<void> {
   }
 }
 
-/** Tombstones every remote row under '<dir>/' — note deletion. */
-export async function scheduleDeleteDir(dir: string): Promise<void> {
+/**
+ * Tombstones every remote row under '<dir>/' — note deletion. `contents`: what
+ * the disk held of the folder (relPath → text) when it was deleted.
+ */
+export async function scheduleDeleteDir(dir: string, contents?: Readonly<Record<string, string>>): Promise<void> {
   const s = cloudSettings ?? loadCloudSyncSettings()
   if (!s.enabled || !isCloudConfigured()) return
   // Never synced: nothing remote to tombstone. The folder is usually gone by
@@ -2032,17 +2168,13 @@ export async function scheduleDeleteDir(dir: string): Promise<void> {
       pushTimers.delete(key)
     }
   }
-  if (journalRecord(getState(), dir, 'deleteDir', new Date().toISOString())) persistState()
+  if (journalRecord(getState(), dir, 'deleteDir', new Date().toISOString(), { disk: deletedHashes(contents) })) persistState()
 
   const gen = stateGeneration
   pendingMutations++
   try {
-    await deleteRemoteDirNow(dir)
-    if (gen === stateGeneration) {
-      // The folder is gone everywhere: its bases are moot.
-      const done = journalComplete(getState(), dir, 'deleteDir')
-      if (dropCloudBasesUnder(getState(), dir) || done) persistState()
-    }
+    const outcome = await deleteRemoteDirNow(dir, getState().ops[dir]?.disk)
+    if (gen === stateGeneration) settleDeleteDir(dir, outcome, gen)
   } catch (err: unknown) {
     if (gen !== stateGeneration) return
     journalFail(getState(), dir, 'deleteDir')
@@ -2054,15 +2186,72 @@ export async function scheduleDeleteDir(dir: string): Promise<void> {
   }
 }
 
-function deleteRemoteDirNow(dir: string): Promise<void> {
-  return trackActivity(async () => {
+/**
+ * Deletes every remote row of a note folder — or none: when any of them holds
+ * a version this disk never had, the remote edit beats the local deletion and
+ * nothing is deleted ('changed'; every row is asked for again, the next pull
+ * brings the note back). All rows are checked before the first one is deleted,
+ * and each delete is conditional on the seq that was checked. A row another
+ * device writes between the check and its delete, with note.md already deleted,
+ * stays alive and is touched (touchRow): every device that has the note sees an
+ * edit made after the deletion and brings the note back whole.
+ */
+async function deleteRemoteDirNow(
+  dir: string,
+  disk: Readonly<Record<string, string>> | undefined,
+): Promise<ConditionalDeleteOutcome> {
+  let outcome = 'deleted' as ConditionalDeleteOutcome
+  await trackActivity(async () => {
     const dek = requireDek()
-    const remote = await listRemotePaths(dek)
-    const targets = remote.filter((r) => r.relPath.startsWith(`${dir}/`))
+    const prefix = `${dir}/`
+    // Uploads of this folder queued or on the wire first: one landing after the
+    // listing would leave part of the note on the server.
+    await Promise.all([...uploadQueues].filter(([rel]) => rel.startsWith(prefix)).map(([, settled]) => settled))
+    const targets = (await listRemotePaths(dek)).filter((r) => r.relPath.startsWith(prefix))
+    const checked: Array<{ relPath: string; pathKey: string; seq: number }> = []
+    for (const t of targets) {
+      const base = getCloudBase(getState(), t.relPath)
+      if (base && t.seq === base.seq) {
+        checked.push({ ...t, seq: base.seq })
+        continue
+      }
+      const row = await readLiveRow(dek, t.pathKey)
+      if (row === null) continue // deleted meanwhile
+      if (row.seq === null || !deletableRow(row, base, disk?.[t.relPath], ownVersionHashes(t.relPath))) {
+        outcome = 'changed'
+        await requestRows(targets.map((x) => x.relPath))
+        return 0
+      }
+      checked.push({ ...t, seq: row.seq })
+    }
     noteKeyCache.delete(dir)
-    await removeRemoteByPathKeys(targets.map((t) => t.pathKey))
-    return targets.length
+    // note.md first: if it changed since the check, nothing has been deleted yet.
+    checked.sort((x, y) => Number(isAnchorPath(y.relPath)) - Number(isAnchorPath(x.relPath)))
+    let deleted = 0
+    for (const t of checked) {
+      const res = await deleteRowIfHeldHere(dek, t.relPath, t.pathKey, t.seq, disk?.[t.relPath])
+      if (res === 'deleted') deleted++
+      else if (deleted === 0) {
+        outcome = 'changed'
+        await requestRows(targets.map((x) => x.relPath))
+        return 0
+      } else {
+        console.warn('[CloudSync] a file of a deleted note changed on the server meanwhile — left there, the note comes back')
+        await touchRow(t.pathKey)
+      }
+    }
+    return deleted
   })
+  return outcome
+}
+
+/** A deleteDir finished: applied (its bases are moot), or beaten by a remote edit (the note comes back with the next pull). */
+function settleDeleteDir(dir: string, outcome: ConditionalDeleteOutcome, gen: number): void {
+  const done = journalComplete(getState(), dir, 'deleteDir')
+  if (dropCloudBasesUnder(getState(), dir) || done) persistState()
+  if (outcome === 'deleted') return
+  console.warn('[CloudSync] note deletion not applied: the note changed on the server since the last sync — it comes back with the next pull')
+  notifyStaleUpload(gen)
 }
 
 // ── Pull (incremental by server-assigned seq) ─────────────────────────────────
@@ -2334,6 +2523,86 @@ function readLocalNoteFiles(dirPath: string, dir: string): Record<string, string
 }
 
 /**
+ * A local note folder is kept although its note was deleted on the server: its
+ * files' bases become the rows' tombstones (seq, TOMBSTONE_BASE_HASH), so that
+ * an upload of them is made on top of the deletion instead of being rejected
+ * for ever against the version before it. Rows that did not travel in this
+ * batch are fetched. Returns whether the state changed.
+ */
+async function adoptTombstoneBases(
+  notesDir: string,
+  dir: string,
+  group: readonly PulledEntry[],
+  dek: Uint8Array,
+  gen: number,
+  fetchedForDir: PulledEntry[],
+): Promise<boolean> {
+  const local = Object.keys(readLocalNoteFiles(path.join(notesDir, dir), dir))
+  const inGroup = new Set(group.map((e) => e.relPath))
+  const fetched = await fetchRemoteRows(dek, local.filter((rel) => !inGroup.has(rel)))
+  assertGeneration(gen)
+  fetchedForDir.push(...fetched.entries)
+  let changed = false
+  const rows = new Map([...fetched.entries, ...group].map((e) => [e.relPath, e]))
+  for (const rel of local) {
+    const row = rows.get(rel)
+    if (row && !row.deleted) continue // alive there: its base still says what this device knows of it
+    // No row at all (never uploaded): seq 0 — written only while there is none.
+    // Without a base the server would compare dates with the note.md tombstone,
+    // and reject it for ever.
+    const base = { seq: row?.seq ?? 0, hash: TOMBSTONE_BASE_HASH }
+    if (setCloudBase(getState(), rel, base)) changed = true
+  }
+  return changed
+}
+
+/**
+ * The live rows of a note folder whose note.md is a tombstone, written AFTER it
+ * (a higher seq): an edit that crossed the deletion. The rest of the live ones
+ * are a deletion under way (note.md goes first) — their own tombstones follow.
+ */
+async function liveRowsAfter(
+  notesDir: string,
+  dir: string,
+  group: readonly PulledEntry[],
+  tombstone: PulledEntry,
+  dek: Uint8Array,
+  gen: number,
+  fetchedForDir: PulledEntry[],
+): Promise<PulledEntry[]> {
+  if (tombstone.seq === null) return []
+  const inGroup = new Set(group.map((e) => e.relPath))
+  const local = Object.keys(readLocalNoteFiles(path.join(notesDir, dir), dir))
+  const fetched = await fetchRemoteRows(dek, local.filter((rel) => !inGroup.has(rel)))
+  assertGeneration(gen)
+  fetchedForDir.push(...fetched.entries)
+  return [...group, ...fetched.entries].filter((e) => !e.deleted && e.seq !== null && e.seq > tombstone.seq!)
+}
+
+/** Uploads every file of a kept folder whose row is a tombstone (or absent): the note comes back whole, not by halves. */
+function uploadDirOverTombstones(notesDir: string, dir: string): void {
+  let local: Record<string, string>
+  try {
+    local = readLocalNoteFiles(path.join(notesDir, dir), dir)
+  } catch {
+    return
+  }
+  const order = Object.entries(local).sort(([a], [b]) => Number(isAnchorPath(a)) - Number(isAnchorPath(b)))
+  for (const [rel, content] of order) {
+    const base = getCloudBase(getState(), rel)
+    if (pushTimers.has(rel) || (base && base.hash !== TOMBSTONE_BASE_HASH)) continue
+    schedulePushUnguarded(rel, content)
+  }
+}
+
+/** A file kept over its tombstone is about to go up: so must the rest of its note. */
+function resurrectWholeNote(relPath: string): void {
+  const dir = noteDirOf(relPath)
+  if (dir === null || !notesDirPath || getCloudBase(getState(), relPath)?.hash !== TOMBSTONE_BASE_HASH) return
+  uploadDirOverTombstones(notesDirPath, dir)
+}
+
+/**
  * Three-way reconcile of a local note folder whose anchor has a known base
  * (see planThreeWayDir): fetches the sections the remote anchor lists that
  * are not in this batch and are missing on disk (or pending here without a
@@ -2366,6 +2635,17 @@ async function reconcileDirThreeWay(
   const state = getState()
   const localDirPath = path.join(notesDir, dir)
   const inGroup = new Set(group.map((e) => e.relPath))
+  // Encrypted here while note.md changed there: the server's note wins whole (the
+  // local one becomes a copy), so the sections the encryption was going to delete
+  // there are part of it again.
+  if (anchor && !anchor.deleted && !/^encryption:/m.test(anchor.content) && isEncryptedOnDisk(anchor.relPath)) {
+    const base = getCloudBase(state, anchor.relPath)
+    if (base && anchor.seq !== null && anchor.seq > base.seq && hashForBase(anchor.relPath, anchor.content) !== base.hash) {
+      for (const [key, op] of Object.entries(state.ops)) {
+        if (op.op === 'delete' && key.startsWith(`${dir}/`) && !isAgentFilePath(key)) journalComplete(state, key, 'delete')
+      }
+    }
+  }
   const toFetch = anchor
     ? listAnchorSectionFiles(anchor.content)
         .map((f) => `${dir}/${f}`)
@@ -2563,6 +2843,7 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
     hadMetadataChanges: false,
   }
   if (!(cloudSettings ?? loadCloudSyncSettings()).enabled || !isCloudConfigured()) return empty
+  getState() // first: what it finds decides `basesBootstrapped` below
   // Another account's watermark/journal must never drive this pull.
   ensureStateOwner()
   // The notes dir belongs to another account (or settings.json is unreadable):
@@ -2611,7 +2892,7 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
   // One-time bases bootstrap (a device that synced with a build without
   // bases): everything is re-read and every local folder reconciled
   // three-way with synthesized bases — see needsBasesBootstrap.
-  const bootstrap = needsBasesBootstrap(s)
+  const bootstrap = needsBasesBootstrap(s, { basesLost: basesLost(s, notesDir) })
   const bootstrapCtx: BootstrapContext | null = bootstrap
     ? {
         seenSeq: typeof s.pullSeq === 'number' && Number.isSafeInteger(s.pullSeq) && s.pullSeq >= 0 ? s.pullSeq : null,
@@ -2629,6 +2910,8 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
         lastSyncMs: pendingBootstrap.lastSyncMs,
       }
     : null
+  // Rows this pull read but the next one must read again (path_key → relPath).
+  const pullAgain = new Map<string, string>()
   const bootstrapFailed = new Set<string>()
   const bootstrapDone = new Set<string>()
   const noteConflictCopy = (copy: { dirPath: string; files: number } | null): void => {
@@ -2728,26 +3011,44 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
           // than the deletion is an unjournaled edit (Cloud disabled, CLI): kept.
           // (A tombstone's updated_at is the deletion time.)
           const tombstoneAction = planAnchorTombstone(state, dir, localUpdatedMs, anchor.updatedAtMs)
+          // An edit of some section that crossed the deletion (written there
+          // after note.md's tombstone): the note comes back whole — what was
+          // deleted goes up again from here, what was edited there comes in with
+          // the next pull.
+          const crossed = await liveRowsAfter(notesDir, dir, group, anchor, dek, gen, fetchedForDir)
+          // Nothing journaled, but some file is not what the server knew (or
+          // nothing says it was): an edit made outside the app's view. It beats
+          // the deletion: the folder goes up again, whole, on top of its tombstones.
+          const dirState = tombstonedDirState(
+            state.bases,
+            readLocalNoteFiles(localDirPath, dir),
+            cliCloudBaseHashes(app.getPath('userData'), account.getUserId() ?? null),
+          )
+          if (crossed.length > 0 || (tombstoneAction === 'none' && dirState !== 'at-base')) {
+            if (await adoptTombstoneBases(notesDir, dir, group, dek, gen, fetchedForDir)) stateChanged = true
+            uploadDirOverTombstones(notesDir, dir)
+            for (const e of crossed) pullAgain.set(e.pathKey, e.relPath)
+            if (crossed.length > 0) notifyStaleUpload(gen)
+            continue
+          }
           if (tombstoneAction === 'keep') {
             requeueDirForUpload(notesDir, dir)
             continue
           }
-          // Note deleted remotely — apply locally under the safety rule, or
-          // unconditionally when the local copy is a known-lost version.
-          if (tombstoneAction === 'lost' || shouldApplyRemoteDeletion(localUpdatedMs, lastSyncMs)) {
-            if (tombstoneAction === 'lost') {
-              // The known-lost version still holds an edit the server never
-              // took: keep it as a conflict copy before deleting (nothing of
-              // the folder survives on the server → every path compares as
-              // deleted). A failed copy throws → the folder is NOT deleted.
-              noteConflictCopy(preserveConflictCopy(notesDir, dir, {}))
-            }
-            fs.rmSync(localDirPath, { recursive: true, force: true })
-            deleted++
-            filesDown++
-            if (tombstoneAction === 'lost' && settleDirUploads(dir)) stateChanged = true
-            if (dropCloudBasesUnder(state, dir)) stateChanged = true
+          // Deleted there and nothing of it is only here — whatever the dates say
+          // (a clock ahead) — or a version the server already rejected ('lost').
+          if (tombstoneAction === 'lost') {
+            // The known-lost version still holds an edit the server never
+            // took: keep it as a conflict copy before deleting (nothing of
+            // the folder survives on the server → every path compares as
+            // deleted). A failed copy throws → the folder is NOT deleted.
+            noteConflictCopy(preserveConflictCopy(notesDir, dir, {}))
           }
+          fs.rmSync(localDirPath, { recursive: true, force: true })
+          deleted++
+          filesDown++
+          if (tombstoneAction === 'lost' && settleDirUploads(dir)) stateChanged = true
+          if (dropCloudBasesUnder(state, dir)) stateChanged = true
           continue
         }
 
@@ -3020,7 +3321,10 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
     if (stateChanged) persistState()
     stateChanged = false
     const failures = { apply: applyFailures, decrypt: decryptFailures }
-    const pullRetry = nextPullRetry(prevRetry, failures)
+    // Rows asked for while this pull ran (requestRows) were not in its batch.
+    const requested = Object.entries(parsePullRetry((cloudSettings ?? s).pullRetry)).filter(([k]) => !prevRetry[k])
+    const again = [...pullAgain].map(([k, relPath]) => [k, { relPath, attempts: 0 }] as const)
+    const pullRetry = { ...Object.fromEntries(requested), ...Object.fromEntries(again), ...nextPullRetry(prevRetry, failures) }
     const dropped = countDroppedRetries(failures, pullRetry)
     if (dropped > 0) console.warn(`[CloudSync] gave up retrying ${dropped} remote row(s) after repeated failures`)
     patchSettings({
@@ -3044,7 +3348,10 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
           done: bootstrapDone,
         }) ?? undefined,
     })
-    if (bootstrap) console.log('[CloudSync] bases bootstrap pull done')
+    if (bootstrap) {
+      lostBasesRebuilt = true
+      console.log('[CloudSync] bases bootstrap pull done')
+    }
     // Base contents no section base references any more (replaced, dropped).
     pruneBaseContents()
     // Errors stay visible (a later successful push clears syncError, but the
@@ -3250,7 +3557,7 @@ export async function retrySyncJournal(notesDir: string): Promise<void> {
 
   // Entitlement pause: a previous RLS 403 + no local cloud entitlement means
   // every write would 403 again — skip this tick instead of retry-looping.
-  // (Physical deletes WOULD be allowed by RLS, but removeRemotePaths prefers
+  // (Physical deletes WOULD be allowed by RLS, but deleteRowAt prefers
   // tombstones when entitled; keeping the whole drain paused is simpler and
   // the ops are not lost.) The pull that ran before this drain cleared
   // syncError, so put the subscription error back: with changes still waiting
@@ -3275,6 +3582,8 @@ export async function retrySyncJournal(notesDir: string): Promise<void> {
         continue
       }
       if (entry.op === 'upsert' && entry.stale) continue // resolved by the pull
+      // Sections of a note just encrypted: after its note.md (see scheduleDelete).
+      if (entry.op === 'delete' && sectionDeleteWaitsForAnchor(state, key) && isEncryptedOnDisk(key)) continue
 
       pendingMutations++
       try {
@@ -3290,10 +3599,16 @@ export async function retrySyncJournal(notesDir: string): Promise<void> {
             continue
           }
         } else if (action === 'delete') {
-          await removeRemoteNoteFile(key, gen)
+          const outcome = await removeRemoteNoteFile(key, gen, entry.disk)
+          if (gen !== stateGeneration) break
+          if (outcome === 'changed') {
+            await remoteEditBeatsDelete(key, gen)
+            continue
+          }
         } else {
-          await deleteRemoteDirNow(key)
-          if (gen === stateGeneration) dropCloudBasesUnder(state, key)
+          const outcome = await deleteRemoteDirNow(key, entry.disk)
+          if (gen !== stateGeneration) break
+          settleDeleteDir(key, outcome, gen)
         }
         if (gen !== stateGeneration) break
         if (journalComplete(state, key, entry.op)) persistState()

@@ -593,17 +593,17 @@ describe('saving the state file', () => {
 })
 
 describe('another connection', () => {
-  it('logout drops bases and stamps; nothing is adopted after connecting again', async () => {
+  it('logout drops bases and stamps; after connecting again a file without a base is judged by the app’s', async () => {
     await staleCliBase(DUP.base, DUP.local, DUP.remote)
     expect(cliState().appShas[S1]).toBe(gitBlobSha(DUP.base))
     const settings = fs.readFileSync(path.join(configDir, 'noteflow', 'settings.json'), 'utf-8')
     cli.cmdLogout()
     const dropped = !fs.existsSync(statePath())
     fs.writeFileSync(path.join(configDir, 'noteflow', 'settings.json'), settings)
-    // Still the app's blob (adoptable with the old stamps); note.md newer: the historical rule keeps the folder.
+    // Exactly the blob the app synced: no local change, whatever note.md says — GitHub's version is taken.
     localSave(note(at(9), { s1: DUP.local, s2: 'same' }))
     await cli.cmdPull()
-    expect(readLocal(S1)).toBe(DUP.local)
+    expect(readLocal(S1)).toBe(DUP.remote)
     expect(dropped).toBe(true)
   })
 
@@ -621,9 +621,9 @@ describe('another connection', () => {
     fs.writeFileSync(statePath(), JSON.stringify({ ...cliState(), repo: 'other' }))
     localSave(note(at(9), { s1: DUP.local, s2: 'same' }))
     await cli.cmdPull()
-    expect(readLocal(S1)).toBe(DUP.local) // no base: note.md's `updated` decides
+    expect(readLocal(S1)).toBe(DUP.remote) // no base of its own: the app's says nothing changed here
     expect(cliState().repo).toBe(REPO)
-    expect(cliState().shas).not.toHaveProperty(S1)
+    expect(cliState().shas[S1]).toBe(gitBlobSha(DUP.remote))
   })
 })
 

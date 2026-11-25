@@ -57,10 +57,14 @@ export interface SyncProvider {
   ): void
   /** Awaited batch push reading from disk; does NOT bump lastSync (bulk imports / agentic writes). */
   pushPathsNow(notesDir: string, relPaths: string[]): Promise<{ pushed: number; errors: string[] }>
-  /** Removes a single remote file (dropped section). */
-  scheduleDelete(relPath: string): Promise<void>
+  /**
+   * Removes a single remote file (dropped section). `contents` (here and
+   * below): what the disk held when it was deleted, relPath → text — a remote
+   * version equal to it may be deleted too, whatever its base.
+   */
+  scheduleDelete(relPath: string, contents?: Readonly<Record<string, string>>): Promise<void>
   /** Removes a whole remote note directory (note deletion / expiry). */
-  scheduleDeleteDir(dir: string): Promise<void>
+  scheduleDeleteDir(dir: string, contents?: Readonly<Record<string, string>>): Promise<void>
   /** Full/incremental pull into the notes dir. */
   pullNotes(notesDir: string): Promise<SyncPullResult>
   /** Drains the journal of failed/pending remote mutations. */
@@ -77,8 +81,8 @@ export const githubProvider: SyncProvider = {
   schedulePush: (relPath, content, onStart, onComplete) =>
     githubSync.schedulePush(relPath, content, onStart, onComplete),
   pushPathsNow: (notesDir, relPaths) => githubSync.pushPathsNow(notesDir, relPaths),
-  scheduleDelete: (relPath) => githubSync.scheduleDelete(relPath),
-  scheduleDeleteDir: (dir) => githubSync.scheduleDeleteDir(dir),
+  scheduleDelete: (relPath, contents) => githubSync.scheduleDelete(relPath, contents),
+  scheduleDeleteDir: (dir, contents) => githubSync.scheduleDeleteDir(dir, contents),
   pullNotes: (notesDir) => githubSync.pullNotes(notesDir),
   retrySyncJournal: (notesDir) => githubSync.retrySyncJournal(notesDir),
   hasPendingRemoteMutations: () => githubSync.hasPendingRemoteMutations(),
@@ -96,8 +100,8 @@ export const cloudProvider: SyncProvider = {
   schedulePush: (relPath, content, onStart, onComplete) =>
     cloudSync.schedulePush(relPath, content, onStart, onComplete),
   pushPathsNow: (notesDir, relPaths) => cloudSync.pushPathsNow(notesDir, relPaths),
-  scheduleDelete: (relPath) => cloudSync.scheduleDelete(relPath),
-  scheduleDeleteDir: (dir) => cloudSync.scheduleDeleteDir(dir),
+  scheduleDelete: (relPath, contents) => cloudSync.scheduleDelete(relPath, contents),
+  scheduleDeleteDir: (dir, contents) => cloudSync.scheduleDeleteDir(dir, contents),
   pullNotes: (notesDir) => cloudSync.pullNotes(notesDir),
   retrySyncJournal: (notesDir) => cloudSync.retrySyncJournal(notesDir),
   hasPendingRemoteMutations: () => cloudSync.hasPendingRemoteMutations(),

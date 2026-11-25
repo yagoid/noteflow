@@ -15,6 +15,29 @@ const cloudSyncLogic_1 = require("./cloudSyncLogic");
 const noteFormat_1 = require("./noteFormat");
 const agentTasks_1 = require("./agentTasks");
 /**
+ * Local section files that are a remote section under another id: no base on
+ * either side (the note was made apart on two devices — a v1 note each one
+ * migrated), absent there, with the name AND the exact text of a section that
+ * is absent here. Keeping both would show every section twice.
+ */
+function duplicateSections(files, localAnchor, remoteAnchor, prefix) {
+    const names = (anchor) => new Map((0, cloudSyncLogic_1.listAnchorSections)(anchor).map((s) => [`${prefix}${s.file}`, s.name]));
+    const localNames = names(localAnchor);
+    const remoteNames = names(remoteAnchor);
+    const theirs = files.filter((f) => f.base === undefined && f.local === null && f.remote !== null && remoteNames.has(f.path));
+    const out = [];
+    for (const f of files) {
+        if (f.base !== undefined || f.remote !== null || f.local === null || !localNames.has(f.path))
+            continue;
+        const i = theirs.findIndex((t) => t.remote.content === f.local && remoteNames.get(t.path) === localNames.get(f.path));
+        if (i < 0)
+            continue;
+        theirs.splice(i, 1);
+        out.push(f.path);
+    }
+    return out;
+}
+/**
  * The merge plan of a conflicting GitHub note folder, or null when it can't
  * be merged — the anchor is missing on a side, encrypted or unreadable (both
  * changed), or a section is not mergeable: the caller then keeps the
@@ -40,6 +63,9 @@ function planGithubDirMerge(o) {
     // deletion wins in the note, the local text goes to a copy (planner sees it as gone here too).
     const deletedRemotely = files.filter((f) => f.path !== anchorRel && f.base !== undefined && f.remote === null && f.local !== null && f.localSha !== f.base);
     const goneHere = new Set(deletedRemotely.map((f) => f.path));
+    const duplicates = anchor.base === undefined ? duplicateSections(files, anchor.local, anchor.remote.content, prefix) : [];
+    for (const rel of duplicates)
+        goneHere.add(rel);
     const local = {};
     const bases = {};
     const baseText = new Map();
@@ -95,7 +121,7 @@ function planGithubDirMerge(o) {
     for (const f of files)
         if (f.local !== null)
             final[f.path] = f.local;
-    const removes = [...plan.removes, ...deletedRemotely.map((f) => f.path)];
+    const removes = [...plan.removes, ...deletedRemotely.map((f) => f.path), ...duplicates];
     for (const rel of removes)
         delete final[rel];
     for (const w of plan.writes)

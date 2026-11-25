@@ -117,6 +117,11 @@ export function isSafeCloudRelPath(relPath: string): boolean {
  * did not travel in the same batch. Mirror: listAnchorSectionFiles in cli/noteflow.js.
  */
 export function listAnchorSectionFiles(anchorContent: string): string[] {
+  return listAnchorSections(anchorContent).map((s) => s.file)
+}
+
+/** listAnchorSectionFiles with the name of each section ('' = none). Mirror: listAnchorSections in cli/noteflow.js. */
+export function listAnchorSections(anchorContent: string): Array<{ file: string; name: string }> {
   const { frontmatter } = splitFrontmatter(anchorContent)
   if (!frontmatter) return []
   let data: unknown
@@ -128,15 +133,15 @@ export function listAnchorSectionFiles(anchorContent: string): string[] {
   if (!data || typeof data !== 'object') return []
   const fm = data as Record<string, unknown>
   if (fm.encryption || !Array.isArray(fm.sections)) return []
-  const files: string[] = []
+  const out: Array<{ file: string; name: string }> = []
   for (const sec of fm.sections) {
     if (!sec || typeof sec !== 'object') continue
-    const { id, file } = sec as Record<string, unknown>
-    const name = file != null ? String(file) : id != null ? `${String(id)}.md` : null
-    if (name === null || !isPlainSectionFilename(name) || files.includes(name)) continue
-    files.push(name)
+    const { id, file, name } = sec as Record<string, unknown>
+    const filename = file != null ? String(file) : id != null ? `${String(id)}.md` : null
+    if (filename === null || !isPlainSectionFilename(filename) || out.some((s) => s.file === filename)) continue
+    out.push({ file: filename, name: typeof name === 'string' ? name : '' })
   }
-  return files
+  return out
 }
 
 function isPlainSectionFilename(name: string): boolean {
@@ -312,14 +317,20 @@ export function planPullQuery(
  * watermark and the journal (synthesizeBootstrapBases). Not gated on "no
  * bases yet": an aborted bootstrap leaves some bases behind and must still be
  * retried. A first sync (no previous state) never needs it.
+ * `basesLost`: the bootstrap is done but there is no base at all although there
+ * are notes here — the state file was lost. Without bases every upload would
+ * fall back to the `updated_at` rule and silently beat remote edits: again.
  */
-export function needsBasesBootstrap(s: {
-  pullSeq?: number
-  pullCursor?: string
-  lastSync?: string
-  basesBootstrapped?: boolean
-}): boolean {
-  if (s.basesBootstrapped === true) return false
+export function needsBasesBootstrap(
+  s: {
+    pullSeq?: number
+    pullCursor?: string
+    lastSync?: string
+    basesBootstrapped?: boolean
+  },
+  opts?: { basesLost?: boolean },
+): boolean {
+  if (s.basesBootstrapped === true && opts?.basesLost !== true) return false
   const hasPullSeq = typeof s.pullSeq === 'number' && Number.isSafeInteger(s.pullSeq) && s.pullSeq >= 0
   return hasPullSeq || Boolean(s.pullCursor) || Boolean(s.lastSync)
 }
@@ -744,7 +755,7 @@ export function planMetadataPull(
 
 // ── Remote deletes (tombstone vs physical DELETE) ────────────────────────────
 
-/** Next step of removeRemoteByPathKeys. */
+/** Next step of deleteRowAt (cloudSync.ts). */
 export type RemoteDeleteStep = 'tombstone' | 'delete' | 'defer' | 'done' | 'fail'
 
 /**
@@ -774,32 +785,69 @@ export function planRemoteDelete(s: { entitled: boolean; verified: boolean; patc
   return s.verified ? 'delete' : 'defer'
 }
 
-// ── Conditional delete of agent.md ────────────────────────────────────────────
-// agent.md (the reserved agent-task file of a note folder, agentTasks.ts) is
-// written by other machines too (the CLI of an agent): deleting its row blind
-// would erase reports this device never saw. Its remote delete is therefore a
-// compare-and-swap on the base seq — the trigger gives every write a new seq.
+// ── Conditional deletes ───────────────────────────────────────────────────────
+// Another device may have written a version of the file this one never saw:
+// deleting its row blind would erase it everywhere. Every remote delete of a
+// note file is therefore a compare-and-swap on the row's seq (the trigger gives
+// every write a new one), on a version this disk held: its base, or a row whose
+// content is the base's or what was deleted here (deletableRow).
 // Mirror of the CLI's cloudTombstoneIfUnchanged.
 
 /** Outcome of the conditional delete of one row. */
-export type ConditionalDeleteOutcome = 'deleted' | 'changed' | 'no-base'
+export type ConditionalDeleteOutcome = 'deleted' | 'changed'
 
 /**
  * The PostgREST query of the conditional delete of `pathKey` (PATCH tombstone,
  * or DELETE without a subscription — both with `Prefer:
- * return=representation`), or null without a usable base: nothing is sent
- * then (this device never reconciled that file with the server — typically an
- * upload that never landed — and an unconditional tombstone could erase a
- * version it never saw).
+ * return=representation`), or null without a usable seq: nothing is sent then.
  */
-export function conditionalDeleteQuery(pathKey: string, base: CloudBase | undefined): string | null {
+export function conditionalDeleteQuery(pathKey: string, base: { seq: number } | undefined): string | null {
   if (!base || !Number.isSafeInteger(base.seq)) return null
   return `/rest/v1/files?path_key=eq.${encodeURIComponent(pathKey)}&seq=eq.${base.seq}&select=path_key`
 }
 
-/** A row came back → the server still held the base version and it is deleted now; none → it changed there. */
-export function conditionalDeleteOutcome(json: unknown): Exclude<ConditionalDeleteOutcome, 'no-base'> {
+/** A row came back → the server still held that version and it is deleted now; none → it changed there. */
+export function conditionalDeleteOutcome(json: unknown): ConditionalDeleteOutcome {
   return Array.isArray(json) && json.length > 0 ? 'deleted' : 'changed'
+}
+
+/**
+ * May this live remote row be deleted? Only a version this disk held: the row
+ * of the base, or one with the content of the base or of the file deleted here
+ * (`diskHash`, SyncJournalOp.disk), or a version this device sent (`ownHashes`).
+ */
+export function deletableRow(
+  row: { seq: number | null; hash: string },
+  base: CloudBase | undefined,
+  diskHash: string | undefined,
+  ownHashes: readonly string[] = [],
+): boolean {
+  if (base && row.seq !== null && row.seq === base.seq) return true
+  if (base && base.hash !== TOMBSTONE_BASE_HASH && base.hash !== UNKNOWN_BASE_HASH && row.hash === base.hash) return true
+  return (diskHash !== undefined && row.hash === diskHash) || ownHashes.includes(row.hash)
+}
+
+/**
+ * A local folder whose note was deleted on the server (anchor tombstone):
+ *   - 'at-base' → every file is exactly what the server knew (its base);
+ *   - 'edited'  → some file differs from its base, or has none: the server may
+ *                 never have had it — the folder is kept and goes up again;
+ *   - 'unknown' → no base at all (the state was lost): kept too — nothing
+ *                 tells an unsynced edit from what the server knew.
+ * `knownElsewhere`: base hashes of another process of this machine (the CLI's).
+ */
+export function tombstonedDirState(
+  bases: Readonly<Record<string, CloudBase>>,
+  local: Readonly<Record<string, string>>,
+  knownElsewhere: Readonly<Record<string, string>> = {},
+): 'at-base' | 'edited' | 'unknown' {
+  const files = Object.entries(local)
+  if (!files.some(([rel]) => bases[rel] || knownElsewhere[rel] !== undefined)) return 'unknown'
+  const known = ([rel, content]: [string, string]) => {
+    const hash = hashForBase(rel, content)
+    return bases[rel]?.hash === hash || knownElsewhere[rel] === hash
+  }
+  return files.every(known) ? 'at-base' : 'edited'
 }
 
 /**
@@ -1963,6 +2011,11 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
     })
     whole = anchorAction === 'conflict' && anchorBase !== undefined &&
       anchorsNeedWholeCopy(localAnchor, anchorRow.content as string, anchorBase.hash)
+    // Encrypted here (its sections deleted) while a section of it was edited
+    // there: that edit can't live next to the ciphertext.
+    whole ||= anchorAction === 'keep' && anchorLooksEncrypted(localAnchor) && !anchorLooksEncrypted(anchorRow.content as string) &&
+      input.remote.some((r) => r.relPath !== anchorRel && r.content !== null && input.local[r.relPath] === undefined &&
+        !input.pendingDeletes.has(r.relPath) && r.seq !== (input.bases[r.relPath]?.seq ?? null))
   }
 
   // 2. Sections, one file at a time. `keptLocal`: section files whose local
@@ -2092,7 +2145,7 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
   }
 
   // 3. The anchor, once the sections are known.
-  if (anchorRow && anchorAction !== 'outdated' && anchorAction !== 'keep') {
+  if (anchorRow && anchorAction !== 'outdated' && (whole || anchorAction !== 'keep')) {
     const remote = anchorRow.content as string
     let final: string
     if (anchorAction === 'legacy' || anchorBase === undefined) {
@@ -2129,7 +2182,15 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
     // Remote anchor unchanged since the base: a stale op (skipped by the drain)
     // or an unjournaled change of the local one still has to go up.
     const pending = input.pendingUpserts.has(anchorRel)
-    if (input.staleUpserts.has(anchorRel) || (!pending && hashForBase(anchorRel, localAnchor) !== anchorBase.hash)) {
+    // A section deleted here came back (a remote edit beats a local deletion):
+    // it is listed again, or its file would be an orphan nobody sees.
+    const relisted = anchorRow !== null && restored.size > 0
+      ? relistAnchorSections(localAnchor, anchorRow.content as string, restored, input.nowIso)
+      : null
+    if (relisted !== null && relisted !== localAnchor) {
+      plan.writes.push({ relPath: anchorRel, content: relisted })
+      plan.upload.push(anchorRel)
+    } else if (input.staleUpserts.has(anchorRel) || (!pending && hashForBase(anchorRel, localAnchor) !== anchorBase.hash)) {
       plan.upload.push(anchorRel)
     }
   }
@@ -2154,7 +2215,10 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
  * when its content differs from that base (re-queuing a whole folder used to
  * clobber remote sections this device had not even touched); a file without
  * a base keeps the historical folder gate (`dirGate`: the anchor's `updated`
- * is newer than the previous lastSync, or there is none).
+ * is newer than the previous lastSync, or there is none). Never a file whose
+ * base is a remote tombstone (TOMBSTONE_BASE_HASH): what must go up over a
+ * deletion is journaled when that is decided; a note nobody edited must not come
+ * back just because it was still on this disk.
  */
 export function filesNeedingCatchUp(
   files: ReadonlyArray<{ relPath: string; content: string }>,
@@ -2164,6 +2228,7 @@ export function filesNeedingCatchUp(
   const out: string[] = []
   for (const f of files) {
     const base = bases[f.relPath]
+    if (base?.hash === TOMBSTONE_BASE_HASH) continue
     if (base ? hashForBase(f.relPath, f.content) !== base.hash : dirGate) out.push(f.relPath)
   }
   return out

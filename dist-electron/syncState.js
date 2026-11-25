@@ -11,6 +11,8 @@ exports.journalMarkDirConflictCopied = journalMarkDirConflictCopied;
 exports.conflictCopyCandidates = conflictCopyCandidates;
 exports.planAnchorTombstone = planAnchorTombstone;
 exports.journalComplete = journalComplete;
+exports.journalDropDeletes = journalDropDeletes;
+exports.hasCachedShaUnder = hasCachedShaUnder;
 exports.journalFail = journalFail;
 exports.resolveRetryAction = resolveRetryAction;
 exports.countPendingChanges = countPendingChanges;
@@ -33,10 +35,12 @@ exports.shouldHoldBackEmptyUpload = shouldHoldBackEmptyUpload;
 exports.pruneShas = pruneShas;
 exports.isGitHubEmptyRepoError = isGitHubEmptyRepoError;
 exports.isNoteFilePath = isNoteFilePath;
+exports.isUnknownBaseConflict = isUnknownBaseConflict;
 exports.isThreeWayConflict = isThreeWayConflict;
 exports.planConditionalUpsert = planConditionalUpsert;
 exports.planConditionalDelete = planConditionalDelete;
 exports.remoteDirChangesSinceBase = remoteDirChangesSinceBase;
+exports.localDirIsAtBase = localDirIsAtBase;
 exports.hasStaleOpUnder = hasStaleOpUnder;
 exports.planGithubDirConflict = planGithubDirConflict;
 exports.sectionDeleteWaitsForAnchor = sectionDeleteWaitsForAnchor;
@@ -97,6 +101,11 @@ function parseSyncState(raw) {
                 op.force = true;
             if (op.op === 'upsert' && entry.conflictCopied === true)
                 op.conflictCopied = true;
+            if (op.op !== 'upsert' && typeof entry.disk === 'object' && entry.disk !== null && !Array.isArray(entry.disk)) {
+                const disk = Object.entries(entry.disk).filter((e) => typeof e[1] === 'string');
+                if (disk.length > 0)
+                    op.disk = Object.fromEntries(disk);
+            }
             state.ops[key] = op;
         }
     }
@@ -169,8 +178,13 @@ function journalRecord(state, key, op, nowIso, opts) {
         }
     }
     const force = op === 'upsert' && opts?.force === true;
+    const disk = op !== 'upsert' && opts?.disk && Object.keys(opts.disk).length > 0 ? opts.disk : undefined;
     const existing = state.ops[key];
     if (existing && existing.op === op) {
+        if (disk && JSON.stringify(existing.disk) !== JSON.stringify(disk)) {
+            existing.disk = disk;
+            changed = true;
+        }
         if (existing.stale) {
             delete existing.stale;
             changed = true;
@@ -185,7 +199,7 @@ function journalRecord(state, key, op, nowIso, opts) {
         }
         return changed;
     }
-    state.ops[key] = force ? { op, queuedAt: nowIso, attempts: 0, force: true } : { op, queuedAt: nowIso, attempts: 0 };
+    state.ops[key] = { op, queuedAt: nowIso, attempts: 0, ...(force ? { force: true } : {}), ...(disk ? { disk } : {}) };
     return true;
 }
 /**
@@ -305,6 +319,27 @@ function journalComplete(state, key, op) {
         return false;
     delete state.ops[key];
     return true;
+}
+/**
+ * Drops every pending deletion (section and note): the journal was read from
+ * the copy of the state file, which may hold deletions carried out long ago —
+ * running one again would delete what came back since. A deletion lost this way
+ * only means the note or section comes back.
+ */
+function journalDropDeletes(state) {
+    let changed = false;
+    for (const [key, entry] of Object.entries(state.ops)) {
+        if (entry.op === 'upsert')
+            continue;
+        delete state.ops[key];
+        changed = true;
+    }
+    return changed;
+}
+/** Does this device know any version of this note folder that the remote held? */
+function hasCachedShaUnder(state, dir) {
+    const prefix = `${dir}/`;
+    return Object.keys(state.shas).some((key) => key.startsWith(prefix));
 }
 /** Marks a failed attempt. The entry stays — nothing is ever dropped on failure. */
 function journalFail(state, key, op) {
@@ -595,11 +630,16 @@ function shouldHoldBackEmptyUpload(state, base, remote, content) {
         remote !== githubContents_1.EMPTY_BLOB_SHA &&
         base === remote);
 }
-/** Drops cached SHAs for paths no longer present in the remote tree (keeps the file bounded). */
-function pruneShas(state, presentPaths) {
+/**
+ * Drops cached SHAs for paths no longer present in the remote tree (keeps the
+ * file bounded), except those `keep` says are still needed: the bases of a
+ * folder that is still on disk are what tells a deletion made elsewhere from a
+ * note the remote never had (localDirIsAtBase).
+ */
+function pruneShas(state, presentPaths, keep = () => false) {
     let changed = false;
     for (const key of Object.keys(state.shas)) {
-        if (!presentPaths.has(key)) {
+        if (!presentPaths.has(key) && !keep(key)) {
             delete state.shas[key];
             changed = true;
         }
@@ -633,7 +673,9 @@ function isGitHubEmptyRepoError(status, message) {
 //   L = git blob sha of the local content. null = absent.
 // "The remote moved since this device saw it" = B defined && R !== B.
 // An unknown base (B undefined: cache lost, pre-upgrade files, first connect)
-// keeps the historical last-writer-wins behaviour — never a spurious conflict.
+// with a different remote version is a conflict too: nothing says this disk
+// ever held that version, so it is never overwritten nor deleted — the pull
+// resolves the folder (resolveRemoteDirConflict).
 // Only note files ('<dir>/<file>.md') are conditional, and only while GitHub
 // is the active provider (NoteFlow Cloud off, read fail-closed): root metadata
 // JSONs, the README, the format marker and the Cloud-mode mirror stay
@@ -641,6 +683,10 @@ function isGitHubEmptyRepoError(status, message) {
 /** Note files ('<dir>/<file>.md') are the only conditional remote paths. */
 function isNoteFilePath(relPath) {
     return /^[^/]+\/[^/]+\.md$/.test(relPath);
+}
+/** Both sides hold the file, differently, and no base says which one moved. */
+function isUnknownBaseConflict(s) {
+    return s.base === undefined && s.remote !== null && s.local !== null && s.local !== s.remote;
 }
 /**
  * Has BOTH sides changed this file since the base, to different contents?
@@ -652,38 +698,52 @@ function isThreeWayConflict(s) {
 function planConditionalUpsert(base, remote, local) {
     if (remote !== null && remote === local)
         return 'identical';
-    if (remote === null)
-        return 'put';
-    if (base === undefined || remote === base)
+    if (remote === null || remote === base)
         return 'put';
     return 'conflict';
 }
-function planConditionalDelete(base, remote) {
+function planConditionalDelete(base, remote, disk) {
     if (remote === null)
         return 'gone';
-    if (base === undefined || remote === base)
+    if (remote === base || (disk !== undefined && remote === disk))
         return 'delete';
     return 'conflict';
 }
 /**
  * Removal of a whole note folder (deleteDir): the blobs of the folder that
- * changed remotely since this device last reconciled them (base known and
- * tree sha different). Non-empty → the caller must NOT delete anything — the
+ * this device can't account for — neither their base nor what the disk held
+ * when the folder was deleted (`disk`, SyncJournalOp.disk). Non-empty → the
+ * caller must NOT delete anything — the
  * remote edit beats the local deletion: the 'deleteDir' op is completed, the
  * cached bases under the folder dropped, and the next pull downloads the
  * remote note again. `ignore` = paths this device itself mutated after the
  * tree listing was taken (their tree sha is older than the cached base).
  */
-function remoteDirChangesSinceBase(state, blobs, ignore) {
+function remoteDirChangesSinceBase(state, blobs, ignore, disk = {}) {
     const changed = [];
     for (const b of blobs) {
-        if (ignore?.(b.path))
+        if (ignore?.(b.path) || !isNoteFilePath(b.path))
             continue;
-        const base = state.shas[b.path];
-        if (base !== undefined && base !== b.sha)
+        if (state.shas[b.path] !== b.sha && disk[b.path] !== b.sha)
             changed.push(b.path);
     }
     return changed;
+}
+/**
+ * The pull's local-deletion rule, for a local folder the remote lacks: was
+ * every one of its files exactly what the remote knew (its base)? Then its
+ * absence means it was deleted there. A file that differs from its base, or
+ * has none, holds something the remote may never have had: the folder stays
+ * and goes up again. A folder with no base at all (created here and never
+ * uploaded, or the state was lost) is therefore always kept: in the second
+ * case a note deleted on another device meanwhile comes back once.
+ * `localShas`: every note file of the folder → blob sha (null = unreadable).
+ * `knownElsewhere`: the base of another process of this machine (the CLI's) —
+ * what it uploaded, the remote knew too.
+ */
+function localDirIsAtBase(state, localShas, knownElsewhere = () => undefined) {
+    const files = Object.entries(localShas);
+    return files.length > 0 && files.every(([rel, sha]) => sha !== null && (state.shas[rel] === sha || knownElsewhere(rel) === sha));
 }
 /** Is any op under '<dir>/' flagged stale (a rejected conditional mutation)? */
 function hasStaleOpUnder(state, dir) {
@@ -702,12 +762,13 @@ function hasStaleOpUnder(state, dir) {
  * needs no journal: it also catches edits the app never journaled (the CLI
  * with the app closed) and the "local strictly newer" case, where the
  * historical rule kept the local folder and the next push overwrote the
- * remote edit. Without a conflict it may still be a FAST-FORWARD (see
+ * remote edit — OR a file differs on both sides with an unknown base
+ * (isUnknownBaseConflict). Without a conflict it may still be a FAST-FORWARD (see
  * GithubDirConflictPlan.fastForward), applied through the same path with no
  * copy. `paths` carries every file of the folder with its three shas.
  */
 function planGithubDirConflict(state, dir, paths) {
-    const conflict = hasStaleOpUnder(state, dir) || paths.some(isThreeWayConflict);
+    const conflict = hasStaleOpUnder(state, dir) || paths.some((p) => isThreeWayConflict(p) || isUnknownBaseConflict(p));
     if (!conflict) {
         // Fast-forward (QA B3 review): the remote moved for some file whose base is
         // known, and nothing local diverges from its base. The historical rule

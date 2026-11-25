@@ -182,11 +182,12 @@ function notifyPushState() {
  * and nothing would re-read the status once the delete landed. In flight it
  * shows as "uploading"; when it settles the push-state event refreshes the
  * status (synced, or the error/journal entry if it failed). No-op tracking
- * when no backend is connected (the backend returns right away).
+ * when no backend is connected (the backend returns right away). `contents`:
+ * what the disk held of it, relPath → text (SyncProvider.scheduleDelete).
  */
-function scheduleRemoteDelete(kind, key) {
+function scheduleRemoteDelete(kind, key, contents) {
     const sync = (0, syncProvider_1.getActiveSyncProvider)();
-    const work = () => (kind === 'dir' ? sync.scheduleDeleteDir(key) : sync.scheduleDelete(key));
+    const work = () => (kind === 'dir' ? sync.scheduleDeleteDir(key, contents) : sync.scheduleDelete(key, contents));
     if (!sync.isConnected()) {
         void work();
         return;
@@ -194,6 +195,22 @@ function scheduleRemoteDelete(kind, key) {
     (0, syncCycle_1.trackInFlight)(pendingRemoteDeletes, key, work, notifyPushState).catch((err) => {
         console.error('[Sync] remote delete failed:', String(err));
     });
+}
+/** The text of every note file of a folder about to be deleted ('<dir>/<file>.md' → text). */
+function noteDirContents(dir) {
+    const contents = {};
+    try {
+        for (const f of fs_1.default.readdirSync(path_1.default.join(NOTES_DIR, dir))) {
+            if (!f.endsWith('.md'))
+                continue;
+            try {
+                contents[`${dir}/${f}`] = fs_1.default.readFileSync(path_1.default.join(NOTES_DIR, dir, f), 'utf-8');
+            }
+            catch { /* unreadable: its base decides */ }
+        }
+    }
+    catch { /* gone */ }
+    return contents;
 }
 const registeredAlarms = new Map();
 const firedAlarms = new Set();
@@ -243,9 +260,10 @@ function checkExpiredNotes() {
                         markInternalWrite(`${dir}/${f}`);
                 }
                 catch { /* ignore */ }
+                const contents = noteDirContents(dir);
                 fs_1.default.rmSync(dirPath, { recursive: true, force: true });
                 electron_1.BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('notes-updated'));
-                scheduleRemoteDelete('dir', dir);
+                scheduleRemoteDelete('dir', dir, contents);
             }
             catch {
                 // ignore per-note errors
@@ -2667,7 +2685,12 @@ function applyNoteWrite(payload, senderId, opts) {
     for (const [f, content] of writes) {
         fs_1.default.writeFileSync(path_1.default.join(dirPath, f), content, 'utf-8');
     }
+    const deletedContents = {};
     for (const f of deletes) {
+        try {
+            deletedContents[`${dir}/${f}`] = fs_1.default.readFileSync(path_1.default.join(dirPath, f), 'utf-8');
+        }
+        catch { /* gone or unreadable */ }
         try {
             fs_1.default.unlinkSync(path_1.default.join(dirPath, f));
         }
@@ -2687,8 +2710,10 @@ function applyNoteWrite(payload, senderId, opts) {
     });
     const sync = (0, syncProvider_1.getActiveSyncProvider)();
     const connected = sync.isConnected();
-    for (const f of deletes)
-        scheduleRemoteDelete('file', `${dir}/${f}`);
+    for (const f of deletes) {
+        const rel = `${dir}/${f}`;
+        scheduleRemoteDelete('file', rel, rel in deletedContents ? { [rel]: deletedContents[rel] } : {});
+    }
     // Keep the semantic index up to date (debounced; no-op when AI is disabled).
     if (aiIndex.isEnabled())
         aiIndex.scheduleIndex(dirPath);
@@ -2736,11 +2761,12 @@ function applyNoteDelete(dirOrPath) {
             markInternalWrite(`${dir}/${f}`);
     }
     catch { /* ignore */ }
+    const contents = noteDirContents(dir);
     fs_1.default.rmSync(dirPath, { recursive: true, force: true });
     electron_1.BrowserWindow.getAllWindows().forEach((win) => {
         win.webContents.send('notes-updated');
     });
-    scheduleRemoteDelete('dir', dir);
+    scheduleRemoteDelete('dir', dir, contents);
     aiIndex.removeFromIndex(dirPath);
 }
 // ── Archive of the local notes on an origin switch (notesArchive.ts) ─────────
@@ -2983,7 +3009,7 @@ const agentFileDeps = {
             sync.schedulePush(rel, content);
         }
     },
-    pushDelete: (rel) => scheduleRemoteDelete('file', rel),
+    pushDelete: (rel, deleted) => scheduleRemoteDelete('file', rel, deleted === null ? {} : { [rel]: deleted }),
     notifyChanged: (dir) => broadcastAgentTasksChanged(dir),
     readNoteMd(dir) {
         try {

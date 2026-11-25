@@ -22,6 +22,7 @@ exports.noteDirOf = noteDirOf;
 exports.isAnchorPath = isAnchorPath;
 exports.isSafeCloudRelPath = isSafeCloudRelPath;
 exports.listAnchorSectionFiles = listAnchorSectionFiles;
+exports.listAnchorSections = listAnchorSections;
 exports.extractUpdatedTimestamp = extractUpdatedTimestamp;
 exports.parseUpdatedTimestamp = parseUpdatedTimestamp;
 exports.resolveRowUpdatedAt = resolveRowUpdatedAt;
@@ -50,6 +51,8 @@ exports.planMetadataPull = planMetadataPull;
 exports.planRemoteDelete = planRemoteDelete;
 exports.conditionalDeleteQuery = conditionalDeleteQuery;
 exports.conditionalDeleteOutcome = conditionalDeleteOutcome;
+exports.deletableRow = deletableRow;
+exports.tombstonedDirState = tombstonedDirState;
 exports.agentDeleteYieldsToRow = agentDeleteYieldsToRow;
 exports.planSnapshotFlush = planSnapshotFlush;
 exports.planLocalPush = planLocalPush;
@@ -130,6 +133,10 @@ function isSafeCloudRelPath(relPath) {
  * did not travel in the same batch. Mirror: listAnchorSectionFiles in cli/noteflow.js.
  */
 function listAnchorSectionFiles(anchorContent) {
+    return listAnchorSections(anchorContent).map((s) => s.file);
+}
+/** listAnchorSectionFiles with the name of each section ('' = none). Mirror: listAnchorSections in cli/noteflow.js. */
+function listAnchorSections(anchorContent) {
     const { frontmatter } = (0, noteFormat_1.splitFrontmatter)(anchorContent);
     if (!frontmatter)
         return [];
@@ -145,17 +152,17 @@ function listAnchorSectionFiles(anchorContent) {
     const fm = data;
     if (fm.encryption || !Array.isArray(fm.sections))
         return [];
-    const files = [];
+    const out = [];
     for (const sec of fm.sections) {
         if (!sec || typeof sec !== 'object')
             continue;
-        const { id, file } = sec;
-        const name = file != null ? String(file) : id != null ? `${String(id)}.md` : null;
-        if (name === null || !isPlainSectionFilename(name) || files.includes(name))
+        const { id, file, name } = sec;
+        const filename = file != null ? String(file) : id != null ? `${String(id)}.md` : null;
+        if (filename === null || !isPlainSectionFilename(filename) || out.some((s) => s.file === filename))
             continue;
-        files.push(name);
+        out.push({ file: filename, name: typeof name === 'string' ? name : '' });
     }
-    return files;
+    return out;
 }
 function isPlainSectionFilename(name) {
     return (name.endsWith('.md') &&
@@ -296,9 +303,12 @@ function planPullQuery(s, opts) {
  * watermark and the journal (synthesizeBootstrapBases). Not gated on "no
  * bases yet": an aborted bootstrap leaves some bases behind and must still be
  * retried. A first sync (no previous state) never needs it.
+ * `basesLost`: the bootstrap is done but there is no base at all although there
+ * are notes here — the state file was lost. Without bases every upload would
+ * fall back to the `updated_at` rule and silently beat remote edits: again.
  */
-function needsBasesBootstrap(s) {
-    if (s.basesBootstrapped === true)
+function needsBasesBootstrap(s, opts) {
+    if (s.basesBootstrapped === true && opts?.basesLost !== true)
         return false;
     const hasPullSeq = typeof s.pullSeq === 'number' && Number.isSafeInteger(s.pullSeq) && s.pullSeq >= 0;
     return hasPullSeq || Boolean(s.pullCursor) || Boolean(s.lastSync);
@@ -669,19 +679,47 @@ function planRemoteDelete(s) {
 /**
  * The PostgREST query of the conditional delete of `pathKey` (PATCH tombstone,
  * or DELETE without a subscription — both with `Prefer:
- * return=representation`), or null without a usable base: nothing is sent
- * then (this device never reconciled that file with the server — typically an
- * upload that never landed — and an unconditional tombstone could erase a
- * version it never saw).
+ * return=representation`), or null without a usable seq: nothing is sent then.
  */
 function conditionalDeleteQuery(pathKey, base) {
     if (!base || !Number.isSafeInteger(base.seq))
         return null;
     return `/rest/v1/files?path_key=eq.${encodeURIComponent(pathKey)}&seq=eq.${base.seq}&select=path_key`;
 }
-/** A row came back → the server still held the base version and it is deleted now; none → it changed there. */
+/** A row came back → the server still held that version and it is deleted now; none → it changed there. */
 function conditionalDeleteOutcome(json) {
     return Array.isArray(json) && json.length > 0 ? 'deleted' : 'changed';
+}
+/**
+ * May this live remote row be deleted? Only a version this disk held: the row
+ * of the base, or one with the content of the base or of the file deleted here
+ * (`diskHash`, SyncJournalOp.disk), or a version this device sent (`ownHashes`).
+ */
+function deletableRow(row, base, diskHash, ownHashes = []) {
+    if (base && row.seq !== null && row.seq === base.seq)
+        return true;
+    if (base && base.hash !== exports.TOMBSTONE_BASE_HASH && base.hash !== exports.UNKNOWN_BASE_HASH && row.hash === base.hash)
+        return true;
+    return (diskHash !== undefined && row.hash === diskHash) || ownHashes.includes(row.hash);
+}
+/**
+ * A local folder whose note was deleted on the server (anchor tombstone):
+ *   - 'at-base' → every file is exactly what the server knew (its base);
+ *   - 'edited'  → some file differs from its base, or has none: the server may
+ *                 never have had it — the folder is kept and goes up again;
+ *   - 'unknown' → no base at all (the state was lost): kept too — nothing
+ *                 tells an unsynced edit from what the server knew.
+ * `knownElsewhere`: base hashes of another process of this machine (the CLI's).
+ */
+function tombstonedDirState(bases, local, knownElsewhere = {}) {
+    const files = Object.entries(local);
+    if (!files.some(([rel]) => bases[rel] || knownElsewhere[rel] !== undefined))
+        return 'unknown';
+    const known = ([rel, content]) => {
+        const hash = hashForBase(rel, content);
+        return bases[rel]?.hash === hash || knownElsewhere[rel] === hash;
+    };
+    return files.every(known) ? 'at-base' : 'edited';
 }
 /**
  * A pending remote delete of agent.md meets a row of it in a pull: must the
@@ -1607,6 +1645,11 @@ function planThreeWayDir(input) {
         });
         whole = anchorAction === 'conflict' && anchorBase !== undefined &&
             anchorsNeedWholeCopy(localAnchor, anchorRow.content, anchorBase.hash);
+        // Encrypted here (its sections deleted) while a section of it was edited
+        // there: that edit can't live next to the ciphertext.
+        whole || (whole = anchorAction === 'keep' && anchorLooksEncrypted(localAnchor) && !anchorLooksEncrypted(anchorRow.content) &&
+            input.remote.some((r) => r.relPath !== anchorRel && r.content !== null && input.local[r.relPath] === undefined &&
+                !input.pendingDeletes.has(r.relPath) && r.seq !== (input.bases[r.relPath]?.seq ?? null)));
     }
     // 2. Sections, one file at a time. `keptLocal`: section files whose local
     // change stays on disk (the anchor must keep listing them).
@@ -1756,7 +1799,7 @@ function planThreeWayDir(input) {
         }
     }
     // 3. The anchor, once the sections are known.
-    if (anchorRow && anchorAction !== 'outdated' && anchorAction !== 'keep') {
+    if (anchorRow && anchorAction !== 'outdated' && (whole || anchorAction !== 'keep')) {
         const remote = anchorRow.content;
         let final;
         if (anchorAction === 'legacy' || anchorBase === undefined) {
@@ -1806,7 +1849,16 @@ function planThreeWayDir(input) {
         // Remote anchor unchanged since the base: a stale op (skipped by the drain)
         // or an unjournaled change of the local one still has to go up.
         const pending = input.pendingUpserts.has(anchorRel);
-        if (input.staleUpserts.has(anchorRel) || (!pending && hashForBase(anchorRel, localAnchor) !== anchorBase.hash)) {
+        // A section deleted here came back (a remote edit beats a local deletion):
+        // it is listed again, or its file would be an orphan nobody sees.
+        const relisted = anchorRow !== null && restored.size > 0
+            ? relistAnchorSections(localAnchor, anchorRow.content, restored, input.nowIso)
+            : null;
+        if (relisted !== null && relisted !== localAnchor) {
+            plan.writes.push({ relPath: anchorRel, content: relisted });
+            plan.upload.push(anchorRel);
+        }
+        else if (input.staleUpserts.has(anchorRel) || (!pending && hashForBase(anchorRel, localAnchor) !== anchorBase.hash)) {
             plan.upload.push(anchorRel);
         }
     }
@@ -1832,12 +1884,17 @@ function planThreeWayDir(input) {
  * when its content differs from that base (re-queuing a whole folder used to
  * clobber remote sections this device had not even touched); a file without
  * a base keeps the historical folder gate (`dirGate`: the anchor's `updated`
- * is newer than the previous lastSync, or there is none).
+ * is newer than the previous lastSync, or there is none). Never a file whose
+ * base is a remote tombstone (TOMBSTONE_BASE_HASH): what must go up over a
+ * deletion is journaled when that is decided; a note nobody edited must not come
+ * back just because it was still on this disk.
  */
 function filesNeedingCatchUp(files, bases, dirGate) {
     const out = [];
     for (const f of files) {
         const base = bases[f.relPath];
+        if (base?.hash === exports.TOMBSTONE_BASE_HASH)
+            continue;
         if (base ? hashForBase(f.relPath, f.content) !== base.hash : dirGate)
             out.push(f.relPath);
     }

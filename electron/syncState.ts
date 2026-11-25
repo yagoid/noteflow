@@ -49,12 +49,21 @@ export interface SyncJournalOp {
    * edit re-records the op and clears it (that edit is new content).
    */
   conflictCopied?: true
+  /**
+   * `delete` / `deleteDir`: what the disk held when it was deleted (note file
+   * path → git blob sha on GitHub, hashForBase on Cloud). A remote version
+   * equal to it was on this disk, so deleting it loses nothing even when its
+   * base is unknown or older (e.g. another process of this machine uploaded it).
+   */
+  disk?: Record<string, string>
 }
 
-/** Options of journalRecord — only NoteFlow Cloud passes them. */
+/** Options of journalRecord. */
 export interface JournalRecordOptions {
-  /** Flag an upsert as forced (see SyncJournalOp.force). Never cleared by a later non-forced record. */
+  /** Flag an upsert as forced (see SyncJournalOp.force). Never cleared by a later non-forced record. Cloud only. */
   force?: boolean
+  /** See SyncJournalOp.disk. A re-recorded delete takes the newer one. */
+  disk?: Record<string, string>
 }
 
 export interface SyncState {
@@ -163,6 +172,10 @@ export function parseSyncState(raw: string | null | undefined): SyncState {
       if ((op.op === 'upsert' || op.op === 'delete') && entry.stale === true) op.stale = true
       if (op.op === 'upsert' && entry.force === true) op.force = true
       if (op.op === 'upsert' && entry.conflictCopied === true) op.conflictCopied = true
+      if (op.op !== 'upsert' && typeof entry.disk === 'object' && entry.disk !== null && !Array.isArray(entry.disk)) {
+        const disk = Object.entries(entry.disk).filter((e): e is [string, string] => typeof e[1] === 'string')
+        if (disk.length > 0) op.disk = Object.fromEntries(disk)
+      }
       state.ops[key] = op
     }
   }
@@ -245,8 +258,13 @@ export function journalRecord(
     }
   }
   const force = op === 'upsert' && opts?.force === true
+  const disk = op !== 'upsert' && opts?.disk && Object.keys(opts.disk).length > 0 ? opts.disk : undefined
   const existing = state.ops[key]
   if (existing && existing.op === op) {
+    if (disk && JSON.stringify(existing.disk) !== JSON.stringify(disk)) {
+      existing.disk = disk
+      changed = true
+    }
     if (existing.stale) {
       delete existing.stale
       changed = true
@@ -261,7 +279,7 @@ export function journalRecord(
     }
     return changed
   }
-  state.ops[key] = force ? { op, queuedAt: nowIso, attempts: 0, force: true } : { op, queuedAt: nowIso, attempts: 0 }
+  state.ops[key] = { op, queuedAt: nowIso, attempts: 0, ...(force ? { force: true as const } : {}), ...(disk ? { disk } : {}) }
   return true
 }
 
@@ -414,6 +432,28 @@ export function journalComplete(state: SyncState, key: string, op: SyncOpType): 
   if (!entry || entry.op !== op) return false
   delete state.ops[key]
   return true
+}
+
+/**
+ * Drops every pending deletion (section and note): the journal was read from
+ * the copy of the state file, which may hold deletions carried out long ago —
+ * running one again would delete what came back since. A deletion lost this way
+ * only means the note or section comes back.
+ */
+export function journalDropDeletes(state: SyncState): boolean {
+  let changed = false
+  for (const [key, entry] of Object.entries(state.ops)) {
+    if (entry.op === 'upsert') continue
+    delete state.ops[key]
+    changed = true
+  }
+  return changed
+}
+
+/** Does this device know any version of this note folder that the remote held? */
+export function hasCachedShaUnder(state: SyncState, dir: string): boolean {
+  const prefix = `${dir}/`
+  return Object.keys(state.shas).some((key) => key.startsWith(prefix))
 }
 
 /** Marks a failed attempt. The entry stays — nothing is ever dropped on failure. */
@@ -756,11 +796,20 @@ export function shouldHoldBackEmptyUpload(
   )
 }
 
-/** Drops cached SHAs for paths no longer present in the remote tree (keeps the file bounded). */
-export function pruneShas(state: SyncState, presentPaths: ReadonlySet<string>): boolean {
+/**
+ * Drops cached SHAs for paths no longer present in the remote tree (keeps the
+ * file bounded), except those `keep` says are still needed: the bases of a
+ * folder that is still on disk are what tells a deletion made elsewhere from a
+ * note the remote never had (localDirIsAtBase).
+ */
+export function pruneShas(
+  state: SyncState,
+  presentPaths: ReadonlySet<string>,
+  keep: (relPath: string) => boolean = () => false,
+): boolean {
   let changed = false
   for (const key of Object.keys(state.shas)) {
-    if (!presentPaths.has(key)) {
+    if (!presentPaths.has(key) && !keep(key)) {
       delete state.shas[key]
       changed = true
     }
@@ -796,7 +845,9 @@ export function isGitHubEmptyRepoError(status: number | undefined, message: stri
 //   L = git blob sha of the local content. null = absent.
 // "The remote moved since this device saw it" = B defined && R !== B.
 // An unknown base (B undefined: cache lost, pre-upgrade files, first connect)
-// keeps the historical last-writer-wins behaviour — never a spurious conflict.
+// with a different remote version is a conflict too: nothing says this disk
+// ever held that version, so it is never overwritten nor deleted — the pull
+// resolves the folder (resolveRemoteDirConflict).
 // Only note files ('<dir>/<file>.md') are conditional, and only while GitHub
 // is the active provider (NoteFlow Cloud off, read fail-closed): root metadata
 // JSONs, the README, the format marker and the Cloud-mode mirror stay
@@ -814,6 +865,11 @@ export interface ThreeWayShas {
   local: string | null
 }
 
+/** Both sides hold the file, differently, and no base says which one moved. */
+export function isUnknownBaseConflict(s: ThreeWayShas): boolean {
+  return s.base === undefined && s.remote !== null && s.local !== null && s.local !== s.remote
+}
+
 /**
  * Has BOTH sides changed this file since the base, to different contents?
  * B defined && R !== B && L !== B && L !== R. Unknown base → never.
@@ -828,10 +884,11 @@ export function isThreeWayConflict(s: ThreeWayShas): boolean {
  *                   (the commit-free guard), cache it as the base;
  *   - 'put'       → absent remotely (create — also when the base is known: a
  *                   local edit beats a remote deletion, like Cloud's
- *                   resurrection), unknown base (historical), or the remote is
- *                   still the base;
- *   - 'conflict'  → the remote moved since this device saw it: NO PUT — the
- *                   op is flagged stale and the pull resolves the folder.
+ *                   resurrection), or the remote is still the base;
+ *   - 'conflict'  → the remote moved since this device saw it, or the base is
+ *                   unknown (this disk may never have held that version): NO
+ *                   PUT — the op is flagged stale and the pull resolves the
+ *                   folder.
  * It is 'conflict' even when the content being pushed IS the base (an old
  * version re-sent): pushing it would revert the remote change.
  */
@@ -843,31 +900,37 @@ export function planConditionalUpsert(
   local: string,
 ): ConditionalUpsertPlan {
   if (remote !== null && remote === local) return 'identical'
-  if (remote === null) return 'put'
-  if (base === undefined || remote === base) return 'put'
+  if (remote === null || remote === base) return 'put'
   return 'conflict'
 }
 
 /**
- * Removal of a note file (a dropped section):
+ * Removal of a note file (a dropped section). `disk`: the sha of what the disk
+ * held when it was deleted (SyncJournalOp.disk), when known:
  *   - 'gone'     → nothing on the remote, nothing to do;
- *   - 'delete'   → unknown base (historical) or the remote is still the base;
- *   - 'conflict' → the remote file changed since this device saw it: NO
- *                  DELETE (the remote edit would vanish) — the op is flagged
- *                  stale and the pull restores the remote folder.
+ *   - 'delete'   → the remote is still the base, or exactly what was deleted here;
+ *   - 'conflict' → the remote file changed since this device saw it (or this
+ *                  device never saw it): NO DELETE (the remote edit would
+ *                  vanish) — the op is flagged stale and the pull restores the
+ *                  remote folder.
  */
 export type ConditionalDeletePlan = 'gone' | 'delete' | 'conflict'
 
-export function planConditionalDelete(base: string | undefined, remote: string | null): ConditionalDeletePlan {
+export function planConditionalDelete(
+  base: string | undefined,
+  remote: string | null,
+  disk?: string,
+): ConditionalDeletePlan {
   if (remote === null) return 'gone'
-  if (base === undefined || remote === base) return 'delete'
+  if (remote === base || (disk !== undefined && remote === disk)) return 'delete'
   return 'conflict'
 }
 
 /**
  * Removal of a whole note folder (deleteDir): the blobs of the folder that
- * changed remotely since this device last reconciled them (base known and
- * tree sha different). Non-empty → the caller must NOT delete anything — the
+ * this device can't account for — neither their base nor what the disk held
+ * when the folder was deleted (`disk`, SyncJournalOp.disk). Non-empty → the
+ * caller must NOT delete anything — the
  * remote edit beats the local deletion: the 'deleteDir' op is completed, the
  * cached bases under the folder dropped, and the next pull downloads the
  * remote note again. `ignore` = paths this device itself mutated after the
@@ -877,14 +940,35 @@ export function remoteDirChangesSinceBase(
   state: SyncState,
   blobs: readonly TreeBlobRef[],
   ignore?: (relPath: string) => boolean,
+  disk: Readonly<Record<string, string>> = {},
 ): string[] {
   const changed: string[] = []
   for (const b of blobs) {
-    if (ignore?.(b.path)) continue
-    const base = state.shas[b.path]
-    if (base !== undefined && base !== b.sha) changed.push(b.path)
+    if (ignore?.(b.path) || !isNoteFilePath(b.path)) continue
+    if (state.shas[b.path] !== b.sha && disk[b.path] !== b.sha) changed.push(b.path)
   }
   return changed
+}
+
+/**
+ * The pull's local-deletion rule, for a local folder the remote lacks: was
+ * every one of its files exactly what the remote knew (its base)? Then its
+ * absence means it was deleted there. A file that differs from its base, or
+ * has none, holds something the remote may never have had: the folder stays
+ * and goes up again. A folder with no base at all (created here and never
+ * uploaded, or the state was lost) is therefore always kept: in the second
+ * case a note deleted on another device meanwhile comes back once.
+ * `localShas`: every note file of the folder → blob sha (null = unreadable).
+ * `knownElsewhere`: the base of another process of this machine (the CLI's) —
+ * what it uploaded, the remote knew too.
+ */
+export function localDirIsAtBase(
+  state: SyncState,
+  localShas: Readonly<Record<string, string | null>>,
+  knownElsewhere: (relPath: string) => string | undefined = () => undefined,
+): boolean {
+  const files = Object.entries(localShas)
+  return files.length > 0 && files.every(([rel, sha]) => sha !== null && (state.shas[rel] === sha || knownElsewhere(rel) === sha))
 }
 
 /** Is any op under '<dir>/' flagged stale (a rejected conditional mutation)? */
@@ -926,7 +1010,8 @@ export interface GithubDirConflictPlan {
  * needs no journal: it also catches edits the app never journaled (the CLI
  * with the app closed) and the "local strictly newer" case, where the
  * historical rule kept the local folder and the next push overwrote the
- * remote edit. Without a conflict it may still be a FAST-FORWARD (see
+ * remote edit — OR a file differs on both sides with an unknown base
+ * (isUnknownBaseConflict). Without a conflict it may still be a FAST-FORWARD (see
  * GithubDirConflictPlan.fastForward), applied through the same path with no
  * copy. `paths` carries every file of the folder with its three shas.
  */
@@ -935,7 +1020,7 @@ export function planGithubDirConflict(
   dir: string,
   paths: ReadonlyArray<ThreeWayShas & { path: string }>,
 ): GithubDirConflictPlan {
-  const conflict = hasStaleOpUnder(state, dir) || paths.some(isThreeWayConflict)
+  const conflict = hasStaleOpUnder(state, dir) || paths.some((p) => isThreeWayConflict(p) || isUnknownBaseConflict(p))
   if (!conflict) {
     // Fast-forward (QA B3 review): the remote moved for some file whose base is
     // known, and nothing local diverges from its base. The historical rule

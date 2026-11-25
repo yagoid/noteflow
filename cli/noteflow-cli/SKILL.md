@@ -1,7 +1,7 @@
 ---
 name: noteflow-cli
 description: Guía del CLI de NoteFlow para agentes de IA. Úsala cuando necesites leer, crear, editar u organizar las notas del usuario (secciones, grupos, carpetas) desde la terminal, sincronizarlas con GitHub o NoteFlow Cloud, o integrar NoteFlow en scripts y flujos automatizados.
-version: 2.26.0
+version: 2.27.0
 ---
 
 # NoteFlow CLI — guía para agentes
@@ -112,7 +112,10 @@ el JSON (y, si la nota o la sección no existe, el error también en JSON: `{ er
   tenía sus grupos/carpetas: el pull los **une** con los locales, no los pisa), un `push` sube la unión.
 - **Borrar sin `--yes`** (`delete`, `section delete`, `group delete`, `folder delete`) en un agente,
   sin terminal, responde "no": `Cancelled`, exit 0, nada borrado. Con sync, `delete` borra la nota
-  también del remoto (y de los demás dispositivos).
+  también del remoto (y de los demás dispositivos), salvo que allí haya una versión que este equipo
+  nunca tuvo: `Not deleted on …: the note changed there …` (la nota vuelve con `noteflow pull`) o
+  `Section "…" not deleted: it changed …` (la sección sigue aquí). Haz `noteflow pull`, mira el
+  cambio y, si aún procede, repite el borrado.
 - **Las notas con `localOnly: true` en su `note.md` nunca se sincronizan** (hoy solo la nota de
   bienvenida que crea la app de escritorio en la primera ejecución): escribir en ellas imprime
   `Local-only note — not synced`, `push` no las sube y `delete` no las borra del remoto. Lo que tenga que

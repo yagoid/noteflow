@@ -49,8 +49,8 @@ describe('planConditionalUpsert (push of one note file)', () => {
     expect(planConditionalUpsert('R0', 'R0', 'L1')).toBe('put')
   })
 
-  it('unknown base (cache lost, pre-upgrade, first connect) → historical put, never a spurious conflict', () => {
-    expect(planConditionalUpsert(undefined, 'R1', 'L1')).toBe('put')
+  it('unknown base (cache lost, pre-upgrade, first connect) over a different remote → conflict: this disk may never have held it', () => {
+    expect(planConditionalUpsert(undefined, 'R1', 'L1')).toBe('conflict')
   })
 
   it('absent remotely → put (create; a local edit beats a remote deletion, even with a known base)', () => {
@@ -64,9 +64,15 @@ describe('planConditionalDelete (dropped section)', () => {
     expect(planConditionalDelete('R0', 'R1')).toBe('conflict')
   })
 
-  it('remote still at the base, or unknown base → delete', () => {
+  it('remote still at the base, or exactly what the disk held → delete', () => {
     expect(planConditionalDelete('R0', 'R0')).toBe('delete')
-    expect(planConditionalDelete(undefined, 'R1')).toBe('delete')
+    expect(planConditionalDelete('R0', 'R1', 'R1')).toBe('delete')
+    expect(planConditionalDelete(undefined, 'R1', 'R1')).toBe('delete')
+  })
+
+  it('unknown base: never a version this disk did not hold', () => {
+    expect(planConditionalDelete(undefined, 'R1')).toBe('conflict')
+    expect(planConditionalDelete(undefined, 'R1', 'D')).toBe('conflict')
   })
 
   it('nothing on the remote → gone', () => {
@@ -80,13 +86,15 @@ describe('remoteDirChangesSinceBase (deleteDir aborts before deleting anything)'
   state.shas[`${DIR}/note.md`] = 'A0'
   state.shas[`${DIR}/s1.md`] = 'S0'
 
-  it('lists the blobs whose tree sha moved away from a known base', () => {
+  it('lists the note files that are neither their base nor what the disk held when it was deleted', () => {
     const blobs = [
       { path: `${DIR}/note.md`, sha: 'A1' },
       { path: `${DIR}/s1.md`, sha: 'S0' },
-      { path: `${DIR}/s2.md`, sha: 'X' }, // unknown base → not a change
+      { path: `${DIR}/s2.md`, sha: 'X' }, // unknown base
+      { path: `${DIR}/pic.png`, sha: 'P' }, // not a note file
     ]
-    expect(remoteDirChangesSinceBase(state, blobs)).toEqual([`${DIR}/note.md`])
+    expect(remoteDirChangesSinceBase(state, blobs)).toEqual([`${DIR}/note.md`, `${DIR}/s2.md`])
+    expect(remoteDirChangesSinceBase(state, blobs, undefined, { [`${DIR}/note.md`]: 'A1', [`${DIR}/s2.md`]: 'X' })).toEqual([])
   })
 
   it('nothing changed → empty (the deletion proceeds)', () => {
@@ -154,11 +162,13 @@ describe('planGithubDirConflict (pull, per remote note folder)', () => {
     expect(planGithubDirConflict(emptySyncState(), DIR, files(['A0', 'A1', 'A1'], ['S0', 'S0', 'S0'])).fastForward).toBe(false)
   })
 
-  it('unknown bases → neither conflict nor fast-forward (historical behaviour)', () => {
+  it('unknown bases: different on both sides → conflict (resolved, never overwritten); equal, or only on one side → none', () => {
     const plan = planGithubDirConflict(emptySyncState(), DIR, files([undefined, 'A1', 'A2'], [undefined, 'S1', 'S2']))
-    expect(plan.conflict).toBe(false)
+    expect(plan.conflict).toBe(true)
     expect(plan.fastForward).toBe(false)
-    expect(planGithubDirConflict(emptySyncState(), DIR, files([undefined, 'A1', 'A0'], [undefined, 'S1', 'S0'])).fastForward).toBe(false)
+    expect(planGithubDirConflict(emptySyncState(), DIR, files([undefined, 'A1', 'A1'], [undefined, 'S1', 'S0'])).conflict).toBe(true)
+    expect(planGithubDirConflict(emptySyncState(), DIR, files([undefined, 'A1', 'A1'], [undefined, 'S1', null])).conflict).toBe(false)
+    expect(planGithubDirConflict(emptySyncState(), DIR, files([undefined, 'A1', 'A1'], [undefined, null, 'S0'])).conflict).toBe(false)
   })
 
   it('a stale op under the folder forces the conflict path (the push already found the remote moved)', () => {

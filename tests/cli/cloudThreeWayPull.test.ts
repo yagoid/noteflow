@@ -569,7 +569,7 @@ describe('uploads with a base (cloud_upsert_file_v2)', () => {
 describe('one-time bases bootstrap (an install that synced before bases existed)', () => {
   /** Forget the bases: the state of a CLI updated from a version without them. */
   function preBasesInstall() {
-    fs.rmSync(cli.CLOUD_BASES_PATH, { force: true })
+    for (const f of [cli.CLOUD_BASES_PATH, `${cli.CLOUD_BASES_PATH}.bak`]) fs.rmSync(f, { force: true })
     patchCliCloud({ basesBootstrapped: undefined })
     delete require.cache[CLI_PATH]
     cli = require(CLI_PATH)
