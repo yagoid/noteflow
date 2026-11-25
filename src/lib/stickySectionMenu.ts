@@ -51,6 +51,12 @@ export function isStickyHashFolded(hash: string): boolean {
   return q !== -1 && new URLSearchParams(hash.slice(q + 1)).get('folded') === '1'
 }
 
+/** Whether main asks for a system drag region as title bar (`drag=system`: Wayland without X11). */
+export function isStickyHashSystemDrag(hash: string): boolean {
+  const q = hash.indexOf('?')
+  return q !== -1 && new URLSearchParams(hash.slice(q + 1)).get('drag') === 'system'
+}
+
 /** The sticky's hash with `folded=1` set (folded) or removed, keeping its other params. */
 export function stickyHashWithFolded(hash: string, folded: boolean): string {
   const q = hash.indexOf('?')

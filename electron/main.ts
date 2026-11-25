@@ -10,6 +10,7 @@ import {
   dialog,
   net,
   screen,
+  systemPreferences,
   powerMonitor,
   Notification,
   protocol,
@@ -106,6 +107,29 @@ import {
   type StickyRectKind,
   type StickyBoundsPatch,
 } from './stickyBounds'
+import {
+  DEFAULT_PILL_SIZE,
+  clampRest,
+  displayForRect,
+  isOutsidePill,
+  lerpClip,
+  lerpRect,
+  logicalBounds,
+  pillClip,
+  pillFrame,
+  pillRestFromWindow,
+  pillSide,
+  pillWindowRect,
+  resizedRest,
+  restoredPillRest,
+  roundedRegion,
+  samePillSize,
+  sanitizePillSize,
+  stackedPillRest,
+  type PillSide,
+  type PillSize,
+  type StickyClip,
+} from './stickyPill'
 import { placeWindowAtPoint } from './windowPlacement'
 import { sanitizeSnippets } from './snippetsFile'
 import { changedExpectedFiles, isGroupsMetadataFile, OwnNoteWrites, settleNoteDirEvents } from './notesWatchFilter'
@@ -1182,46 +1206,45 @@ function createWindow(hidden = false): BrowserWindow {
   return win
 }
 
-/**
- * Builds a pixel-accurate rounded-rectangle region using 1px horizontal strips.
- * Passed to win.setShape() so Windows DWM knows the true window shape —
- * CSS border-radius alone is ignored by the DWM when the window loses focus.
- */
-function roundedRectRegion(w: number, h: number, r: number): { x: number; y: number; width: number; height: number }[] {
-  const R = Math.min(r, Math.floor(w / 2), Math.floor(h / 2))
-  const rects: { x: number; y: number; width: number; height: number }[] = []
-  for (let y = 0; y < R; y++) {
-    const d = R - y - 0.5
-    const xOff = Math.max(0, R - Math.round(Math.sqrt(Math.max(0, R * R - d * d))))
-    rects.push({ x: xOff, y, width: w - 2 * xOff, height: 1 })
-    rects.push({ x: xOff, y: h - 1 - y, width: w - 2 * xOff, height: 1 })
-  }
-  if (h > 2 * R) {
-    rects.push({ x: 0, y: R, width: w, height: h - 2 * R })
-  }
-  return rects
-}
-
-// Corner radius of the sticky window's DWM region. Must match the CSS `rounded-lg`
-// (8px) used by both the expanded sticky and the folded pill (StickyApp.tsx), so the
-// clip region and the CSS border line up. Applies to the folded state too: on Windows
-// an opaque frameless window can't be shorter than ~39px, so the folded window is
-// taller than the requested FOLDED_H and the pill fills it (h-screen).
+// Corner radius of the expanded sticky's region: the one of `.sticky-note` (Sticky/sticky.css).
+// The folded pill has its own radii (stickyPill.ts).
 const STICKY_RADIUS = 8
 
 // Minimum width/height of an expanded sticky (lifted while folded).
 const STICKY_MIN_SIZE = 200
 
-// Size of the folded pill when a sticky opens already folded (startup). Must match
-// FOLDED_W/FOLDED_H in StickyApp.tsx, which the renderer sends on a regular fold.
-const STICKY_FOLDED_W = 220
-const STICKY_FOLDED_H = 32
+// win.id → visible part of a folded (or folding / unfolding) sticky. None = the whole window.
+const stickyClips = new Map<number, StickyClip>()
 
-function applyStickyShape(win: BrowserWindow, w?: number, h?: number) {
-  // win.setShape() is Windows-only (DWM); no-op on Linux/macOS
+function fullStickyClip(width: number, height: number): StickyClip {
+  const r = STICKY_RADIUS
+  return { x: 0, y: 0, width, height, radii: { tl: r, tr: r, br: r, bl: r } }
+}
+
+/**
+ * Applies the window's visible region. Windows: the DWM needs it (it ignores the CSS
+ * border-radius when the window loses focus) and it is also what shows only the pill of a
+ * larger window. Outside it nothing is drawn and clicks go through. Linux: the window is
+ * transparent and CSS draws its shape; only a settled pill sets one, so the room kept for
+ * its buttons doesn't take clicks. macOS: no-op.
+ */
+function applyStickyShape(win: BrowserWindow) {
   if (process.platform !== 'win32') return
-  const [ww, hh] = w !== undefined ? [w, h!] : win.getSize()
-  win.setShape(roundedRectRegion(ww, hh, STICKY_RADIUS))
+  const [width, height] = win.getSize()
+  win.setShape(roundedRegion(stickyClips.get(win.id) ?? fullStickyClip(width, height)))
+}
+
+// win.id → the bounds given to a sticky and what it reported right after (logicalBounds).
+const stickyGivenBounds = new Map<number, { set: StickyRect; reported: StickyRect }>()
+
+// Every move / resize of a sticky goes through these two: see logicalBounds.
+function setStickyBounds(win: BrowserWindow, rect: StickyRect): void {
+  win.setBounds(rect)
+  stickyGivenBounds.set(win.id, { set: rect, reported: win.getBounds() })
+}
+
+function getStickyBounds(win: BrowserWindow): StickyRect {
+  return logicalBounds(win.getBounds(), stickyGivenBounds.get(win.id))
 }
 
 // Stores the pre-fold bounds per window so unfold can restore them exactly
@@ -1232,19 +1255,60 @@ const stickyWindows = new Set<BrowserWindow>()
 // win.id → the note a sticky shows (a transient linked note shown there isn't discarded).
 const stickyNoteIds = new Map<number, string>()
 
-// Tracks currently folded sticky windows to stack their pills vertically
-const foldedWindows = new Set<BrowserWindow>()
+// A folded sticky. Its `rest` rect (what is visible when nobody points at it) is the
+// reference for stacking, anchoring and remembering; see stickyPill.ts.
+interface FoldedPill {
+  size: PillSize
+  rest: StickyRect
+  side: PillSide
+  /** 0 = at rest, 1 = expanded (its buttons showing). */
+  reveal: number
+  /** The renderer wants it expanded (applied once the fold animation ends). */
+  wantsReveal: boolean
+  /** Where it was left by the fold / by us: a pill still there was not moved by the user,
+   *  so nothing new is remembered. Null until the fold animation ends. */
+  settled: StickyRect | null
+  /** A size that came while minimized, for when it is restored. */
+  pendingSize: PillSize | null
+}
+const foldedPills = new Map<BrowserWindow, FoldedPill>()
+
+const PILL_FRAME = pillFrame(process.platform)
 
 // ── Remembered sticky geometry (settings.json → stickyBounds, per PC) ────────
 // See electron/stickyBounds.ts. win.id → key of the (noteId, sectionId) the
 // sticky was opened with.
 const stickyKeys = new Map<number, string>()
-// win.id → bounds the folded pill had when the fold animation ended. A pill
-// still there was not moved/resized by the user, so nothing new is remembered.
-const foldedSettledBounds = new Map<number, StickyRect>()
 // win.id → running fold/unfold animation. Programmatic moves/resizes made by it
 // are never remembered as the user's choice (macOS emits 'moved' for them too).
 const stickyAnimations = new Map<number, ReturnType<typeof setInterval>>()
+// win.id → running expand/collapse animation of a pill (its clip only, never the window).
+const pillReveals = new Map<number, ReturnType<typeof setInterval>>()
+// win.id → watch for the pointer leaving an expanded pill (watchPillPointer).
+const pillWatches = new Map<number, ReturnType<typeof setInterval>>()
+// win.id → running opacity fade.
+const stickyFades = new Map<number, ReturnType<typeof setInterval>>()
+// win.id → the drag in course (see startStickyDrag).
+const stickyDrags = new Map<number, StickyDrag>()
+interface StickyDrag {
+  timer: ReturnType<typeof setInterval>
+  /** Moves the window to where the pointer is. */
+  follow: () => void
+  /** Pointer position sent by the renderer (touch, pen); null = the cursor's. */
+  point: { x: number; y: number } | null
+  moved: boolean
+}
+// win.id → a startup sticky opening folded that still has to be shown: called with each
+// measure its renderer sends (see createStickyWindow).
+const openingPills = new Map<number, (size: PillSize, ready: boolean) => void>()
+
+function clearStickyTimer(timers: Map<number, ReturnType<typeof setInterval>>, id: number): void {
+  const running = timers.get(id)
+  if (running) clearInterval(running)
+  timers.delete(id)
+}
+
+const displayBounds = (): StickyRect[] => screen.getAllDisplays().map((d) => d.bounds)
 
 function saveStickyBounds(key: string, patch: StickyBoundsPatch): void {
   const settings = readSettings()
@@ -1259,7 +1323,7 @@ function saveStickyBounds(key: string, patch: StickyBoundsPatch): void {
 function rememberedStickyRect(key: string, kind: StickyRectKind): StickyRect | null {
   const rect = sanitizeStickyBounds(readSettings().stickyBounds)[key]?.[kind]
   if (!rect) return null
-  return isRectVisible(rect, screen.getAllDisplays().map((d) => d.bounds)) ? rect : null
+  return isRectVisible(rect, displayBounds()) ? rect : null
 }
 
 function wasStickyLeftFolded(key: string): boolean {
@@ -1299,45 +1363,271 @@ function rememberStickyBoundsNow(win: BrowserWindow): void {
   rememberStickyBounds(win)
 }
 
-// Called (debounced) after the user moves/resizes a sticky ('moved'/'resized':
-// Windows/macOS; Linux has neither) and, as the cross-platform save points, on
-// fold, unfold and close. Mid-animation bounds are never saved.
+// Called (debounced) after the OS moves/resizes a sticky ('moved'/'resized':
+// Windows/macOS; Linux has neither) and, as the cross-platform save points, when a
+// drag ends and on fold, unfold and close. Mid-animation bounds are never saved.
 function rememberStickyBounds(win: BrowserWindow): void {
   // Minimized: the OS may report parking coordinates (e.g. -32000 on Windows).
-  if (win.isDestroyed() || win.isMinimized() || stickyAnimations.has(win.id)) return
+  if (win.isDestroyed() || win.isMinimized() || stickyAnimations.has(win.id) || stickyDrags.has(win.id)) return
   const key = stickyKeys.get(win.id)
   // Not yet placed (ready-to-show adds it to stickyWindows after positioning).
   if (!key || !stickyWindows.has(win)) return
-  const bounds = win.getBounds()
+  const pill = foldedPills.get(win)
+  // Not every move emits 'moved' (Win+Shift+arrow, a Linux window manager's Alt+drag).
+  if (pill?.settled) syncPillFromWindow(win, pill)
+  const bounds = pill ? pill.rest : getStickyBounds(win)
   // Never overwrite a good spot with one that wouldn't be restored anyway.
-  if (!isRectVisible(bounds, screen.getAllDisplays().map((d) => d.bounds))) return
-  if (!foldedWindows.has(win)) {
+  if (!isRectVisible(bounds, displayBounds())) return
+  if (!pill) {
     saveStickyBounds(key, { expanded: bounds })
     return
   }
-  // Folded: only a pill the user actually moved/resized becomes its spot; one
-  // left where the fold put it (e.g. the default corner stack) changes nothing.
-  const settled = foldedSettledBounds.get(win.id)
-  if (!settled || !rectChanged(bounds, settled)) return
-  foldedSettledBounds.set(win.id, bounds)
+  // Folded: only a pill the user actually moved becomes its spot; one left where
+  // the fold put it (e.g. the default corner stack) changes nothing, whatever its width.
+  if (!pill.settled || !rectChanged(bounds, pill.settled)) return
+  pill.settled = bounds
   saveStickyBounds(key, { folded: bounds })
 }
 
-function getFoldedPosition(display: Electron.Display, foldedW: number, _foldedH: number): { x: number; y: number } {
-  const { x, y, width } = display.workArea
-  const targetX = x + width - foldedW - 8
-  const GAP = 4
-  // Find the bottom edge of the lowest folded pill already in the corner
-  let nextY = y + 40
-  for (const w of foldedWindows) {
-    if (w.isDestroyed()) continue
-    const [wx, wy] = w.getPosition()
-    const [, wh] = w.getSize()
-    if (Math.abs(wx - targetX) < 20) {
-      nextY = Math.max(nextY, wy + wh + GAP)
-    }
+// ── Folded pill ──────────────────────────────────────────────────────────────
+
+/** Where the pill of `key` goes: its remembered spot, or the default corner stack. Call it
+ *  before adding `win` to foldedPills. */
+function placePill(win: BrowserWindow, key: string, size: PillSize, expanded: StickyRect): FoldedPill {
+  const remembered = rememberedStickyRect(key, 'folded')
+  const rest = remembered && !stickyKeyInUse(win, key, foldedPills.keys())
+    ? restoredPillRest(remembered, size, displayBounds())
+    : stackedPillRest(
+        screen.getDisplayMatching(expanded).workArea,
+        size,
+        [...foldedPills].filter(([w]) => !w.isDestroyed()).map(([, p]) => p.rest),
+      )
+  return { size, rest, side: pillSide(rest, displayBounds()), reveal: 0, wantsReveal: false, settled: null, pendingSize: null }
+}
+
+/** Tells the renderer how its pill lays out and whether the fold animation is over. */
+function sendPillLayout(win: BrowserWindow, pill: FoldedPill): void {
+  win.webContents.send('sticky-pill-layout', { side: pill.side, settled: pill.settled !== null })
+}
+
+function applyPillClip(win: BrowserWindow, pill: FoldedPill): void {
+  const clip = pillClip(pill.size, pill.side, PILL_FRAME, pill.reveal)
+  stickyClips.set(win.id, clip)
+  applyStickyShape(win)
+  // Linux: input only (CSS draws the pill), so a plain rect at either end of the animation.
+  if (process.platform === 'linux') {
+    win.setShape([{ x: clip.x, y: clip.y, width: clip.width, height: clip.height }])
   }
-  return { x: targetX, y: nextY }
+}
+
+/** Puts the window where its pill says (not animated). */
+function layoutPill(win: BrowserWindow, pill: FoldedPill): void {
+  setStickyBounds(win, pillWindowRect(pill.rest, pill.size, pill.side, PILL_FRAME))
+  applyPillClip(win, pill)
+}
+
+/** The fold is over (or the pill was opened as such): from here it can be pointed at, dragged… */
+function settlePill(win: BrowserWindow, pill: FoldedPill): void {
+  // Once it is small (before, it would keep setBounds from shrinking it), so its resize
+  // borders don't take the pointer. NEVER on Windows: there it would add the system frame
+  // that thickFrame: false removes, for good (see pillFrame for what is done instead).
+  if (process.platform !== 'win32') win.setResizable(false)
+  layoutPill(win, pill)
+  // A window manager can have put it elsewhere.
+  if (process.platform === 'linux') syncPillFromWindow(win, pill)
+  pill.settled = pill.rest
+  sendPillLayout(win, pill)
+  revealPill(win, pill.wantsReveal)
+}
+
+/** A settled pill whose window is on screen and not being moved by us. */
+function isPillAtRest(win: BrowserWindow, pill: FoldedPill): boolean {
+  return pill.settled !== null && !win.isMinimized() && !stickyAnimations.has(win.id) && !stickyDrags.has(win.id)
+}
+
+/** Reads back where the window is (moved by a drag or by the OS) into the pill's rest rect. */
+function syncPillFromWindow(win: BrowserWindow, pill: FoldedPill): void {
+  if (!isPillAtRest(win, pill)) return
+  const rest = pillRestFromWindow(getStickyBounds(win), pill.size, pill.side, PILL_FRAME)
+  if (rest.x === pill.rest.x && rest.y === pill.rest.y) return
+  pill.rest = rest
+  const side = pillSide(pill.rest, displayBounds())
+  if (side === pill.side) return
+  pill.side = side
+  if (PILL_FRAME.bothSlots) applyPillClip(win, pill)
+  else layoutPill(win, pill)
+  sendPillLayout(win, pill)
+}
+
+/** The title (or its font) changed: same anchored edge, new width. */
+function resizePill(win: BrowserWindow, pill: FoldedPill, size: PillSize): void {
+  // A minimized window has no bounds to lay out (or to read back): on restore.
+  pill.pendingSize = win.isMinimized() ? size : null
+  if (pill.pendingSize || samePillSize(size, pill.size)) return
+  endStickyDrag(win)
+  rememberStickyBoundsNow(win) // also takes in a move not seen yet
+  pill.rest = resizedRest(pill.rest, size, pill.side, displayBounds())
+  pill.size = size
+  if (!pill.settled) return // settlePill lays it out
+  layoutPill(win, pill)
+  pill.settled = pill.rest
+  revealPill(win, pill.wantsReveal)
+}
+
+/**
+ * The OS may have moved or rescaled the window (restored, a display added, removed or
+ * changed): takes in where it is now, keeps the pill on screen and applies its region again
+ * (it is in physical pixels). None of it is a move of the user's.
+ */
+function refreshSticky(win: BrowserWindow): void {
+  if (win.isDestroyed() || win.isMinimized()) return
+  applyStickyShape(win)
+  const pill = foldedPills.get(win)
+  if (!pill || !isPillAtRest(win, pill)) return
+  syncPillFromWindow(win, pill)
+  const displays = displayBounds()
+  if (!isRectVisible(pill.rest, displays)) pill.rest = clampRest(pill.rest, displayForRect(pill.rest, displays))
+  pill.side = pillSide(pill.rest, displays)
+  if (pill.pendingSize) resizePill(win, pill, pill.pendingSize)
+  layoutPill(win, pill)
+  pill.settled = pill.rest
+  sendPillLayout(win, pill)
+  watchPillPointer(win, pill) // a minimize stops it
+}
+
+// Windows relocates the windows of a display some time after telling about its change.
+const DISPLAY_CHANGE_DELAY_MS = 500
+const displayChangeDebounce = createKeyedDebounce<'displays'>(DISPLAY_CHANGE_DELAY_MS)
+
+function onDisplaysChanged(): void {
+  for (const win of stickyWindows) if (!win.isDestroyed()) applyStickyShape(win)
+  displayChangeDebounce.schedule('displays', () => {
+    for (const win of stickyWindows) refreshSticky(win)
+  })
+}
+
+const PILL_WATCH_MS = 90
+
+/**
+ * Windows: a pointer that goes from the visible part of a pill to the hidden part of its own
+ * window gets no leave event (nor any other), so the pill would stay expanded. While one wants
+ * to be, its renderer is told when the cursor is off it.
+ */
+function watchPillPointer(win: BrowserWindow, pill: FoldedPill): void {
+  clearStickyTimer(pillWatches, win.id)
+  if (process.platform !== 'win32' || !pill.wantsReveal || !pill.settled || win.isMinimized()) return
+  pillWatches.set(win.id, setInterval(() => {
+    if (win.isDestroyed() || foldedPills.get(win) !== pill) { clearStickyTimer(pillWatches, win.id); return }
+    if (!isPillAtRest(win, pill)) return
+    if (isOutsidePill(screen.getCursorScreenPoint(), getStickyBounds(win), pill.size, pill.side, PILL_FRAME)) {
+      win.webContents.send('sticky-pill-left')
+    }
+  }, PILL_WATCH_MS))
+}
+
+const PILL_REVEAL_MS = 180
+
+const prefersReducedMotion = (): boolean => systemPreferences.getAnimationSettings().prefersReducedMotion
+
+/**
+ * Expands / collapses a pill. The window never changes: Windows animates its clip (the
+ * content is laid out for the expanded width, so nothing jumps); on macOS and Linux it is
+ * CSS over a transparent window, and Linux only follows with its input shape.
+ */
+function revealPill(win: BrowserWindow, expanded: boolean): void {
+  const pill = foldedPills.get(win)
+  if (!pill) return
+  pill.wantsReveal = expanded
+  if (!pill.settled) return
+  watchPillPointer(win, pill)
+  clearStickyTimer(pillReveals, win.id)
+  const from = pill.reveal
+  const to = expanded ? 1 : 0
+  if (from === to) return
+  if (process.platform === 'win32' ? prefersReducedMotion() : expanded) {
+    pill.reveal = to
+    applyPillClip(win, pill)
+    return
+  }
+  const startTime = Date.now()
+  pillReveals.set(win.id, setInterval(() => {
+    if (win.isDestroyed() || foldedPills.get(win) !== pill) { clearStickyTimer(pillReveals, win.id); return }
+    const t = Math.min((Date.now() - startTime) / PILL_REVEAL_MS, 1)
+    if (process.platform === 'win32' || t >= 1) {
+      pill.reveal = from + (to - from) * (1 - Math.pow(1 - t, 3))
+      applyPillClip(win, pill)
+    }
+    if (t >= 1) clearStickyTimer(pillReveals, win.id)
+  }, 16))
+}
+
+// ── Sticky drag ──────────────────────────────────────────────────────────────
+// Own drag instead of `-webkit-app-region: drag`, whose areas get neither hover nor clicks
+// on Windows. The renderer captures the pointer and reports its start and end; in between
+// the window follows the cursor with the size it had at the start: between monitors of
+// different scale a plain setPosition would grow it.
+
+function startStickyDrag(win: BrowserWindow, point: StickyDrag['point']): void {
+  if (stickyDrags.has(win.id) || stickyAnimations.has(win.id)) return
+  const origin = getStickyBounds(win)
+  const start = point ?? screen.getCursorScreenPoint()
+  let last = { x: origin.x, y: origin.y }
+  let scale = screen.getDisplayNearestPoint(start).scaleFactor
+  const drag: StickyDrag = {
+    point,
+    moved: false,
+    follow: () => {
+      if (win.isDestroyed()) { clearInterval(drag.timer); return }
+      const pointer = drag.point ?? screen.getCursorScreenPoint()
+      const x = Math.round(origin.x + pointer.x - start.x)
+      const y = Math.round(origin.y + pointer.y - start.y)
+      if (x === last.x && y === last.y) return
+      last = { x, y }
+      drag.moved = true
+      setStickyBounds(win, { x, y, width: origin.width, height: origin.height })
+      // The region is in physical pixels: another one on a display of another scale.
+      const nowScale = screen.getDisplayNearestPoint(pointer).scaleFactor
+      if (nowScale !== scale) applyStickyShape(win)
+      scale = nowScale
+    },
+    timer: setInterval(() => drag.follow(), 8),
+  }
+  stickyDrags.set(win.id, drag)
+}
+
+function endStickyDrag(win: BrowserWindow): void {
+  const drag = stickyDrags.get(win.id)
+  if (!drag) return
+  // Where it was let go, which may be a tick ahead.
+  if (!win.isDestroyed()) drag.follow()
+  clearInterval(drag.timer)
+  stickyDrags.delete(win.id)
+  if (win.isDestroyed() || !drag.moved) return
+  applyStickyShape(win)
+  rememberStickyBoundsNow(win)
+}
+
+// ── Sticky opacity ───────────────────────────────────────────────────────────
+
+const STICKY_FADE_MS = 180
+
+/** Fades the window to `target`. Electron has no window opacity on Linux (CSS does it there). */
+function fadeStickyOpacity(win: BrowserWindow, target: number): void {
+  if (process.platform === 'linux') return
+  clearStickyTimer(stickyFades, win.id)
+  const from = win.getOpacity()
+  if (Math.abs(from - target) < 0.005) return
+  if (!win.isVisible() || prefersReducedMotion()) {
+    win.setOpacity(target)
+    return
+  }
+  const startTime = Date.now()
+  stickyFades.set(win.id, setInterval(() => {
+    if (win.isDestroyed()) { clearStickyTimer(stickyFades, win.id); return }
+    const t = Math.min((Date.now() - startTime) / STICKY_FADE_MS, 1)
+    win.setOpacity(t >= 1 ? target : from + (target - from) * t)
+    if (t >= 1) clearStickyTimer(stickyFades, win.id)
+  }, 16))
 }
 
 function getStickyInitialPosition(winWidth: number, _winHeight: number): { x: number; y: number } {
@@ -1359,37 +1649,53 @@ function getStickyInitialPosition(winWidth: number, _winHeight: number): { x: nu
   return { x: BASE_X, y: BASE_Y }
 }
 
+/** Moves/resizes the window while its visible region goes from the current one to `clip`
+ *  (null = the whole window). */
 function animateStickyWindow(
   win: BrowserWindow,
-  from: { x: number; y: number; width: number; height: number },
-  to:   { x: number; y: number; width: number; height: number },
+  to: StickyRect,
+  clip: StickyClip | null,
   duration: number,
-  onComplete?: () => void
+  onComplete: () => void,
 ) {
   const id = win.id
   // A new animation replaces the running one (e.g. unfold clicked mid-fold)
   // instead of both intervals fighting over the window.
-  const running = stickyAnimations.get(id)
-  if (running) clearInterval(running)
+  clearStickyTimer(stickyAnimations, id)
+  clearStickyTimer(pillReveals, id)
+  clearStickyTimer(pillWatches, id)
+  const from = getStickyBounds(win)
+  const fromClip = stickyClips.get(id) ?? fullStickyClip(from.width, from.height)
+  const toClip = clip ?? fullStickyClip(to.width, to.height)
+  win.setMinimumSize(1, 1)
   const startTime = Date.now()
-  const tick = setInterval(() => {
-    if (win.isDestroyed()) { clearInterval(tick); stickyAnimations.delete(id); return }
+  stickyAnimations.set(id, setInterval(() => {
+    if (win.isDestroyed()) { clearStickyTimer(stickyAnimations, id); return }
     const t = Math.min((Date.now() - startTime) / duration, 1)
     const e = 1 - Math.pow(1 - t, 3)  // ease-out cubic
-    const x = Math.round(from.x + (to.x - from.x) * e)
-    const y = Math.round(from.y + (to.y - from.y) * e)
-    const w = Math.round(from.width  + (to.width  - from.width)  * e)
-    const h = Math.round(from.height + (to.height - from.height) * e)
-    win.setMinimumSize(1, 1)
-    win.setSize(w, h)
-    win.setPosition(x, y)
-    // Shape from the real size: the OS may clamp the request (Windows enforces a
-    // ~39px minimum height on opaque frameless windows, so 32 becomes 39).
+    // Before the resize: its 'resize' event already applies the shape.
+    stickyClips.set(id, lerpClip(fromClip, toClip, e))
+    setStickyBounds(win, lerpRect(from, to, e))
     applyStickyShape(win)
-    if (t >= 1) { clearInterval(tick); stickyAnimations.delete(id); onComplete?.() }
-  }, 16)
-  stickyAnimations.set(id, tick)
+    if (t >= 1) {
+      clearStickyTimer(stickyAnimations, id)
+      onComplete()
+    }
+  }, 16))
 }
+
+// A compositor-only Wayland session (opt-in in this Electron: X11 / XWayland is the default)
+// gives no cursor position and doesn't let the app move its windows: the sticky's title bar
+// falls back to the system drag region.
+function needsSystemDrag(): boolean {
+  if (process.platform !== 'linux') return false
+  if (app.commandLine.getSwitchValue('ozone-platform') === 'wayland') return true
+  const hint = app.commandLine.getSwitchValue('ozone-platform-hint') || process.env.ELECTRON_OZONE_PLATFORM_HINT
+  return hint === 'wayland' || (hint === 'auto' && process.env.XDG_SESSION_TYPE === 'wayland')
+}
+
+// How long a startup sticky that opens folded waits for its renderer to measure its title.
+const OPENING_PILL_TIMEOUT_MS = 3000
 
 // `restoreFolded` (startup stickies): reopen folded if it was left folded last time.
 // A sticky opened from the app always opens expanded.
@@ -1401,8 +1707,8 @@ function createStickyWindow(
   // On Windows, `transparent: true` stops compositing correctly after some Win11
   // updates (24H2/25H2), leaving the sticky window near-invisible. The rounded
   // corners come from setShape() (DWM region clip) there, so transparency is
-  // redundant: use an opaque neutral background instead. On Linux/macOS setShape()
-  // is a no-op and CSS rounding still needs transparency.
+  // redundant: use an opaque neutral background instead. On Linux/macOS the shape is
+  // CSS over a transparent window.
   const isWin = process.platform === 'win32'
   const win = new BrowserWindow({
     width: 300,
@@ -1413,6 +1719,14 @@ function createStickyWindow(
     transparent: !isWin,
     backgroundColor: isWin ? '#1e1e1e' : '#00000000',
     titleBarStyle: 'hidden',
+    // Windows: no system frame (shadow and outline), which ignores the region and shows
+    // around the pill. The borders still resize the window. setResizable() would bring it
+    // back (it toggles WS_THICKFRAME): never call it on a sticky on Windows.
+    thickFrame: false,
+    // macOS: the shadow of a transparent window doesn't follow its content.
+    hasShadow: process.platform !== 'darwin',
+    // macOS: a click on a pill of an inactive app unfolds it right away.
+    acceptFirstMouse: true,
     show: false,
     alwaysOnTop: true,
     icon: getIconPath(),
@@ -1426,8 +1740,9 @@ function createStickyWindow(
   const key = stickyBoundsKey(noteId, sectionId)
   const startFolded = restoreFolded && wasStickyLeftFolded(key)
 
-  // Hash routing pattern for the sticky page (`folded=1`: StickyApp starts as the pill)
-  const hash = `#sticky?noteId=${encodeURIComponent(noteId)}&sectionId=${encodeURIComponent(sectionId)}${startFolded ? '&folded=1' : ''}`
+  // Hash routing pattern for the sticky page (`folded=1`: StickyApp starts as the pill;
+  // `drag=system`: its title bar is a system drag region)
+  const hash = `#sticky?noteId=${encodeURIComponent(noteId)}&sectionId=${encodeURIComponent(sectionId)}${startFolded ? '&folded=1' : ''}${needsSystemDrag() ? '&drag=system' : ''}`
 
   if (isDev) {
     win.loadURL(`http://localhost:5173/${hash}`)
@@ -1436,68 +1751,112 @@ function createStickyWindow(
     win.loadFile(path.join(__dirname, '../dist/index.html'), { hash })
   }
 
-  // Apply the OS-level window shape so Windows DWM respects the rounded corners
-  // even when the window loses focus (CSS border-radius is ignored by DWM).
   win.on('resize', () => applyStickyShape(win))
   stickyKeys.set(win.id, key)
   stickyNoteIds.set(win.id, noteId)
-  win.on('moved', () => scheduleRememberStickyBounds(win))
+  win.on('moved', () => {
+    applyStickyShape(win) // maybe on a display of another scale
+    const pill = foldedPills.get(win)
+    if (pill) syncPillFromWindow(win, pill)
+    scheduleRememberStickyBounds(win)
+  })
+  win.on('minimize', () => clearStickyTimer(pillWatches, win.id))
+  win.on('restore', () => refreshSticky(win))
+  // No maximized state (Win+Up): a pill has none, and on Windows setBounds() does nothing
+  // on a maximized window, so it could be neither dragged nor folded.
+  win.on('maximize', () => { if (process.platform === 'win32' || foldedPills.has(win)) win.unmaximize() })
   win.on('resized', () => scheduleRememberStickyBounds(win))
-  win.on('close', () => rememberStickyBoundsNow(win))
+  win.on('blur', () => endStickyDrag(win))
+  // A reload or a crash mid-drag never reports its end (nor that of a hover).
+  const onRendererLost = () => {
+    endStickyDrag(win)
+    clearStickyTimer(pillWatches, win.id)
+  }
+  win.webContents.on('did-start-loading', onRendererLost)
+  win.webContents.on('render-process-gone', onRendererLost)
+  win.on('close', () => {
+    endStickyDrag(win)
+    rememberStickyBoundsNow(win)
+  })
   win.on('closed', () => {
     stickyBoundsSaveDebounce.cancel(win.id)
     prevBoundsMap.delete(win.id)
     stickyWindows.delete(win)
-    foldedWindows.delete(win)
+    foldedPills.delete(win)
+    stickyClips.delete(win.id)
+    stickyGivenBounds.delete(win.id)
     stickyKeys.delete(win.id)
-    foldedSettledBounds.delete(win.id)
-    const running = stickyAnimations.get(win.id)
-    if (running) clearInterval(running)
-    stickyAnimations.delete(win.id)
+    openingPills.delete(win.id)
+    clearStickyTimer(stickyAnimations, win.id)
+    clearStickyTimer(pillReveals, win.id)
+    clearStickyTimer(pillWatches, win.id)
+    clearStickyTimer(stickyFades, win.id)
+    const drag = stickyDrags.get(win.id)
+    if (drag) clearInterval(drag.timer)
+    stickyDrags.delete(win.id)
     stickyNoteIds.delete(win.id)
     releaseTransientNote(noteId)
   })
 
-  win.once('ready-to-show', () => {
-    // Reopen where the user last left this sticky (and at that size), unless it
-    // is off every connected display or the same sticky is already open there.
+  // Reopen where the user last left this sticky (and at that size), unless it
+  // is off every connected display or the same sticky is already open there.
+  const expandedRect = (): StickyRect => {
     const remembered = rememberedStickyRect(key, 'expanded')
-    const expanded: StickyRect = remembered && !stickyKeyInUse(win, key, stickyWindows)
+    return remembered && !stickyKeyInUse(win, key, stickyWindows)
       ? {
           ...remembered,
           width: Math.max(remembered.width, STICKY_MIN_SIZE),
           height: Math.max(remembered.height, STICKY_MIN_SIZE),
         }
       : { ...getStickyInitialPosition(300, 300), width: 300, height: 300 }
-    if (startFolded) {
-      // Reopen as the pill, like a fold without the animation: the expanded bounds
-      // are only what unfold goes back to (never resized to the pill's size), and
-      // the pill goes to its remembered spot or the default corner stack (computed
-      // before adding `win` to foldedWindows, as in window:fold-to-corner).
-      prevBoundsMap.set(win.id, expanded)
-      const rememberedPill = rememberedStickyRect(key, 'folded')
-      const pill = rememberedPill && !stickyKeyInUse(win, key, foldedWindows)
-        ? rememberedPill
-        : {
-            ...getFoldedPosition(screen.getDisplayNearestPoint(expanded), STICKY_FOLDED_W, STICKY_FOLDED_H),
-            width: STICKY_FOLDED_W,
-            height: STICKY_FOLDED_H,
-          }
-      win.setMinimumSize(1, 1)
-      win.setBounds(pill)
-      foldedWindows.add(win)
-    } else {
-      win.setBounds(expanded)
+  }
+
+  if (!startFolded) {
+    win.once('ready-to-show', () => {
+      setStickyBounds(win, expandedRect())
       // Opened expanded: that is now its state to restore (unless the same sticky
       // is still folded in another window).
-      if (!stickyKeyInUse(win, key, foldedWindows)) rememberStickyFolded(key, false)
-    }
+      if (!stickyKeyInUse(win, key, foldedPills.keys())) rememberStickyFolded(key, false)
+      stickyWindows.add(win)
+      applyStickyShape(win)
+      win.show()
+    })
+    return win
+  }
+
+  // Reopen as the pill, like a fold without the animation: the expanded bounds are only
+  // what unfold goes back to (never resized to the pill's size), and the pill goes to its
+  // remembered spot or the default corner stack. Its width is its title's, which only the
+  // renderer can measure: it is shown once it has painted and measured it (with a deadline,
+  // after which it adapts in view).
+  let painted = false
+  let measured: PillSize | null = null
+  let ready = false
+  let shown = false
+  const showPill = () => {
+    if (shown || win.isDestroyed()) return
+    shown = true
+    clearTimeout(deadline)
+    openingPills.delete(win.id)
+    const expanded = expandedRect()
+    prevBoundsMap.set(win.id, expanded)
+    const pill = placePill(win, key, measured ?? DEFAULT_PILL_SIZE, expanded)
+    foldedPills.set(win, pill)
     stickyWindows.add(win)
-    applyStickyShape(win)
+    win.setMinimumSize(1, 1)
+    settlePill(win, pill)
     win.show()
-    // Real bounds once shown (the OS may clamp the pill's height): the baseline to
-    // tell a pill the user moved from one left where it opened.
-    if (startFolded) foldedSettledBounds.set(win.id, win.getBounds())
+  }
+  const deadline = setTimeout(showPill, OPENING_PILL_TIMEOUT_MS)
+  win.once('closed', () => clearTimeout(deadline))
+  openingPills.set(win.id, (size, isReady) => {
+    measured = size
+    ready ||= isReady
+    if (painted && ready) showPill()
+  })
+  win.once('ready-to-show', () => {
+    painted = true
+    if (ready) showPill()
   })
 
   return win
@@ -6022,6 +6381,16 @@ ipcMain.handle('snippets:set', (event, snippets: unknown) => {
   getActiveSyncProvider().schedulePush('snippets.json', content)
 })
 
+// Right-click menu over text (TextContextMenu.tsx): the sender's own editing commands.
+ipcMain.on('edit:command', (event, command: unknown) => {
+  if (command === 'cut') event.sender.cut()
+  else if (command === 'copy') event.sender.copy()
+  else if (command === 'paste') event.sender.paste()
+})
+ipcMain.on('edit:copy-image-at', (event, x: unknown, y: unknown) => {
+  if (Number.isFinite(x) && Number.isFinite(y)) event.sender.copyImageAt(Math.round(x as number), Math.round(y as number))
+})
+
 // Window controls
 ipcMain.on('window:minimize', (event) => {
   BrowserWindow.fromWebContents(event.sender)?.minimize()
@@ -6094,51 +6463,98 @@ ipcMain.on('window:set-always-on-top', (event, flag: boolean) => {
   win.setAlwaysOnTop(flag)
 })
 
-ipcMain.on('window:fold-to-corner', (event, foldedW: number, foldedH: number) => {
+// ── Sticky windows: fold / unfold, pill, drag, opacity ───────────────────────
+// Only for sticky windows: any other sender is ignored.
+function stickyFromEvent(event: Electron.IpcMainEvent): BrowserWindow | null {
   const win = BrowserWindow.fromWebContents(event.sender)
-  if (!win) return
+  return win && stickyKeys.has(win.id) ? win : null
+}
+
+ipcMain.on('window:fold-to-corner', (event, rawSize: unknown) => {
+  const win = stickyFromEvent(event)
+  if (!win || foldedPills.has(win)) return
+  const key = stickyKeys.get(win.id)!
+  endStickyDrag(win)
   // Expanded bounds as of now (Linux has no 'moved'/'resized': this is its save point).
   rememberStickyBoundsNow(win)
-  const from = win.getBounds()
+  const from = getStickyBounds(win)
   prevBoundsMap.set(win.id, from)
-  // Go back to where the user left this pill last time (same size); otherwise
-  // (never moved, display gone, or the same sticky already folded there) stack it
-  // in the default corner. Computed before adding `win` to foldedWindows so its
-  // own expanded bounds don't count as a pill of the corner stack.
-  const key = stickyKeys.get(win.id)
-  const remembered = key ? rememberedStickyRect(key, 'folded') : null
-  const to = remembered && key && !stickyKeyInUse(win, key, foldedWindows)
-    ? remembered
-    : { ...getFoldedPosition(screen.getDisplayNearestPoint(from), foldedW, foldedH), width: foldedW, height: foldedH }
-  foldedWindows.add(win)
-  foldedSettledBounds.delete(win.id)
+  const pill = placePill(win, key, sanitizePillSize(rawSize) ?? DEFAULT_PILL_SIZE, from)
+  foldedPills.set(win, pill)
   // A startup sticky reopens folded after a reboot.
-  if (key) rememberStickyFolded(key, true)
-  animateStickyWindow(win, from, to, 300, () => {
-    // Real bounds (the OS may clamp the height): the baseline to tell a user move.
-    if (!win.isDestroyed()) foldedSettledBounds.set(win.id, win.getBounds())
-  })
+  rememberStickyFolded(key, true)
+  sendPillLayout(win, pill)
+  animateStickyWindow(
+    win,
+    pillWindowRect(pill.rest, pill.size, pill.side, PILL_FRAME),
+    pillClip(pill.size, pill.side, PILL_FRAME, 0),
+    300,
+    () => settlePill(win, pill),
+  )
 })
 
 ipcMain.on('window:unfold', (event) => {
-  const win = BrowserWindow.fromWebContents(event.sender)
+  const win = stickyFromEvent(event)
   if (!win) return
   const prev = prevBoundsMap.get(win.id)
   if (!prev) return
+  endStickyDrag(win)
   // Where the pill is now, if the user moved it (Linux save point, see above).
   rememberStickyBoundsNow(win)
-  foldedWindows.delete(win)
-  foldedSettledBounds.delete(win.id)
-  const key = stickyKeys.get(win.id)
-  if (key) rememberStickyFolded(key, false)
-  const from = win.getBounds()
-  animateStickyWindow(win, from, prev, 280, () => {
-    if (!win.isDestroyed()) {
-      win.setMinimumSize(STICKY_MIN_SIZE, STICKY_MIN_SIZE)
-      applyStickyShape(win)
-    }
+  foldedPills.delete(win)
+  rememberStickyFolded(stickyKeys.get(win.id)!, false)
+  if (process.platform !== 'win32') win.setResizable(true) // see settlePill
+  if (process.platform === 'linux') win.setShape([])
+  animateStickyWindow(win, prev, null, 280, () => {
+    stickyClips.delete(win.id)
+    win.setMinimumSize(STICKY_MIN_SIZE, STICKY_MIN_SIZE)
+    applyStickyShape(win)
   })
   prevBoundsMap.delete(win.id)
+})
+
+// The pill's renderer measured its title. `ready`: it is the note's (not "Loading…").
+ipcMain.on('window:sticky-pill-size', (event, rawSize: unknown, ready: unknown) => {
+  const win = stickyFromEvent(event)
+  const size = sanitizePillSize(rawSize)
+  if (!win || !size) return
+  openingPills.get(win.id)?.(size, ready === true)
+  const pill = foldedPills.get(win)
+  if (!pill) return
+  resizePill(win, pill, size)
+  sendPillLayout(win, pill)
+})
+
+ipcMain.on('window:sticky-pill-expand', (event, expanded: unknown) => {
+  const win = stickyFromEvent(event)
+  if (win) revealPill(win, expanded === true)
+})
+
+// `point`: where the pointer is, for the ones that don't move the cursor (touch, pen); sent
+// again with each move.
+ipcMain.on('window:sticky-drag', (event, dragging: unknown, rawPoint: unknown) => {
+  const win = stickyFromEvent(event)
+  if (!win) return
+  const p = rawPoint && typeof rawPoint === 'object' ? (rawPoint as { x?: unknown; y?: unknown }) : null
+  const point = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x as number, y: p.y as number } : null
+  const drag = stickyDrags.get(win.id)
+  if (drag && point) drag.point = point
+  if (dragging !== true) endStickyDrag(win)
+  else if (!drag) startStickyDrag(win, point)
+})
+
+// Windows: what shows for a frame while the window grows faster than the page paints. Not on
+// macOS / Linux, whose windows are transparent.
+ipcMain.on('window:sticky-background', (event, color: unknown) => {
+  const win = stickyFromEvent(event)
+  if (!win || process.platform !== 'win32') return
+  if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) win.setBackgroundColor(color)
+})
+
+ipcMain.on('window:sticky-opacity', (event, opacity: unknown) => {
+  const win = stickyFromEvent(event)
+  if (!win || typeof opacity !== 'number' || !Number.isFinite(opacity)) return
+  fadeStickyOpacity(win, Math.min(1, Math.max(0.3, opacity)))
 })
 
 // ── App lifecycle ─────────────────────────────────────────────────────────────
@@ -6468,6 +6884,11 @@ app.whenReady().then(async () => {
     // be lost with the process (see account.ts pendingPersist/pendingClear).
     account.flushAccountPersistence()
   })
+
+  // Sticky windows follow the displays (position, region).
+  screen.on('display-added', onDisplaysChanged)
+  screen.on('display-removed', onDisplaysChanged)
+  screen.on('display-metrics-changed', onDisplaysChanged)
 
   // After system resume from sleep, reload notes several times with increasing
   // delays. A single 1500ms attempt is not enough: the renderer may take a few

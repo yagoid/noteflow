@@ -459,7 +459,11 @@ export type TableAction =
   | { type: 'deleteColumn'; index: number }
   | { type: 'deleteTable' }
 
+/** Not a table command: the clipboard, on the editor's selection. */
+export interface ClipboardAction { type: 'clipboard'; command: 'cut' | 'copy' | 'paste' }
+
 export type TableMenuIcon =
+  | 'cut' | 'copy' | 'paste'
   | 'insertLeft' | 'insertRight' | 'insertAbove' | 'insertBelow' | 'duplicate'
   | 'moveLeft' | 'moveRight' | 'moveUp' | 'moveDown'
   | 'sortAsc' | 'sortDesc' | 'sortNumAsc' | 'sortNumDesc'
@@ -471,7 +475,7 @@ export interface TableMenuItem {
   id: string
   icon: TableMenuIcon
   label: string
-  action: TableAction
+  action: TableAction | ClipboardAction
   disabled: boolean
   /** Tooltip of a disabled entry: why it can't run. */
   reason?: string
@@ -671,6 +675,15 @@ export function cellMenu(
   }
   entries.push(sep(), deleteTable)
   return entries
+}
+
+/** Cut / copy (with a selection) and paste, on top of the right-click menu of a cell. */
+export function clipboardItems(
+  hasSelection: boolean, labels: Record<ClipboardAction['command'], string>, kbd: (key: string) => string,
+): TableMenuEntry[] {
+  const entry = (command: ClipboardAction['command'], key: string): TableMenuItem =>
+    ({ type: 'item', id: command, icon: command, label: labels[command], action: { type: 'clipboard', command }, disabled: false, kbd: kbd(key) })
+  return [...(hasSelection ? [entry('cut', 'X'), entry('copy', 'C')] : []), entry('paste', 'V')]
 }
 
 /**

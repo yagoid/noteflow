@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   isStickyHashFolded,
+  isStickyHashSystemDrag,
   menuNavIndex,
   showStickySectionName,
   stickyHashWithFolded,
@@ -82,5 +83,15 @@ describe('sticky folded hash', () => {
 
   it('a section switch keeps the folded flag', () => {
     expect(isStickyHashFolded(stickyHashWithSection('#sticky?noteId=n1&sectionId=s1&folded=1', 's2'))).toBe(true)
+  })
+})
+
+describe('sticky system-drag hash', () => {
+  it('reads drag=system from the hash, kept by a section switch and a fold', () => {
+    const hash = '#sticky?noteId=n1&sectionId=s1&drag=system'
+    expect(isStickyHashSystemDrag(hash)).toBe(true)
+    expect(isStickyHashSystemDrag(stickyHashWithFolded(stickyHashWithSection(hash, 's2'), true))).toBe(true)
+    expect(isStickyHashSystemDrag('#sticky?noteId=n1&sectionId=s1')).toBe(false)
+    expect(isStickyHashSystemDrag('#sticky')).toBe(false)
   })
 })

@@ -68,11 +68,11 @@ export function agentBoxGlyph(tone: AgentTone | null | undefined, checked: boole
  * The states that, besides their text chip, are drawn in the unticked box in
  * the chip's colour (AgentTaskBoxGlyph, the "satellite"): waiting ("Needs
  * you": the box glows, its corner dot pulses), to review and failed (a dot on
- * the corner), interrupted (pause bars). Running / done never here (agentBoxGlyph,
- * or a mix the chip alone explains); queued, no signal and unknown keep the
- * plain grey box; a ticked box keeps its own.
+ * the corner), interrupted (pause bars), no signal (dotted and fading). Running /
+ * done never here (agentBoxGlyph, or a mix the chip alone explains); queued and
+ * unknown keep the plain grey box; a ticked box keeps its own.
  */
-const BOX_TINT_TONES: readonly AgentTone[] = ['waiting', 'review', 'failed', 'interrupted']
+const BOX_TINT_TONES: readonly AgentTone[] = ['waiting', 'review', 'failed', 'interrupted', AGENT_NO_SIGNAL]
 
 export function agentBoxTint(tone: AgentTone | null | undefined, checked: boolean): AgentTone | null {
   if (!tone || checked) return null
@@ -102,7 +102,9 @@ export function agentBoxOpensReport(displayState: string | null | undefined, che
  *     that and leaves it unticked (the chip's twin, 2026-11-23); ticked with
  *     a parent it is ticked too;
  *   - 'done' — to review, failed, interrupted, no signal: ticked and closed
- *     as done, the report kept (as "Mark as done");
+ *     as done, the report kept (as "Mark as done"). Their own unticked box
+ *     opens the report instead (agentBoxOpensReport): this is for the other
+ *     ways of ticking;
  *   - 'blocked' — running, waiting: an agent is still on it. Its box opens the
  *     report and ticks nothing; a parent ticked with it leaves it — and what
  *     hangs from it, its detail — as it is;

@@ -115,10 +115,11 @@ export function DeadlineTaskItemView({ node, editor, getPos, updateAttributes, e
     }
     // Clicking the box of an agent task (agentCheckEffect): a queued one only
     // leaves the queue, unticked — the same as its "Queued" chip (user rule,
-    // 2026-11-23); one to review / failed / interrupted / with no signal is closed
-    // as done — in the SAME transaction as the box (one undo takes back both). One
-    // an agent is on (running, waiting) is never ticked: its box opens the report
-    // (AgentTaskBox). Ticking a parent ticks its subtasks with the same rule, a
+    // 2026-11-23). The box of one an agent is on (running, waiting) or that asks
+    // for a look (to review / failed / interrupted / no signal) opens the report
+    // and does not get here (AgentTaskBox); if the state shown turned into one of
+    // the latter since the last render, it is closed as done — in the SAME
+    // transaction as the box (one undo takes back both). Ticking a parent ticks its subtasks with the same rule, a
     // queued one leaving the queue AND ticked (listItemMove.ts toggleTask).
     const checkRule = agentCheckRuleOf(editor)
     const effect = agentId && agentState ? checkRule(agentId, agentState) : 'keep'

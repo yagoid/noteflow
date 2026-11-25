@@ -4,9 +4,9 @@
 import type { Editor } from '@tiptap/core'
 import type { Command } from '@tiptap/pm/state'
 import type { Messages } from '../../i18n'
-import { isMac } from '../../lib/platform'
+import { clipboardKey, isMac } from '../../lib/platform'
 import {
-  cellMenu, columnMenu, menuShortcutHints, rowMenu, type Box, type MenuPlacement, type TableAction, type TableMenuEntry,
+  cellMenu, clipboardItems, columnMenu, menuShortcutHints, rowMenu, type Box, type MenuPlacement, type TableAction, type TableMenuEntry,
 } from '../../lib/tableControls'
 import {
   canRunTableCommand, dispatchOwnUndoStep, getCellSelectionRect, getColumnWidths, getTableData, tableActionCommand,
@@ -40,9 +40,10 @@ const HINTS = menuShortcutHints(isMac)
 /**
  * The entries of `spec`'s menu on the table at `tablePos`; empty when there's no
  * such table any more. `columnWidths`: the column menu offers "Reset width".
+ * `clipboard`: a cell's menu starts with cut / copy / paste.
  */
 export function tableMenuEntries(
-  editor: Editor, tablePos: number, spec: TableMenuSpec, t: Messages, { columnWidths = false } = {},
+  editor: Editor, tablePos: number, spec: TableMenuSpec, t: Messages, { columnWidths = false, clipboard = false } = {},
 ): TableMenuEntry[] {
   const target = { tablePos }
   const can = (action: TableAction) => canRunTableCommand(editor, tableActionCommand(action, target))
@@ -50,7 +51,11 @@ export function tableMenuEntries(
   const m = t.editor.table
   if (spec.kind === 'cell') {
     if (!editor.state.doc.nodeAt(tablePos)) return []
-    return cellMenu(data, spec, getCellSelectionRect(editor.state, target), can, m, HINTS)
+    const top = clipboard ? clipboardItems(!editor.state.selection.empty, t.textMenu, clipboardKey) : []
+    const entries = cellMenu(data, spec, getCellSelectionRect(editor.state, target), can, m, HINTS)
+    // A table without line headings (merged cells) needs the line itself.
+    if (top.length && entries[0]?.type !== 'heading') top.push({ type: 'separator' })
+    return [...top, ...entries]
   }
   if (!data) return []
   if (spec.kind === 'row') return rowMenu(spec.index, can, m, HINTS)

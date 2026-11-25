@@ -1461,6 +1461,39 @@ esa meta antes de su salida temprana "sin pasos"), así lo siguiente también ab
   `--bg-editor`, `--bg-0` para el texto sobre acento, `--bg-1`); el cursor de arrastre en
   `body.nf-table-grabbing`.
 
+### Menú de texto (botón derecho)
+
+`components/TextContextMenu.tsx`, montado en `main.tsx` **antes** de `<App />`: vale para todas las ventanas (principal,
+sticky, de sección, chat). Qué ofrece: `lib/textContextMenu.ts` (puro); sobre qué actúa y cómo lo hace: `lib/textCommands.ts`.
+
+- **Superficies:** el editor vivo (el `.ProseMirror` con `dom.editor`; el HTML estático del chat reutiliza la clase y no
+  cuenta), cualquier campo de texto (también los de un widget del editor y el modo texto) y el texto de solo lectura: una
+  selección bajo el puntero o una respuesta del chat (`.chat-md`, «Copiar todo»). En el resto, ningún menú. Excalidraw, fuera.
+- **Cortar/copiar/pegar = los comandos de Chromium** (`edit:command` → `webContents.cut/copy/paste`): lanzan los mismos
+  eventos que Ctrl+X/C/V, así que pegar pasa por `handleEditorPaste` e `imagePasteOf` y se deshace igual.
+  `document.execCommand('paste')` no vale (Electron lo bloquea). «Copiar todo» no toca la selección: escribe en el
+  evento `copy` con lo que daría ProseMirror (`serializeForClipboard`). «Copiar imagen» (`edit:copy-image-at`) pone el
+  PNG, para otras apps; `Copiar` sobre la imagen conserva su ancho dentro de NoteFlow.
+- **Foco y selección no se mueven** (`mousedown` + `preventDefault`); las teclas se leen en captura en `window`. Por eso
+  va antes de `<App />`: su escucha, registrada la primera, se queda Escape/flechas/Enter sin que los vea nadie más.
+  Cualquier otra tecla lo cierra y sigue su camino. Con la tecla de menú / Shift+F10 actúa sobre lo que tiene el foco.
+- **Un solo menú:** respeta a quien ya hizo `preventDefault`, salvo en un campo de texto (captura + `stopPropagation`: gana
+  al menú de la fila donde está). Al abrirse cierra los menús de la barra lateral con un `click` sintético en `body`
+  (es lo que escuchan para cerrarse). Un menú nuevo en otra pieza solo tiene que hacer `preventDefault`.
+- **Convive con popovers que se cierran solos:** los eventos de puntero sobre el menú (de `pointerdown` a `click`, y
+  mover/entrar/salir) se cortan en captura en `window` (`stopImmediatePropagation`), y el menú ejecuta la opción él mismo
+  desde ese `click` (`data-command`), no con handlers de React. Así ningún «pulsar fuera» (`mousedown` en `document`,
+  `pointerdown` en captura en `window`, `click`…) desmonta el popover antes de la acción, y pasar del popover al menú no
+  cuenta como salir de él (vistazo de grupo, barra flotante, submenús al pasar el ratón); al seguir fuera, los vigilantes
+  de `mouseover` cierran el vistazo y la barra. Los submenús de `NoteContextMenu` y la tarjeta de `SyncStatusButton` no
+  tienen vigilante: pueden quedar abiertos hasta un click o hasta volver a pasar por ellos. Depende también de ir antes de `<App />`: no hace falta marcar los popovers nuevos.
+- Se cierra con un scroll solo si mueve lo pulsado (el chat desplazándose aparte no lo cierra).
+- **Tablas:** el menú de la celda (solo con botón derecho) empieza por Cortar/Copiar/Pegar (`clipboardItems`) en vez de abrir
+  este; el clic dentro de un texto seleccionado lo conserva.
+- Contraseñas: solo pegar y seleccionar todo. Solo lectura: solo copiar.
+
+Tests: `tests/lib/textContextMenu.test.ts`, `tests/components/textContextMenu.test.ts` (popovers), `tests/lib/tableControls.test.ts`.
+
 ### Editor: teclado y portapapeles de tablas
 
 Atajos de tabla y copiar/cortar/pegar alrededor de tablas, solo modo markdown. Formato y esquema
@@ -1611,6 +1644,19 @@ seleccionadas borraba la tabla.
 
 **Imagen del rango (Excel/Numbers):** el `onPaste` del wrapper de `Editor.tsx` no inserta la imagen del
 portapapeles si `isTablePicture(text, html)` (hay `<table` en el HTML o el texto es TSV).
+
+**Pegar imágenes** (`lib/imagePaste.ts`, puro; `ImagePaste`): "Copiar imagen" de un navegador pone la misma imagen
+dos veces, como `<img>` en el HTML y como fichero PNG. ProseMirror pegaba el HTML y el `onPaste` del wrapper,
+después, el fichero: salía duplicada. Ambos preguntan ahora a `imagePasteOf` (solo hay decisión si viene un fichero):
+- `file` (solo el fichero; `handlePaste` devuelve true): una única `<img>` sin texto. Se prefiere al enlace porque
+  queda dentro de la nota (o en `assets/` de una vinculada) y no depende de la web.
+- `html` (solo ProseMirror): copia de NoteFlow (`data-pm-slice`), celdas con su imagen, una única `<img>` `data:`
+  (conserva original, alt y ancho; en una vinculada o dentro de código gana el fichero) o contenido con texto / varias imágenes si
+  alguna se verá fuera de su app (`http(s)`, `data:`).
+- `both` (texto y luego imagen): el HTML no trae imagen que se vea (captura de pantalla, PowerPoint…).
+
+`Ctrl+C` sobre una imagen del editor solo pone HTML. Al **soltar** no se duplica: ProseMirror deja seleccionada la imagen
+soltada y la del fichero la sustituye. El modo texto nunca pega el HTML.
 
 Tests: `tests/lib/tableKeymap.test.ts` y `tests/lib/tableClipboard.test.ts` (TipTap real cableado como
 `Editor.tsx` en `tests/helpers/tableEditor.ts`: teclas por el `handleKeyDown` de ProseMirror y
@@ -1874,24 +1920,24 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
     informe y nunca marca/desmarca** (por eso el informe de una `done` marcada ofrece *Reopen*, abajo), con
     `title`/`aria-label` = *Agent task: <estado>. Open the report*. Se dibuja en SVG a 14 px con las mismas
     medidas que la casilla CSS (borde 1,5, radio 3) para que alinee con sus vecinas. Lo decide el estado
-    **mostrado** (`useAgentDisplayState`): un `running` sin señal vuelve a la casilla normal + chip
-    *No signal*. Cualquier otra mezcla (`done` desmarcada, `running` marcada) = casilla normal + chip.
+    **mostrado** (`useAgentDisplayState`): un `running` sin señal pasa a la casilla
+    *sin señal* (abajo) + chip *No signal*. Cualquier otra mezcla (`done` desmarcada, `running` marcada) = casilla normal + chip.
     Solo se monta para tareas **con** marcador (sin marcador, la casilla de siempre: sin suscripciones).
-    Los estados que piden atención (`agentBoxTint`, puro: `waiting`, `review`, `failed`, `interrupted`,
+    Los estados que piden atención (`agentBoxTint`, puro: `waiting`, `review`, `failed`, `interrupted`, `no-signal`,
     solo **sin marcar**) también se **dibujan en la casilla** como el «Satélite» (D) del prototipo, en el
     color de su chip y **además** del chip de texto: `review` y `failed` = caja con un **punto en la
     esquina** superior derecha (anillo del color del fondo, como la chispa); `waiting` = la caja **brilla**
-    (`drop-shadow` animado) y su punto **late**; `interrupted` = **barras de pausa** dentro de la caja
+    (`drop-shadow` animado) y su punto **late**; `interrupted` = **barras de pausa** dentro de la caja;
+    `no-signal` = borde de **puntos que se desvanece** (`.agent-g-fade`)
     (mismo `<button>` `agent-box agent-box--<tono>`; 2026-11-23, sustituye a la caja solo teñida).
-    `queued` y *no signal* sin marcar siguen siendo la **casilla normal** (un clic: sale de la cola sin
-    marcarse / se cierra), pero `AgentTaskBox` la clona con la clase `agent-box-queued` / `agent-box-no-signal`:
-    **en cola** = borde discontinuo + chispa en `--accent` en la esquina (`AgentQueuedSpark`); **sin
-    señal** = borde punteado que se desvanece. Y
-    hace **lo mismo que el chip**: su clic **abre el mismo informe** y no marca (`agentBoxOpensReport`,
-    puro: `blocked` o dibujada, sin marcar; petición del usuario, 2026-11-23), anclado por su borde
+    La casilla dibujada hace **lo mismo que el chip**: su clic **abre el mismo informe** y no marca
+    (`agentBoxOpensReport`, puro: `blocked` o dibujada, sin marcar; petición del usuario, 2026-11-23;
+    `no-signal`, que antes se cerraba con un clic, desde 2026-11-25), anclado por su borde
     izquierdo (`data-agent-anchor="start"`). Cerrarla es *Mark as done* del informe (lo ofrecen todos esos
-    estados). El estado desconocido no se dibuja (los tres últimos ya son grises);
-    las tres últimas siguen marcándose con un clic.
+    estados). `queued` sin marcar sigue siendo la **casilla normal** (un clic: sale de la cola sin
+    marcarse), pero `AgentTaskBox` la clona con la clase `agent-box-queued`: borde discontinuo + chispa
+    en `--accent` en la esquina (`AgentQueuedSpark`). El estado desconocido no se dibuja y se marca con
+    un clic.
   - **A la derecha** (`AgentTaskTrigger`, en `.task-actions` tras el botón de fecha/importancia,
     reutilizando `.task-meta-trigger`): sin marcador = icono `Bot` de 17 px solo en la franja de su fila
     (con la función activada, editable y sin marcar; ver "Editor: menú de tarea"), siempre en
@@ -1952,11 +1998,10 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
     *Queued*); con un clic en **su propia casilla** solo eso, **sin marcarse** (hace lo mismo que el chip
     *Queued*; petición del usuario, 2026-11-23, lista y kanban), y marcada con el padre sí queda marcada; `review` / `failed` / `interrupted` / `no-signal` → **`done`** conservando
     el bloque (como *Mark as done*; luego su casilla abre el informe y ofrece *Reopen*); `running` /
-    `waiting` → **`blocked`**: un agente sigue con ella, **no se marca** — `running` ya es la casilla
-    dibujada; `waiting` (que se pinta como chip) lleva en `AgentTaskBox` una casilla de aspecto normal
-    (`<input readOnly>` con `data-agent-anchor="start"`) cuyo clic abre el informe; `done`, sin marcador
+    `waiting` → **`blocked`**: un agente sigue con ella, **no se marca** — su casilla
+    dibujada abre el informe; `done`, sin marcador
     o estado desconocido → solo se marca. **Desde 2026-11-23 el clic en la casilla** de `review` /
-    `failed` / `interrupted` sin marcar **ya no llega a esta regla**: abre el informe, como `waiting`
+    `failed` / `interrupted` (y desde 2026-11-25 `no-signal`) sin marcar **ya no llega a esta regla**: abre el informe, como `waiting`
     (`agentBoxOpensReport`, arriba). La regla `done` sigue valiendo para los demás caminos: marcar el
     padre y **soltar la tarjeta en la columna de hechas** (gesto deliberado de cerrar, equivalente a
     *Mark as done*; se mantiene a propósito). Lista (`DeadlineTaskItemView.toggleChecked`), kanban
@@ -5233,14 +5278,87 @@ main, cosa que en producción no ocurre.
 
 ### Ventanas sticky (fold/unfold + shape)
 Stickies = BrowserWindows extra que cargan la app con hash `#sticky?noteId=...&sectionId=...`,
-`alwaysOnTop`. En Windows se usa `win.setShape()` (región redondeada calculada píxel a píxel)
-porque el DWM ignora `border-radius` al perder foco. Plegado/desplegado animado en el main
-(`fold-to-corner`/`unfold`, `animateStickyWindow`): por defecto apila las píldoras en la esquina
-superior derecha del display (`getFoldedPosition`: columna `x` del borde derecho, cada píldora debajo de
-la más baja de esa columna); `unfold` vuelve a los bounds pre-fold (`prevBoundsMap`, solo en memoria; en
-una sticky de arranque abierta ya plegada, los desplegados calculados al abrirla — ver abajo).
-Una animación nueva **sustituye** a la que corra en esa ventana (`stickyAnimations`; p. ej. desplegar a
-mitad del plegado) en vez de pelearse dos `setInterval` por la ventana.
+`alwaysOnTop`. Renderer: `src/components/StickyApp.tsx` (nota desplegada) y `src/components/Sticky/`
+(`StickyPill.tsx` = la plegada, `stickyHooks.ts` = hover, foco de ventana, opacidad y arrastre,
+`measurePill.ts`, `sticky.css`). Main: geometría pura de la píldora y de la región en
+`electron/stickyPill.ts` (tests `tests/electron/stickyPill.test.ts`; medidas CSS en
+`src/lib/stickyPill.ts`); cableado en `main.ts`. Plegar/desplegar lo anima main
+(`fold-to-corner`/`unfold`, `animateStickyWindow`: ventana y región visible a la vez); `unfold` vuelve a
+los bounds pre-fold (`prevBoundsMap`, solo en memoria; en una sticky de arranque abierta ya plegada, los
+desplegados calculados al abrirla — ver abajo). Una animación nueva **sustituye** a la que corra en esa
+ventana (`stickyAnimations`) en vez de pelearse dos `setInterval` por ella.
+
+**Aspecto («susurro con doblez»):** sin bordes, sombras ni línea de color.
+- **Plegada:** solo el título (13px/500) sobre `surface-0`, 31px de alto, ancho = título + 12/16 de
+  padding con tope 220 (elipsis; el título completo va en el tooltip) y radios 6 salvo **2 arriba a la
+  derecha**: ahí va el triángulo del color de la sección (9px, 12 expandida) y con 6 el recorte se lo come.
+  Con el puntero encima o con `:focus-visible` crece `PILL_SLOT` = 46px (tope 266) y enseña minimizar y
+  cerrar. Clic en lo demás (o Enter/Espacio) despliega; no hay chevron. El foco de **ventana** no cuenta.
+- **Normal:** fondo `--bg-editor` también en la cabecera (30px); título `text-muted`, `text` con foco de
+  ventana; los botones solo se ven con puntero, foco de ventana o `:focus-visible` dentro. Igual en las
+  pantallas cargando/cifrada/no encontrada (`StickyNote`). Lo que no se ve tampoco recibe clics
+  (`pointer-events: none`, aquí y en los botones de la píldora).
+- **Opacidad:** 0.85 plegada en reposo, 0.9 normal sin foco ni puntero, 1 si no. El renderer manda el
+  objetivo (`stickyOpacity`) y main lo funde (`win.setOpacity`, 180ms); en Linux no existe y va por CSS en
+  la raíz (`useStickyOpacity`). Salir con el puntero tiene 120ms de gracia (`useHover`).
+
+**Píldora: el rect en reposo es la referencia.** `FoldedPill.rest` (main) = lo visible sin puntero, en
+DIP. La ventana es **más grande**: `[hueco][reposo][hueco]` (y en Windows un margen oculto alrededor), con el contenido maquetado en posiciones fijas;
+al expandir **la ventana no se mueve ni cambia de tamaño**, así el título no salta:
+- **Windows:** main anima la región de `setShape` (`revealPill`, 180ms; con reduced-motion, directa). Lo
+  recortado ni se pinta ni recibe clics. Pero un puntero que pasa despacio de lo visible a lo recortado de su
+  propia ventana **no genera `pointerleave`** (ni más eventos): mientras la píldora quiere estar expandida,
+  main mira el cursor cada 90 ms (`watchPillPointer`, `isOutsidePill`) y, si está fuera, manda
+  `sticky-pill-left`; decide el renderer (solo ratón, no arrastrando), que después ignora un enter en las
+  mismas coordenadas: Blink reevalúa el hover en la última posición que conoce.
+- **macOS/Linux** (transparentes): lo anima el CSS de `.sticky-pill-surface`. En Linux main ajusta además
+  el shape en los extremos, solo para que el hueco no se coma clics.
+- **Lado** (`pillSide`): centro del reposo en la mitad derecha de su display → anclada a la derecha y los
+  botones salen a la izquierda del título; si no, al revés. En Windows/macOS la ventana reserva hueco a
+  **ambos** lados (`pillFrame().bothSlots`), de modo que cambiar de lado al soltar no la mueve; en Linux solo el
+  de su lado (un WM puede rechazar una ventana que asome de la pantalla, y la píldora va a 8px del borde).
+  `pillStart` (renderer) es el espejo de `pillFrame` + `pillOffset` (main); un test los compara.
+- **Anclada a la izquierda la esquina se mueve** al crecer: hay dos triángulos (el de reposo encoge, el
+  lejano crece) para no depender de que CSS y región vayan al mismo fotograma.
+- **Ancho:** lo mide el renderer (`measurePill`) y lo manda al plegar y en cada cambio de título, fuente o
+  tema (`stickyPillSize`); `preload` lo pasa de px CSS a DIP con el zoom («UI text size»). Main conserva el
+  borde anclado y la deja dentro de su display (`resizePill`, `resizedRest`; minimizada, al restaurar:
+  `pendingSize`). El renderer no cuenta hover hasta que main avisa del fin del plegado
+  (evento `sticky-pill-layout`: `{ side, settled }`).
+- **Bordes de redimensionar.** Los 5px interiores de la ventana son zona de redimensionar y se comen hover y
+  clics. En **Windows no se llama nunca a `setResizable`** en una sticky: `setResizable(true)` conmuta
+  WS_THICKFRAME y devuelve **para siempre** la sombra y el contorno que quita `thickFrame: false` (medido en
+  Electron 35.7.5: es lo único que lo hace; `setMinimumSize`, `setBounds`, `alwaysOnTop`, `setOpacity`,
+  `setShape`, minimizar/restaurar y maximizar no). Por eso la ventana lleva un **margen oculto de 6 DIP**
+  alrededor (`pillFrame().margin`): lo visible, expandida incluida, queda en `y = 6..37` de una ventana de
+  43 (píldora de 31, `PILL_HEIGHT`), y pegada arriba de la pantalla la ventana está en `y = -6`. Los rects guardados y apilados son siempre
+  el visible. En el CSS el margen es `6 / zoom`. macOS/Linux usan `setResizable(false)` **al acabar** el
+  plegado (antes bloquea el encogido) y `unfold` lo repone. Maximizar (Win+Arriba) se deshace siempre en
+  Windows (`setBounds` no hace nada en una maximizada: ni se arrastraría ni se plegaría) y, en los demás, si
+  está plegada.
+- **Movida por el sistema:** main relee dónde está (`syncPillFromWindow`) antes de cambiarle el ancho y en cada
+  guardado, porque `moved` no salta siempre. En `restore` y en los cambios de display (`onDisplaysChanged`,
+  inmediato para la región y a los 500 ms para el resto, porque Windows recoloca las ventanas después)
+  `refreshSticky` la relee, la devuelve a la vista si quedó fuera y reaplica la región, que va en píxeles
+  físicos; eso no cuenta como movida por el usuario.
+
+**`setStickyBounds`/`getStickyBounds` (nunca `win.setBounds`/`getBounds` a pelo):** a escala fraccionaria
+`getBounds` no devuelve lo que se puso (DIP → px → DIP), y reutilizarlo hacía **crecer** la ventana en cada
+arrastre. `logicalBounds` recuerda lo puesto y lo que el SO informó justo después, y mientras siga
+informando lo mismo vale lo puesto (posición y tamaño por separado).
+
+**Arrastre propio** (`useStickyDrag` + `stickyDrag` → `startStickyDrag`/`endStickyDrag`), en la píldora y en
+la cabecera: las zonas `-webkit-app-region: drag` no reciben hover ni clics en Windows. El renderer captura
+el puntero (umbral 4px, 10 con dedo o lápiz; `wasDrag()` anula el clic) y main sigue `getCursorScreenPoint()`
+con el tamaño **fijo** del inicio (con `setPosition`, cruzar a un monitor de otra escala la haría crecer). Un
+dedo o un lápiz no mueve el cursor: el renderer manda su `screenX/screenY` en cada movimiento (DIP, sin zoom;
+sin probar con una pantalla táctil real). Se ignora
+durante una animación. Acaba con pointerup/cancel/lostpointercapture, blur, cierre, recarga o caída del
+renderer; solo al soltar se guarda la geometría y se recalcula el lado. Los botones y `[data-no-drag]` (el
+menú de secciones y su backdrop) no lo inician. Excepción: en Wayland sin X11 (`needsSystemDrag`, opt-in en
+Electron 35) no hay posición de cursor ni se puede mover la ventana: main añade `&drag=system` al hash y la
+cabecera vuelve a ser zona de arrastre del sistema con los botones siempre visibles (allí la píldora no se
+puede arrastrar).
 
 **Geometría recordada por PC (`settings.json` → `stickyBounds`):** lógica pura en
 `electron/stickyBounds.ts` (tests en `tests/electron/stickyBounds.test.ts`); el cableado en `main.ts`.
@@ -5249,53 +5367,52 @@ Clave = `noteId/sectionId` **con que se abrió** la ventana (`stickyKeys`; el mi
 en el sitio no cambia la clave). Cada entrada guarda `expanded` (últimos bounds desplegada) y/o `folded`
 (dónde dejó el usuario la píldora). LRU con tope de 200 entradas (orden de claves del objeto; no se
 limpian al borrar notas). Local, nunca se sincroniza (los monitores son de cada máquina).
-- **Cuándo se guarda:** `rememberStickyBounds(win)` tras `moved`/`resized` (solo Windows/macOS; Linux
-  no los emite) con **debounce final por ventana de 400 ms** (`createKeyedDebounce` en
-  `stickyBounds.ts`, `scheduleRememberStickyBounds`): en Windows salen una vez al soltar el arrastre,
-  pero en macOS `moved` es alias de `move` y salta **continuamente** mientras se arrastra (y con los
-  `setPosition` programáticos); sin debounce cada arrastre serían decenas de reescrituras in-place de
-  `settings.json`, que guarda PAT, refresh token y DEK (más riesgo de lectura rota por el CLI). Los
-  guards se evalúan **al disparar** el timer, no al programarlo. Puntos de guardado inmediatos
-  (`rememberStickyBoundsNow`: cancela el pendiente y guarda ya; también son el guardado de Linux): al
-  plegar (bounds desplegados), al desplegar (píldora) y en `close`; `closed` cancela el timer. Nunca
-  durante una animación (`stickyAnimations`), con la ventana minimizada (Windows reporta `-32000`),
-  antes de colocarla (`stickyWindows`) ni si el rect no sería restaurable (ver visibilidad), para no
-  pisar un sitio bueno.
-- **Píldora: solo si el usuario la movió.** Al acabar la animación de plegado se apuntan sus bounds
-  reales (`foldedSettledBounds`; el SO puede subir el alto a 39). Solo si al guardar difieren (>2 px,
-  `rectChanged`) se recuerda como su sitio: una píldora que se quedó en la pila de la esquina no guarda
-  nada y sigue apilándose. No hay "olvidar": arrastrarla a la esquina guarda ese sitio.
-- **Cuándo se aplica:** al plegar, si hay `folded` va ahí con su tamaño; si no, a la pila de la
-  esquina (`getFoldedPosition` se calcula **antes** de añadir la ventana a `foldedWindows`, para que
-  sus bounds desplegados no cuenten como píldora de la columna). La protección contra solapes es
-  **solo en un sentido**: una píldora por defecto se coloca debajo de la más baja de la columna,
-  incluida una recordada que esté ahí (no la pisa); pero una píldora recordada va a su sitio **sin
-  mirar** qué hay, así que puede caer encima de una píldora por defecto (o de otra recordada) que ya
-  ocupe ese hueco. Al abrir
+- **Cuándo se guarda:** al **soltar un arrastre** (`endStickyDrag`) y en los demás puntos inmediatos
+  (`rememberStickyBoundsNow`: cancela el pendiente y guarda ya): al plegar (bounds desplegados), al
+  desplegar (píldora) y en `close`. Además, tras `moved`/`resized` (redimensionar por los bordes,
+  Win+Mayús+flecha…; solo Windows/macOS) con **debounce final por ventana de 400 ms**
+  (`createKeyedDebounce` en `stickyBounds.ts`, `scheduleRememberStickyBounds`): en macOS `moved` es alias de
+  `move` y salta **continuamente** (y con los movimientos programáticos); sin debounce serían decenas de
+  reescrituras in-place de `settings.json`, que guarda PAT, refresh token y DEK (más riesgo de lectura rota
+  por el CLI). Los guards se evalúan **al disparar** el timer, no al programarlo; `closed` lo cancela. Nunca
+  durante una animación (`stickyAnimations`) o un arrastre (`stickyDrags`), con la ventana minimizada
+  (Windows reporta `-32000`), antes de colocarla (`stickyWindows`) ni si el rect no sería restaurable (ver
+  visibilidad), para no pisar un sitio bueno.
+- **Píldora: solo si el usuario la movió.** Se guarda el rect **en reposo**. `FoldedPill.settled` = dónde la
+  dejó la app (fin del plegado, o un cambio de ancho); solo si `rest` difiere (>2 px, `rectChanged`) se
+  recuerda como su sitio: una píldora que se quedó en la pila no guarda nada, la renombren o la expandan, y
+  sigue apilándose. No hay "olvidar": arrastrarla a la esquina guarda ese sitio.
+- **Cuándo se aplica:** al plegar (`placePill`), si hay `folded` va ahí **con el ancho de hoy**, conservando
+  el borde derecho si el centro de lo guardado está en la mitad derecha de su display y si no el izquierdo
+  y acotada a ese display, que una que asomaba podría quedar fuera al estrecharse (`restoredPillRest`; así un
+  `folded` de versiones anteriores, 220px o redimensionado, vale sin migrar); si
+  no, a la pila de la esquina (`stackedPillRest`: alineada por la **derecha** a 8px del borde, 3px entre
+  píldoras visibles, debajo de la más baja de esa columna, que se reconoce por el borde derecho porque los
+  anchos difieren). Se calcula **antes** de añadir la ventana a `foldedPills`. La protección contra solapes
+  es **solo en un sentido**: una píldora por defecto se coloca debajo de la más baja de la columna, incluida
+  una recordada que esté ahí; pero una recordada va a su sitio **sin mirar** qué hay. Al abrir
   (`ready-to-show`), si hay `expanded` se usa (con mínimo 200×200) en vez de la cascada
   `getStickyInitialPosition`.
 - **Fallback al sitio por defecto:** si el rect ya no es visible (`isRectVisible` contra los
   `display.bounds` —no `workArea`: la sticky es always-on-top y puede quedar sobre la barra de tareas—:
   ≥50 % dentro de **un** display y su borde superior, el asa de arrastre, en él; monitor desconectado →
   no) o si otra ventana abierta con la **misma clave** ya está (la misma sección abierta dos veces;
-  `stickyKeyInUse`) en `stickyWindows` (abrir) / `foldedWindows` (plegar).
-- No hay IPC nuevo: todo vive en main; el renderer (`StickyApp`) sigue llamando a
-  `foldToCorner(FOLDED_W, FOLDED_H)`/`unfold()` igual (el tamaño pedido solo se usa sin sitio recordado).
+  `stickyKeyInUse`) en `stickyWindows` (abrir) / `foldedPills` (plegar).
 
 **Estado plegado recordado (`isFolded` en la misma entrada de `stickyBounds`):** solo se guarda `true`
 (ausente = desplegada; `withStickyBounds(…, { isFolded: false })` lo borra y descarta la entrada si queda
 vacía). `rememberStickyFolded(key, folded)` (solo escribe si cambia) se llama al plegar (`true`), al
 desplegar (`false`) y al abrir una sticky **desplegada** (`false`, salvo que otra ventana de la misma
-clave siga plegada en `foldedWindows`), así refleja cómo se dejó por última vez.
+clave siga plegada en `foldedPills`), así refleja cómo se dejó por última vez.
 - **Solo se restaura en el arranque:** `createStickyWindow(…, { restoreFolded: true })` solo desde las
   `startupStickies` del modo startup; abrir una sticky a mano desde la app la abre siempre desplegada.
-- **Abrir ya plegada** (sin animación), en `ready-to-show`: se calcula el rect desplegado igual que en una
-  apertura normal (recordado `expanded` o cascada 300×300) y se guarda **solo** en `prevBoundsMap` (lo
-  que usará `unfold`); la ventana va directa a la píldora (`folded` recordado o pila de la esquina con
-  `STICKY_FOLDED_W/H` = 220×32, espejo de `FOLDED_W/H` de `StickyApp`), `setMinimumSize(1, 1)`, se
-  añade a `foldedWindows` y, tras `show()`, `foldedSettledBounds` toma los bounds reales (alto recortado
-  a 39 en Windows) como línea base. Así el tamaño de la píldora nunca pisa `expanded` (mientras está
-  plegada, `rememberStickyBounds` solo toca `folded`) y desplegar vuelve al tamaño normal.
+- **Abrir ya plegada** (sin animación): el ancho es el del título y solo el renderer sabe medirlo, así que
+  main **no la muestra** hasta tener el primer pintado y una medida con `ready` (el título de la nota, no
+  «Loading»), con tope de 3 s (`OPENING_PILL_TIMEOUT_MS`; pasado, se muestra con lo que haya y se adapta a
+  la vista). Entonces (`showPill`) calcula el rect desplegado igual que en una apertura normal (recordado
+  `expanded` o cascada 300×300) y lo guarda **solo** en `prevBoundsMap` (lo que usará `unfold`); la ventana
+  va directa a la píldora (`placePill` + `settlePill`). El tamaño de la píldora nunca pisa `expanded`
+  (mientras está plegada, `rememberStickyBounds` solo toca `folded`) y desplegar vuelve al tamaño normal.
 - **Renderer:** main añade `&folded=1` al hash; `StickyApp` inicializa `isFolded` con
   `isStickyHashFolded` (`lib/stickySectionMenu.ts`, testeado) para pintar la píldora desde el primer
   render. Mientras carga, está cifrada sin desbloquear o la nota no existe, la píldora muestra el título de
@@ -5305,27 +5422,32 @@ clave siga plegada en `foldedWindows`), así refleja cómo se dejó por última 
   ventana pequeña.
 
 **Transparencia dependiente de plataforma:** en **Linux/macOS** la ventana es `transparent: true`
-(`backgroundColor: '#00000000'`) y el redondeo lo da el CSS. En **Windows** se crea **opaca**
+(`backgroundColor: '#00000000'`) y la forma la da el CSS. En **Windows** se crea **opaca**
 (`transparent: false`, `backgroundColor: '#1e1e1e'`) a propósito: `transparent: true` dejó de
 componerse bien tras las actualizaciones de Windows 11 (24H2/25H2) y la ventana quedaba casi
-invisible; como en Windows el redondeo ya lo aporta `setShape()` (recorte de región DWM), la
-transparencia era redundante y se desactiva. Ver el comentario en `createStickyWindow()`.
+invisible; como allí la forma ya la aporta `setShape()` (el DWM ignora `border-radius` al perder el foco),
+la transparencia era redundante. Ver el comentario en `createStickyWindow()`. También ahí:
+`thickFrame: false` (quita la sombra y el contorno del sistema, que ignoran la región y se verían alrededor
+de la píldora; los bordes siguen redimensionando), `hasShadow: false` en macOS (la sombra de una ventana
+transparente no sigue a su contenido) y `acceptFirstMouse` (macOS: el primer clic ya despliega).
 
-**Píldora plegada y radio de la región:** el fold pide `FOLDED_W×FOLDED_H` (220×32), pero en
-Windows una ventana frameless **opaca** no puede medir menos de **39px** de alto (el SO recorta
-el `setSize`; solo `transparent: true` permite 32). Por eso `FoldedPill` (`StickyApp.tsx`) usa
-`h-screen` y no una altura fija: rellena la ventana mida lo que mida, y no asoma el fondo
-`#1e1e1e` por debajo. La región de `setShape()` usa siempre radio **8px** (`STICKY_RADIUS`,
-igual que el `rounded-lg` del CSS, también en plegado — no hay radio "media altura" de píldora)
-y se calcula con el **tamaño real** (`win.getSize()`) en cada tick de `animateStickyWindow`,
-no con el solicitado, para que el recorte DWM y el borde CSS coincidan.
+**Región (`applyStickyShape`, solo Windows):** `roundedRegion` = tiras horizontales con un radio **por
+esquina**. Desplegada, la ventana entera con radio 8 (`STICKY_RADIUS`, el de `.sticky-note`); plegada o
+animando, lo que diga `stickyClips`. Una ventana opaca no baja de **39px** de alto en Windows (el SO recorta
+el `setBounds`): con la UI reducida, la de la píldora (31 + 12 con el zoom a 1) queda más alta de lo pedido; por eso nada usa el
+tamaño de la ventana como el de la píldora, y `.sticky-pill` pinta su fondo en toda la ventana. Lo que asoma
+un fotograma mientras la ventana crece más deprisa que el pintado es el `backgroundColor` de la ventana: el
+renderer lo pone al color del tema (`useStickyBackground` → `stickyBackground`: `--bg-0` plegada,
+`--bg-editor` desplegada; solo Windows, en las transparentes lo taparía todo), y el `#1e1e1e` queda solo
+hasta el primer pintado. La región va en píxeles físicos: se reaplica en `resize`, `moved`, al cambiar de
+escala en un arrastre y en los cambios de display.
 
 **Cambiar de sección en el sitio (`SectionSwitcher` en `StickyApp.tsx`):** con 2+ secciones el nombre
-de la sección de la barra de título es un botón (`no-drag`) que abre un menú con todas las secciones
+de la sección de la barra de título es un botón que abre un menú con todas las secciones
 (orden `note.sections`; en una nota cifrada desbloqueada, las `unlockedSections`, que siguen en solo
 lectura; las `aiHidden` se listan igual). Regla de visibilidad pura en `lib/stickySectionMenu.ts`
 (`showStickySectionName`, tests en `tests/lib/stickySectionMenu.test.ts`): el nombre `New`/`Main` solo
-se oculta si la nota tiene una única sección (también en la píldora plegada, que no es interactiva).
+se oculta si la nota tiene una única sección (la píldora plegada no lo muestra nunca).
 Elegir otra sección: `flushPendingEdits(noteId)` **antes** de `setSectionId` (el raw guarda en la
 sección capturada al programar —y usa `noteId/sectionId` como target del debounce—; el `Editor` rich
 va keyed por sección), el buffer raw arranca con el texto nuevo (el textarea va keyed por sección:
@@ -5333,9 +5455,8 @@ scroll arriba y sin undo nativo hacia la otra sección) y el hash se reescribe c
 `history.replaceState` (`stickyHashWithSection`) para que una recarga reabra la sección mostrada. El
 main no sabe qué sección muestra cada sticky (sin IPC); el hash solo cubre la recarga de esa
 ventana: al reiniciar la app, las stickies de arranque se abren con su sección configurada. Cierre:
-Escape/Tab (devuelven el foco al trigger), clic fuera (backdrop transparente `no-drag`, que además
-anula la región de arrastre de la barra mientras está abierto: sin él, los clics en la barra no llegan
-al renderer; no mueve el foco), blur de la ventana o al elegir. Teclado: listener de `window` mientras
+Escape/Tab (devuelven el foco al trigger), clic fuera (backdrop transparente sobre toda la ventana, barra
+incluida; va en `[data-no-drag]`: pulsarlo no arrastra la ventana ni mueve el foco), blur de la ventana o al elegir. Teclado: listener de `window` mientras
 está abierto (flechas con wrap, Home/End vía `menuNavIndex`); Enter/Espacio son la activación nativa
 del botón del ítem. **Foco tras elegir otra sección** (ratón o teclado): al contenido de la nueva —
 el `Editor` rich se autoenfoca al montar; el textarea raw/solo lectura lo enfoca un efecto sobre
@@ -5968,50 +6089,6 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
   `--percent <0-100>`, sin placeholder traducido). `task list` lo enseña en la línea de progreso
   (`… 40% · texto`) y `list`/`show --json` traen `percent` (número o `null`). Lo borra el `start` que
   reclama, con `progress`.
-- **`start` y `next` hacen el pull ellos solos (v2.18.0, `agentPullFirst`).** Con un backend que el CLI
-  pueda usar (Cloud activo, o GitHub conectado **con token legible**: si el token es el cifrado de la app,
-  el CLI tampoco sube nada y no se intenta), antes de `loadAgentContext` se ejecuta el pull de siempre
-  (`cloudPullNow` / `cmdPull`): un agente en otra máquina necesita la tarea recién apuntada y no debe
-  depender de acordarse de `noteflow pull`. Reglas: (1) **nunca aborta** — sin red, sesión caducada, origen
-  del directorio en espera (`evaluateCloudOrigin` ≠ `clear`, o el `throw` de `cmdPull`) o un `CliExit` de
-  dentro del pull (se restaura `process.exitCode`) → **una línea** en stderr (`Warning: could not pull
-  before looking for the task (<motivo>) — going on with the local notes`) y el comando sigue con lo local;
-  (2) **lo que imprime el pull va a stderr** (`infoToStderr`, el mismo desvío que `--json`): stdout es del
-  encargo o del JSON; (3) `--no-pull` lo salta; (4) sin sync no cambia nada. `report`/`ask`/`finish`/`fail`
-  **no** hacen pull (salvo con su id en dos líneas de una nota, ver abajo): ya suben por la tubería de
-  escritura, y un pull en mitad del trabajo solo añadiría latencia y un punto de fallo. `queue` tampoco (no se pidió; escribe sobre una nota que el usuario acaba
-  de nombrar). El pull va **antes** de la transacción, así que dentro del lock no se espera nada.
-  **Qué pull es, con GitHub:** el de siempre (`cmdPull`), que desde CLI 2.24.1 decide **fichero a
-  fichero** contra las bases del CLI (`planGithubPullDir`, `sync.md` § GitHub "`noteflow pull` decide
-  fichero a fichero"): lo que cambió solo en GitHub baja, lo cambiado en los dos lados se fusiona (sin
-  subir: lo sube la escritura del comando o el siguiente `push`). Sin bases (primera conexión al repo, o
-  Cloud activo en la app) sigue la regla histórica: si el `updated` del `note.md` remoto es mayor, **gana
-  la nota remota entera** y pisa lo local sin subir. Con Cloud el pull es de tres vías. Además
-  `report`/`ask`/`finish`/`fail` hacen **un** pull cuando el id está en dos líneas de una nota
-  (`agentPullIfRepeated`, `sync.md` § "La línea de una tarea de agente en la fusión").
-- **Tanda:** `start a b c` guarda `batch: a,b,c` en los tres bloques, empieza solo `a` y pone el resto en
-  `queued`; `finish`/`fail` anuncian `Next: noteflow task start <id>` (el primero de la tanda que siga
-  `queued`) o `Queue complete`. Todo se valida antes de escribir nada.
-- **`onFinish`:** flag de `start` > lo que ya tenga el bloque (lo puso el `start` de la tanda: así la tanda
-  entera conserva el suyo aunque los siguientes `start` vayan sin flag) > `agentTasks.onFinish` de
-  `settings.json` > `review` (el defecto desde CLI 2.25.0 / 2026-11-23; antes `check`). `check` → `done` +
-  casilla `[x]`; `review` → `review` sin marcar.
-- **Briefing — idioma y commit** (CLI v2.24.0, `agentBriefing`): el encargo que imprime `start` va
-  siempre en inglés (es el protocolo para el agente), pero sus reglas le piden escribir **el informe, las
-  líneas de progreso y las preguntas en el idioma de la app** (`uiLanguage()`: `language` de
-  `settings.json`, o el locale del sistema con `system`) — lo que lee el usuario. Si el cwd de `start` es un
-  **repo git con al menos un commit** (lo que ve `agentGitStart`: el `gitStartHead` del claim o, al
-  reimprimir dentro de un `noteflow run`, el del `start` actual o el del bloque), añade una regla más según
-  `agentTasks.commit` (Ajustes → IA → Agent tasks → *Git commit*): `true` → commitear antes de cerrar, solo
-  sus ficheros y con un mensaje que diga qué hace; ausente/`false` → **no** commitear y dejar los cambios
-  para que los revise el usuario. Fuera de un repo (o en uno sin commits) no se dice nada. No hay flag:
-  se lee de los ajustes en cada `start` (el prompt de la app y el de `run` ya mandan ejecutar `start`, así
-  que la regla llega en los dos caminos, también a cada subagente en paralelo).
-- **Hechos git** (`agentGitStart`/`agentGitEnd`, `git` por `execFileSync`, sin fallar si no hay git;
-  desde v2.18.1 se calculan **antes** de tomar el lock de la nota — ver "Lock entre procesos"): rama y
-  HEAD al empezar; al terminar, commits (`rev-list --count`) y ficheros (`diff --name-only`) entre el HEAD
-  inicial y el actual, **solo si el repo del cwd contiene ese commit** (`cat-file -e`); si no, se omiten.
-  Desde CLI v2.25.1, `gitFilesChanged` es la **unión** de esos ficheros commiteados y de los cambios **sin
 - **Uso y coste (v2.26.0, `agentUsageFor` / `applyAgentUsage`): cuánto ha gastado la tarea.** `report`,
   `ask`, `finish` y `fail` miden solos los tokens del agente en **esa** tarea y los guardan en la clave
   `usage` (`note-format.md`); el agente no hace nada. Se mide **antes** del lock (en el `pickDirs` de la
@@ -6069,6 +6146,50 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
     una tarea reempezada con él enseña el gasto del intento anterior hasta que otro lo supere.
   - Tests: `tests/cli/agentUsage.test.ts` (registros sintéticos). `tests/helpers/agentSession.setup.ts`
     (setup de Vitest) quita las dos variables del entorno: los tests pueden correr dentro de un agente.
+- **`start` y `next` hacen el pull ellos solos (v2.18.0, `agentPullFirst`).** Con un backend que el CLI
+  pueda usar (Cloud activo, o GitHub conectado **con token legible**: si el token es el cifrado de la app,
+  el CLI tampoco sube nada y no se intenta), antes de `loadAgentContext` se ejecuta el pull de siempre
+  (`cloudPullNow` / `cmdPull`): un agente en otra máquina necesita la tarea recién apuntada y no debe
+  depender de acordarse de `noteflow pull`. Reglas: (1) **nunca aborta** — sin red, sesión caducada, origen
+  del directorio en espera (`evaluateCloudOrigin` ≠ `clear`, o el `throw` de `cmdPull`) o un `CliExit` de
+  dentro del pull (se restaura `process.exitCode`) → **una línea** en stderr (`Warning: could not pull
+  before looking for the task (<motivo>) — going on with the local notes`) y el comando sigue con lo local;
+  (2) **lo que imprime el pull va a stderr** (`infoToStderr`, el mismo desvío que `--json`): stdout es del
+  encargo o del JSON; (3) `--no-pull` lo salta; (4) sin sync no cambia nada. `report`/`ask`/`finish`/`fail`
+  **no** hacen pull (salvo con su id en dos líneas de una nota, ver abajo): ya suben por la tubería de
+  escritura, y un pull en mitad del trabajo solo añadiría latencia y un punto de fallo. `queue` tampoco (no se pidió; escribe sobre una nota que el usuario acaba
+  de nombrar). El pull va **antes** de la transacción, así que dentro del lock no se espera nada.
+  **Qué pull es, con GitHub:** el de siempre (`cmdPull`), que desde CLI 2.24.1 decide **fichero a
+  fichero** contra las bases del CLI (`planGithubPullDir`, `sync.md` § GitHub "`noteflow pull` decide
+  fichero a fichero"): lo que cambió solo en GitHub baja, lo cambiado en los dos lados se fusiona (sin
+  subir: lo sube la escritura del comando o el siguiente `push`). Sin bases (primera conexión al repo, o
+  Cloud activo en la app) sigue la regla histórica: si el `updated` del `note.md` remoto es mayor, **gana
+  la nota remota entera** y pisa lo local sin subir. Con Cloud el pull es de tres vías. Además
+  `report`/`ask`/`finish`/`fail` hacen **un** pull cuando el id está en dos líneas de una nota
+  (`agentPullIfRepeated`, `sync.md` § "La línea de una tarea de agente en la fusión").
+- **Tanda:** `start a b c` guarda `batch: a,b,c` en los tres bloques, empieza solo `a` y pone el resto en
+  `queued`; `finish`/`fail` anuncian `Next: noteflow task start <id>` (el primero de la tanda que siga
+  `queued`) o `Queue complete`. Todo se valida antes de escribir nada.
+- **`onFinish`:** flag de `start` > lo que ya tenga el bloque (lo puso el `start` de la tanda: así la tanda
+  entera conserva el suyo aunque los siguientes `start` vayan sin flag) > `agentTasks.onFinish` de
+  `settings.json` > `review` (el defecto desde CLI 2.25.0 / 2026-11-23; antes `check`). `check` → `done` +
+  casilla `[x]`; `review` → `review` sin marcar.
+- **Briefing — idioma y commit** (CLI v2.24.0, `agentBriefing`): el encargo que imprime `start` va
+  siempre en inglés (es el protocolo para el agente), pero sus reglas le piden escribir **el informe, las
+  líneas de progreso y las preguntas en el idioma de la app** (`uiLanguage()`: `language` de
+  `settings.json`, o el locale del sistema con `system`) — lo que lee el usuario. Si el cwd de `start` es un
+  **repo git con al menos un commit** (lo que ve `agentGitStart`: el `gitStartHead` del claim o, al
+  reimprimir dentro de un `noteflow run`, el del `start` actual o el del bloque), añade una regla más según
+  `agentTasks.commit` (Ajustes → IA → Agent tasks → *Git commit*): `true` → commitear antes de cerrar, solo
+  sus ficheros y con un mensaje que diga qué hace; ausente/`false` → **no** commitear y dejar los cambios
+  para que los revise el usuario. Fuera de un repo (o en uno sin commits) no se dice nada. No hay flag:
+  se lee de los ajustes en cada `start` (el prompt de la app y el de `run` ya mandan ejecutar `start`, así
+  que la regla llega en los dos caminos, también a cada subagente en paralelo).
+- **Hechos git** (`agentGitStart`/`agentGitEnd`, `git` por `execFileSync`, sin fallar si no hay git;
+  desde v2.18.1 se calculan **antes** de tomar el lock de la nota — ver "Lock entre procesos"): rama y
+  HEAD al empezar; al terminar, commits (`rev-list --count`) y ficheros (`diff --name-only`) entre el HEAD
+  inicial y el actual, **solo si el repo del cwd contiene ese commit** (`cat-file -e`); si no, se omiten.
+  Desde CLI v2.25.1, `gitFilesChanged` es la **unión** de esos ficheros commiteados y de los cambios **sin
   commitear** (`agentGitDirtySince`: `git status --porcelain=v1 -z --untracked-files=all`, modificados,
   staged y nuevos no ignorados) cuyo `mtime` es ≥ `startedAt` − 2 s. Antes solo contaba lo commiteado y
   una tarea que deja sus cambios sin commitear (el defecto, `agentTasks.commit` ausente) salía «0 commits

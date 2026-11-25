@@ -1132,9 +1132,9 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
     esa casilla **abre el informe** y no la marca ni desmarca. Sin marcar, los estados que piden atención
     también se dibujan en la casilla, en su color y junto a su etiqueta: **para revisar** y **fallida**
     con un punto en la esquina, **te necesita** con la caja que brilla y el punto latiendo,
-    **interrumpida** con barras de pausa dentro. Su clic también abre el informe. **En cola** (borde
-    discontinuo con una chispa naranja en la esquina) y **sin señal** (borde punteado que se desvanece)
-    siguen marcándose con un clic.
+    **interrumpida** con barras de pausa dentro, **sin señal** con un borde punteado que se desvanece. Su
+    clic también abre el informe (se cierran desde él, con *Mark as done*). **En cola** (borde
+    discontinuo con una chispa naranja en la esquina) un clic la saca de la cola, sin marcarla.
   - **A la derecha del texto**, junto a la fecha: en una tarea sin encargar, un **icono de robot** de
     17 px que aparece con la **franja de la fila** (igual que el de la fecha, ver «Tareas con deadline»),
     siempre **azul (cian)**, más intenso al apuntarlo o con el foco del teclado (clic → la tarea queda
@@ -1381,7 +1381,7 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   nunca se suma**: al seleccionar una columna entera solo cuentan sus datos; seleccionar solo celdas de
   la cabecera las cuenta como celdas. Es solo informativa (no se pulsa ni se copia); comparte el hueco
   bajo la tabla con la barra «+», que se acorta a su derecha.
-- **Clic derecho** en una celda (y el botón de tabla de la toolbar dentro de una tabla): menú **corto**
+- **Clic derecho** en una celda (ahí, con Cortar/Copiar/Pegar arriba; y el botón de tabla de la toolbar dentro de una tabla): menú **corto**
   — *Row*: insertar encima/debajo y eliminar; *Column*: insertar a la izquierda/derecha y eliminar;
   *Clear N cells* si hay varias celdas seleccionadas; y *Delete table*. Duplicar, alinear y ordenar están
   en los menús de las asas. Clic derecho dentro de la selección de celdas la conserva; fuera, mueve el
@@ -1461,6 +1461,14 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   tabla markdown (`| a | b |` + fila separadora `|---|---|`) la convierte en tabla real
   (antes se pegaba como texto literal). El modo texto muestra siempre el fuente tal
   cual — para verla renderizada hay que cambiar a modo markdown.
+
+### Menú de botón derecho sobre texto
+- En el editor (modo markdown y modo texto), las stickies, las ventanas de sección y cualquier campo de texto: con
+  selección, **Cortar, Copiar, Pegar**; sin ella, **Pegar, Copiar todo**; y **Seleccionar todo**. Sobre un enlace, copiar su
+  dirección; sobre una imagen, copiarla como imagen. Pegar hace lo mismo que `Ctrl+V` y se deshace igual.
+- En solo lectura solo copia; en las respuestas del chat, la selección o la respuesta entera. Contraseñas: nunca se copian.
+- En una celda de tabla, Cortar/Copiar/Pegar encabezan el menú de la celda. También con la tecla de menú o `Shift+F10`;
+  `↑`/`↓`, `Enter` y `Esc`.
 
 ### Imágenes
 - Drag & drop o paste desde el portapapeles.
@@ -2125,15 +2133,22 @@ Botón `⧉` en la toolbar del editor (o `Ctrl+S` para la sección actual, `Ctrl
   sticky (a mano o al arrancar) aparece en su último sitio y con su último tamaño. Si ese sitio quedó
   en un monitor que ya no está conectado, o esa misma sticky ya está abierta, se abre en la posición
   por defecto (en cascada arriba, centrada).
-- Frameless con barra de título propia y esquinas redondeadas.
+- Discreta: sin bordes, sombra ni línea de color, con el fondo del editor también en la barra de título
+  (que sirve para arrastrarla) y esquinas redondeadas. Los botones de la barra (fijar, plegar, minimizar,
+  cerrar) solo se ven con el ratón sobre la nota o cuando tiene el foco, y en reposo (sin foco ni ratón) la
+  ventana queda al **90 %** de opacidad.
 - Modo markdown o modo texto, igual que el editor principal.
 - Cambios sincronizados con la ventana principal en tiempo real.
 - Se pueden abrir varias a la vez.
-- **Plegar/desplegar** (fold/unfold) desde su barra de título: se contrae a una píldora animada
-  en la esquina de la pantalla (las píldoras se apilan). La píldora se puede **mover y redimensionar**:
-  si la mueves, esa sticky recuerda el sitio y tamaño de su píldora (por PC, también tras reiniciar) y
-  las próximas veces se pliega ahí en vez de a la esquina; las que nunca se movieron siguen apilándose
-  en la esquina. Para volver a la esquina, arrastra la píldora hasta allí.
+- **Plegar/desplegar** (fold/unfold): desde su barra de título se contrae, con animación, a una **píldora**
+  en la esquina superior derecha de la pantalla (las píldoras se apilan, alineadas por la derecha). La
+  píldora es solo el título de la nota (máx. 220 px, recortado con «…»; el tooltip lo da entero) con un
+  **triángulo del color de la sección** en la esquina, al **85 %** de opacidad. Con el ratón encima (o foco
+  de teclado) pasa al 100 % y crece hacia el centro de la pantalla para enseñar **minimizar** y **cerrar**.
+  **Clic** en cualquier otro punto (o Enter/Espacio) la despliega; **arrastrarla** la mueve (su ancho lo
+  manda el título, no se redimensiona). Si la mueves, esa sticky recuerda el sitio de su píldora (por PC,
+  también tras reiniciar) y las próximas veces se pliega ahí en vez de en la esquina; las que nunca se
+  movieron siguen apilándose. Para volver a la esquina, arrástrala hasta allí.
 - **Recuerda si estaba plegada** (por PC): una sticky configurada para abrirse al arrancar el
   ordenador (Ajustes → Startup) que dejaste plegada vuelve a abrirse **ya plegada** (como píldora, en
   su sitio recordado o en la pila de la esquina, sin animación); al desplegarla recupera su tamaño y

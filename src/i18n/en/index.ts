@@ -18,6 +18,7 @@ import { linked } from './linked'
 import { versionHistory } from './versionHistory'
 import { originChoice } from './originChoice'
 import { drawing } from './drawing'
+import { textMenu } from './textMenu'
 
 // English is the source of truth: the shape of this object defines `Messages`,
 // which every other language must mirror exactly (enforced in es/index.ts).
@@ -42,6 +43,7 @@ export const en = {
   versionHistory,
   originChoice,
   drawing,
+  textMenu,
 }
 
 export type Messages = typeof en

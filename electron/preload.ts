@@ -46,6 +46,13 @@ export type UiSettingsPayload = {
   }
 }
 
+type StickyPillSize = { width: number; height: number; slot: number }
+
+function pillSizeToDip({ width, height, slot }: StickyPillSize): StickyPillSize {
+  const zoom = webFrame.getZoomFactor()
+  return { width: Math.ceil(width * zoom), height: Math.round(height * zoom), slot: Math.round(slot * zoom) }
+}
+
 const api = {
   // Identification
   windowId: (): number => ipcRenderer.sendSync('window:get-id'),
@@ -132,6 +139,7 @@ const api = {
   setUiZoom: (factor: number) => {
     if (Number.isFinite(factor) && factor > 0) webFrame.setZoomFactor(factor)
   },
+  getUiZoom: (): number => webFrame.getZoomFactor(),
   // Synced UI settings (ui-settings.json). Sync read on purpose: initTheme()
   // needs it before the first paint to avoid a theme flash.
   getUiSettings: (): UiSettingsPayload => ipcRenderer.sendSync('ui-settings:get'),
@@ -191,6 +199,11 @@ const api = {
   // A section window reports the section it's on, so re-opening it focuses this window.
   setSectionWindowTarget: (noteId: string, sectionId: string) =>
     ipcRenderer.send('window:section-window-target', noteId, sectionId),
+  // Cut / copy / paste where the focus is, as the keyboard shortcut does.
+  editCommand: (command: 'cut' | 'copy' | 'paste') => ipcRenderer.send('edit:command', command),
+  // Client (CSS) coordinates of the image; main's are unzoomed.
+  copyImageAt: (x: number, y: number) =>
+    ipcRenderer.send('edit:copy-image-at', x * webFrame.getZoomFactor(), y * webFrame.getZoomFactor()),
   minimize: () => ipcRenderer.send('window:minimize'),
   maximize: () => ipcRenderer.send('window:maximize'),
   close: () => ipcRenderer.send('window:close'),
@@ -198,9 +211,26 @@ const api = {
     ipcRenderer.send('window:set-size', w, h, minW, minH),
   setAlwaysOnTop: (flag: boolean) =>
     ipcRenderer.send('window:set-always-on-top', flag),
-  foldToCorner: (w: number, h: number) =>
-    ipcRenderer.send('window:fold-to-corner', w, h),
+  // Sticky windows. Pill sizes are CSS px here, DIPs in main (the UI text size is a zoom).
+  foldToCorner: (size: StickyPillSize) => ipcRenderer.send('window:fold-to-corner', pillSizeToDip(size)),
   unfold: () => ipcRenderer.send('window:unfold'),
+  stickyPillSize: (size: StickyPillSize, ready: boolean) =>
+    ipcRenderer.send('window:sticky-pill-size', pillSizeToDip(size), ready),
+  stickyPillExpand: (expanded: boolean) => ipcRenderer.send('window:sticky-pill-expand', expanded),
+  onStickyPillLayout: (callback: (layout: { side: 'left' | 'right'; settled: boolean }) => void) => {
+    const wrapper = (_event: unknown, layout: { side: 'left' | 'right'; settled: boolean }) => callback(layout)
+    ipcRenderer.on('sticky-pill-layout', wrapper)
+    return () => ipcRenderer.removeListener('sticky-pill-layout', wrapper)
+  },
+  onStickyPillLeft: (callback: () => void) => {
+    const wrapper = () => callback()
+    ipcRenderer.on('sticky-pill-left', wrapper)
+    return () => ipcRenderer.removeListener('sticky-pill-left', wrapper)
+  },
+  stickyDrag: (dragging: boolean, point?: { x: number; y: number }) =>
+    ipcRenderer.send('window:sticky-drag', dragging, point),
+  stickyBackground: (color: string) => ipcRenderer.send('window:sticky-background', color),
+  stickyOpacity: (opacity: number) => ipcRenderer.send('window:sticky-opacity', opacity),
 
   // Updates
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('app:get-version'),

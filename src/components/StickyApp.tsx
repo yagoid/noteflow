@@ -7,6 +7,9 @@ import { colorChannels, resolveGroupColor } from '../lib/tagColors'
 import { Editor } from './Editor/Editor'
 import { ContextMenu } from './ContextMenu'
 import { MENU_ITEM_CLASS } from './contextMenuStyles'
+import { StickyPill } from './Sticky/StickyPill'
+import { measurePill } from './Sticky/measurePill'
+import { useStickyBackground, useStickyDrag, useStickyOpacity, useWindowActivity } from './Sticky/stickyHooks'
 import { X, Minus, Lock, Loader2, ChevronDown, ChevronUp, Pin, PinOff, Check } from 'lucide-react'
 import { decryptSections } from '../lib/cryptoUtils'
 import { createDebouncedSave, flushPendingEdits } from '../lib/pendingEdits'
@@ -14,6 +17,7 @@ import { isLinkedNote, isLinkedReadOnly, sectionShowsRaw } from '../lib/linkedNo
 import { LinkedNoteCompactBar } from './LinkedNote/LinkedNoteHeader'
 import {
   isStickyHashFolded,
+  isStickyHashSystemDrag,
   menuNavIndex,
   showStickySectionName,
   stickyHashWithFolded,
@@ -24,11 +28,10 @@ import {
 } from '../lib/externalContentSync'
 import { useT } from '../i18n/useT'
 import type { GroupColor, NoteSection } from '../types'
+import './Sticky/sticky.css'
 
-// Requested size of the folded pill. Mirrored by STICKY_FOLDED_W/H in electron/main.ts
-// (a startup sticky that opens already folded).
-const FOLDED_W = 220
-const FOLDED_H = 32
+// Opacity of an expanded sticky with neither the focus nor the pointer.
+const REST_OPACITY = 0.9
 // Caret breathing room for the small sticky window (default 300px tall, min
 // 200px): smaller than the main editor's so the top/bottom bands never overlap.
 // The bottom one must stay below `.sticky-editor .ProseMirror` padding-bottom.
@@ -47,8 +50,8 @@ interface SectionOption {
 }
 
 // Title-bar section switcher: the section name opens a menu with every section of the
-// note (note order). Closes on Escape, Tab, an outside click (a transparent backdrop,
-// which also takes the title bar's drag region out while open), window blur, or after
+// note (note order). Closes on Escape, Tab, an outside click (a transparent backdrop over
+// everything, the title bar too: pressing it starts no drag), window blur, or after
 // picking one. Escape / Tab return the focus to the trigger, an outside click leaves it.
 function SectionSwitcher({ sectionName, color, sections, currentSectionId, onSelect }: {
   sectionName: string
@@ -140,7 +143,7 @@ function SectionSwitcher({ sectionName, color, sections, currentSectionId, onSel
         <ChevronDown size={10} className="flex-shrink-0 opacity-70" />
       </button>
       {menuPos && (
-        <>
+        <div data-no-drag>
           <div className="fixed inset-0 z-40" style={NO_DRAG} onMouseDown={() => closeMenu(false)} />
           <ContextMenu x={menuPos.x} y={menuPos.y} className={SECTION_MENU_CLASS}>
             <div role="menu" aria-label={t.sticky.sections} style={NO_DRAG}>
@@ -170,13 +173,27 @@ function SectionSwitcher({ sectionName, color, sections, currentSectionId, onSel
               })}
             </div>
           </ContextMenu>
-        </>
+        </div>
       )}
     </>
   )
 }
 
-// Custom TitleBar for the sticky window
+// Root of the expanded sticky, in every state. Dims without the focus nor the pointer.
+function StickyNote({ children }: { children: React.ReactNode }) {
+  const { focused, hovered } = useWindowActivity()
+  const active = focused || hovered
+  const opacityStyle = useStickyOpacity(active ? 1 : REST_OPACITY)
+  useStickyBackground('--bg-editor')
+  return (
+    <div className="sticky-note" data-active={active || undefined} data-focused={focused || undefined} style={opacityStyle}>
+      {children}
+    </div>
+  )
+}
+
+// Title bar of the sticky window: it drags it, and its buttons only show while the sticky
+// has the focus or the pointer (sticky.css).
 function StickyTitleBar({ noteTitle, sectionName, color, onFold, isPinned, onTogglePin, sections, currentSectionId, onSelectSection }: {
   noteTitle: string
   sectionName?: string
@@ -190,14 +207,18 @@ function StickyTitleBar({ noteTitle, sectionName, color, onFold, isPinned, onTog
   onSelectSection?: (sectionId: string) => void
 }) {
   const t = useT()
+  const drag = useStickyDrag()
+  const [systemDrag] = useState(() => isStickyHashSystemDrag(window.location.hash))
   const canSwitch = !!sectionName && !!onSelectSection && !!currentSectionId && !!sections && sections.length >= 2
   return (
     <div
-      className="h-8 bg-surface-0 border-b border-border/40 flex items-center justify-between px-2 cursor-default select-none"
-      style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+      className="sticky-head"
+      data-system-drag={systemDrag || undefined}
+      style={systemDrag ? { WebkitAppRegion: 'drag' } as React.CSSProperties : undefined}
+      {...(systemDrag ? undefined : drag.handlers)}
     >
-      <div className="text-xs font-mono flex items-center gap-3 flex-1 pr-2 min-w-0">
-        <span className="truncate text-text font-semibold">{noteTitle}</span>
+      <div className="flex items-center gap-2.5 flex-1 min-w-0">
+        <span className="sticky-head-title truncate">{noteTitle}</span>
         {sectionName && (
           <>
             <span className="h-3 w-px bg-text/20 flex-shrink-0" aria-hidden />
@@ -215,7 +236,7 @@ function StickyTitleBar({ noteTitle, sectionName, color, onFold, isPinned, onTog
           </>
         )}
       </div>
-      <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+      <div className="sticky-head-buttons" style={NO_DRAG}>
         {onTogglePin && (
           <button
             className={`p-1 rounded transition-colors ${
@@ -255,64 +276,6 @@ function StickyTitleBar({ noteTitle, sectionName, color, onFold, isPinned, onTog
   )
 }
 
-// Compact folded pill shown when the sticky note is collapsed. Fills the whole
-// window (h-screen) instead of a fixed 32px: on Windows the OS clamps the folded
-// window to ~39px tall, and a fixed height would leave the window background showing.
-function FoldedPill({ noteTitle, sectionName, color, onUnfold }: {
-  noteTitle: string
-  sectionName?: string
-  color: GroupColor
-  onUnfold: () => void
-}) {
-  const t = useT()
-  return (
-    <div
-      className="h-screen flex items-center justify-between px-2 gap-1 cursor-default select-none bg-surface-0 rounded-lg overflow-hidden border border-border/40"
-      style={{
-        WebkitAppRegion: 'drag',
-        borderLeftColor: `rgb(${colorChannels(color)})`,
-        borderLeftWidth: '3px',
-      } as React.CSSProperties}
-    >
-      {/* Title and section share the space evenly: both grow from a 0 basis (equal shares)
-          but stop at their natural width (max-w-max), so a short one hands the rest to the
-          other and, when both overflow, both truncate at the same width. */}
-      <div className="text-xs font-mono flex items-center gap-2 flex-1 min-w-0">
-        <span className="flex-1 min-w-0 max-w-max truncate text-text font-semibold">{noteTitle}</span>
-        {sectionName && (
-          <>
-            <span className="h-3 w-px bg-text/20 flex-shrink-0" aria-hidden />
-            <span className="flex-1 min-w-0 max-w-max truncate font-light" style={{ color: `rgb(${colorChannels(color)})` }}>{sectionName}</span>
-          </>
-        )}
-      </div>
-      <div className="flex items-center gap-0.5 flex-shrink-0" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-        <button
-          className="p-1 rounded-full text-text-muted hover:text-text hover:bg-surface-2 transition-colors"
-          onClick={onUnfold}
-          title={t.sticky.unfold}
-        >
-          <ChevronDown size={12} />
-        </button>
-        <button
-          className="p-1 rounded-full text-text-muted hover:text-text hover:bg-surface-2 transition-colors"
-          onClick={() => window.noteflow.minimize()}
-          title={t.sticky.minimize}
-        >
-          <Minus size={12} />
-        </button>
-        <button
-          className="p-1 rounded-full text-text-muted hover:text-red hover:bg-red/10 transition-colors"
-          onClick={() => void closeWindowAfterSaving()}
-          title={t.sticky.close}
-        >
-          <X size={14} />
-        </button>
-      </div>
-    </div>
-  )
-}
-
 export function StickyApp() {
   const t = useT()
   const [noteId, setNoteId] = useState<string | null>(null)
@@ -336,6 +299,9 @@ export function StickyApp() {
   useEffect(() => () => rawSave.flush(), [rawSave])
   // A startup sticky left folded opens already folded (main adds `folded=1` to the hash).
   const [isFolded, setIsFolded] = useState(() => isStickyHashFolded(window.location.hash))
+  // Unfold animation running (still showing the pill); folded by the user in this window.
+  const [isUnfolding, setIsUnfolding] = useState(false)
+  const [wasFolded, setWasFolded] = useState(false)
   // Sticky windows are created with alwaysOnTop: true in the main process,
   // so the pin starts active.
   const [isPinned, setIsPinned] = useState(true)
@@ -520,18 +486,32 @@ export function StickyApp() {
 
   // The hash follows the fold state so a reload keeps showing what main has (pill or not).
   const handleUnfold = () => {
+    if (isUnfolding) return
     window.noteflow.unfold()
     window.history.replaceState(null, '', stickyHashWithFolded(window.location.hash, false))
+    setIsUnfolding(true)
     // Delay UI switch until the unfold animation finishes (280ms in main process)
-    setTimeout(() => setIsFolded(false), 260)
+    setTimeout(() => {
+      setIsFolded(false)
+      setIsUnfolding(false)
+    }, 260)
   }
 
-  // Opened folded (startup) while the note is still loading, locked or missing: the
+  // Also opened folded (startup) while the note is still loading, locked or missing: the
   // pill, with the title those screens would show; unfolding reveals them.
   const isStillLoading = (isLoading && notes.length === 0) || !noteId || !sectionId
-  if (isFolded && (isStillLoading || !note || !section || (note.encryption && !unlockedSections))) {
-    const pillTitle = isStillLoading ? t.common.loading : note ? note.title || t.common.untitled : t.sticky.notFound
-    return <FoldedPill noteTitle={pillTitle} color="--accent" onUnfold={handleUnfold} />
+  if (isFolded) {
+    const locked = !!note?.encryption && !unlockedSections
+    return (
+      <StickyPill
+        title={isStillLoading ? t.common.loading : note ? note.title || t.common.untitled : t.sticky.notFound}
+        color={isStillLoading || locked || !section ? '--accent' : resolveGroupColor(section.name, sectionTagColors)}
+        ready={!isStillLoading && !!note}
+        entering={wasFolded}
+        unfolding={isUnfolding}
+        onUnfold={handleUnfold}
+      />
+    )
   }
 
   // Only block on the loading screen during the very first load (no notes yet).
@@ -539,19 +519,19 @@ export function StickyApp() {
   // not unmount the sticky editor mid-session — that resets its scroll/focus.
   if (isStillLoading) {
     return (
-      <div className="flex flex-col h-screen bg-surface-0 rounded-lg overflow-hidden border border-border">
+      <StickyNote>
         <StickyTitleBar noteTitle={t.common.loading} color="--accent" onFold={() => {}} />
         <div className="flex-1 flex items-center justify-center p-4">
           <div className="text-xs font-mono text-text-muted animate-pulse">{t.sticky.loadingSticky}</div>
         </div>
-      </div>
+      </StickyNote>
     )
   }
 
   // Encrypted note — show unlock form
   if (note?.encryption && !unlockedSections) {
     return (
-      <div className="flex flex-col h-screen bg-surface-0 overflow-hidden border border-border rounded-lg">
+      <StickyNote>
         <StickyTitleBar noteTitle={note.title || t.common.untitled} color="--accent" onFold={() => {}} />
         <div className="flex-1 flex flex-col items-center justify-center gap-3 p-4">
           <Lock size={20} className="text-text-muted opacity-30" />
@@ -578,19 +558,19 @@ export function StickyApp() {
             {t.encryption.unlock}
           </button>
         </div>
-      </div>
+      </StickyNote>
     )
   }
 
   if (!note || !section) {
     return (
-      <div className="flex flex-col h-screen bg-surface-0 rounded-lg overflow-hidden border border-border">
+      <StickyNote>
         <StickyTitleBar noteTitle={t.sticky.notFound} color="--accent" onFold={() => {}} />
         <div className="flex-1 flex flex-col items-center justify-center p-4 text-center">
           <div className="text-sm font-mono text-red mb-2">{t.sticky.noteNotFound}</div>
           <div className="text-xs font-mono text-text-muted">{t.sticky.mayHaveBeenDeleted}</div>
         </div>
-      </div>
+      </StickyNote>
     )
   }
 
@@ -601,8 +581,9 @@ export function StickyApp() {
   const linkedReadOnly = isLinkedReadOnly(note)
 
   const handleFold = () => {
-    window.noteflow.foldToCorner(FOLDED_W, FOLDED_H)
+    window.noteflow.foldToCorner(measurePill(note.title || t.common.untitled).size)
     window.history.replaceState(null, '', stickyHashWithFolded(window.location.hash, true))
+    setWasFolded(true)
     setIsFolded(true)
   }
 
@@ -656,22 +637,8 @@ export function StickyApp() {
   const showSectionName = showStickySectionName(section.name, switchableSections.length)
   const sectionColor = resolveGroupColor(section.name, sectionTagColors)
 
-  if (isFolded) {
-    return (
-      <FoldedPill
-        noteTitle={note.title}
-        sectionName={showSectionName ? section.name : undefined}
-        color={sectionColor}
-        onUnfold={handleUnfold}
-      />
-    )
-  }
-
   return (
-    <div
-      className="flex flex-col h-screen bg-surface-1 overflow-hidden border border-border rounded-lg"
-      style={{ borderLeftColor: `rgb(${colorChannels(sectionColor)})`, borderLeftWidth: '3px' }}
-    >
+    <StickyNote>
       <StickyTitleBar
         noteTitle={note.title}
         sectionName={showSectionName ? section.name : undefined}
@@ -734,6 +701,6 @@ export function StickyApp() {
           </div>
         )}
       </div>
-    </div>
+    </StickyNote>
   )
 }

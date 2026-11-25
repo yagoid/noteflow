@@ -19,6 +19,9 @@ export const isMac = detectPlatform() === 'darwin'
 // global handler accepts both ctrlKey and metaKey, so on macOS Cmd works.
 export const modKey = isMac ? '⌘' : 'Ctrl'
 
+/** Shortcut hint of a clipboard key: ⌘C / Ctrl+C. */
+export const clipboardKey = (key: string) => (isMac ? `⌘${key}` : `Ctrl+${key}`)
+
 // Symbols for the other modifiers, used when rendering shortcut hints.
 export const altKey = isMac ? '⌥' : 'Alt'
 export const shiftKey = isMac ? '⇧' : 'Shift'

@@ -1,6 +1,10 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 const electron_1 = require("electron");
+function pillSizeToDip({ width, height, slot }) {
+    const zoom = electron_1.webFrame.getZoomFactor();
+    return { width: Math.ceil(width * zoom), height: Math.round(height * zoom), slot: Math.round(slot * zoom) };
+}
 const api = {
     // Identification
     windowId: () => electron_1.ipcRenderer.sendSync('window:get-id'),
@@ -80,6 +84,7 @@ const api = {
         if (Number.isFinite(factor) && factor > 0)
             electron_1.webFrame.setZoomFactor(factor);
     },
+    getUiZoom: () => electron_1.webFrame.getZoomFactor(),
     // Synced UI settings (ui-settings.json). Sync read on purpose: initTheme()
     // needs it before the first paint to avoid a theme flash.
     getUiSettings: () => electron_1.ipcRenderer.sendSync('ui-settings:get'),
@@ -134,13 +139,33 @@ const api = {
     openSectionWindow: (noteId, sectionId, opts) => electron_1.ipcRenderer.send('window:open-section-window', noteId, sectionId, opts?.nearCursor === true),
     // A section window reports the section it's on, so re-opening it focuses this window.
     setSectionWindowTarget: (noteId, sectionId) => electron_1.ipcRenderer.send('window:section-window-target', noteId, sectionId),
+    // Cut / copy / paste where the focus is, as the keyboard shortcut does.
+    editCommand: (command) => electron_1.ipcRenderer.send('edit:command', command),
+    // Client (CSS) coordinates of the image; main's are unzoomed.
+    copyImageAt: (x, y) => electron_1.ipcRenderer.send('edit:copy-image-at', x * electron_1.webFrame.getZoomFactor(), y * electron_1.webFrame.getZoomFactor()),
     minimize: () => electron_1.ipcRenderer.send('window:minimize'),
     maximize: () => electron_1.ipcRenderer.send('window:maximize'),
     close: () => electron_1.ipcRenderer.send('window:close'),
     setSize: (w, h, minW, minH) => electron_1.ipcRenderer.send('window:set-size', w, h, minW, minH),
     setAlwaysOnTop: (flag) => electron_1.ipcRenderer.send('window:set-always-on-top', flag),
-    foldToCorner: (w, h) => electron_1.ipcRenderer.send('window:fold-to-corner', w, h),
+    // Sticky windows. Pill sizes are CSS px here, DIPs in main (the UI text size is a zoom).
+    foldToCorner: (size) => electron_1.ipcRenderer.send('window:fold-to-corner', pillSizeToDip(size)),
     unfold: () => electron_1.ipcRenderer.send('window:unfold'),
+    stickyPillSize: (size, ready) => electron_1.ipcRenderer.send('window:sticky-pill-size', pillSizeToDip(size), ready),
+    stickyPillExpand: (expanded) => electron_1.ipcRenderer.send('window:sticky-pill-expand', expanded),
+    onStickyPillLayout: (callback) => {
+        const wrapper = (_event, layout) => callback(layout);
+        electron_1.ipcRenderer.on('sticky-pill-layout', wrapper);
+        return () => electron_1.ipcRenderer.removeListener('sticky-pill-layout', wrapper);
+    },
+    onStickyPillLeft: (callback) => {
+        const wrapper = () => callback();
+        electron_1.ipcRenderer.on('sticky-pill-left', wrapper);
+        return () => electron_1.ipcRenderer.removeListener('sticky-pill-left', wrapper);
+    },
+    stickyDrag: (dragging, point) => electron_1.ipcRenderer.send('window:sticky-drag', dragging, point),
+    stickyBackground: (color) => electron_1.ipcRenderer.send('window:sticky-background', color),
+    stickyOpacity: (opacity) => electron_1.ipcRenderer.send('window:sticky-opacity', opacity),
     // Updates
     getAppVersion: () => electron_1.ipcRenderer.invoke('app:get-version'),
     // 'store' = Microsoft Store package (updates and login item belong to Windows).

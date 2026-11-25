@@ -175,9 +175,15 @@ describe('AgentTaskBox', () => {
     expect(mountBox({ agentState: 'review', checked: true }).box).toBeNull()
   })
 
-  it('running that lost its agent goes back to the plain box (and the "no signal" chip)', () => {
-    setBlocks([{ id: 'aaaa1', meta: { state: 'running', lastSignal: STALE }, body: '' }])
-    expect(mountBox({}).box).toBeNull()
+  it.each(['running', 'waiting'])('%s gone silent ("No signal"): the box drawn dotted, opens the report and never ticks', (agentState) => {
+    setBlocks([{ id: 'aaaa1', meta: { state: agentState, lastSignal: STALE }, body: '' }])
+    const { box, onOpenReport, onToggle } = mountBox({ agentState })
+    expect(box?.classList.contains('agent-box--no-signal')).toBe(true)
+    expect(host!.querySelector('.plain-box')).toBeNull()
+    expect(box?.getAttribute('aria-label')).toBe('Agent task: No signal. Open the report')
+    act(() => box?.click())
+    expect(onOpenReport).toHaveBeenCalledWith(box)
+    expect(onToggle).not.toHaveBeenCalled()
   })
 
   it('waiting ("Needs you"): the box drawn with its pulsing corner dot, opens the report and never ticks', () => {
@@ -192,27 +198,23 @@ describe('AgentTaskBox', () => {
     expect(onToggle).not.toHaveBeenCalled()
   })
 
-  it('queued / no signal: the plain box (it still ticks), marked dashed with a spark / dotted', () => {
+  it('queued: the plain box (a click on it takes it out of the queue), marked dashed with a spark', () => {
     mountBox({ agentState: 'queued' })
     expect(host!.querySelector('label.agent-box-queued .plain-box')).not.toBeNull()
     expect(host!.querySelector('.agent-box-queued-spark')).not.toBeNull()
     act(() => root?.unmount())
     mountBox({ agentState: 'queued', checked: true })
     expect(host!.querySelector('.agent-box-queued')).toBeNull()
-    act(() => root?.unmount())
-    setBlocks([{ id: 'aaaa1', meta: { state: 'running', lastSignal: STALE }, body: '' }])
-    mountBox({ agentState: 'running' })
-    expect(host!.querySelector('label.agent-box-no-signal .plain-box')).not.toBeNull()
   })
 
-  it('waiting gone silent ("No signal") or ticked keeps the plain box: ticking it closes the task', () => {
-    setBlocks([{ id: 'aaaa1', meta: { state: 'waiting', lastSignal: STALE }, body: '' }])
-    mountBox({ agentState: 'waiting' })
-    expect(host!.querySelector('.plain-box')).not.toBeNull()
-    act(() => root?.unmount())
-    setBlocks([{ id: 'aaaa1', meta: { state: 'waiting', lastSignal: FRESH }, body: '' }])
-    mountBox({ agentState: 'waiting', checked: true })
-    expect(host!.querySelector('.plain-box')).not.toBeNull()
+  it('waiting, or gone silent, with the box ticked keeps the plain box', () => {
+    for (const lastSignal of [FRESH, STALE]) {
+      setBlocks([{ id: 'aaaa1', meta: { state: 'waiting', lastSignal }, body: '' }])
+      const { box } = mountBox({ agentState: 'waiting', checked: true })
+      expect(box).toBeNull()
+      expect(host!.querySelector('.plain-box')).not.toBeNull()
+      act(() => root?.unmount())
+    }
   })
 
   it('the press that closes the open report does not reopen it', () => {

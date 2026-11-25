@@ -78,6 +78,8 @@ noteflow/
 │   ├── stickyBounds.ts  # Pura: geometría y estado plegado recordados de las stickies
 │   │                    #   (settings.stickyBounds, por PC): saneo/LRU/visibilidad en displays —
 │   │                    #   testeada; ver patterns.md § Ventanas sticky
+│   ├── stickyPill.ts    # Pura: geometría de la sticky plegada (lado, pila, ventana alrededor del título)
+│   │                    #   y región redondeada de setShape — testeada; misma sección
 │   ├── windowPlacement.ts # Pura: placeWindowAtPoint (ventana de sección abierta donde se soltó una
 │   │                    #   nota arrastrada fuera) — testeada; ver patterns.md § Ventanas de sección
 │   ├── tempNoteExpiry.ts # Lógica pura: cuándo puede correr el autoborrado de notas temporales
@@ -232,6 +234,7 @@ noteflow/
 │   │   │   ├── NoteTimeline.tsx         #   Columna 2: notas (filas memo; solo la elegida despliega sus secciones en columna): por bloques de fecha o "In order" (cabeceras de grupo y subcabeceras de carpeta)
 │   │   │   └── SectionPreviewPane.tsx   #   Columna 3: contenido real de la sección (solo lectura) + "Open in the editor"
 │   │   ├── SelectionBar.tsx             # Barra flotante de acciones por lotes sobre notas (vista de contenido)
+│   │   ├── TextContextMenu.tsx          # Menú de botón derecho sobre texto, en todas las ventanas (main.tsx)
 │   │   ├── GroupContextMenu.tsx         # Menú contextual de grupo (sidebar + columna de lugares de la vista de contenido)
 │   │   ├── FolderContextMenu.tsx        # Menú contextual de carpeta (ídem); clases comunes en contextMenuStyles.ts
 │   │   ├── NoteOverview/
@@ -337,6 +340,7 @@ noteflow/
 │   │   ├── EncryptionModal.tsx         # Modal cifrar/descifrar notas
 │   │   ├── ExportImportModal.tsx       # Modal exportar/importar notas (flujo, lanzado desde DataPanel)
 │   │   ├── StickyApp.tsx               # Ventana sticky flotante (fold/unfold)
+│   │   ├── Sticky/                     # StickyPill (plegada), stickyHooks (hover, foco, opacidad, arrastre), measurePill, sticky.css
 │   │   └── SectionWindowApp.tsx        # Ventana "Open in new window": solo-editor de una nota/sección
 │   ├── lib/
 │   │   ├── noteUtils.ts          # parseNoteFolder, serializeNoteFolder, buildNoteWritePayload,
@@ -413,6 +417,9 @@ noteflow/
 │   │   ├── tableShortcuts.ts     # Acordes de los atajos de tabla por plataforma (keymap + Ajustes) — testeado
 │   │   ├── tablePaste.ts         # Decisiones de pegado (¿copia de ProseMirror?, ¿rango de hoja de cálculo?,
 │   │   │                         #   ¿imagen de una tabla?) — testeado
+│   │   ├── textContextMenu.ts    # Menú de texto (botón derecho): qué ofrece (puro) — testeado
+│   │   ├── textCommands.ts       #   sobre qué actúa y cómo ejecuta cada acción (DOM)
+│   │   ├── imagePaste.ts         # Imagen copiada: ¿se pega el fichero, el HTML o ambos? — testeado
 │   │   ├── listItemMove.ts       # Mover ítems de lista con su subárbol (drag de tareas, Alt+↑/↓, marcadas
 │   │   │                         #   al final, slash) como transacciones ProseMirror — testeado
 │   │   ├── whatsNew.ts           # Lógica pura del tour "What's new" (qué mostrar, saneo, media) — testeado
@@ -544,6 +551,8 @@ propio preload (zoom nativo del "UI text size", ver `patterns.md` → "UI text s
 | `notes:parse-external-import` | handle | Importa de otras apps (`'md-folder'\|'notion'\|'keep'`): solo IO en main, devuelve `ExternalNote[]` normalizado; la conversión html→md y grupos son del renderer (detalle en `patterns.md` → Importación) |
 | `notes:write-imported` | handle | Escribe las notas importadas (filenames saneados) |
 | `alarms:schedule` | on | Registra el set de alarmas en el motor del main; dispara las vencidas |
+| `edit:command` | on | `('cut' \| 'copy' \| 'paste')` → comando de edición de Chromium en la ventana emisora (menú de texto) |
+| `edit:copy-image-at` | on | `(x, y)` sin zoom → `copyImageAt` en la ventana emisora |
 | `window:minimize` / `maximize` / `close` | on | Controles de ventana (frameless). Actúan sobre la ventana EMISORA; `close` oculta la principal (tray) y destruye cualquier otra (sticky, ventana de sección) |
 | `window:get-id` | on (sync) | webContents id de la ventana (para filtrar broadcasts) |
 | `app:get-hardware` | on (sync) | Núcleos, modelo/velocidad de CPU y RAM (`os`); el preload lo lee una vez al cargar → `window.noteflow.hardware` (ver `ai.md`) |
@@ -553,7 +562,12 @@ propio preload (zoom nativo del "UI text size", ver `patterns.md` → "UI text s
 | `window:section-window-target` | on | La ventana de sección informa de la nota+sección que muestra (para el "enfocar si ya existe" del canal anterior y la recarga tras crash) |
 | `window:set-size` | on | Redimensiona la ventana (usado por sticky) |
 | `window:set-always-on-top` | on | Alterna `alwaysOnTop` de la ventana emisora (sticky; chincheta de la ventana de chat) |
-| `window:fold-to-corner` / `window:unfold` | on | Anima el plegado/desplegado de stickies |
+| `window:fold-to-corner` / `window:unfold` | on | Anima el plegado/desplegado de stickies. `fold` recibe el tamaño de la píldora `{width, height, slot}` (px CSS en el renderer; el preload lo pasa a DIP) |
+| `window:sticky-pill-size` | on | `(size, ready)`: la píldora midió su título (cambio de título/fuente, o arranque ya plegada: no se muestra hasta un `ready`). Main responde con `sticky-pill-layout` `{side, settled}` (evento main → esa ventana) |
+| `window:sticky-pill-expand` | on | La píldora quiere enseñar (o no) sus botones; en Windows main anima la región y, mientras esté expandida, manda `sticky-pill-left` (evento main → esa ventana, repetido) si el cursor está fuera de ella |
+| `window:sticky-drag` | on | `(dragging, point?)`: empieza/acaba un arrastre propio de una sticky; entre medias main la mueve con el cursor, o con `point` (dedo/lápiz, reenviado en cada movimiento) |
+| `window:sticky-background` | on | Color (`#rrggbb`, validado) de la ventana de una sticky bajo la página; solo Windows |
+| `window:sticky-opacity` | on | Opacidad objetivo de la sticky, fundida (sin efecto en Linux: CSS) |
 | `sync:get-status` | handle | Estado del sync **GitHub** (`enabled`, `connected`, owner, repo, lastSync, error, `initialPullStatus`, `conflictCopies?`, `conflictMerges?`, `originChoice?: {previous: {owner, repo}, next: {owner, repo}, stale?, staleFrom?: {email?}}` — presente mientras el dir de notas viene de otro repo y no se ha elegido, ver `sync.md` "Origen del dir de notas") |
 | `sync:get-active-status` | handle | Estado NORMALIZADO del proveedor **activo** para el botón de la titlebar y su tarjeta de estado: `{backend: 'github'\|'cloud'\|'none', active, lastSync, error, initialPullStatus, pendingUploads, autoSyncIntervalMs?, history?: [{at, files, ok}], filesToday?, conflictCopies?: {count, titles, at}, conflictMerges?: {count, titles, at}, originChoice?: {previous, next, key, stale?, disconnectsGithub?}, github?: {owner, repo}, cloud?: {keysState, keysMode, realtimeConnected}}` (`originChoice` = elección de origen pendiente del backend activo: `previous`/`next` son etiquetas legibles — GitHub `owner/repo`, Cloud el email de la cuenta; `''` = desconocida → el renderer pone un texto genérico —, `key` = clave opaca que vuelve con la respuesta a `sync:resolve-origin`, `stale` = las notas vienen del OTRO backend (`previous` lo nombra), `disconnectsGithub` (solo Cloud) = "usar solo lo remoto" desconecta GitHub Sync; espeja `getActiveSyncProvider()` — ver `syncProvider.ts`/`sync.md`; `conflictCopies` = aviso de copias de conflicto del backend activo, sea Cloud o GitHub; `conflictMerges` = notas fusionadas con marcas de conflicto ⚠️, mismo formato) |
 | `sync:dismiss-conflict-copies` | handle | Descarta el aviso de **copias de conflicto** y de **fusiones con marcas** (`conflictMerges`) de la tarjeta del botón de sync (limpia el de **ambos** backends — `cloudSync`/`githubSync.dismissConflictCopies()` — y emite `cloud:status-changed` + `sync:status-changed`); las copias siguen siendo notas |
@@ -815,7 +829,7 @@ Estructura de `settings.json`:
   "stickyBounds": {
     "xyz/sec001": {
       "expanded": { "x": 800, "y": 120, "width": 320, "height": 380 },
-      "folded":   { "x": 40, "y": 1000, "width": 220, "height": 39 },
+      "folded":   { "x": 40, "y": 1000, "width": 130, "height": 31 },
       "isFolded": true
     }
   },

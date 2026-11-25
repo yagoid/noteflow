@@ -853,13 +853,34 @@ declare global {
       onLinkedTransientReleased: (cb: (noteId: string) => void) => () => void
       /** Absolute path of a File dropped from the OS (webUtils.getPathForFile); '' if unknown. */
       getPathForFile: (file: File) => string
+      /** Cut / copy / paste in the focused editor or field, as Ctrl+X / C / V do. */
+      editCommand: (command: 'cut' | 'copy' | 'paste') => void
+      /** Copy the image at that point of the page (clientX / clientY). */
+      copyImageAt: (x: number, y: number) => void
       minimize: () => void
       maximize: () => void
       close: () => void
       setSize: (width: number, height: number, minWidth: number, minHeight: number) => void
       setAlwaysOnTop: (flag: boolean) => void
-      foldToCorner: (width: number, height: number) => void
+      /** Folds this sticky into its pill. Sizes in CSS px (see electron/stickyPill.ts PillSize). */
+      foldToCorner: (size: { width: number; height: number; slot: number }) => void
       unfold: () => void
+      /** The folded pill measured its title. `ready`: the note's, not a placeholder (a startup
+       *  sticky that opens folded isn't shown before). */
+      stickyPillSize: (size: { width: number; height: number; slot: number }, ready: boolean) => void
+      /** The pill wants to show its buttons (hover / keyboard focus). */
+      stickyPillExpand: (expanded: boolean) => void
+      /** Which edge the pill is anchored to, and whether its fold animation is over. */
+      onStickyPillLayout: (cb: (layout: { side: 'left' | 'right'; settled: boolean }) => void) => () => void
+      /** Windows: the cursor is off the expanded pill (its own leave event can be lost). Repeats. */
+      onStickyPillLeft: (cb: () => void) => () => void
+      /** The user started / stopped dragging this sticky: while on, main moves it with the cursor,
+       *  or with `point` (screen DIPs; touch and pen), sent again with each move. */
+      stickyDrag: (dragging: boolean, point?: { x: number; y: number }) => void
+      /** Colour ('#rrggbb') of this sticky's window under the page (Windows only). */
+      stickyBackground: (color: string) => void
+      /** Fades the window's opacity (no-op on Linux: CSS there). */
+      stickyOpacity: (opacity: number) => void
       openSticky: (noteId: string, sectionId: string) => void
       /** Editor-only window for a note, on `sectionId`. `nearCursor`: opened at the pointer (note dragged out of the window). */
       openSectionWindow: (noteId: string, sectionId: string, opts?: { nearCursor?: boolean }) => void
@@ -931,6 +952,7 @@ declare global {
       setTheme: (id: string) => void
       // Native page zoom for the "UI text size" setting (webFrame.setZoomFactor).
       setUiZoom: (factor: number) => void
+      getUiZoom: () => number
       getUiSettings: () => UiSettings
       setUiSettings: (patch: UiSettings) => Promise<void>
       getLanguage: () => 'en' | 'es' | 'system'

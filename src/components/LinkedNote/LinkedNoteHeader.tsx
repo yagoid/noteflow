@@ -223,7 +223,7 @@ export function LinkedNoteCompactBar({ note }: { note: LinkedNote }) {
   const tone = linkedTone(linked, dirty)
   const hint = hintOf(t, linked, dirty)
   return (
-    <div className="px-2 py-1 border-b border-border/60 flex flex-col gap-1 flex-shrink-0">
+    <div className="pl-3 pr-2 pb-1 flex flex-col gap-1 flex-shrink-0">
       <div className="flex items-center gap-1 min-w-0 text-[10px] font-mono text-text-muted/70" title={`${linked.path}\n${t.linked.localOnly}${hint ? `\n\n${hint}` : ''}`}>
         <LinkedFileIcon path={linked.path} size={10} className={`flex-shrink-0 ${LINKED_TONE_CLASS[tone]}`} />
         <span className="truncate">{a.file}</span>

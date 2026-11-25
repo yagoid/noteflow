@@ -105,7 +105,7 @@ export function AgentStateGlyph({ tone, size = 16, className }: { tone: AgentTon
 const BOX = { x: 0.75, y: 0.75, width: 12.5, height: 12.5, rx: 2.25 }
 
 /** The states drawn in the task's own checkbox: agentBoxGlyph (running, done) + agentBoxTint (the ones that ask for a look). */
-export type AgentBoxDrawing = AgentBoxGlyph | 'waiting' | 'review' | 'failed' | 'interrupted'
+export type AgentBoxDrawing = AgentBoxGlyph | 'waiting' | 'review' | 'failed' | 'interrupted' | 'no-signal'
 
 /** A dot on the box's top-right corner (waiting, review, failed): a ring of the page's colour lifts it off the border. */
 function cornerDot(pulse = false) {
@@ -115,7 +115,8 @@ function cornerDot(pulse = false) {
 /**
  * A task's checkbox drawn with its agent state: running (the border runs),
  * done (tick + spark), waiting (the box glows, its corner dot pulses), to
- * review / failed (a dot on the corner), interrupted (pause bars in the box).
+ * review / failed (a dot on the corner), interrupted (pause bars in the box),
+ * no signal (a dotted border that fades, as its orbit glyph).
  * Strokes thinner than the 1.5 of the CSS box: a centred SVG stroke in a
  * bright colour reads heavier.
  */
@@ -150,6 +151,12 @@ export function AgentTaskBoxGlyph({ kind }: { kind: AgentBoxDrawing }) {
             <rect {...BOX} strokeWidth="1.1" />
             <path d="M5.6 4.6v4.8M8.4 4.6v4.8" strokeWidth="1.3" />
           </>
+        )
+      case 'no-signal':
+        return (
+          <g className="agent-g-fade">
+            <rect {...BOX} strokeDasharray=".1 3.195" strokeDashoffset="-1.6" strokeWidth="1.9" />
+          </g>
         )
       default:
         // review, failed

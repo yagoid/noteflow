@@ -14,7 +14,7 @@ import { CellSelection, TableMap } from '@tiptap/pm/tables'
 import { en } from '../../src/i18n/en'
 import { es } from '../../src/i18n/es'
 import {
-  HANDLE_GROWN, HANDLE_GROWN_OFFSET, HOVER_GUTTER, MENU_MARGIN, MIN_PLUS_SIZE, NEAR_BOTTOM, NEAR_RIGHT, PLUS_GAP, PLUS_SIZE, cellMenu, clipSpan, columnDropTarget,
+  HANDLE_GROWN, HANDLE_GROWN_OFFSET, HOVER_GUTTER, MENU_MARGIN, MIN_PLUS_SIZE, NEAR_BOTTOM, NEAR_RIGHT, PLUS_GAP, PLUS_SIZE, cellMenu, clipSpan, clipboardItems, columnDropTarget,
   columnHandleSpan, columnMenu, columnName, focusableItems, gapPosition, handleAnchor, hotLines, menuKeyAction, menuShortcutHints, pillBox, pillParts, selectionStats,
   PILL_BAR_GAP, PILL_HEIGHT, MIN_ROW_BAR_WIDTH, type Box, hoverZone, menuMaxHeight, nearEdges,
   placeMenu, plusBars, rowDropTarget, rowHandleSpan, rowMenu, rowName, stepFocus, visibleBody,
@@ -866,5 +866,15 @@ describe('live resize preview (TableColumnResize)', () => {
     ed.view.dispatch(ed.state.tr.delete(3, 3 + table.nodeSize))
     expect(columnResizePreview(ed.state)).toBeNull()
     ed.destroy()
+  })
+})
+
+describe('clipboardItems', () => {
+  const labels = { cut: 'Cut', copy: 'Copy', paste: 'Paste' }
+  const ids = (selected: boolean) => clipboardItems(selected, labels, (k) => k).map((e) => e.type === 'item' && e.id)
+
+  it('cuts and copies only a selection; pasting is always there', () => {
+    expect(ids(true)).toEqual(['cut', 'copy', 'paste'])
+    expect(ids(false)).toEqual(['paste'])
   })
 })

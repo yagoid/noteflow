@@ -173,8 +173,9 @@ interface AgentTaskBoxProps {
  * (`children`), or the box drawn with its state (AgentTaskBoxGlyph), a button
  * that opens the report and never ticks: running / done (agentBoxGlyph, no
  * chip) and, unticked, the states that ask for a look — waiting ("Needs
- * you"), to review, failed, interrupted (agentBoxTint: a dot on the corner or
- * the pause bars, in the chip's colour, beside their text chip). Closing such
+ * you"), to review, failed, interrupted, no signal (agentBoxTint: a dot on the
+ * corner, the pause bars or a dotted border that fades, in the chip's colour,
+ * beside their text chip). Closing such
  * a task is the report's "Mark as done". Only mounted for a task WITH a
  * marker: a task without one renders its plain checkbox, no store subscription.
  */
@@ -187,16 +188,15 @@ export function AgentTaskBox({ agentId, agentState, checked, open, className, ch
   // Running / done, or a state that asks for a look (agentBoxTint): drawn in the box.
   const kind: AgentBoxDrawing | null = tone ? (agentBoxGlyph(tone, checked) ?? (agentBoxTint(tone, checked) as AgentBoxDrawing | null)) : null
   const title = tf(t.editor.agentTask.openReport, { state: stateName })
-  if (!kind && (tone === 'queued' || tone === 'no-signal') && !checked && isValidElement(children) && children.type === 'label') {
-    // Still the plain box (a click ticks it: out of the queue / closed), drawn
-    // like the "satellite": queued dashed with a spark on its corner, no signal
-    // dotted and fading.
+  if (!kind && tone === 'queued' && !checked && isValidElement(children) && children.type === 'label') {
+    // Still the plain box (a click takes it out of the queue), drawn like the
+    // "satellite": dashed, with a spark on its corner.
     const label = children as ReactElement<{ className?: string; children?: ReactNode }>
     return cloneElement(
       label,
-      { className: `${label.props.className ?? ''} agent-box-${tone}` },
+      { className: `${label.props.className ?? ''} agent-box-queued` },
       label.props.children,
-      tone === 'queued' ? <AgentQueuedSpark key="spark" /> : null,
+      <AgentQueuedSpark key="spark" />,
     )
   }
   if (!kind) return <>{children}</>

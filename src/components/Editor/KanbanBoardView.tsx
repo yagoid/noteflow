@@ -666,9 +666,9 @@ export function KanbanBoardView({ node, editor, getPos, updateAttributes, delete
                           editing={editing?.kind === 'card' && editing.col === col && editing.idx === idx}
                           isDragSource={drag?.kind === 'card' && drag.from.col === col && drag.from.idx === idx}
                           // Clicking the box of an agent card (agentCheckEffect): a queued one only
-                          // leaves the queue, unticked — the same as its "Queued" chip; one to review /
-                          // failed / interrupted / with no signal is closed as done. One an agent is on
-                          // (running, waiting) never ticks: its box opens the report.
+                          // leaves the queue, unticked — the same as its "Queued" chip. One an agent is
+                          // on (running, waiting) never ticks, and neither does one that asks for a look (to
+                          // review / failed / interrupted / no signal): their box opens the report.
                           onToggle={() => {
                             const effect = card.checked || !card.agentId || !card.agentState ? 'keep' : agentCheckRuleOf(editor)(card.agentId, card.agentState)
                             if (effect === 'blocked') return

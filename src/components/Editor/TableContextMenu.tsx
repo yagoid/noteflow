@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Editor } from '@tiptap/react'
+import { TextSelection } from '@tiptap/pm/state'
 import { CellSelection } from '@tiptap/pm/tables'
 import { getCellSelectionRect } from './tableOps'
 import { cellIndexOf, tablePosOfDom } from './tableDom'
@@ -25,7 +26,7 @@ function inCellSelection(editor: Editor, table: HTMLTableElement, row: number, c
 }
 
 /**
- * Right-click on a table cell: the cell's menu (TableMenu: its row, its column,
+ * Right-click on a table cell: the cell's menu (TableMenu: cut / copy / paste, its row, its column,
  * "Clear N cells" for a selection of 2+ cells, Delete table). Right-clicking
  * inside the current cell selection keeps it (its right mousedown is stopped
  * before the browser / ProseMirror move the caret); anywhere else the caret
@@ -52,7 +53,11 @@ export function TableContextMenu({ editor }: { editor: Editor }) {
       e.preventDefault()
       if (!inCellSelection(editor, cell.table, cell.row, cell.col)) {
         const at = editor.view.posAtCoords({ left: e.clientX, top: e.clientY })
-        if (at) editor.commands.setTextSelection(at.pos)
+        // Text selected under the pointer stays selected (to copy it).
+        const { selection } = editor.state
+        const keep = at && selection instanceof TextSelection && !selection.empty
+          && at.pos >= selection.from && at.pos <= selection.to
+        if (at && !keep) editor.commands.setTextSelection(at.pos)
       }
       setMenu({
         key: `cell:${e.clientX},${e.clientY}`,

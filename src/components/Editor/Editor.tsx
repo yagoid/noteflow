@@ -34,7 +34,7 @@ import { sidebarAnchorRef } from '../Sidebar/sidebarAnchor'
 import { TOC_MIN_EDITOR_WIDTH, TOC_RESERVE } from '../../lib/tocUtils'
 import { useEditorSettingsStore, proseFontStack } from '../../stores/editorSettingsStore'
 import { htmlFromMarkdown, htmlToMarkdown } from '../../lib/markdownHtml'
-import { isTablePicture } from '../../lib/tablePaste'
+import { imagePasteOf } from '../../lib/imagePaste'
 import { isEditorWidgetTarget, widgetFieldHasFocus } from '../../lib/editorFocus'
 import { createDebouncedSave, type SaveRun } from '../../lib/pendingEdits'
 import { agentNoteEncryptedNow, setAgentNoteId, useAgentNoteEncrypted, useAgentTasksEnabled, useAgentTasksWatch } from './useAgentTask'
@@ -108,6 +108,9 @@ function replaceDocKeepingSelection(editor: TiptapEditor, doc: ProseMirrorNode, 
 const plainSchema = getSchema(schemaExtensions({ plain: true }))
 setLinkedNormalizer((md) =>
   htmlToMarkdown(getHTMLFromFragment(createDocument(htmlFromMarkdown(md, { plain: true }), plainSchema).content, plainSchema), { plain: true }))
+
+/** Is the caret in a code block? It takes text only: no HTML images. */
+const inCode = (sel: Selection) => !!sel.$from.parent.type.spec.code
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -276,7 +279,9 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       // formatting instead of literal `| … |` / dashes, unless the clipboard
       // carries genuinely rich HTML (Word, Google Docs, a web page), which is
       // pasted natively with its tables normalized for markdown.
-      handlePaste: (view, event, slice) => handleEditorPaste(view, event, slice, { plain }),
+      // A copied image also comes as HTML: when its file is the one pasted (onPaste, below), not both.
+      handlePaste: (view, event, slice) => imagePasteOf(event.clipboardData, { embed: !plain && !inCode(view.state.selection) }) === 'file'
+        || handleEditorPaste(view, event, slice, { plain }),
       // Una nota arrastrada desde la sidebar lleva nuestro payload propio
       // (`application/x-noteflow-note-id`). Soltarla sobre el editor debe abrirla
       // en un panel dividido — eso lo hace el shell (`<main>` en App.tsx) —, NO
@@ -591,8 +596,8 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
         if (isEditorWidgetTarget(e.target)) return
         const imageItems = Array.from(e.clipboardData.items).filter(i => i.type.startsWith('image/'))
         if (imageItems.length === 0) return
-        // Excel / Numbers add a picture of the copied range: the table is pasted, not the picture.
-        if (isTablePicture(e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html'))) return
+        // ProseMirror pastes the HTML, which has it already (or it's a picture of copied cells).
+        if (imagePasteOf(e.clipboardData, { embed: !plain && !inCode(editor.state.selection) }) === 'html') return
         e.preventDefault()
         insertImageFiles(imageItems.map(i => i.getAsFile()).filter(Boolean) as File[])
       }}
