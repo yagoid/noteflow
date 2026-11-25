@@ -48,6 +48,13 @@ export function cliGithubShas(userData: string, remote: { owner: string; repo: s
   return Object.fromEntries(Object.entries(shas).filter((e): e is [string, string] => typeof e[1] === 'string'))
 }
 
+/** The files the CLI has not been able to upload to Cloud yet, for this account (cliCloud.pendingUpserts in its settings.json). */
+export function cliCloudPending(userData: string, userId: string | null): Set<string> {
+  const c = readCliState(userData, 'settings.json')?.cliCloud as { userId?: unknown; pendingUpserts?: unknown } | null | undefined
+  if (!c || !userId || c.userId !== userId || !Array.isArray(c.pendingUpserts)) return new Set()
+  return new Set(c.pendingUpserts.filter((rel): rel is string => typeof rel === 'string'))
+}
+
 /** The content hash (hashForBase) of the CLI's Cloud base of each file, for this account ({} = none known). */
 export function cliCloudBaseHashes(userData: string, userId: string | null): Record<string, string> {
   const data = readCliState(userData, 'cli-cloud-state.json')

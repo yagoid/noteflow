@@ -1373,6 +1373,12 @@ export interface ThreeWayDirInput {
   baseContent?: (relPath: string, hash: string) => string | null
   /** Localized marker lines of the conflict blocks (mergeSectionText). */
   conflictLabels?: SectionConflictLabels
+  /**
+   * What the other engine of this computer (the CLI, the app) says of the files
+   * without a base here: the hash of its base when the rows were listed and now,
+   * and what it has not sent. Not given: the historical rules alone.
+   */
+  other?: { atListing: Readonly<Record<string, string>>; now: Readonly<Record<string, string>>; pending: ReadonlySet<string> }
   /** The `updated` of the local note.md may not have been uploaded (default: it has a pending upsert). */
   keepLocalUpdated?: boolean
   nowIso: string
@@ -1636,6 +1642,13 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
       remoteHash: row.content === null ? null : hashForBase(rel, row.content),
     })
     if (action === 'legacy') action = planLegacySection(row, local, pending, localUpdatedMs)
+    // No base here, and not a version this computer synced: a text nobody has sent
+    // (agent.md: a report of the CLI) is merged, or beats the deletion — never replaced.
+    if (action === 'apply' && base === undefined && local !== null && input.other) {
+      const hash = hashForBase(rel, local)
+      if (input.other.pending.has(rel) || (hash !== input.other.atListing[rel] && hash !== input.other.now[rel])) action = row.content === null ? 'keep-local' : 'conflict'
+      else if (hash !== input.other.atListing[rel]) action = 'keep' // synced after these rows were read: they are older
+    }
     // The whole local folder goes to the copy: every remote row is applied.
     if (whole && action !== 'outdated') action = local === row.content ? 'adopt' : 'apply'
     switch (action) {

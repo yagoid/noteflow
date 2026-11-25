@@ -65,6 +65,8 @@ const said = (pc: Pc) => pc.cliLogs.slice(pc.cliLogs.map((l) => l.startsWith('$ 
 const json = (pc: Pc, file: string) => JSON.parse(fs.readFileSync(path.join(pc.userData, file), 'utf-8'))
 const pending = (pc: Pc): string[] => (sim.backend === 'cloud' ? json(pc, 'settings.json').cliCloud.pendingUpserts : json(pc, 'cli-github-state.json').pendingUpserts) ?? []
 const SYNCED = /Synced to (GitHub|NoteFlow Cloud)/
+/** Its own part is up, and it says what of the note is not yet. */
+const UP_BUT = /Uploaded to (GitHub|NoteFlow Cloud) — still on its way from another noteflow command: /
 const cutAll = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [i + 1, 'cut'])) as never
 
 describe.each(['github', 'cloud'] as Backend[])('%s: a base is the one of the reading its text comes from', (backend) => {
@@ -75,7 +77,7 @@ describe.each(['github', 'cloud'] as Backend[])('%s: a base is the one of the re
     sim.world.advance(1000)
     await a.cli(['add', 'TEXT OF C', '--title', 'Plan', '--section', 'Diary', '--create'])
     await a.cli(['task', 'finish', 'ccccc', '--summary', 'REPORT-C'])
-    expect(said(a)).toMatch(SYNCED)
+    expect(said(a)).toMatch(/(Synced|Uploaded) to /)
     if (second.op.state === 'running') await a.cliResume(second)
     await a.cliResume(first)
     for (const got of [await remote('s1.md'), disk(a, 's1.md')]) {
@@ -278,6 +280,37 @@ describe.each(['github', 'cloud'] as Backend[])('%s: a task that moved, closed o
     expect(file && fs.readFileSync(file, 'utf-8')).toBe('LONG REPORT')
   })
 
+  it('a report that is only words of what is there is not "kept" already; a third one is bounded', async () => {
+    const { a } = await boot(backend, { app: false })
+    await a.cli(['task', 'finish', 'aaaaa', '--summary', 'Tests are not passing yet'])
+    await a.cli(['task', 'finish', 'aaaaa', '--summary', 'passing'])
+    expect(await remote('agent.md')).toMatch(/\n\npassing\n/)
+    const texts = ['r2', 'r3', 'r4', 'r5']
+    for (const t of texts) await a.cli(['task', 'finish', 'aaaaa', '--summary', t])
+    for (let i = 0; i < 2; i++) await a.cli(['task', 'finish', 'aaaaa', '--summary', 'r2'])
+    const doc = `${await remote('agent.md')}`
+    expect(doc.match(/^> Report of a refused finish/gm)).toHaveLength(3)
+    const copies = fs.readdirSync(path.join(a.userData, 'agent-reports')).map((f) => fs.readFileSync(path.join(a.userData, 'agent-reports', f), 'utf-8'))
+    for (const t of texts) expect(doc.includes(`\n${t}\n`) || copies.includes(t)).toBe(true)
+  })
+
+  it('a refused finish says only that: no "Finished", no "Synced"', async () => {
+    const { a, b } = await boot(backend, { app: false })
+    await elsewhere(b, { 's1.md': closed('aaaaa') })
+    await a.cli(['task', 'finish', 'aaaaa', '--summary', 'LONG REPORT'])
+    expect(said(a)).not.toMatch(/Finished|Synced|Queue complete/)
+    expect(said(a)).toMatch(/Error: [^]*report was kept/)
+  })
+
+  it('the copy of a report never leaves its folder, whatever the id', async () => {
+    const { a } = await boot(backend, { app: false })
+    await a.cli(['task', 'finish', '../../evil', '--summary', 'EVIL'])
+    const dir = path.join(a.userData, 'agent-reports')
+    expect(fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf-8'))).toEqual(['EVIL'])
+    expect(fs.readdirSync(a.appData)).not.toContain('evil')
+    expect(fs.readdirSync(a.userData).some((f) => f.includes('evil'))).toBe(false)
+  })
+
   it('closed here already (pulled): finish is refused and keeps its report too', async () => {
     const { a, b } = await boot(backend, { app: false })
     await elsewhere(b, { 's1.md': closed('aaaaa') })
@@ -319,7 +352,8 @@ describe.each(['github', 'cloud'] as Backend[])('%s: what a command has on its w
     const run = await a.cli(['add', '- [ ] item k9', '--title', 'Plan', '--section', 'Tasks'], { holdReq: [1] })
     a.save(DIR, { 's1.md': `${disk(a, 's1.md')}`.replace('item k3', 'item k3 typing') })
     await a.cli(['task', 'report', 'aaaaa', 'working'])
-    expect(said(a)).toMatch(SYNCED)
+    expect(said(a)).toMatch(UP_BUT)
+    expect(said(a)).not.toMatch(SYNCED)
     expect(await remote('s1.md')).toBe(S1)
     await a.cliResume(run)
     expect(await remote('s1.md')).toBe(`${S1}\n- [ ] item k9`)
@@ -382,6 +416,62 @@ describe.each(['github', 'cloud'] as Backend[])('%s: what a command has on its w
     await a.cli(['task', 'report', 'aaaaa', 'working'])
     expect(await remote('s1.md')).toBe(`${S1}\n- [ ] item k9`.replace('item k1', 'item k1 by the phone two'))
     expect(pending(a)).toEqual([])
+  })
+
+  it('`pull` next to a command that is sending it: nothing sent from here, and it says so', async () => {
+    const { a } = await boot(backend, { app: false })
+    const run = await a.cli(['add', '- [ ] item k9', '--title', 'Plan', '--section', 'Tasks'], { holdReq: [1] })
+    await a.cli(['pull'])
+    expect(await remote('s1.md')).toBe(S1)
+    expect(said(a)).not.toMatch(/Synced to|Uploading what/)
+    expect(said(a)).toMatch(/still on its way from another noteflow command: s1\.md/)
+    await a.cliResume(run)
+    expect(await remote('s1.md')).toBe(`${S1}\n- [ ] item k9`)
+    expect(pending(a)).toEqual([])
+  })
+
+  it('a mark of a dead command whose pid is alive again and whose clock was ahead does not hold it', async () => {
+    const { a } = await boot(backend, { app: false })
+    await a.cli(['add', '- [ ] item k9', '--title', 'Plan', '--section', 'Tasks'], { faults: cutAll })
+    const locks = path.join(a.userData, 'agent-locks')
+    fs.mkdirSync(locks, { recursive: true })
+    fs.writeFileSync(path.join(locks, `${DIR}.deadbeefdeadbeef.sending`), JSON.stringify({ pid: process.pid, host: 'sim-A', at: new Date(sim.world.now + 3_600_000).toISOString(), files: ['s1.md', 'note.md'] }))
+    await a.cli(['task', 'report', 'aaaaa', 'w'])
+    expect(said(a)).toMatch(SYNCED)
+    expect(await remote('s1.md')).toBe(`${S1}\n- [ ] item k9`)
+    expect(pending(a)).toEqual([])
+  })
+
+  it.each([false, true])('a finish that could not go up, agent.md made on another device meanwhile: the app does not replace it (section changed there too: %s)', async (edited) => {
+    const { a, b } = await boot(backend, { s1: THREE })
+    await a.cli(['task', 'finish', 'ccccc', '--summary', 'REPORT-C'], { faults: cutAll })
+    sim.world.advance(3000)
+    if (edited) await elsewhere(b, { 's2.md': `${S2}\nphone` })
+    await b.cli(['task', 'report', 'bbbbb', 'PROG-B'])
+    await settleAll(a, b)
+    expect(disk(a, 'agent.md')).toContain('REPORT-C')
+    await a.cli(['pull'])
+    await a.cli(['push'])
+    for (const t of ['REPORT-C', 'PROG-B']) {
+      expect(disk(a, 'agent.md')).toContain(t)
+      expect(await remote('agent.md')).toContain(t)
+    }
+    expect(await remote('s1.md')).toBe(st('ccccc', 'review', THREE))
+  })
+
+  it.each([1, 3, 5])('…nor with a report of this computer in flight (parked at request %s)', async (n) => {
+    const { a, b } = await boot(backend, { s1: THREE })
+    const run = await a.cli(['task', 'report', 'aaaaa', 'PROG-A'], { holdReq: [n] })
+    await a.cli(['task', 'finish', 'ccccc', '--summary', 'REPORT-C'], { faults: cutAll })
+    sim.world.advance(1000)
+    await a.cliResume(run)
+    await settleAll(a, b)
+    await a.cli(['pull'])
+    await a.cli(['push'])
+    for (const t of ['REPORT-C', 'PROG-A']) {
+      expect(disk(a, 'agent.md')).toContain(t)
+      expect(await remote('agent.md')).toContain(t)
+    }
   })
 
   it('a temp file a killed process left in the folder goes with the next write', async () => {

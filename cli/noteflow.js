@@ -5581,6 +5581,13 @@ function planThreeWayDir(input) {
       remoteHash: row.content === null ? null : hashForBase(rel, row.content),
     })
     if (action === 'legacy') action = planLegacySection(row, local, pending, localUpdatedMs)
+    // No base here, and not a version this computer synced: a text nobody has sent
+    // (agent.md: a report of the CLI) is merged, or beats the deletion — never replaced.
+    if (action === 'apply' && base === undefined && local !== null && input.other) {
+      const hash = hashForBase(rel, local)
+      if (input.other.pending.has(rel) || (hash !== input.other.atListing[rel] && hash !== input.other.now[rel])) action = row.content === null ? 'keep-local' : 'conflict'
+      else if (hash !== input.other.atListing[rel]) action = 'keep' // synced after these rows were read: they are older
+    }
     if (whole && action !== 'outdated') action = local === row.content ? 'adopt' : 'apply'
     switch (action) {
       case 'outdated':
@@ -9402,7 +9409,8 @@ function filesBeingSent(dirname, write, { unsent = false } = {}) {
     if (file === write.sending) continue
     let info
     try { info = JSON.parse(fs.readFileSync(file, 'utf-8')) } catch { continue }
-    if (!(Date.now() - Date.parse(info.at) <= SENDING_STALE_MS)) {
+    const age = Date.now() - Date.parse(info.at)
+    if (!(age <= SENDING_STALE_MS && age >= -AGENT_LOCK_STALE_MS)) { // (`at` in the future: a clock put right since)
       try { fs.unlinkSync(file) } catch { /* another process did */ }
       continue
     }
@@ -10464,7 +10472,9 @@ async function settleNoteWrite(w, remote, there, landed) {
 async function syncNoteWrite(w) {
   const unsent = new Set(Object.keys(w.files))
   try {
-    return await sendNoteWrite(w, unsent)
+    const res = await sendNoteWrite(w, unsent)
+    if (!res.rejected) sayDone(w)
+    return res
   } finally {
     // Not up, and another command has the same file on its way: it must not call it done (settledPending).
     if (w.sending && [...unsent].some(f => w.files[f] && w.files[f].shared)) markBeingSent(w, [...unsent], true)
@@ -10472,10 +10482,20 @@ async function syncNoteWrite(w) {
   }
 }
 
+/** What the command of a write says of itself (syncAgentWrite), once. */
+function sayDone(w) {
+  const { done } = w
+  if (!done) return
+  delete w.done
+  done()
+}
+
 /** The body of syncNoteWrite; what went up (or was taken back) leaves `unsent`. */
 async function sendNoteWrite(w, unsent) {
   const { dirname } = w
+  const fail = text => { sayDone(w); err(text) }
   if (isLocalOnlyNoteDir(dirname)) {
+    sayDone(w)
     if (cloudActive() || getSyncSettings().enabled) out('  Local-only note — not synced')
     return {}
   }
@@ -10486,8 +10506,8 @@ async function sendNoteWrite(w, unsent) {
   const token = !cloud && sync.enabled && sync.owner && sync.repo ? getToken() : null
   if (!cloud && !token) return {}
   const gate = cloud ? evaluateCloudOrigin() : evaluateGithubOrigin()
-  if (gate.state !== 'clear') { out(originSkipNotice(cloud ? 'cloud' : 'github', gate)); return {} }
-  if (!cloud && !githubConditionalActive()) { await pushUnconditionally(w, sync, token); unsent.clear(); return {} }
+  if (gate.state !== 'clear') { sayDone(w); out(originSkipNotice(cloud ? 'cloud' : 'github', gate)); return {} }
+  if (!cloud && !githubConditionalActive()) { sayDone(w); await pushUnconditionally(w, sync, token); unsent.clear(); return {} }
 
   let remote
   try {
@@ -10509,7 +10529,7 @@ async function sendNoteWrite(w, unsent) {
     withPendingFiles(w)
   } catch (e) {
     if (e instanceof CliExit) throw e
-    err(`${cloud ? 'Cloud sync failed' : 'Sync failed'}: ${e.message} — run 'noteflow push' to retry`)
+    fail(`${cloud ? 'Cloud sync failed' : 'Sync failed'}: ${e.message} — run 'noteflow push' to retry`)
     return {}
   }
   // No change of anybody's (a note.md may carry a new `updated` all the same: on Cloud its base does not tell).
@@ -10518,7 +10538,7 @@ async function sendNoteWrite(w, unsent) {
   if (unchanged.length > 0) remote.settle(unchanged.map(f => `${dirname}/${f}`), false)
   for (const f of unchanged) unsent.delete(f)
   if (Object.keys(w.files).length === 0) {
-    out(`  Synced to ${remote.label}`)
+    out(`  ${syncedLine(w, remote, new Map())}`)
     return {}
   }
 
@@ -10528,9 +10548,10 @@ async function sendNoteWrite(w, unsent) {
   } catch (e) {
     remote.save()
     if (e instanceof CliExit) throw e
-    err(`${cloud ? 'Cloud sync failed' : 'Sync failed'}: ${e.message} — run 'noteflow push' to retry`)
+    fail(`${cloud ? 'Cloud sync failed' : 'Sync failed'}: ${e.message} — run 'noteflow push' to retry`)
     return {}
   }
+  if (!res.rejected) sayDone(w)
   const { landed, failed, moved, there, held } = res
   if (res.gone) {
     const whole = await restoreDeletedNote(w, remote)
@@ -10576,8 +10597,19 @@ async function sendNoteWrite(w, unsent) {
   if (kept.length) out(`  ${remote.notDeleted(kept.map(f => `"${sectionNameIn(w.snap.texts[NOTE_MD], f)}"`).join(', '))}`)
   if (moved.length) out(`  ${remote.stillMoving(moved.length)}`)
   if (uploads.length) err(remote.failed(uploads))
-  if (left === 0) out(`  Synced to ${remote.label}`)
+  if (left === 0) out(`  ${syncedLine(w, remote, landed)}`)
   return { conflicted: Boolean(there), kept }
+}
+
+/** How a write ended, all of it up: 'Synced to …' only with nothing else of the note pending (`landed`: what it sent). */
+function syncedLine(w, remote, landed) {
+  let rest = []
+  try {
+    const { at, texts } = snapNote(w.dirname)
+    rest = (at ? at.pending : []).map(rel => rel.slice(w.dirname.length + 1)).filter(f => texts[f] !== undefined && !landed.has(f))
+  } catch { /* can't be told */ }
+  if (rest.length === 0) return `Synced to ${remote.label}`
+  return `${landed.size > 0 ? `Uploaded to ${remote.label}` : `Nothing sent to ${remote.label}`} — still on its way from another noteflow command: ${rest.join(', ')}`
 }
 
 /** The name a note.md gives to a section file (its file name when it does not list it). */
@@ -10651,7 +10683,15 @@ async function syncPushNoteFiles(dirname, files, { asIs = false } = {}) {
 async function syncPendingFiles(dirname) {
   let snap
   try { snap = snapNote(dirname) } catch (e) { err(`${dirname}: ${e.message}`); return }
-  await syncNoteWrite({ dirname, snap, files: {} })
+  const write = { dirname, snap, files: {} }
+  const sending = filesBeingSent(dirname, write)
+  const rest = (snap.at ? snap.at.pending : []).map(rel => rel.slice(dirname.length + 1)).filter(f => snap.texts[f] !== undefined)
+  if (rest.length > 0 && rest.every(f => sending.has(f))) {
+    out(`  ${dirname}/: still on its way from another noteflow command: ${rest.join(', ')}`)
+    return
+  }
+  out(`  Uploading what an earlier command could not upload of ${dirname}/`)
+  await syncNoteWrite(write)
 }
 
 /** A deletion that failed on GitHub: recorded for `noteflow push` (patchGithubPendingDeletes) and said. */
@@ -11933,8 +11973,19 @@ async function cloudFetchRemoteRows(dek, relPaths) {
 }
 
 /** Writes (or, for a tombstone, removes) one remote section file; true if the disk changed. */
-function cloudApplySectionFile(entry) {
+function cloudApplySectionFile(entry, unsent) {
   const localFile = path.join(NOTES_DIR, entry.relPath)
+  // An agent.md without a base: the blocks of both, and it goes up again (`unsent`).
+  if (path.basename(entry.relPath) === AGENT_MD && !entry.deleted && !cliCloudBase(entry.relPath)) {
+    let local = null
+    try { local = fs.readFileSync(localFile, 'utf-8') } catch { /* not here */ }
+    const merged = local === null ? entry.content : mergeAgentDoc(null, local, entry.content).content
+    if (merged !== entry.content) {
+      unsent.push({ relPath: entry.relPath, force: false })
+      if (merged !== local) writeFileAtomic(localFile, merged)
+      return merged !== local
+    }
+  }
   if (entry.deleted) {
     try { fs.unlinkSync(localFile); return true } catch { return false } // already gone
   }
@@ -12049,11 +12100,15 @@ function cloudApplyThreeWay(dir, allRows, readAgain, fetchErrors, pending, dirBa
   } else {
     bases = cloudEffectiveBases(dir, local, remote, dirBases, pendingSet)
   }
+  // (Rows older than what the app has synced are out already: cloudRowIsOld.)
+  const app = readDesktopCloudState(getCliCloud().userId)
+  const appHashes = Object.fromEntries(Object.entries(app ? app.bases : {}).filter(([, b]) => isPlainObject(b)).map(([rel, b]) => [rel, b.hash]))
   const plan = planThreeWayDir({
     dir,
     local,
     remote,
     bases,
+    other: { atListing: appHashes, now: appHashes, pending: new Set(Object.keys(app ? app.ops : {})) },
     pendingUpserts: pendingSet,
     staleUpserts: pendingSet,
     copiedUpserts: new Set(),
@@ -12378,14 +12433,14 @@ async function cloudPullNow() {
           recordPulledBase(anchor)
           for (const entry of group) {
             if (isAnchorPath(entry.relPath)) continue
-            cloudApplySectionFile(entry)
+            cloudApplySectionFile(entry, reUploads)
             recordPulledBase(entry)
           }
           // Not on the server yet (pending upload) → arrives later via the
           // loose-section rule; listed-but-tombstoned → left alone.
           for (const entry of fetched.entries) {
             if (entry.deleted) continue
-            cloudApplySectionFile(entry)
+            cloudApplySectionFile(entry, reUploads)
             recordPulledBase(entry)
           }
         })
@@ -12422,7 +12477,7 @@ async function cloudPullNow() {
             // A section tombstone must not remove a pending (failed) upload of that file.
             if (entry.deleted && isPendingUpsert(pending, entry.relPath)) continue
             if (!shouldApplyRemoteSection(entry.updatedAtMs, localUpdatedMs)) continue
-            if (cloudApplySectionFile(entry)) changed++
+            if (cloudApplySectionFile(entry, reUploads)) changed++
             recordPulledBase(entry) // the disk now holds the server's version (its base)
             if (!entry.deleted) reconciledPaths.push(entry.relPath) // disk = server's version
           }
@@ -13055,7 +13110,6 @@ async function drainCloudPending() {
   const dirs = new Set(existingPendingUpserts(getCliCloud().pendingUpserts).map(noteDirOf).filter(Boolean))
   for (const dir of dirs) {
     if (halfApplied.has(dir) || !fs.existsSync(path.join(NOTES_DIR, dir, NOTE_MD))) continue
-    out(`  Uploading what an earlier command could not upload of ${dir}/`)
     await syncPendingFiles(dir)
   }
 }
@@ -15029,6 +15083,7 @@ function redoAgentWork(work, before, dirname, texts) {
   for (const sec of new Set(ctx.edits.filter(e => e.note === note).map(e => e.sec))) {
     const file = path.basename(sec.file || `${sec.id}.md`)
     out[file] = withLineEdits(texts[file], ctx.edits.filter(e => e.sec === sec))
+    if (out[file] === null) return { texts: null } // its lines are not the ones judged: it can't be told there
   }
   // Only the blocks of its tasks (the bookkeeping of the others: planNoteWrite).
   const blocks = ctx.docs.get(dirname) || []
@@ -15239,10 +15294,13 @@ function applyAgentWrite(ctx) {
  * The sync half of a task command: what it wrote of each note goes up
  * (syncNoteWrite). A note whose remote version did not take the command fails it:
  * `said`, the text the user or the agent gave to it, is then in the error (it is
- * nowhere else any more), and `onRejected` runs before the command exits.
+ * nowhere else any more), and `onRejected` runs before the command exits. `done`: what
+ * the command says of itself — before the lines of the sync, once that has taken it.
  */
-async function syncAgentWrite(pushes, { said = '', onRejected = async () => {} } = {}) {
+async function syncAgentWrite(pushes, { said = '', onRejected = async () => {}, done = () => {} } = {}) {
   const rejected = []
+  if (pushes.length > 0) pushes[0].done = done
+  else done()
   for (const w of pushes) {
     const res = await syncNoteWrite(w)
     if (!res.rejected) continue
@@ -16539,8 +16597,10 @@ async function cmdTaskReport(id, text, opts) {
     delete block.meta.question
     applyAgentUsage(block, usage)
   })
-  out(`  Reported ${id}: ${[percent !== null ? `${percent}%` : '', progress].filter(Boolean).join(' · ')}`)
-  await syncAgentWrite(pushes, { said: progress })
+  await syncAgentWrite(pushes, {
+    said: progress,
+    done: () => out(`  Reported ${id}: ${[percent !== null ? `${percent}%` : '', progress].filter(Boolean).join(' · ')}`),
+  })
 }
 
 // noteflow task ask <id> "<question>"
@@ -16561,8 +16621,10 @@ async function cmdTaskAsk(id, text, opts) {
     block.meta.lastSignal = new Date().toISOString()
     applyAgentUsage(block, usage)
   })
-  out(`  Task ${id} is waiting for an answer. Ask the user in this terminal; once answered, go on with: noteflow task report ${id} "<what you are doing>"`)
-  await syncAgentWrite(pushes, { said: question })
+  await syncAgentWrite(pushes, {
+    said: question,
+    done: () => out(`  Task ${id} is waiting for an answer. Ask the user in this terminal; once answered, go on with: noteflow task report ${id} "<what you are doing>"`),
+  })
 }
 
 // noteflow task finish <id> (--file <path> | --stdin | --summary "<text>")
@@ -16595,21 +16657,36 @@ async function cmdTaskFinish(id, opts) {
     throw e
   }
   const { ctx, value, pushes } = tx
-  out(value.onFinish === 'check'
-    ? `  Finished ${id}: done — checked off, report saved`
-    : `  Finished ${id}: waiting for the user's review (left unchecked), report saved`)
-  out(agentNextLine(ctx, value.t))
-  await syncAgentWrite(pushes, { onRejected: () => keepRefusedReport(id, report, { gitEnd, usage }) })
+  await syncAgentWrite(pushes, {
+    onRejected: () => keepRefusedReport(id, report, { gitEnd, usage }),
+    done: () => {
+      out(value.onFinish === 'check'
+        ? `  Finished ${id}: done — checked off, report saved`
+        : `  Finished ${id}: waiting for the user's review (left unchecked), report saved`)
+      out(agentNextLine(ctx, value.t))
+    },
+  })
+}
+
+/** How many refused reports a block keeps next to its own; the rest, each in its file. */
+const KEPT_REPORTS = 3
+const KEPT_REPORT_RE = /^> Report of a refused finish · /gm
+
+/** Pure: does `body` hold this report — whole: the body, or paragraphs of it? */
+function holdsReport(body, report) {
+  const plain = text => String(text).replace(/\r\n/g, '\n').split('\n').map(l => l.trimEnd()).join('\n').trim()
+  return plain(report) !== '' && `\n\n${plain(body)}\n\n`.includes(`\n\n${plain(report)}\n\n`)
 }
 
 /**
  * A report whose `finish` was refused (the task was closed, taken back or removed —
  * here or on another device) is kept all the same: in the block of its task, without
- * touching the line or its state or, when there is neither, in a file of its own whose
- * path is said. Never throws.
+ * touching the line or its state or, when there is neither (or that one has
+ * KEPT_REPORTS of them), in a file of its own whose path is said. Never throws.
  */
 async function keepRefusedReport(id, report, { gitEnd = null, usage = null } = {}) {
-  const held = dir => parseAgentDoc(readNoteText(dir, AGENT_MD) || '').some(b => b.id === id && b.body.includes(report.trim()))
+  const held = dir => parseAgentDoc(readNoteText(dir, AGENT_MD) || '').some(b => b.id === id && holdsReport(b.body, report))
+  const title = `> Report of a refused finish · ${os.hostname()} · ${new Date().toISOString()}`
   let dir = null
   try {
     const tx = agentTransaction(ctx => {
@@ -16621,21 +16698,25 @@ async function keepRefusedReport(id, report, { gitEnd = null, usage = null } = {
       if (dir === null || !ctx.docs.has(dir)) return
       const line = ctx.tasks.find(t => t.id === id && t.note.dirname === dir)
       const block = agentBlockOf(ctx, dir, id, Boolean(line))
-      if (!block || block.body.includes(report.trim())) return
-      block.body = [block.body.trim(), report].filter(Boolean).join('\n\n')
+      if (!block || holdsReport(block.body, report) || (block.body.match(KEPT_REPORT_RE) || []).length >= KEPT_REPORTS) return
+      block.body = block.body.trim() ? `${block.body.trim()}\n\n${title}\n\n${report}` : report
       if (!block.meta.finishedAt) block.meta.finishedAt = new Date().toISOString()
       if (gitEnd && gitEnd.startHead === String(block.meta.gitStartHead || '')) Object.assign(block.meta, gitEnd.facts)
       applyAgentUsage(block, usage)
       ctx.dirty.add(dir)
     })
-    for (const w of tx.pushes) await syncNoteWrite(w)
+    // (Its own sync lines — "Synced to …" — would read as if the finish had gone through.)
+    const said = []
+    await withCapturedConsole(async () => { for (const w of tx.pushes) await syncNoteWrite(w) }, said)
+    for (const line of said) if (!/^\s*(Synced|Uploaded) to /.test(line)) console.error(line)
     if (dir !== null && held(dir)) {
       out(`  The report was kept in the ${AGENT_MD} of its note, next to whatever is there (the task is as it was): noteflow task show ${id}`)
       if (tx.ctx.tasks.some(t => t.id === id)) return
     }
   } catch { /* the copy below */ }
   try {
-    const file = path.join(getSettingsDir(), 'agent-reports', `${id}-${new Date().toISOString().replace(/[:.]/g, '-')}.md`)
+    const name = String(id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'task' // (whatever was typed as the id)
+    const file = path.join(getSettingsDir(), 'agent-reports', `${name}-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(2).toString('hex')}.md`)
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
     fs.writeFileSync(file, report, { encoding: 'utf-8', mode: 0o600 })
     out(`  A copy of the report was saved to ${file}`)
@@ -16685,9 +16766,13 @@ async function cmdTaskFail(id, text, opts) {
     applyAgentUsage(task.block, usage)
     return task
   })
-  out(`  Task ${id} marked as failed: ${reason}`)
-  out(agentNextLine(ctx, t))
-  await syncAgentWrite(pushes, { said: reason })
+  await syncAgentWrite(pushes, {
+    said: reason,
+    done: () => {
+      out(`  Task ${id} marked as failed: ${reason}`)
+      out(agentNextLine(ctx, t))
+    },
+  })
 }
 
 /** The change `task fail` makes to a resolved task, on `ctx`: failed, with the reason. */
@@ -17613,7 +17698,7 @@ async function closeRunBatch(ids, lang, notices = []) {
   // A report the task did not take — here or, when it is done again there, on the remote — is kept.
   const keepReports = async () => {
     const docs = [...loadAgentContext().docs.values()].flat()
-    for (const [id, text] of reports) if (!docs.some(b => b.id === id && b.body.includes(text.trim()))) await keepRefusedReport(id, text)
+    for (const [id, text] of reports) if (!docs.some(b => b.id === id && holdsReport(b.body, text))) await keepRefusedReport(id, text)
     reports = []
   }
   await syncAgentWrite(pushes, { onRejected: keepReports })
@@ -18806,10 +18891,7 @@ async function drainGithubPending(sync) {
     if (fs.existsSync(path.join(NOTES_DIR, dir, NOTE_MD))) byDir.set(dir, [...(byDir.get(dir) || []), rel])
     else settleGithubPending(sync, [rel]) // the note is gone here: nothing to send
   }
-  for (const dir of byDir.keys()) {
-    out(`  Uploading what an earlier command could not upload of ${dir}/`)
-    await syncPendingFiles(dir)
-  }
+  for (const dir of byDir.keys()) await syncPendingFiles(dir)
 }
 
 // noteflow migrate — one-time local v1→v2 conversion (flat .md → folders).

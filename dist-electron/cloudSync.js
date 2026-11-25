@@ -117,6 +117,7 @@ const cloudConfig_1 = require("./cloudConfig");
 const settingsFile_1 = require("./settingsFile");
 const syncStateFile_1 = require("./syncStateFile");
 const cliSyncState_1 = require("./cliSyncState");
+const sectionMerge_1 = require("./sectionMerge");
 const noteFormat_1 = require("./noteFormat");
 const agentTasks_1 = require("./agentTasks");
 const localOnlyNotes_1 = require("./localOnlyNotes");
@@ -2281,6 +2282,48 @@ function applyRemoteSectionFile(notesDir, entry) {
     fs_1.default.writeFileSync(localFile, entry.content, 'utf-8');
     return true;
 }
+function cliView(atListing) {
+    const userData = electron_1.app.getPath('userData');
+    const userId = account.getUserId() ?? null;
+    return { atListing, now: (0, cliSyncState_1.cliCloudBaseHashes)(userData, userId), pending: (0, cliSyncState_1.cliCloudPending)(userData, userId) };
+}
+/**
+ * applyRemoteSectionFile in a folder without a base, except over a text nobody has
+ * sent: an agent.md that is not a version the CLI synced, or a section the CLI has
+ * pending or has changed since its base. Merged with the row — and added to
+ * `unsent`, to go up again — or, over a deletion, left as it is.
+ */
+function applyRowKeepingUnsent(notesDir, entry, cli, unsent) {
+    const { relPath } = entry;
+    let local = null;
+    try {
+        local = fs_1.default.readFileSync(path_1.default.join(notesDir, relPath), 'utf-8');
+    }
+    catch { /* not here */ }
+    if (local === null || local === entry.content || (0, syncState_1.getCloudBase)(getState(), relPath))
+        return applyRemoteSectionFile(notesDir, entry);
+    const agent = (0, agentTasks_1.isAgentFilePath)(relPath);
+    const hash = (0, cloudSyncLogic_1.hashForBase)(relPath, local);
+    const known = cli.now[relPath] ?? cli.atListing[relPath];
+    const synced = hash === cli.now[relPath] || hash === cli.atListing[relPath] || (!agent && known === undefined);
+    if (synced && !cli.pending.has(relPath))
+        return applyRemoteSectionFile(notesDir, entry);
+    if (entry.deleted) {
+        unsent.set(relPath, { content: local, force: true });
+        return false;
+    }
+    const merged = (agent ? (0, sectionMerge_1.mergeAgentDoc)(null, local, entry.content) : (0, sectionMerge_1.mergeSectionText)(null, local, entry.content, conflictMarkerLabels())).content;
+    if (merged !== entry.content)
+        unsent.set(relPath, { content: merged, force: false });
+    if (merged === local)
+        return false;
+    fs_1.default.writeFileSync(path_1.default.join(notesDir, relPath), merged, 'utf-8');
+    return true;
+}
+function uploadUnsent(unsent) {
+    for (const [rel, { content, force }] of unsent)
+        schedulePushUnguarded(rel, content, undefined, undefined, force ? { force } : undefined);
+}
 /**
  * The pull reconciled `relPath` to the server's content (wrote it, or found
  * the disk identical): a pending upload of it is moot — completed — and an
@@ -2486,7 +2529,7 @@ function resurrectWholeNote(relPath) {
  * was merged WITH conflict blocks (null otherwise) and whether the journal
  * changed.
  */
-async function reconcileDirThreeWay(notesDir, dir, group, anchor, dek, gen, sink, bootstrap) {
+async function reconcileDirThreeWay(notesDir, dir, group, anchor, dek, gen, sink, bootstrap, cliHashesAtListing) {
     const state = getState();
     const localDirPath = path_1.default.join(notesDir, dir);
     const inGroup = new Set(group.map((e) => e.relPath));
@@ -2586,6 +2629,7 @@ async function reconcileDirThreeWay(notesDir, dir, group, anchor, dek, gen, sink
         inFlightHashes: ownEchoes,
         baseContent: (_rel, hash) => (0, cloudBaseStore_1.readBaseBlob)(getBaseStoreDir(), hash),
         conflictLabels: conflictMarkerLabels(),
+        other: cliView(cliHashesAtListing),
         nowIso: new Date().toISOString(),
     });
     // agent.md is not a section: a copy note of only that file would have no
@@ -2938,7 +2982,7 @@ async function pullNotesNow(notesDir) {
                     // changed) instead of the newer folder clobbering the other; a
                     // section both sides changed differently → the remote goes into the
                     // note and the local version into a copy holding only those sections.
-                    const result = await reconcileDirThreeWay(notesDir, dir, group, anchor, dek, gen, { fetchedForDir, decryptFailures, errors }, dirCtx);
+                    const result = await reconcileDirThreeWay(notesDir, dir, group, anchor, dek, gen, { fetchedForDir, decryptFailures, errors }, dirCtx, cliHashesAtListing);
                     noteConflictCopy(result.copy);
                     if (result.conflictMergeTitle !== null) {
                         // Both versions of a conflicting section are in the note, between
@@ -3022,6 +3066,8 @@ async function pullNotesNow(notesDir) {
                     fs_1.default.mkdirSync(localDirPath, { recursive: true });
                     fs_1.default.writeFileSync(localAnchorPath, anchor.content, 'utf-8');
                     changed++;
+                    const cli = cliView(cliHashesAtListing);
+                    const unsent = new Map();
                     // Every row written (or found identical) becomes its file's base:
                     // the next pull of this folder goes three-way.
                     if (recordPulledBase(anchor))
@@ -3032,7 +3078,7 @@ async function pullNotesNow(notesDir) {
                         // Journal guard: don't resurrect a section whose remote delete is pending.
                         if ((0, syncState_1.shouldPullSkipFile)(state, entry.relPath))
                             continue;
-                        if (applyRemoteSectionFile(notesDir, entry))
+                        if (applyRowKeepingUnsent(notesDir, entry, cli, unsent))
                             changed++;
                         if (recordPulledBase(entry))
                             stateChanged = true;
@@ -3044,7 +3090,7 @@ async function pullNotesNow(notesDir) {
                     for (const entry of fetched.entries) {
                         if (entry.deleted)
                             continue;
-                        if (applyRemoteSectionFile(notesDir, entry))
+                        if (applyRowKeepingUnsent(notesDir, entry, cli, unsent))
                             changed++;
                         if (recordPulledBase(entry))
                             stateChanged = true;
@@ -3052,6 +3098,7 @@ async function pullNotesNow(notesDir) {
                     // Applied in full: the pending uploads flagged above are moot.
                     if (settleDirUploads(dir))
                         stateChanged = true;
+                    uploadUnsent(unsent);
                 }
                 else {
                     // Anchor not applied (absent from this batch, or not newer) and the
@@ -3077,6 +3124,8 @@ async function pullNotesNow(notesDir) {
                             server[e.relPath] = e.content;
                         noteConflictCopy(preserveConflictCopy(notesDir, dir, server, new Set(Object.keys(server))));
                     }
+                    const cli = cliView(cliHashesAtListing);
+                    const unsent = new Map();
                     for (const entry of group) {
                         if ((0, cloudSyncLogic_1.isAnchorPath)(entry.relPath))
                             continue;
@@ -3096,7 +3145,7 @@ async function pullNotesNow(notesDir) {
                         }
                         if (!(0, cloudSyncLogic_1.shouldApplyRemoteSection)(entry.updatedAtMs, localUpdatedMs))
                             continue;
-                        if (applyRemoteSectionFile(notesDir, entry))
+                        if (applyRowKeepingUnsent(notesDir, entry, cli, unsent))
                             changed++;
                         // The disk now holds the server's version of this section (its base).
                         if (recordPulledBase(entry))
@@ -3104,6 +3153,7 @@ async function pullNotesNow(notesDir) {
                         if (!entry.deleted && settlePathUpload(entry.relPath))
                             stateChanged = true;
                     }
+                    uploadUnsent(unsent);
                     // A remote anchor identical to the local one (typically this device's
                     // own upload coming back): its pending upload, if any, is satisfied,
                     // and it becomes the anchor's base (the folder goes three-way).
