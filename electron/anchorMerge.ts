@@ -29,6 +29,8 @@ interface Doc {
   /** null = no `sections` list. */
   items: Item[] | null
   tags: Tag[] | null
+  /** `tags` is something else than a list (a text): taken as one value. */
+  oddTags: string | null
   encrypted: boolean
   body: string
 }
@@ -51,6 +53,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}([Tt]|[ \t]+)\d{2}:\d{2}:\d{2}(\.\d+)?[ \t]*(
 // be written by a client that does not know it either.
 const NOTE_KEYS = ['id', 'title', 'tags', 'created', 'updated', 'formatVersion', 'sections', 'archived', 'favorited', 'group', 'folder', 'expiresAt', 'localOnly', 'encryption']
 const SECTION_KEYS = ['id', 'name', 'file', 'isRawMode', 'aiHidden', 'created', 'updated']
+const DATE_KEYS = ['created', 'updated', 'expiresAt']
 // Keys a client leaves out when they are off: `x: false` is the same as no `x`.
 const OPTIONAL_KEYS = ['archived', 'favorited', 'group', 'folder', 'expiresAt', 'localOnly', 'isRawMode', 'aiHidden']
 
@@ -128,10 +131,6 @@ function scalarValue(value: string): string | null {
   if (TRUE_RE.test(value)) return 'b:true'
   if (FALSE_RE.test(value)) return 'b:false'
   if (NUMBER_RE.test(value)) return `d:${value}`
-  if (DATE_RE.test(value)) {
-    const ms = Date.parse(value)
-    if (Number.isFinite(ms)) return `s:${new Date(ms).toISOString()}`
-  }
   return `s:${value}`
 }
 
@@ -155,10 +154,12 @@ function listItems(block: Block): string[] | null {
         else if (ch === quote) quote = ''
         continue
       }
-      if (ch === '"' || ch === "'") quote = ch
+      if ('[]{}'.includes(ch)) return null
+      // A quote only opens at the start of an item: `it's` is plain text.
+      if ((ch === '"' || ch === "'") && cur.trim() === '') quote = ch
       if (ch === ',') { items.push(cur.trim()); cur = '' } else cur += ch
     }
-    items.push(cur.trim())
+    if (cur.trim() !== '' || items.length === 0) items.push(cur.trim()) // a trailing comma adds no item
     return items.every((it) => it !== '' && scalarValue(it) !== null) ? items : null
   }
   if (inline !== '' || nested.length === 0) return null
@@ -173,10 +174,19 @@ function listItems(block: Block): string[] | null {
   return items
 }
 
+/** Lines of a `|` scalar: indented as its first one (trailing spaces and blank lines are text). */
+function literalLines(lines: readonly string[]): string[] {
+  const end = lines.findIndex((l) => l.trim() !== '' && indentOf(l) === 0)
+  const own = end < 0 ? lines : lines.slice(0, end)
+  const first = own.find((l) => l.trim() !== '')
+  const by = first === undefined ? Infinity : indentOf(first)
+  return own.map((l) => l.slice(by))
+}
+
 function dedent(lines: readonly string[]): string[] {
   const filled = lines.filter((l) => l.trim() !== '')
   const by = filled.length > 0 ? Math.min(...filled.map(indentOf)) : 0
-  return lines.map((l) => (l.trim() === '' ? '' : l.slice(by).replace(/\s+$/, '')))
+  return lines.map((l) => l.slice(by))
 }
 
 /** What the value of a block means, comparable between versions written by different clients. */
@@ -184,12 +194,17 @@ function meaning(block: Block | undefined, key: string): string {
   if (!block) return OPTIONAL_KEYS.includes(key) ? 'n' : ''
   const inline = inlineOf(block)
   const nested = nestedOf(block)
-  const off = (v: string) => (OPTIONAL_KEYS.includes(key) && (v === 'b:false' || v === 's:') ? 'n' : v)
+  const off = (v: string) => {
+    if (OPTIONAL_KEYS.includes(key) && (v === 'b:false' || v === 's:')) return 'n'
+    const text = DATE_KEYS.includes(key) ? textOf(v) : null
+    const ms = text !== null && DATE_RE.test(text) ? Date.parse(text) : NaN
+    return Number.isFinite(ms) ? `s:${new Date(ms).toISOString()}` : v
+  }
   if (/^\|[-+]?$/.test(inline)) {
-    const lines = dedent(block.lines.slice(1))
+    const lines = literalLines(block.lines.slice(1))
+    if (inline === '|+') return `s:${lines.map((l) => `${l}\n`).join('')}`
     const text = lines.join('\n').replace(/\n+$/, '')
-    if (inline === '|-') return off(`s:${text}`)
-    return inline === '|' ? `s:${text}\n` : `s:${lines.join('\n')}`
+    return inline === '|-' ? off(`s:${text}`) : `s:${text === '' ? '' : `${text}\n`}`
   }
   if (nested.length === 0 || inline.startsWith('[')) {
     const value = nested.length === 0 ? scalarValue(inline) : null
@@ -209,7 +224,7 @@ function parseItems(block: Block): Item[] | null | undefined {
   let dash = -1
   for (const line of block.lines.slice(1)) {
     if (!meaningful(line) && raw.length === 0) continue
-    if (line.trim() === '') { raw[raw.length - 1].push(''); continue }
+    if (line.trim() === '') { raw[raw.length - 1].push(line); continue }
     const indent = indentOf(line)
     const isDash = line[indent] === '-' && (line.length === indent + 1 || line[indent + 1] === ' ')
     if (dash === -1) {
@@ -247,10 +262,37 @@ function parseItems(block: Block): Item[] | null | undefined {
   return items
 }
 
+/**
+ * Is there a YAML anchor or alias (`&x`, `*x`)? Its text means something somewhere
+ * else: no block can be moved on its own. (Not in the text of a block scalar.)
+ */
+function hasReferences(lines: readonly string[]): boolean {
+  let scalar = -1 // indent of the block scalar being read
+  for (const line of lines) {
+    if (line.trim() === '' || line.trim().startsWith('#')) continue
+    const indent = indentOf(line)
+    if (scalar >= 0 && indent > scalar) continue
+    scalar = -1
+    let rest = line.trim()
+    let at = indent
+    for (let m = /^-\s+/.exec(rest); m; m = /^-\s+/.exec(rest)) {
+      rest = rest.slice(m[0].length)
+      at += m[0].length
+    }
+    const key = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s"'#&*[\]{},|>][^#]*?):\s+/.exec(rest)
+    const value = key ? rest.slice(key[0].length) : rest
+    if (/^[&*]\S/.test(value) || /^<<:/.test(rest)) return true
+    if (/^[|>]/.test(value)) scalar = key ? at : indent
+    if (/^[[{]/.test(value) && /[[{,:]\s*[&*]\S/.test(value.replace(/"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'/g, '""'))) return true
+  }
+  return false
+}
+
 function parseDoc(content: string): Doc | null {
   const split = splitAnchor(content)
   if (!split || !split.frontmatter) return null
-  const all = parseBlocks(split.frontmatter.split('\n'))
+  const lines = split.frontmatter.split('\n')
+  const all = hasReferences(lines) ? null : parseBlocks(lines)
   if (!all) return null
   for (const b of all) {
     if (['favorited', 'pinned', 'encryption'].includes(b.key) && !oneScalar(inlineOf(b))) return null
@@ -268,10 +310,13 @@ function parseDoc(content: string): Doc | null {
     items = parsed ?? []
   }
   let tags: Tag[] | null = null
+  let oddTags: string | null = null
   const tagBlock = findBlock(blocks, 'tags')
   if (tagBlock) {
     const list = listItems(tagBlock)
     if (list === null && (!oneScalar(inlineOf(tagBlock)) || nestedOf(tagBlock).length > 0 || inlineOf(tagBlock).startsWith('['))) return null
+    const whole = meaning(tagBlock, 'tags')
+    if (!list && whole !== 'n' && whole !== 's:') oddTags = whole
     if (list) {
       tags = []
       for (const raw of list) {
@@ -282,7 +327,7 @@ function parseDoc(content: string): Doc | null {
   }
   const enc = findBlock(blocks, 'encryption')
   const encrypted = !!enc && (inlineOf(enc) === '' ? nestedOf(enc).length > 0 : !/^(~|null|Null|NULL|false|False|FALSE|0|""|'')$/.test(inlineOf(enc)))
-  return { blocks, items, tags, encrypted, body: split.body }
+  return { blocks, items, tags, oddTags, encrypted, body: split.body }
 }
 
 // ── What a version says, without its stamps ───────────────────────────────────
@@ -302,7 +347,7 @@ function blocksMeaning(blocks: readonly Block[], skip: readonly string[]): strin
 function docMeaning(doc: Doc): string {
   return JSON.stringify([
     blocksMeaning(doc.blocks, ['updated', 'sections', 'tags']),
-    (doc.tags ?? []).map((t) => t.value),
+    doc.oddTags ?? (doc.tags ?? []).map((t) => t.value),
     doc.items === null || doc.items.length === 0 ? null : doc.items.map((it) => [it.file, blocksMeaning(it.blocks, ['updated'])]),
     doc.body,
   ])
@@ -443,6 +488,9 @@ function setBlock(blocks: readonly Block[], block: Block): Block[] {
   const i = blocks.findIndex((b) => b.key === block.key)
   return i === -1 ? [...blocks, block] : blocks.map((b, j) => (j === i ? block : b))
 }
+
+/** The instant just after `ms` (the last one a date can hold has none). */
+const after = (ms: number): number => Math.min(ms + 1, 8.64e15)
 
 const updatedBlock = (iso: string): Block => ({ key: 'updated', lines: [`updated: ${JSON.stringify(iso)}`] })
 
@@ -590,7 +638,7 @@ function mergeVersions(m: AnchorMergeInput): AnchorMergeResult {
   const dm = docMeaning(doc)
   const [asLocal, asRemote] = [dm === lm, dm === rm]
   const late = Math.max(lMs, rMs)
-  const own = asLocal && asRemote ? late : asLocal && lMs >= rMs ? lMs : asRemote && rMs >= lMs ? rMs : late === -Infinity ? NaN : late + 1
+  const own = asLocal && asRemote ? late : asLocal && lMs >= rMs ? lMs : asRemote && rMs >= lMs ? rMs : late === -Infinity ? NaN : after(late)
   const stamp = !Number.isFinite(own)
     ? findBlock(l.blocks, 'updated') ?? findBlock(r.blocks, 'updated') ?? updatedBlock(m.nowIso)
     : own === rMs ? findBlock(r.blocks, 'updated') as Block : own === lMs ? findBlock(l.blocks, 'updated') as Block : updatedBlock(new Date(own).toISOString())
@@ -624,15 +672,20 @@ function mergeChanged(m: AnchorMergeInput, b: Doc, l: Doc, r: Doc, winner: Side)
   const blocks = mergeBlocks(b.blocks, l.blocks, r.blocks, winner, NOTE_KEYS, (key) => {
     if (key === 'updated') return laterStamp(l.blocks, r.blocks, winner)
     if (key === 'sections') return items === null ? undefined : sectionsBlock(items, order)
-    return key === 'tags' ? mergeTags(b, l, r, winner) : 'merge'
+    return key === 'tags' && [b, l, r].every((d) => d.oddTags === null) ? mergeTags(b, l, r, winner) : 'merge'
   })
   const body = l.body === r.body ? l.body : l.body === b.body ? r.body : l.body
-  return { blocks, items, tags: (findBlock(blocks, 'tags') && readTags(blocks)) || null, encrypted: l.encrypted, body }
-}
-
-function readTags(blocks: readonly Block[]): Tag[] {
-  const list = listItems(findBlock(blocks, 'tags') as Block) ?? []
-  return list.map((raw) => ({ raw, value: scalarValue(raw) as string }))
+  const tagBlock = findBlock(blocks, 'tags')
+  const list = tagBlock ? listItems(tagBlock) : null
+  const whole = tagBlock && !list ? meaning(tagBlock, 'tags') : 'n'
+  return {
+    blocks,
+    items,
+    tags: list && list.map((raw) => ({ raw, value: scalarValue(raw) as string })),
+    oddTags: whole === 'n' || whole === 's:' ? null : whole,
+    encrypted: l.encrypted,
+    body,
+  }
 }
 
 /** Both sides changed and nothing is known of what they come from: the remote, plus what only the local has. */
@@ -650,7 +703,7 @@ function mergeBlind(m: AnchorMergeInput, l: Doc, r: Doc): AnchorMergeResult {
   const added = localItems.filter((it) => !remoteItems.some((x) => x.file === it.file) && m.sectionFilesOnDisk.has(it.file))
   let blocks = setBlock(r.blocks, updatedBlock(m.nowIso))
   if (l.items !== null || r.items !== null) blocks = setBlock(blocks, sectionsBlock([...kept, ...added], [r]))
-  if (r.tags !== null || l.tags !== null) {
+  if (r.oddTags === null && (r.tags !== null || l.tags !== null)) {
     const extra = (l.tags ?? []).filter((t) => !(r.tags ?? []).some((x) => x.value === t.value))
     if (extra.length > 0 || r.tags === null) blocks = setBlock(blocks, tagsBlock([...(r.tags ?? []), ...extra]))
   }
@@ -683,7 +736,7 @@ function withKeptSections(merged: AnchorMergeResult, m: AnchorMergeInput): Ancho
   const [l, r] = [read(m.local, m.normalize), read(m.remote, m.normalize)]
   const late = Math.max(l ? stampMs(l.blocks) : -Infinity, r ? stampMs(r.blocks) : -Infinity)
   const bumped = stampMs(doc.blocks) > late || late === -Infinity
-  const stamp = merged.source === 'merged' && bumped ? null : updatedBlock(late === -Infinity ? m.nowIso : new Date(late + 1).toISOString())
+  const stamp = merged.source === 'merged' && bumped ? null : updatedBlock(late === -Infinity ? m.nowIso : new Date(after(late)).toISOString())
   return { content: render({ ...now, blocks: stamp ? setBlock(blocks, stamp) : blocks }), source: 'merged' }
 }
 

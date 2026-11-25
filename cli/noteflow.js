@@ -1144,7 +1144,11 @@ function mergeAnchors(m) {
   })
 }
 
-/** Mirror of planRefusedAnchorUpload: what to do with a note.md upload the remote refused. */
+/**
+ * Mirror of planRefusedAnchorUpload: what to do with a note.md upload the remote
+ * refused. `baseHash` / `baseContent`: the base that content was WRITTEN on — never
+ * one a pull moved meanwhile (an old note.md would pass for a change of this device).
+ */
 function planRefusedAnchorUpload(o) {
   const base = o.baseHash === null ? null : anchorBaseOf(o)
   return settleAnchorUpload({ local: o.local, remote: o.remote, base, nowIso: o.nowIso })
@@ -1165,6 +1169,7 @@ const NUMBER_RE = /^[-+]?(\d[\d_]*(\.\d*)?|\.\d+)([eE][-+]?\d+)?$|^0x[0-9a-fA-F_
 const DATE_RE = /^\d{4}-\d{2}-\d{2}([Tt]|[ \t]+)\d{2}:\d{2}:\d{2}(\.\d+)?[ \t]*([Zz]|[-+]\d{2}(:?\d{2})?)?$|^\d{4}-\d{2}-\d{2}$/;
 const NOTE_KEYS = ['id', 'title', 'tags', 'created', 'updated', 'formatVersion', 'sections', 'archived', 'favorited', 'group', 'folder', 'expiresAt', 'localOnly', 'encryption'];
 const SECTION_KEYS = ['id', 'name', 'file', 'isRawMode', 'aiHidden', 'created', 'updated'];
+const DATE_KEYS = ['created', 'updated', 'expiresAt'];
 const OPTIONAL_KEYS = ['archived', 'favorited', 'group', 'folder', 'expiresAt', 'localOnly', 'isRawMode', 'aiHidden'];
 function splitAnchor(content) {
     const s = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
@@ -1249,11 +1254,6 @@ function scalarValue(value) {
         return 'b:false';
     if (NUMBER_RE.test(value))
         return `d:${value}`;
-    if (DATE_RE.test(value)) {
-        const ms = Date.parse(value);
-        if (Number.isFinite(ms))
-            return `s:${new Date(ms).toISOString()}`;
-    }
     return `s:${value}`;
 }
 const textOf = (value) => (value !== null && value.startsWith('s:') ? value.slice(2) : null);
@@ -1278,7 +1278,9 @@ function listItems(block) {
                     quote = '';
                 continue;
             }
-            if (ch === '"' || ch === "'")
+            if ('[]{}'.includes(ch))
+                return null;
+            if ((ch === '"' || ch === "'") && cur.trim() === '')
                 quote = ch;
             if (ch === ',') {
                 items.push(cur.trim());
@@ -1287,7 +1289,8 @@ function listItems(block) {
             else
                 cur += ch;
         }
-        items.push(cur.trim());
+        if (cur.trim() !== '' || items.length === 0)
+            items.push(cur.trim());
         return items.every((it) => it !== '' && scalarValue(it) !== null) ? items : null;
     }
     if (inline !== '' || nested.length === 0)
@@ -1304,23 +1307,36 @@ function listItems(block) {
     }
     return items;
 }
+function literalLines(lines) {
+    const end = lines.findIndex((l) => l.trim() !== '' && indentOf(l) === 0);
+    const own = end < 0 ? lines : lines.slice(0, end);
+    const first = own.find((l) => l.trim() !== '');
+    const by = first === undefined ? Infinity : indentOf(first);
+    return own.map((l) => l.slice(by));
+}
 function dedent(lines) {
     const filled = lines.filter((l) => l.trim() !== '');
     const by = filled.length > 0 ? Math.min(...filled.map(indentOf)) : 0;
-    return lines.map((l) => (l.trim() === '' ? '' : l.slice(by).replace(/\s+$/, '')));
+    return lines.map((l) => l.slice(by));
 }
 function meaning(block, key) {
     if (!block)
         return OPTIONAL_KEYS.includes(key) ? 'n' : '';
     const inline = inlineOf(block);
     const nested = nestedOf(block);
-    const off = (v) => (OPTIONAL_KEYS.includes(key) && (v === 'b:false' || v === 's:') ? 'n' : v);
+    const off = (v) => {
+        if (OPTIONAL_KEYS.includes(key) && (v === 'b:false' || v === 's:'))
+            return 'n';
+        const text = DATE_KEYS.includes(key) ? textOf(v) : null;
+        const ms = text !== null && DATE_RE.test(text) ? Date.parse(text) : NaN;
+        return Number.isFinite(ms) ? `s:${new Date(ms).toISOString()}` : v;
+    };
     if (/^\|[-+]?$/.test(inline)) {
-        const lines = dedent(block.lines.slice(1));
+        const lines = literalLines(block.lines.slice(1));
+        if (inline === '|+')
+            return `s:${lines.map((l) => `${l}\n`).join('')}`;
         const text = lines.join('\n').replace(/\n+$/, '');
-        if (inline === '|-')
-            return off(`s:${text}`);
-        return inline === '|' ? `s:${text}\n` : `s:${lines.join('\n')}`;
+        return inline === '|-' ? off(`s:${text}`) : `s:${text === '' ? '' : `${text}\n`}`;
     }
     if (nested.length === 0 || inline.startsWith('[')) {
         const value = nested.length === 0 ? scalarValue(inline) : null;
@@ -1344,7 +1360,7 @@ function parseItems(block) {
         if (!meaningful(line) && raw.length === 0)
             continue;
         if (line.trim() === '') {
-            raw[raw.length - 1].push('');
+            raw[raw.length - 1].push(line);
             continue;
         }
         const indent = indentOf(line);
@@ -1392,11 +1408,38 @@ function parseItems(block) {
     }
     return items;
 }
+function hasReferences(lines) {
+    let scalar = -1;
+    for (const line of lines) {
+        if (line.trim() === '' || line.trim().startsWith('#'))
+            continue;
+        const indent = indentOf(line);
+        if (scalar >= 0 && indent > scalar)
+            continue;
+        scalar = -1;
+        let rest = line.trim();
+        let at = indent;
+        for (let m = /^-\s+/.exec(rest); m; m = /^-\s+/.exec(rest)) {
+            rest = rest.slice(m[0].length);
+            at += m[0].length;
+        }
+        const key = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s"'#&*[\]{},|>][^#]*?):\s+/.exec(rest);
+        const value = key ? rest.slice(key[0].length) : rest;
+        if (/^[&*]\S/.test(value) || /^<<:/.test(rest))
+            return true;
+        if (/^[|>]/.test(value))
+            scalar = key ? at : indent;
+        if (/^[[{]/.test(value) && /[[{,:]\s*[&*]\S/.test(value.replace(/"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'/g, '""')))
+            return true;
+    }
+    return false;
+}
 function parseDoc(content) {
     const split = splitAnchor(content);
     if (!split || !split.frontmatter)
         return null;
-    const all = parseBlocks(split.frontmatter.split('\n'));
+    const lines = split.frontmatter.split('\n');
+    const all = hasReferences(lines) ? null : parseBlocks(lines);
     if (!all)
         return null;
     for (const b of all) {
@@ -1416,11 +1459,15 @@ function parseDoc(content) {
         items = parsed ?? [];
     }
     let tags = null;
+    let oddTags = null;
     const tagBlock = findBlock(blocks, 'tags');
     if (tagBlock) {
         const list = listItems(tagBlock);
         if (list === null && (!oneScalar(inlineOf(tagBlock)) || nestedOf(tagBlock).length > 0 || inlineOf(tagBlock).startsWith('[')))
             return null;
+        const whole = meaning(tagBlock, 'tags');
+        if (!list && whole !== 'n' && whole !== 's:')
+            oddTags = whole;
         if (list) {
             tags = [];
             for (const raw of list) {
@@ -1432,7 +1479,7 @@ function parseDoc(content) {
     }
     const enc = findBlock(blocks, 'encryption');
     const encrypted = !!enc && (inlineOf(enc) === '' ? nestedOf(enc).length > 0 : !/^(~|null|Null|NULL|false|False|FALSE|0|""|'')$/.test(inlineOf(enc)));
-    return { blocks, items, tags, encrypted, body: split.body };
+    return { blocks, items, tags, oddTags, encrypted, body: split.body };
 }
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function blocksMeaning(blocks, skip) {
@@ -1445,7 +1492,7 @@ function blocksMeaning(blocks, skip) {
 function docMeaning(doc) {
     return JSON.stringify([
         blocksMeaning(doc.blocks, ['updated', 'sections', 'tags']),
-        (doc.tags ?? []).map((t) => t.value),
+        doc.oddTags ?? (doc.tags ?? []).map((t) => t.value),
         doc.items === null || doc.items.length === 0 ? null : doc.items.map((it) => [it.file, blocksMeaning(it.blocks, ['updated'])]),
         doc.body,
     ]);
@@ -1573,6 +1620,7 @@ function setBlock(blocks, block) {
     const i = blocks.findIndex((b) => b.key === block.key);
     return i === -1 ? [...blocks, block] : blocks.map((b, j) => (j === i ? block : b));
 }
+const after = (ms) => Math.min(ms + 1, 8.64e15);
 const updatedBlock = (iso) => ({ key: 'updated', lines: [`updated: ${JSON.stringify(iso)}`] });
 function render(doc) {
     return `---\n${doc.blocks.flatMap((b) => b.lines).join('\n')}\n---\n${doc.body}`;
@@ -1670,7 +1718,7 @@ function mergeVersions(m) {
     const dm = docMeaning(doc);
     const [asLocal, asRemote] = [dm === lm, dm === rm];
     const late = Math.max(lMs, rMs);
-    const own = asLocal && asRemote ? late : asLocal && lMs >= rMs ? lMs : asRemote && rMs >= lMs ? rMs : late === -Infinity ? NaN : late + 1;
+    const own = asLocal && asRemote ? late : asLocal && lMs >= rMs ? lMs : asRemote && rMs >= lMs ? rMs : late === -Infinity ? NaN : after(late);
     const stamp = !Number.isFinite(own)
         ? findBlock(l.blocks, 'updated') ?? findBlock(r.blocks, 'updated') ?? updatedBlock(m.nowIso)
         : own === rMs ? findBlock(r.blocks, 'updated') : own === lMs ? findBlock(l.blocks, 'updated') : updatedBlock(new Date(own).toISOString());
@@ -1705,14 +1753,20 @@ function mergeChanged(m, b, l, r, winner) {
             return laterStamp(l.blocks, r.blocks, winner);
         if (key === 'sections')
             return items === null ? undefined : sectionsBlock(items, order);
-        return key === 'tags' ? mergeTags(b, l, r, winner) : 'merge';
+        return key === 'tags' && [b, l, r].every((d) => d.oddTags === null) ? mergeTags(b, l, r, winner) : 'merge';
     });
     const body = l.body === r.body ? l.body : l.body === b.body ? r.body : l.body;
-    return { blocks, items, tags: (findBlock(blocks, 'tags') && readTags(blocks)) || null, encrypted: l.encrypted, body };
-}
-function readTags(blocks) {
-    const list = listItems(findBlock(blocks, 'tags')) ?? [];
-    return list.map((raw) => ({ raw, value: scalarValue(raw) }));
+    const tagBlock = findBlock(blocks, 'tags');
+    const list = tagBlock ? listItems(tagBlock) : null;
+    const whole = tagBlock && !list ? meaning(tagBlock, 'tags') : 'n';
+    return {
+        blocks,
+        items,
+        tags: list && list.map((raw) => ({ raw, value: scalarValue(raw) })),
+        oddTags: whole === 'n' || whole === 's:' ? null : whole,
+        encrypted: l.encrypted,
+        body,
+    };
 }
 function mergeBlind(m, l, r) {
     const localItems = l.items ?? [];
@@ -1728,7 +1782,7 @@ function mergeBlind(m, l, r) {
     let blocks = setBlock(r.blocks, updatedBlock(m.nowIso));
     if (l.items !== null || r.items !== null)
         blocks = setBlock(blocks, sectionsBlock([...kept, ...added], [r]));
-    if (r.tags !== null || l.tags !== null) {
+    if (r.oddTags === null && (r.tags !== null || l.tags !== null)) {
         const extra = (l.tags ?? []).filter((t) => !(r.tags ?? []).some((x) => x.value === t.value));
         if (extra.length > 0 || r.tags === null)
             blocks = setBlock(blocks, tagsBlock([...(r.tags ?? []), ...extra]));
@@ -1759,7 +1813,7 @@ function withKeptSections(merged, m) {
     const [l, r] = [read(m.local, m.normalize), read(m.remote, m.normalize)];
     const late = Math.max(l ? stampMs(l.blocks) : -Infinity, r ? stampMs(r.blocks) : -Infinity);
     const bumped = stampMs(doc.blocks) > late || late === -Infinity;
-    const stamp = merged.source === 'merged' && bumped ? null : updatedBlock(late === -Infinity ? m.nowIso : new Date(late + 1).toISOString());
+    const stamp = merged.source === 'merged' && bumped ? null : updatedBlock(late === -Infinity ? m.nowIso : new Date(after(late)).toISOString());
     return { content: render({ ...now, blocks: stamp ? setBlock(blocks, stamp) : blocks }), source: 'merged' };
 }
 function relistAnchorSections(anchor, from, files, nowIso, normalize) {
@@ -8601,29 +8655,45 @@ return { mergeMetadata };
 })()
 // </generated>
 
+/** Mirror of readableMetadata: does this text hold what the file is (an array of entries with an id, or a map)? */
+function readableMetadata(relPath, content) {
+  if (content === null) return false
+  let data
+  try { data = JSON.parse(content) } catch { return false }
+  return CLOUD_MERGEABLE_METADATA.includes(relPath)
+    ? Array.isArray(data) && data.every(x => x && typeof x === 'object' && !Array.isArray(x) && typeof x.id === 'string')
+    : Boolean(data) && typeof data === 'object' && !Array.isArray(data)
+}
+
 /**
  * Mirror of planGithubMetadataPull (electron/githubMetadata.ts): GitHub pull of
- * a root metadata file. Reconciled before (a base sha) → remote wins, unless
- * the file was edited here too since that base (`opts.base`: its content): both
- * edits are merged (mergeMetadata). Never reconciled with this repo (first login, another repo, lost
- * base cache) → Cloud's first-pull rule (planMetadataPull with firstPull):
- * local backed up, id arrays united preferring remote. `push` = what stays on
- * disk differs from the remote (it holds local entries GitHub lacks).
+ * a root metadata file. Reconciled before (a base sha) → remote wins, unless the
+ * file was edited here too since that base (`opts.edited`; `opts.base`: its
+ * content): both edits are merged (no base content: united), after backing the
+ * local file up. Never reconciled with this repo (first login, another repo,
+ * lost base cache) → Cloud's first-pull rule (planMetadataPull with firstPull):
+ * local backed up, id arrays united preferring remote. A remote that can't be
+ * read never replaces a local file that can. `push` = what stays on disk differs
+ * from the remote.
  */
 function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
+  if (localContent === remoteContent) return { action: 'keep', push: false }
+  const localOk = readableMetadata(relPath, localContent)
+  if (localOk && !readableMetadata(relPath, remoteContent)) return { action: 'keep', push: true }
   if (opts.reconciled) {
-    const merged = typeof opts.base === 'string' && localContent !== null ? mergeMetadata(opts.base, localContent, remoteContent) : null
-    if (merged !== null) {
-      return merged === localContent
-        ? { action: 'keep', push: merged !== remoteContent }
-        : { action: 'write', content: merged, backup: false, merged: merged !== remoteContent, push: merged !== remoteContent }
+    if (opts.edited && localOk) {
+      const base = typeof opts.base === 'string' && readableMetadata(relPath, opts.base) ? opts.base : CLOUD_MERGEABLE_METADATA.includes(relPath) ? '[]' : '{}'
+      const merged = mergeMetadata(base, localContent, remoteContent)
+      if (merged !== null) {
+        return merged === localContent
+          ? { action: 'keep', push: true }
+          : { action: 'write', content: merged, backup: true, merged: merged !== remoteContent, push: merged !== remoteContent }
+      }
     }
-    return localContent === remoteContent
-      ? { action: 'keep', push: false }
-      : { action: 'write', content: remoteContent, backup: false, merged: false, push: false }
+    return { action: 'write', content: remoteContent, backup: Boolean(opts.edited) && localContent !== null, merged: false, push: false }
   }
   const decision = planMetadataPull(relPath, localContent, remoteContent, { pendingUpsert: false, firstPull: true })
-  if (decision.action === 'keep') return { action: 'keep', push: localContent !== null && localContent !== remoteContent }
+  if (decision.action === 'keep') return { action: 'keep', push: localContent !== null }
   return { ...decision, push: decision.content !== remoteContent }
 }
 
@@ -10984,6 +11054,26 @@ function isFreshStamp(updated, nowMs) {
   return age >= 0 && age < FRESH_STAMP_MS
 }
 
+/** Every file of the note is on disk as its base says, and nothing of it is pending. False when it can't be told (no base, not connected). */
+function noteFilesSynced(dirname) {
+  let files
+  try {
+    files = fs.readdirSync(path.join(NOTES_DIR, dirname)).filter(f => f.endsWith('.md'))
+      .map(f => ({ rel: `${dirname}/${f}`, content: fs.readFileSync(path.join(NOTES_DIR, dirname, f), 'utf-8') }))
+  } catch { return false }
+  if (cloudActive()) {
+    const c = getCliCloud()
+    return files.every(({ rel, content }) => {
+      const base = cliCloudBase(rel)
+      return base && base.hash === hashForBase(rel, content) && !isPendingUpsert(c.pendingUpserts, rel) && !isPendingUpsert(c.forceUpserts, rel)
+    })
+  }
+  const sync = getSyncSettings()
+  if (!sync.enabled || !sync.owner || !sync.repo) return false
+  const bases = loadGithubBases(sync)
+  return files.every(({ rel, content }) => bases[rel] === gitBlobSha(content))
+}
+
 // noteflow touch <title>  — after editing a section .md by hand: bump `updated:` and push
 async function cmdTouch(titleQuery) {
   const found = resolveNote(titleQuery)
@@ -10999,11 +11089,14 @@ async function cmdTouch(titleQuery) {
   for (const s of note.sections) sectionMtimes[s.id] = mtimeMs(path.basename(s.file || `${s.id}.md`))
   const editedOutside = sectionsEditedOutside(sectionMtimes, mtimeMs(NOTE_MD))
   for (const s of note.sections) if (editedOutside[s.id]) s.updated = editedOutside[s.id]
+  // Before the rewrite: is there anything of this note the remote does not have yet?
+  const synced = noteFilesSynced(note.dirname)
   let written = writeNoteFolder(note.dirname, note)
   const anchorPath = path.join(NOTES_DIR, note.dirname, NOTE_MD)
-  // Nothing was edited since a save of a moment ago: a new stamp would be a commit
-  // and a pull for every device, for a date nobody can tell apart. note.md stays.
-  if (Object.keys(editedOutside).length === 0 && isFreshStamp(note.updated, Date.now()) &&
+  // Nothing was edited since a save of a moment ago, and that save is already on the
+  // remote: a new stamp would be a commit and a pull for every device, for a date
+  // nobody can tell apart. note.md stays.
+  if (synced && Object.keys(editedOutside).length === 0 && isFreshStamp(note.updated, Date.now()) &&
       anchorOnlyStamps(note.raw, fs.readFileSync(anchorPath, 'utf-8'))) {
     fs.writeFileSync(anchorPath, note.raw, 'utf-8')
     written = written.filter(f => f !== NOTE_MD)
@@ -15526,31 +15619,45 @@ function listSyncedNoteDirs() {
   return listLocalNoteDirs().filter(dir => !isLocalOnlyNoteDir(dir))
 }
 
+/** Keeps the local text of a root metadata file outside the notes dir (it syncs) before it is replaced. Returns the dir used. */
+function backupMetadata(name, content, dir) {
+  const target = dir || path.join(getSettingsDir(), 'github-metadata-backups', new Date().toISOString().replace(/:/g, '-'))
+  fs.mkdirSync(target, { recursive: true })
+  fs.writeFileSync(path.join(target, name), content, 'utf-8')
+  return target
+}
+
 /**
- * The root metadata files `push` sends. One that changed on GitHub since its base
- * is not overwritten: unchanged here → left (a pull brings it); edited here too →
- * both edits are merged on disk first (mergeMetadata).
+ * The root metadata files `push` sends. One that GitHub holds in another version
+ * than its base is not overwritten: unchanged here → left (a pull brings it);
+ * edited here too, or with no base → what planGithubMetadataPull says, on disk first.
  */
 async function githubMetadataToPush(token, sync, bases) {
   const send = []
+  let backups = null
   for (const m of METADATA_FILES) {
     const file = path.join(NOTES_DIR, m)
     if (!fs.existsSync(file)) continue
-    const base = bases[m]
-    const remote = base === undefined ? null : await getRemoteFile(token, sync.owner, sync.repo, m)
-    const local = fs.readFileSync(file, 'utf-8')
-    const localSha = gitBlobSha(local)
-    if (!remote || remote.sha === base || remote.sha === localSha) { send.push(m); continue }
-    if (localSha === base) continue
-    const blob = await readRemoteBlob(token, sync.owner, sync.repo, base)
-    if (blob.kind === 'failed') continue // it can't be told now: the next push
-    const merged = blob.kind === 'ok' ? mergeMetadata(blob.content, local, remote.content) : null
-    if (merged !== null && merged !== local) {
-      if (fs.readFileSync(file, 'utf-8') !== local) continue // saved meanwhile: the next push
-      fs.writeFileSync(file, merged, 'utf-8')
-    }
-    if (merged !== remote.content) send.push(m)
-    else setGithubBase(bases, m, remote.sha)
+    try {
+      const base = bases[m]
+      const remote = await getRemoteFile(token, sync.owner, sync.repo, m)
+      const local = fs.readFileSync(file, 'utf-8')
+      const localSha = gitBlobSha(local)
+      if (!remote || remote.sha === base || remote.sha === localSha) { send.push(m); continue }
+      const blob = base === undefined || localSha === base ? null : await readRemoteBlob(token, sync.owner, sync.repo, base)
+      if (blob && blob.kind === 'failed') continue // it can't be told now: the next push
+      const decision = planGithubMetadataPull(m, local, remote.content, {
+        reconciled: base !== undefined, edited: base !== undefined && localSha !== base, base: blob && blob.kind === 'ok' ? blob.content : null,
+      })
+      if (decision.action === 'write') {
+        if (localSha === base) continue // only GitHub changed: a pull brings it
+        if (fs.readFileSync(file, 'utf-8') !== local) continue // saved meanwhile: the next push
+        if (decision.backup) backups = backupMetadata(m, local, backups)
+        fs.writeFileSync(file, decision.content, 'utf-8')
+      }
+      if (decision.push) send.push(m)
+      else setGithubBase(bases, m, remote.sha)
+    } catch (e) { console.error(`  ${m} not uploaded: ${e.message}`) }
   }
   return send
 }
@@ -15982,13 +16089,11 @@ async function cmdPull(opts = {}) {
       const blob = both ? await readRemoteBlob(token, sync.owner, sync.repo, prevBases[m]) : null
       if (blob && blob.kind === 'failed') continue
       const decision = planGithubMetadataPull(m, localContent, remoteContent, {
-        reconciled: prevBases[m] !== undefined, base: blob && blob.kind === 'ok' ? blob.content : null,
+        reconciled: prevBases[m] !== undefined, edited: both, base: blob && blob.kind === 'ok' ? blob.content : null,
       })
       if (decision.action === 'write') {
         if (decision.backup && localContent !== null) {
-          metaBackupDir = metaBackupDir || path.join(getSettingsDir(), 'github-metadata-backups', new Date().toISOString().replace(/:/g, '-'))
-          fs.mkdirSync(metaBackupDir, { recursive: true })
-          fs.writeFileSync(path.join(metaBackupDir, m), localContent, 'utf-8')
+          metaBackupDir = backupMetadata(m, localContent, metaBackupDir)
           metaBackedUp++
         }
         fs.writeFileSync(metaPath, decision.content, 'utf-8')
@@ -17774,7 +17879,7 @@ if (require.main === module) {
     nextPendingUpserts, pendingUnderDir, isPendingUpsert, dropReconciledPending,
     classifyConditionalUpsert, parsePullRetry, mergeRetryRows, nextPullRetry, countDroppedRetries,
     PULL_RETRY_MAX_DECRYPT_ATTEMPTS, PULL_RETRY_MAX_APPLY_ATTEMPTS, PULL_RETRY_CHUNK, CLOUD_CONDITIONAL_UPSERT_RPC,
-    mergeMetadata, onlyLastSyncMoved, mergeMetadataById, planMetadataPull, planGithubMetadataPull, dirsPendingRetry,
+    mergeMetadata, readableMetadata, onlyLastSyncMoved, mergeMetadataById, planMetadataPull, planGithubMetadataPull, dirsPendingRetry,
     planConflictCopy, buildConflictCopy, anchorTitle, conflictCopyTitle, metadataPendingForPull,
     normalizeOtpCode, planCloudLogin, decodeGithubToken, resolveGithubToken, getToken,
     loginFlagsError, checkPendingGithubLogin, resolveFinishRepo, desktopSettingsCandidates, desktopAppInfo,

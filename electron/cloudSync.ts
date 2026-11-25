@@ -123,6 +123,7 @@ import {
 import { type ConflictCopiesNotice, appendConflictCopyNotice, writeConflictCopy, writeRecoveredNote } from './conflictCopy'
 import { writeBaseBlob, readBaseBlob, hasBaseBlob, pruneBaseBlobs, clearBaseBlobs } from './cloudBaseStore'
 import {
+  type CloudBase,
   type SyncState,
   emptySyncState,
   parseSyncState,
@@ -1425,12 +1426,13 @@ async function uploadFileRow(relPath: string, content: string, force = false): P
       // 'stale': a pull reconciled another device's version of the file while this
       // one waited — same outcome as the server's rejection, without the request.
       if (!force) baseSeq = queuedUploadBaseSeq(baseAtQueue, getCloudBase(getState(), relPath), ownBaseSeqs.get(relPath))
-      if (baseSeq === 'stale' && !isAnchorPath(relPath)) {
+      if (baseSeq === 'stale') {
         notifyStaleUpload(gen)
         return 'stale'
       }
     }
-    let outcome: UploadOutcome = baseSeq === 'stale' ? 'stale' : await uploadFileRowNow(relPath, content, force, gen, baseSeq, {
+    const writtenOn = getCloudBase(getState(), relPath)
+    let outcome: UploadOutcome = await uploadFileRowNow(relPath, content, force, gen, baseSeq, {
       sent: (updatedAt) => {
         const updatedAtMs = Date.parse(updatedAt)
         if (wire.version || !Number.isFinite(updatedAtMs) || gen !== stateGeneration) return
@@ -1440,7 +1442,7 @@ async function uploadFileRow(relPath: string, content: string, force = false): P
       },
       doubtful: () => { doubtful = true },
     })
-    if (outcome === 'stale' && !force && isAnchorPath(relPath) && !baseUpsertMissing) outcome = await settleStaleAnchor(relPath, content, gen)
+    if (outcome === 'stale' && !force && isAnchorPath(relPath) && !baseUpsertMissing) outcome = await settleStaleAnchor(relPath, content, gen, writtenOn)
     if (outcome === 'stale') notifyStaleUpload(gen)
     confirmed = outcome === 'uploaded'
     // Cleanly rejected: the server's row had moved. To a version of this device
@@ -1480,10 +1482,19 @@ const ANCHOR_SETTLE_ATTEMPTS = 3
  * The server refused a note.md: its row is not the version this device's base
  * names. When only `updated` stamps are at stake (planRefusedAnchorUpload) there
  * is nothing to reconcile: the later one goes up on top of the row just read, or
- * nothing does. 'stale' = a real conflict, for the pull.
+ * nothing does. 'stale' = a real conflict, for the pull. Judged only against
+ * `writtenOn`, the base this content was written on: once a pull has reconciled
+ * another device's version meanwhile, this content is older than what the disk
+ * holds and would go up over it as if the other one were just a stamp.
  */
-async function settleStaleAnchor(relPath: string, content: string, gen: number): Promise<UploadOutcome> {
+async function settleStaleAnchor(relPath: string, content: string, gen: number, writtenOn: CloudBase | undefined): Promise<UploadOutcome> {
+  const base = writtenOn
+  const moved = (): boolean => {
+    const now = getCloudBase(getState(), relPath)
+    return now?.seq !== base?.seq && (now === undefined || ownBaseSeqs.get(relPath) !== now.seq)
+  }
   for (let i = 0; i < ANCHOR_SETTLE_ATTEMPTS; i++) {
+    if (moved()) return 'stale'
     let row: PulledEntry | undefined
     try {
       row = (await fetchRemoteRows(requireDek(), [relPath])).entries[0]
@@ -1491,8 +1502,7 @@ async function settleStaleAnchor(relPath: string, content: string, gen: number):
       return 'stale' // it can't be told now: the pull will
     }
     assertGeneration(gen)
-    if (!row || row.deleted || row.seq === null) return 'stale'
-    const base = getCloudBase(getState(), relPath)
+    if (!row || row.deleted || row.seq === null || moved()) return 'stale'
     const settled = planRefusedAnchorUpload({
       local: content,
       remote: row.content,

@@ -1201,10 +1201,22 @@ function updatedMsOf(content: string): number | null {
   return parseUpdatedTimestamp(extractUpdatedTimestamp(content))
 }
 
+/** The YAML of a note.md with its dates left as the text they are. */
+const ANCHOR_YAML = yaml.CORE_SCHEMA.extend({
+  implicit: [new yaml.Type('tag:yaml.org,2002:merge', { kind: 'scalar', resolve: (v: unknown) => v === '<<' || v === null })],
+})
+
 /** A note.md this device can read although its frontmatter is not written the way clients do (edited by hand): re-dumped. */
 function redumpAnchor(content: string): string | null {
-  const fm = loadAnchorFrontmatter(content)
-  return fm ? `---\n${yaml.dump(fm.data, { lineWidth: -1, quotingType: '"' })}---\n${fm.body}` : null
+  const { frontmatter, body } = splitFrontmatter(content)
+  let data: unknown
+  try {
+    data = yaml.load(frontmatter, { schema: ANCHOR_YAML })
+  } catch {
+    return null
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  return `---\n${yaml.dump(data, { lineWidth: -1, quotingType: '"', noRefs: true })}---\n${body}`
 }
 
 /** The base version of a note.md: the content kept behind its hash or, when one side still is at the base, that side. */

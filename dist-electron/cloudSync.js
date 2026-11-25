@@ -1185,12 +1185,13 @@ async function uploadFileRow(relPath, content, force = false) {
             // one waited — same outcome as the server's rejection, without the request.
             if (!force)
                 baseSeq = (0, cloudSyncLogic_1.queuedUploadBaseSeq)(baseAtQueue, (0, syncState_1.getCloudBase)(getState(), relPath), ownBaseSeqs.get(relPath));
-            if (baseSeq === 'stale' && !(0, cloudSyncLogic_1.isAnchorPath)(relPath)) {
+            if (baseSeq === 'stale') {
                 notifyStaleUpload(gen);
                 return 'stale';
             }
         }
-        let outcome = baseSeq === 'stale' ? 'stale' : await uploadFileRowNow(relPath, content, force, gen, baseSeq, {
+        const writtenOn = (0, syncState_1.getCloudBase)(getState(), relPath);
+        let outcome = await uploadFileRowNow(relPath, content, force, gen, baseSeq, {
             sent: (updatedAt) => {
                 const updatedAtMs = Date.parse(updatedAt);
                 if (wire.version || !Number.isFinite(updatedAtMs) || gen !== stateGeneration)
@@ -1202,7 +1203,7 @@ async function uploadFileRow(relPath, content, force = false) {
             doubtful: () => { doubtful = true; },
         });
         if (outcome === 'stale' && !force && (0, cloudSyncLogic_1.isAnchorPath)(relPath) && !baseUpsertMissing)
-            outcome = await settleStaleAnchor(relPath, content, gen);
+            outcome = await settleStaleAnchor(relPath, content, gen, writtenOn);
         if (outcome === 'stale')
             notifyStaleUpload(gen);
         confirmed = outcome === 'uploaded';
@@ -1244,10 +1245,20 @@ const ANCHOR_SETTLE_ATTEMPTS = 3;
  * The server refused a note.md: its row is not the version this device's base
  * names. When only `updated` stamps are at stake (planRefusedAnchorUpload) there
  * is nothing to reconcile: the later one goes up on top of the row just read, or
- * nothing does. 'stale' = a real conflict, for the pull.
+ * nothing does. 'stale' = a real conflict, for the pull. Judged only against
+ * `writtenOn`, the base this content was written on: once a pull has reconciled
+ * another device's version meanwhile, this content is older than what the disk
+ * holds and would go up over it as if the other one were just a stamp.
  */
-async function settleStaleAnchor(relPath, content, gen) {
+async function settleStaleAnchor(relPath, content, gen, writtenOn) {
+    const base = writtenOn;
+    const moved = () => {
+        const now = (0, syncState_1.getCloudBase)(getState(), relPath);
+        return now?.seq !== base?.seq && (now === undefined || ownBaseSeqs.get(relPath) !== now.seq);
+    };
     for (let i = 0; i < ANCHOR_SETTLE_ATTEMPTS; i++) {
+        if (moved())
+            return 'stale';
         let row;
         try {
             row = (await fetchRemoteRows(requireDek(), [relPath])).entries[0];
@@ -1256,9 +1267,8 @@ async function settleStaleAnchor(relPath, content, gen) {
             return 'stale'; // it can't be told now: the pull will
         }
         assertGeneration(gen);
-        if (!row || row.deleted || row.seq === null)
+        if (!row || row.deleted || row.seq === null || moved())
             return 'stale';
-        const base = (0, syncState_1.getCloudBase)(getState(), relPath);
         const settled = (0, cloudSyncLogic_1.planRefusedAnchorUpload)({
             local: content,
             remote: row.content,

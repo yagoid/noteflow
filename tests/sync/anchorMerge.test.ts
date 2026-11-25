@@ -380,3 +380,100 @@ describe('planRefusedAnchorUpload', () => {
     expect(plan('garbage', at(iso(T0))).kind).toBe('conflict')
   })
 })
+
+describe('note.md written by hand: never misread, never broken', () => {
+  const HEAD = 'id: abc12345\ncreated: "2026-11-20T09:00:00.000Z"\nformatVersion: 2\n'
+  const doc = (fm: string, at = 0, sections = '  - id: a\n    name: A\n    file: a.md\n') =>
+    `---\n${HEAD}updated: "${iso(T0 + at)}"\nsections:\n${sections}${fm}---\n`
+  const both = (base: string, local: string, remote: string, withBase = true) => {
+    const m = {
+      local, remote, baseHash: hashForBase(ANCHOR, base), baseContent: withBase ? base : null, sectionFilesOnDisk: new Set(['a.md', 'b.md']),
+      knownSectionFiles: new Set(['a.md']), folderKeepsLocalChanges: true, keptLocalSectionFiles: new Set<string>(), nowIso: NOW,
+    }
+    return { app: mergeAnchors(m), cli: cli.mergeAnchors(m) as { content: string; source: string } }
+  }
+  /** What js-yaml reads of the result (throws on broken YAML), on both sides when the CLI can read it. */
+  const merged = (base: string, local: string, remote: string) => {
+    const { app, cli: mine } = both(base, local, remote)
+    if (mine.source !== 'whole') expect(mine).toEqual(app)
+    expect(app.source).not.toBe('whole')
+    return load(app.content) as Note & Record<string, unknown>
+  }
+
+  for (const [list, read] of [
+    ["[it's, dev]", ["it's", 'dev']], ["[dev, o'k]", ['dev', "o'k"]], ["[dev, o'k,]", ['dev', "o'k"]], ['[a"b, c]', ['a"b', 'c']],
+    ["['x, y', it's]", ['x, y', "it's"]], ['["a, b" , dev]', ['a, b', 'dev']], ["[rock 'n' roll, dev]", ["rock 'n' roll", 'dev']],
+  ] as Array<[string, string[]]>) {
+    it(`tags: ${list}`, () => {
+      const base = doc(`title: T\ntags: ${list}\n`)
+      expect(load(base).tags).toEqual(read)
+      expect(merged(base, doc(`title: T\ntags: ${list.replace(/,?\]$/, ', mine]')}\n`, 1000), doc(`title: T\ntags: ${list.replace(/,?\]$/, ', theirs]')}\n`, 2000)).tags)
+        .toEqual([...read, 'theirs', 'mine'])
+      expect(merged(base, doc(`title: T2\ntags: ${list}\n`, 1000), doc(`title: T\ntags: ${list}\ngroup: g\n`, 2000))).toMatchObject({ title: 'T2', group: 'g', tags: read })
+    })
+  }
+
+  it('tags that are a text: one value, never lost nor taken for "no tags"', () => {
+    const base = doc('title: T\ntags: work\n')
+    expect(anchorOnlyStamps(base, doc('title: T\ntags: home\n', 5))).toBe(false)
+    expect(merged(base, doc('title: T\ntags: home\n', 1000), doc('title: R\ntags: work\n', 2000))).toMatchObject({ title: 'R', tags: 'home' })
+    expect(merged(base, doc('title: L\ntags: work\n', 1000), doc('title: T\ntags: [a]\n', 2000))).toMatchObject({ title: 'L', tags: ['a'] })
+    // No base: the remote's text is not replaced by the local list.
+    const blind = both(base, doc('title: L\ntags: [a]\n', 1000), doc('title: R\ntags: home\n', 2000), false)
+    expect(load(blind.app.content).tags).toBe('home')
+    expect(blind.cli).toEqual(blind.app)
+  })
+
+  it('anchors and aliases: read through the YAML library (the CLI keeps a whole copy), never left dangling', () => {
+    const base = doc('title: &t Plan\nnote: *t\n')
+    const local = doc('title: Mine\nnote: x\n', 1000)
+    const remote = doc('title: &t Plan\nnote: *t\ngroup: g\n', 2000)
+    expect(merged(base, local, remote)).toMatchObject({ title: 'Mine', note: 'x', group: 'g' })
+    expect(both(base, local, remote).cli.source).toBe('whole')
+    const lists = doc('title: T\nk: {a: &x [1], b: *x}\nm: &m {z: 1}\nnn:\n  <<: *m\n  yy: 2\n')
+    const r = merged(lists, doc('title: L\nk: {a: &x [1], b: *x}\nm: &m {z: 1}\nnn:\n  <<: *m\n  yy: 2\n', 1000), doc('title: T\nk: {a: &x [1], b: *x}\nm: &m {z: 1}\nnn:\n  <<: *m\n  yy: 3\n', 2000))
+    expect(r).toMatchObject({ title: 'L', k: { a: [1], b: [1] }, nn: { z: 1, yy: 3 } })
+    // Not references: text that holds those signs.
+    for (const t of ['R&D &c', '"&a *b"', "'*x'", 'a *b* c', '"k: &v"']) {
+      const b = doc(`title: ${t}\n`)
+      expect(both(b, doc(`title: ${t}\ngroup: g\n`, 1000), doc(`title: ${t}\nfolder: f\n`, 2000)).cli.source).toBe('merged')
+    }
+    const name = (extra: string) => doc(`title: T\n${extra}`, 1000, '  - id: a\n    name: |-\n      *bold*\n      &x\n    file: a.md\n')
+    expect(both(name(''), name('group: g\n'), name('folder: f\n')).cli.source).toBe('merged')
+  })
+
+  it('the last date there is: no error', () => {
+    const last = '+275760-09-13T00:00:00.000Z'
+    const at = (text: string, stamp: string) => text.replace(/^updated: .*$/m, `updated: "${stamp}"`)
+    const base = doc('title: T\n')
+    for (const [l, r] of [[last, iso(T0 + 1)], [iso(T0 + 1), last], [last, last]]) {
+      const m = merged(base, at(doc('title: L\n'), l), at(doc('title: T\ngroup: g\n'), r))
+      expect(m).toMatchObject({ title: 'L', group: 'g', updated: last })
+      expect(planRefusedAnchorUpload({ local: at(doc('title: L\n'), l), remote: at(base, r), baseHash: hashForBase(ANCHOR, base), baseContent: base, nowIso: NOW }).kind).not.toBe('conflict')
+    }
+  })
+
+  it('a title or a name that looks like a date stays the text it is, also re-dumped', () => {
+    const base = doc('title: 2026-11-20\nk: &x 1\n', 0, '  - id: a\n    name: 2026-11-20 10:00:00\n    file: a.md\n')
+    const l = doc('title: 2026-11-20\nk: &x 1\ngroup: g\n', 1000, '  - id: a\n    name: 2026-11-20 10:00:00\n    file: a.md\n')
+    const r = doc('title: 2026-11-20\nk: &x 1\nfolder: f\n', 2000, '  - id: a\n    name: 2026-11-20 10:00:00\n    file: a.md\n')
+    expect(merged(base, l, r)).toMatchObject({ title: '2026-11-20', group: 'g', folder: 'f', sections: [{ name: '2026-11-20 10:00:00' }] })
+    expect(anchorOnlyStamps(doc('title: 2026-11-20\n'), doc('title: "2026-11-20"\n'))).toBe(true)
+    expect(anchorOnlyStamps(doc('title: 2026-11-20\n'), doc('title: "2026-11-20T00:00:00.000Z"\n'))).toBe(false)
+    expect(anchorOnlyStamps(doc('title: T\nexpiresAt: 2026-11-20T10:00:00Z\n'), doc('title: T\nexpiresAt: "2026-11-20T10:00:00.000Z"\n'))).toBe(true)
+  })
+
+  it('block scalars: what js-yaml reads decides what is the same', () => {
+    const forms = ['|-\n    a\n    b', '|\n    a\n    b', '|+\n    a\n    b\n', '|+\n    a\n    b\n\n', '|-\n    a\n      b', '|-\n\n    a\n    b', '|-\n    a \n    b', '|-\n    a\n     \n    b', '"a\nb"', '|-\n  a\n  b']
+    for (const x of forms) for (const y of forms) {
+      const [a, b] = [doc(`title: T\nk: ${x}\nz: 1\n`), doc(`title: T\nk: ${y}\nz: 1\n`)]
+      expect(anchorOnlyStamps(a, b), `${JSON.stringify(x)} ${JSON.stringify(y)}`).toBe((load(a) as { k?: unknown }).k === (load(b) as { k?: unknown }).k)
+    }
+    // Moved to another place of the list, a name keeps its text to the byte.
+    const name = '|-\n      a \n       \n        b'
+    const sec = (id: string, n: string) => `  - id: ${id}\n    name: ${n}\n    file: ${id}.md\n`
+    const base = doc('title: T\n', 0, sec('a', name) + sec('b', 'B'))
+    const m = merged(base, doc('title: T\n', 1000, sec('b', 'B') + sec('a', name)), doc('title: T\n', 2000, sec('a', name) + sec('b', 'B2')))
+    expect(m.sections?.map((s) => s.name)).toEqual(['B2', load(base).sections?.[0].name])
+  })
+})

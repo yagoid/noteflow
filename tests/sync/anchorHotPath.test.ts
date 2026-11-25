@@ -3,6 +3,8 @@
 // things of one note always refuse each other's note.md. Nothing to resolve in
 // that: no conflict, no conflict pull, the later stamp on the remote.
 import { describe, it, expect, afterEach } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { Sim, type Backend, type Pc } from './harness/sim'
 import { anchorOnlyStamps } from '../../electron/anchorMerge'
 
@@ -206,3 +208,53 @@ for (const backend of ['github', 'cloud'] as Backend[]) {
     })
   })
 }
+
+// An upload on its way while a pull applies another device's version: what it
+// carries is older than the disk, and must not be taken for a newer stamp of it.
+describe('a pull reconciles the note while an upload of note.md is out', () => {
+  for (const backend of ['github', 'cloud'] as Backend[]) {
+    for (const [what, edit, kept] of [
+      ['a rename', (t: Awaited<ReturnType<typeof start>>) => t.B.save(DIR, {}, title('From B')), /title: From B/],
+      ['a section removed', (t: Awaited<ReturnType<typeof start>>) => t.B.save(DIR, {}, (a) => a.replace(/ {2}- id: s2\n(?: {4}.*\n)*/, '')), /^(?!.*id: "?s2)/s],
+      ['a section added', (t: Awaited<ReturnType<typeof start>>) => t.B.save(DIR, { 's3.md': 'three\n' }, (a) => a.replace(/(sections:\n)/, '$1  - id: s3\n    name: New\n    file: s3.md\n')), /s3\.md/],
+    ] as const) {
+      for (const hold of ['request', 'answer'] as const) {
+        it(`${backend}: ${what} there (${hold} held)`, async () => {
+          const t = await start(backend)
+          const { world } = t.s
+          world.arm(t.A.appProc, { holdReq: [1] })
+          const app = t.A.app
+          const op = await world.exec(t.A.appProc, () => app.pullNotes(t.A.notesDir))
+          // A typed in s1 before that: its uploads start while its pull is still out.
+          t.A.save(DIR, { 's1.md': 'one A\n' })
+          world.advance(1000)
+          edit(t)
+          if (what === 'a section removed') {
+            fs.unlinkSync(path.join(t.B.notesDir, DIR, 's2.md'))
+            await world.exec(t.B.appProc, () => t.B.app.scheduleDelete(`${DIR}/s2.md`, { [`${DIR}/s2.md`]: 'two\n' }))
+          }
+          await t.fire(t.B)
+          const pullGates = world.parked(t.A.appProc)
+          world.arm(t.A.appProc, hold === 'request' ? { holdReq: [1, 2, 3, 4, 5, 6] } : { holdRes: [1, 2, 3, 4, 5, 6] })
+          await world.runTimers(t.A.appProc, 6000)
+          for (const g of pullGates) await world.release(g)
+          // Let the pull's own requests through until it is done; the uploads stay out.
+          for (let i = 0; i < 12 && op.state === 'running'; i++) {
+            const gate = world.parked(t.A.appProc).find((g) => /trees|contents|blobs|commits|files\?|repos\/[^/]+\/[^/]+$/.test(g.req.path) && g.req.method === 'GET')
+            if (!gate) break
+            await world.release(gate)
+          }
+          expect(op.state).not.toBe('failed')
+          await world.resumeProc(t.A.appProc)
+          expect(await t.remote(ANCHOR)).toMatch(kept)
+          await t.B.pull() // the other device looks before anything could be put right
+          await t.settle()
+          expect(await t.remote(ANCHOR)).toMatch(kept)
+          expect(await t.remote(`${DIR}/s1.md`)).toBe('one A\n')
+          if (what === 'a section removed') expect(await t.remote(`${DIR}/s2.md`)).toBeUndefined()
+          await t.converged()
+        })
+      }
+    }
+  }
+})

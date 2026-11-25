@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Sim, type Backend, type Pc } from './harness/sim'
 import { mergeMetadata } from '../../electron/metadataMerge'
-import { planGithubMetadataPull } from '../../electron/githubMetadata'
+import { planGithubMetadataPull, readableMetadata } from '../../electron/githubMetadata'
 import { LAST_SYNC_SAVE_MS, onlyLastSyncMoved } from '../../electron/settingsFile'
 
 const require = createRequire(import.meta.url)
@@ -55,13 +55,28 @@ describe('mergeMetadata', () => {
     expect(mergeMetadata('[]', '{}', '[]')).toBeNull()
     expect(mergeMetadata('[1]', '[1,2]', '[3]')).toBeNull()
   })
-  it('planGithubMetadataPull: merged only with the content of the base; parity with the CLI', () => {
+  it('planGithubMetadataPull: merged when edited here too, united without the base, never over an unreadable remote; parity with the CLI', () => {
     const [l, r] = [json([g('a', 'A', { color: 'red' }), g('b', 'B'), g('c', 'C'), g('l', 'L')]), json([g('a', 'A', { color: 'red' }), g('b', 'B'), g('c', 'C'), g('r', 'R')])]
-    for (const opts of [{ reconciled: true, base }, { reconciled: true }, { reconciled: true, base: null }, { reconciled: false }, { reconciled: true, base: 'x' }]) {
-      expect(cli.planGithubMetadataPull('groups.json', l, r, opts)).toEqual(planGithubMetadataPull('groups.json', l, r, opts))
+    const texts = [l, r, '', 'nope', '{}', '[1]', '[]', 'null', json({ a: 1 })]
+    for (const file of ['groups.json', 'note-order.json']) {
+      for (const opts of [{ reconciled: true, edited: true, base }, { reconciled: true }, { reconciled: true, edited: true, base: null }, { reconciled: false }, { reconciled: true, edited: true, base: 'x' }]) {
+        for (const local of [...texts, null]) {
+          for (const remote of texts) {
+            const d = planGithubMetadataPull(file, local, remote, opts)
+            expect(cli.planGithubMetadataPull(file, local, remote, opts)).toEqual(d)
+            if (local === null || d.action === 'keep') continue
+            // Whatever was edited here is either in what is written or backed up; a readable file is never replaced by an unreadable one.
+            if ('edited' in opts) expect(d.backup, `${file} ${local} ${remote}`).toBe(true)
+            if (readableMetadata(file, local)) expect(readableMetadata(file, d.content)).toBe(true)
+          }
+        }
+      }
     }
-    expect(planGithubMetadataPull('groups.json', l, r, { reconciled: true, base })).toMatchObject({ action: 'write', merged: true, push: true, backup: false })
+    expect(planGithubMetadataPull('groups.json', l, r, { reconciled: true, edited: true, base })).toMatchObject({ action: 'write', merged: true, push: true, backup: true })
     expect(planGithubMetadataPull('groups.json', l, r, { reconciled: true })).toEqual({ action: 'write', content: r, backup: false, merged: false, push: false })
+    const united = planGithubMetadataPull('groups.json', l, r, { reconciled: true, edited: true, base: null })
+    expect(united.action === 'write' && JSON.parse(united.content).map((x: { id: string }) => x.id).sort()).toEqual(['a', 'b', 'c', 'l', 'r'])
+    for (const bad of ['', 'nope', '{}']) expect(planGithubMetadataPull('groups.json', l, bad, { reconciled: true, edited: true, base })).toEqual({ action: 'keep', push: true })
   })
 })
 
@@ -168,6 +183,62 @@ describe('GitHub: root metadata edited on both devices', () => {
     expect(JSON.parse(t.s.gh.files.get('groups.json') as string).map((x: { id: string }) => x.id).sort()).toEqual(['a', 'l', 'r'])
   })
 
+  const MINE = [{ id: 'a', name: 'A' }, { id: 'l', name: 'L' }]
+  for (const [what, remote] of [['emptied', ''], ['not JSON', '[{"id":'], ['another shape', '{"a":1}']]) {
+    it(`GitHub's copy is ${what}: what was edited here stays and goes up (app and CLI)`, async () => {
+      const t = await start('github')
+      const [A] = t.pcs
+      t.edit(A, 'groups.json', MINE)
+      t.s.gh.seed('groups.json', remote)
+      await t.settle()
+      expect(JSON.parse(t.s.gh.files.get('groups.json') as string)).toEqual(MINE)
+      for (const pc of t.pcs) expect(JSON.parse(pc.readFile('groups.json') as string)).toEqual(MINE)
+      // The CLI, alone.
+      A.killApp()
+      t.s.gh.seed('groups.json', remote)
+      await A.cli(['pull'])
+      expect(JSON.parse(A.readFile('groups.json') as string)).toEqual(MINE)
+      await A.cli(['push'])
+      expect(JSON.parse(t.s.gh.files.get('groups.json') as string)).toEqual(MINE)
+    })
+  }
+
+  for (const who of ['app', 'cli pull', 'cli push']) {
+    it(`the base is gone from GitHub (${who}): both edits united, the local file backed up`, async () => {
+      const t = await start('github', 1)
+      const [A] = t.pcs
+      if (who !== 'app') {
+        A.killApp()
+        await A.cli(['pull'])
+      }
+      t.s.gh.seed('groups.json', json([{ id: 'a', name: 'A' }, { id: 'r', name: 'R' }]))
+      for (const [sha, text] of t.s.gh.blobs) if (text === json([{ id: 'a', name: 'A' }])) t.s.gh.blobs.delete(sha)
+      if (who === 'app') {
+        t.edit(A, 'groups.json', MINE)
+        await t.settle()
+      } else {
+        fs.writeFileSync(path.join(A.notesDir, 'groups.json'), json(MINE))
+        if (who === 'cli pull') await A.cli(['pull'])
+        await A.cli(['push'])
+      }
+      const ids = (text: string | null | undefined) => JSON.parse(text as string).map((x: { id: string }) => x.id).sort()
+      expect(ids(t.s.gh.files.get('groups.json'))).toEqual(['a', 'l', 'r'])
+      expect(ids(A.readFile('groups.json'))).toEqual(['a', 'l', 'r'])
+      const backups = path.join(A.userData, 'github-metadata-backups')
+      expect(fs.readdirSync(backups).map((d) => fs.readFileSync(path.join(backups, d, 'groups.json'), 'utf-8'))).toContain(json(MINE))
+    })
+  }
+
+  it('`noteflow push` of a file this CLI never reconciled: united with GitHub\'s, not over it', async () => {
+    const t = await start('github', 1)
+    const [A] = t.pcs
+    A.killApp()
+    fs.rmSync(path.join(A.userData, 'cli-github-state.json'), { force: true })
+    fs.writeFileSync(path.join(A.notesDir, 'groups.json'), json([{ id: 'l', name: 'L' }]))
+    await A.cli(['push'])
+    expect(JSON.parse(t.s.gh.files.get('groups.json') as string).map((x: { id: string }) => x.id).sort()).toEqual(['a', 'l'])
+  })
+
   it('`noteflow push` with an old copy does not undo a newer one; with an edit of its own it keeps both', async () => {
     const t = await start('github')
     const [A, B] = t.pcs
@@ -239,7 +310,44 @@ describe('writes that say nothing', () => {
       expect(A.readFile(`${DIR}/note.md`)).not.toBe(anchor)
       expect((await t.s.remoteFiles()).get(`${DIR}/s1.md`)).toBe('edited by hand\n')
       expect((await t.s.remoteFiles()).get(`${DIR}/note.md`)).toBe(A.readFile(`${DIR}/note.md`))
-      // Nothing edited, but long after: a new stamp, as always.
+    })
+
+    it(`${backend}: \`noteflow touch\` right after a change that has not gone up sends note.md`, async () => {
+      const t = await start(backend, 1)
+      const [A] = t.pcs
+      A.killApp()
+      await A.cli(['pull'])
+      const remote = async () => (await t.s.remoteFiles()).get(`${DIR}/note.md`)
+      const offline = { faults: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i + 1, 'cut' as const])) }
+      // The title, by hand, on a note saved a moment ago.
+      await A.cli(['add', '- [ ] two', '--title', 'Plan', '--section', 'Tasks'])
+      const file = path.join(A.notesDir, DIR, 'note.md')
+      fs.writeFileSync(file, (A.readFile(`${DIR}/note.md`) as string).replace(/^title: .*$/m, 'title: "By hand"'))
+      await A.cli(['touch', 'By hand'])
+      expect(await remote()).toContain('By hand')
+      // A section renamed, then one added, without network.
+      await A.cli(['section', 'rename', 'By hand', 'Tasks', 'Renamed'], offline)
+      expect(await remote()).not.toContain('Renamed')
+      await A.cli(['touch', 'By hand'])
+      expect(await remote()).toContain('Renamed')
+      await A.cli(['section', 'add', 'By hand', 'Added'], offline)
+      expect(await remote()).not.toContain('Added')
+      await A.cli(['touch', 'By hand'])
+      expect(await remote()).toContain('Added')
+      const listed = [...((await remote()) as string).matchAll(/file: "?([\w-]+\.md)/g)].map((m) => `${DIR}/${m[1]}`)
+      for (const rel of listed) expect((await t.s.remoteFiles()).has(rel), rel).toBe(true)
+      // An edit of a section that did not go up: its stamp does.
+      await A.cli(['set', 'By hand', 'Renamed', '--text', 'offline'], offline)
+      await A.cli(['touch', 'By hand'])
+      expect((await t.s.remoteFiles()).get(`${DIR}/s1.md`)).toBe('offline')
+      expect(await remote()).toBe(A.readFile(`${DIR}/note.md`))
+    })
+
+    it(`${backend}: \`noteflow touch\` long after the last save writes a new stamp, as always`, async () => {
+      const t = await start(backend, 1)
+      const [A] = t.pcs
+      A.killApp()
+      await A.cli(['pull'])
       const stamped = A.readFile(`${DIR}/note.md`)
       t.s.world.advance(120_000)
       await A.cli(['touch', 'Plan'])

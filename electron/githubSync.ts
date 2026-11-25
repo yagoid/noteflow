@@ -814,15 +814,15 @@ async function upsertRemoteFileNow(
   // its own push, a pull's resolution of the folder wrote the remote version —
   // so sending this one would at best be a wasted commit and at worst revert
   // the remote. No PUT, no journal change, no error.
-  if (conditional && opts.notesDir) {
-    let onDisk: string | null
+  const superseded = (): boolean => {
+    if (!conditional || !opts.notesDir) return false
     try {
-      onDisk = fs.readFileSync(path.join(opts.notesDir, relPath), 'utf-8')
+      return fs.readFileSync(path.join(opts.notesDir, relPath), 'utf-8') !== content
     } catch {
-      onDisk = null
+      return true
     }
-    if (onDisk !== content) return 'superseded'
   }
+  if (superseded()) return 'superseded'
 
   let sha: string | undefined
   let remoteText: string | null = null
@@ -880,6 +880,7 @@ async function upsertRemoteFileNow(
     const settled = sha !== undefined && remoteText !== null && opts.notesDir && isAnchorPath(relPath)
       ? await settleRefusedAnchor(token, owner, repo, relPath, content, remoteText)
       : null
+    if (superseded()) return 'superseded'
     if (!settled) throw new RemoteChangedError(relPath)
     if (settled.kind === 'done') {
       if (settled.holds) {
@@ -899,6 +900,10 @@ async function upsertRemoteFileNow(
   if (conditional && shouldHoldBackEmptyUpload(getState(), getCachedSha(getState(), relPath), sha ?? null, content)) {
     throw new RemoteChangedError(relPath)
   }
+
+  // …nor by what happened during the requests above: a pull that wrote another
+  // device's version meanwhile also moved the base, so the check would pass.
+  if (superseded()) return 'superseded'
 
   // note.md carries the title; section files fall back to '<dir>/<file>' label
   const titleMatch = content.match(/^title:\s*['"]?(.+?)['"]?\s*$/m)
@@ -3236,6 +3241,7 @@ async function pullNotesNow(notesDir: string): Promise<{
 
         const decision = planGithubMetadataPull(metadataFilename, localContent, remoteMetadata.content, {
           reconciled: cachedMetadataSha !== undefined,
+          edited: both,
           base: base?.kind === 'ok' ? base.content : null,
         })
         if (decision.action === 'write') {
@@ -3289,11 +3295,14 @@ async function pullNotesNow(notesDir: string): Promise<{
     const keepShas = new Set(blobs.map((b) => b.path))
     for (const [p, seq] of lastMutationByPath) if (seq > treeSeq) keepShas.add(p)
     for (const p of recentlyCreated()) keepShas.add(p)
-    // …nor of a folder that is still on disk and not on GitHub (kept above, or
-    // the rule did not run), nor from an incomplete listing.
+    // …nor of a file that is still on disk (its folder was kept above, or put off
+    // by this pull): without its base, what GitHub deleted would pass for new here
+    // and go up again. Nor from an incomplete listing.
     const onDiskOnly = (p: string): boolean => {
       const slash = p.indexOf('/')
-      return slash > 0 && !remoteNoteDirs.has(p.slice(0, slash)) && fs.existsSync(path.join(notesDir, p.slice(0, slash), NOTE_MD))
+      if (slash <= 0) return false
+      return fs.existsSync(path.join(notesDir, p)) ||
+        (!remoteNoteDirs.has(p.slice(0, slash)) && fs.existsSync(path.join(notesDir, p.slice(0, slash), NOTE_MD)))
     }
     if (!truncated && pruneShas(state, keepShas, onDiskOnly)) stateChanged = true
     if (conflictCopiesMade > 0) {

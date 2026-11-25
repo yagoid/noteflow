@@ -578,17 +578,18 @@ async function upsertRemoteFileNow(token, owner, repo, relPath, content, opts = 
     // its own push, a pull's resolution of the folder wrote the remote version —
     // so sending this one would at best be a wasted commit and at worst revert
     // the remote. No PUT, no journal change, no error.
-    if (conditional && opts.notesDir) {
-        let onDisk;
+    const superseded = () => {
+        if (!conditional || !opts.notesDir)
+            return false;
         try {
-            onDisk = fs_1.default.readFileSync(path_1.default.join(opts.notesDir, relPath), 'utf-8');
+            return fs_1.default.readFileSync(path_1.default.join(opts.notesDir, relPath), 'utf-8') !== content;
         }
         catch {
-            onDisk = null;
+            return true;
         }
-        if (onDisk !== content)
-            return 'superseded';
-    }
+    };
+    if (superseded())
+        return 'superseded';
     let sha;
     let remoteText = null;
     const hadBase = conditional && (0, syncState_1.getCachedSha)(getState(), relPath) !== undefined;
@@ -642,6 +643,8 @@ async function upsertRemoteFileNow(token, owner, repo, relPath, content, opts = 
         const settled = sha !== undefined && remoteText !== null && opts.notesDir && (0, cloudSyncLogic_1.isAnchorPath)(relPath)
             ? await settleRefusedAnchor(token, owner, repo, relPath, content, remoteText)
             : null;
+        if (superseded())
+            return 'superseded';
         if (!settled)
             throw new RemoteChangedError(relPath);
         if (settled.kind === 'done') {
@@ -662,6 +665,10 @@ async function upsertRemoteFileNow(token, owner, repo, relPath, content, opts = 
     if (conditional && (0, syncState_1.shouldHoldBackEmptyUpload)(getState(), (0, syncState_1.getCachedSha)(getState(), relPath), sha ?? null, content)) {
         throw new RemoteChangedError(relPath);
     }
+    // …nor by what happened during the requests above: a pull that wrote another
+    // device's version meanwhile also moved the base, so the check would pass.
+    if (superseded())
+        return 'superseded';
     // note.md carries the title; section files fall back to '<dir>/<file>' label
     const titleMatch = content.match(/^title:\s*['"]?(.+?)['"]?\s*$/m);
     const label = titleMatch ? titleMatch[1].trim() : relPath.replace(/\.md$/, '');
@@ -2869,6 +2876,7 @@ async function pullNotesNow(notesDir) {
                     : null;
                 const decision = (0, githubMetadata_1.planGithubMetadataPull)(metadataFilename, localContent, remoteMetadata.content, {
                     reconciled: cachedMetadataSha !== undefined,
+                    edited: both,
                     base: base?.kind === 'ok' ? base.content : null,
                 });
                 if (decision.action === 'write') {
@@ -2920,11 +2928,15 @@ async function pullNotesNow(notesDir) {
                 keepShas.add(p);
         for (const p of recentlyCreated())
             keepShas.add(p);
-        // …nor of a folder that is still on disk and not on GitHub (kept above, or
-        // the rule did not run), nor from an incomplete listing.
+        // …nor of a file that is still on disk (its folder was kept above, or put off
+        // by this pull): without its base, what GitHub deleted would pass for new here
+        // and go up again. Nor from an incomplete listing.
         const onDiskOnly = (p) => {
             const slash = p.indexOf('/');
-            return slash > 0 && !remoteNoteDirs.has(p.slice(0, slash)) && fs_1.default.existsSync(path_1.default.join(notesDir, p.slice(0, slash), noteFormat_1.NOTE_MD));
+            if (slash <= 0)
+                return false;
+            return fs_1.default.existsSync(path_1.default.join(notesDir, p)) ||
+                (!remoteNoteDirs.has(p.slice(0, slash)) && fs_1.default.existsSync(path_1.default.join(notesDir, p.slice(0, slash), noteFormat_1.NOTE_MD)));
         };
         if (!truncated && (0, syncState_1.pruneShas)(state, keepShas, onDiskOnly))
             stateChanged = true;
