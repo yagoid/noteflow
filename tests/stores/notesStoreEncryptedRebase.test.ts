@@ -8,7 +8,7 @@
 // when the disk moved, the edit is rebased on it (lib/encryptedSession rebaseNotePatch).
 // `window.noteflow` is a fake with one note folder on "disk"; main's check is mirrored.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { ENCRYPTED_WRITE_TRIES, setWindowRole, useNotesStore } from '../../src/stores/notesStore'
+import { hasHeldSaves, setWindowRole, settleNoteWrites, useNotesStore } from '../../src/stores/notesStore'
 import { createContentSync, recordSave, resolveExternalContent } from '../../src/lib/externalContentSync'
 import { NOTE_MD, noteDirname, parseNoteFolder, serializeNoteFolder } from '../../src/lib/noteUtils'
 import { decryptSections, encryptSections } from '../../src/lib/cryptoUtils'
@@ -27,6 +27,8 @@ let disk: { noteMd: string; sections: { file: string; content: string }[] }
 let writes: NoteWritePayload[]
 /** Runs before main's check of each conditional write (a pull landing right then). */
 let beforeConditionalWrite: (() => void) | null
+/** Refuses conditional writes of a plain note (the disk holds another text of its files). */
+let refuseFiles = false
 
 function installBridge() {
   const known: Record<string, (...args: unknown[]) => unknown> = {
@@ -34,6 +36,7 @@ function installBridge() {
       const payload = raw as NoteWritePayload
       writes.push(payload)
       if (payload.expectNoteMd !== undefined) beforeConditionalWrite?.()
+      if (refuseFiles && payload.expectFiles !== undefined) return { ok: false, error: 'note-changed', changed: true }
       // Mirror of main's applyNoteWrite check.
       if (payload.expectNoteMd !== undefined && payload.expectNoteMd !== disk.noteMd) {
         return { ok: false, error: 'note-changed', changed: true }
@@ -187,23 +190,61 @@ describe('notesStore — encrypted save over a pulled note.md', () => {
     expect(state().notes[0].encryption).toBeUndefined()
   })
 
-  it('note.md rewritten before every conditional write: gives up after the last try and writes unconditionally, still encrypted', async () => {
-    const baseMd = await setup()
-    let pulls = 0
-    beforeConditionalWrite = () => {
-      pulls++
-      const remote = parseNoteFolder(baseMd, {}, FILE_PATH)
-      disk = { noteMd: serializeNoteFolder({ ...remote, title: `Remote ${pulls}` }).files[NOTE_MD], sections: [] }
-    }
+  it('note.md rewritten before one write after another: rebased until it lands, never written unconditionally', async () => {
+    await setup()
+    const remotes = await Promise.all([1, 2, 3, 4].map((n) => encryptedNoteMd([BASE_SECTIONS[0], { ...BASE_SECTIONS[1], content: `rice ${n}` }])))
+    beforeConditionalWrite = () => { const next = remotes.shift(); if (next) disk = { noteMd: next, sections: [] } }
     await state().updateSection('n1', 'a', { content: 'mine' })
+    expect(writes).toHaveLength(5)
+    expect(writes.every((w) => w.expectNoteMd !== undefined)).toBe(true)
+    expect(contents(await onDisk())).toEqual({ a: 'mine', b: 'rice 4' })
+  })
 
-    expect(writes).toHaveLength(ENCRYPTED_WRITE_TRIES)
-    expect(writes.slice(0, -1).every((w) => w.expectNoteMd !== undefined)).toBe(true)
-    expect(writes.at(-1)!.expectNoteMd).toBeUndefined()
-    const written = await onDisk()
-    expect(written.encryption).toBeDefined()
-    expect(written.title).toBe(`Remote ${ENCRYPTED_WRITE_TRIES - 1}`) // rebased on the last version it read
-    expect(contents(written).a).toBe('mine')
+  it('a save that finds the note locked is kept (in memory) and lands, merged, once it is unlocked', async () => {
+    const sections = [{ id: 'a', name: 'Pasta', content: 'one\n\ntwo' }]
+    await setup(undefined, sections)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const editor = createContentSync('one\n\ntwo')
+    state().lockNote('n1')
+    await state().updateSection('n1', 'a', { content: 'one x\n\ntwo' }, recordSave(editor, 'one x\n\ntwo', 'one\n\ntwo'))
+    await state().updateSection('n1', 'a', { content: 'one xy\n\ntwo' }, recordSave(editor, 'one xy\n\ntwo', 'one\n\ntwo'))
+    warn.mockRestore()
+    expect(writes).toHaveLength(0)
+    expect(hasHeldSaves('n1')).toBe(true)
+    // Pulled meanwhile.
+    disk = { noteMd: await encryptedNoteMd([{ ...sections[0], content: 'one\n\ntwo pulled' }]), sections: [] }
+    await state().syncNote(FILE_PATH)
+    await state().unlockNote('n1', PASSWORD)
+    await settleNoteWrites('n1')
+    expect(contents(await onDisk()).a).toBe('one xy\n\ntwo pulled')
+    expect(hasHeldSaves('n1')).toBe(false)
+  })
+
+  it('encrypted by another window with a save on its way: kept, and in the ciphertext once unlocked — never in the clear', async () => {
+    const plain = serializeNoteFolder({ id: 'n1', title: 'Recetas', tags: [], created: T0, updated: T0, archived: false, favorited: false, sections: BASE_SECTIONS }).files
+    const noteMd = await encryptedNoteMd(BASE_SECTIONS)
+    disk = { noteMd, sections: [] }
+    useNotesStore.setState({ notes: [parseNoteFolder(plain[NOTE_MD], plain, FILE_PATH)] })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    refuseFiles = true
+    const editor = createContentSync('rice')
+    await state().updateSection('n1', 'b', { content: 'rice, late' }, recordSave(editor, 'rice, late', 'rice'))
+    refuseFiles = false
+    warn.mockRestore()
+    expect(disk).toEqual({ noteMd, sections: [] })
+    expect(state().notes[0].encryption).toBeDefined()
+    await state().unlockNote('n1', PASSWORD)
+    await settleNoteWrites('n1')
+    expect(contents(await onDisk())).toEqual({ a: 'one\ntwo\nthree', b: 'rice, late' })
+    expect(disk.sections).toEqual([])
+  })
+
+  it('removing the encryption over a pulled version: that version is the one decrypted', async () => {
+    await setup(async () => encryptedNoteMd([{ ...BASE_SECTIONS[0], content: 'pulled' }, BASE_SECTIONS[1]], { title: 'Renamed' }))
+    await state().removeNoteEncryption('n1', PASSWORD)
+    expect(disk.noteMd).toContain('Renamed')
+    expect(disk.sections.map((s) => [s.file, s.content])).toEqual([['a.md', 'pulled'], ['b.md', 'rice']])
+    expect(writes.every((w) => w.expectNoteMd !== undefined)).toBe(true)
   })
 
   it('re-encrypted with another password on another device: the edit is not written over it, the note locks', async () => {

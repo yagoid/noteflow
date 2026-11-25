@@ -9,10 +9,12 @@
 // again. `window.noteflow` is a fake with one note folder on "disk"; main's check is the
 // real one (electron/notesWatchFilter changedExpectedFiles).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { NOTE_WRITE_TRIES, noteWriteBackoffMs, setWindowRole, useNotesStore } from '../../src/stores/notesStore'
-import { createContentSync, recordSave, resolveExternalContent } from '../../src/lib/externalContentSync'
+import { BUSY_SAVE_RETRY_MS, NOTE_WRITE_TRIES, noteWriteBackoffMs, setWindowRole, useNotesStore } from '../../src/stores/notesStore'
+import { createContentSync, needsSave, recordSave, resolveExternalContent } from '../../src/lib/externalContentSync'
 import { NOTE_MD, noteDirname, parseNoteFolder, serializeNoteFolder } from '../../src/lib/noteUtils'
 import { decryptSections, encryptSections } from '../../src/lib/cryptoUtils'
+import { hasPendingEdits } from '../../src/lib/pendingEdits'
+import { setSectionNormalizer } from '../../src/lib/contentMerge'
 import { changedExpectedFiles } from '../../electron/notesWatchFilter'
 import type { Note, NoteSection, NoteWritePayload } from '../../src/types'
 
@@ -183,31 +185,68 @@ describe('notesStore — plain-note save over a CLI write the store has not load
     expect(contents(written).b).toBe('beans')
   })
 
-  it('disk rewritten before every conditional write: gives up after the last try and writes unconditionally, rebased', async () => {
+  it('refused over and over: never written unconditionally; it lands as soon as it is let in', async () => {
     setup()
     let runs = 0
     beforeConditionalWrite = () => {
-      runs++
+      if (++runs > 8) return
       cliEdit((ss) => ss.map((s) => (s.id === 'b' ? { ...s, content: `cli ${runs}` } : s)), { title: `Remote ${runs}` })
     }
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const t0 = Date.now()
     await state().updateSection('n1', 'a', { content: 'mine' })
-
-    expect(NOTE_WRITE_TRIES).toBeGreaterThanOrEqual(5)
-    expect(writes).toHaveLength(NOTE_WRITE_TRIES + 1)
-    expect(writes.slice(0, -1).every((w) => w.expectFiles !== undefined)).toBe(true)
-    expect(writes.at(-1)!.expectFiles).toBeUndefined()
-    // A growing pause between the conditional tries.
-    let backoff = 0
-    for (let i = 1; i < NOTE_WRITE_TRIES; i++) backoff += noteWriteBackoffMs(i)
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(backoff - 10)
+    expect(NOTE_WRITE_TRIES).toBeGreaterThan(9)
     expect(noteWriteBackoffMs(2)).toBeGreaterThan(noteWriteBackoffMs(1))
-    // Rebased on the last version it read; the fallback says so.
-    expect(contents(onDisk())).toEqual({ a: 'mine', b: `cli ${NOTE_WRITE_TRIES}` })
-    expect(onDisk().title).toBe(`Remote ${NOTE_WRITE_TRIES}`)
-    expect(warn.mock.calls.some(([msg]) => String(msg).includes('writing the last rebase unconditionally'))).toBe(true)
-    warn.mockRestore()
+    expect(writes).toHaveLength(9)
+    expect(writes.every((w) => w.expectFiles !== undefined)).toBe(true)
+    expect(contents(onDisk())).toEqual({ a: 'mine', b: 'cli 8' })
+    expect(onDisk().title).toBe('Remote 8')
+  })
+
+  it('every try refused: nothing written, and an editor\'s save goes again later on its own', async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      setup()
+      let runs = 0
+      beforeConditionalWrite = () => { runs++; cliEdit((ss) => ss.map((s) => (s.id === 'b' ? { ...s, content: `cli ${runs}` } : s))) }
+      const editor = createContentSync('one\ntwo\nthree')
+      const content = 'one\ntwo!\nthree'
+      const done = state().updateSection('n1', 'a', { content }, recordSave(editor, content, 'one\ntwo\nthree'))
+      await vi.advanceTimersByTimeAsync(23_000)
+      await done
+      expect(writes).toHaveLength(NOTE_WRITE_TRIES)
+      expect(writes.every((w) => w.expectFiles !== undefined)).toBe(true)
+      expect(contents(onDisk())).toEqual({ a: 'one\ntwo\nthree', b: `cli ${NOTE_WRITE_TRIES}` })
+      expect(needsSave(editor, content, 'one\ntwo\nthree')).toBe(true) // unsaved again
+      expect(hasPendingEdits('n1')).toBe(true) // a window closing now would flush it
+
+      beforeConditionalWrite = null
+      await vi.advanceTimersByTimeAsync(BUSY_SAVE_RETRY_MS + 1000)
+      expect(contents(onDisk())).toEqual({ a: content, b: `cli ${NOTE_WRITE_TRIES}` })
+      expect(hasPendingEdits('n1')).toBe(false)
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('…unless the editor has saved a newer text since', async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      setup()
+      let runs = 0
+      beforeConditionalWrite = () => { runs++; cliEdit((ss) => ss.map((s) => (s.id === 'b' ? { ...s, content: `cli ${runs}` } : s))) }
+      const editor = createContentSync('one\ntwo\nthree')
+      void state().updateSection('n1', 'a', { content: 'one\ntwo a\nthree' }, recordSave(editor, 'one\ntwo a\nthree', 'one\ntwo\nthree'))
+      await vi.advanceTimersByTimeAsync(23_000)
+      beforeConditionalWrite = null
+      void state().updateSection('n1', 'a', { content: 'one\ntwo b\nthree' }, recordSave(editor, 'one\ntwo b\nthree', 'one\ntwo\nthree'))
+      await vi.advanceTimersByTimeAsync(BUSY_SAVE_RETRY_MS * 2)
+      expect(contents(onDisk()).a).toBe('one\ntwo b\nthree')
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it('the re-read fails for an instant (atomic rename of the CLI): counted as a try, re-read later, never written blind', async () => {
@@ -220,15 +259,15 @@ describe('notesStore — plain-note save over a CLI write the store has not load
     expect(contents(onDisk()).a).toBe('one\ntwo!\nthree\n- cli X')
   })
 
-  it('the note folder deleted meanwhile (main says gone): the edit recreates it, at once', async () => {
+  it('the note folder deleted meanwhile (main says gone): the edit recreates it whole, if it is still absent', async () => {
     setup(() => { disk = {} })
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     await state().updateSection('n1', 'a', { content: 'mine' })
     warn.mockRestore()
 
     expect(writes).toHaveLength(2)
-    expect(writes[1].expectFiles).toBeUndefined()
-    expect(contents(onDisk()).a).toBe('mine')
+    expect(writes[1].expectFiles).toEqual({ [NOTE_MD]: '' })
+    expect(contents(onDisk())).toEqual({ a: 'mine', b: 'rice' })
   })
 
   it('encrypted on disk meanwhile: no plaintext written over it, the store re-syncs', async () => {
@@ -336,4 +375,115 @@ describe('notesStore — plain-note save over a CLI write the store has not load
     await state().updateNote('n1', { favorited: true })
     expect(writes.map((w) => Object.keys(w.files))).toEqual([[NOTE_MD]])
   })
+
+  it('a section in text mode: a queued save is merged as typed, never put in the Markdown editor\'s form', async () => {
+    setSectionNormalizer((md) => md.replace(/^\* /gm, '- '))
+    for (const isRawMode of [true, false]) {
+      const sections = [{ id: 'a', name: 'Today', content: '* one\n* two', ...(isRawMode ? { isRawMode } : {}) }]
+      setup(undefined, sections)
+      const editor = createContentSync('* one\n* two')
+      // (In the editor's form: what a Markdown-mode editor saves.)
+      const content = '- one\n- two\n\ntyped'
+      const save = recordSave(editor, content, '* one\n* two')
+      cliEdit((ss) => ss.map((s) => ({ ...s, content: '* zero\n* one\n* two' })))
+      await state().syncNote(FILE_PATH)
+      await state().updateSection('n1', 'a', { content }, save)
+      expect(contents(onDisk()).a).toBe(`${isRawMode ? '*' : '-'} zero\n- one\n- two\n\ntyped`)
+    }
+    setSectionNormalizer((md) => md)
+  })
+
+  it.each(['the store knows', 'the store does not yet'])('a section deleted elsewhere with an edit on its way comes back (%s)', async (how) => {
+    setup(() => cliEdit((ss) => ss.filter((s) => s.id !== 'b')))
+    if (how === 'the store knows') await state().syncNote(FILE_PATH)
+    const editor = createContentSync('rice')
+    const save = { ...recordSave(editor, 'rice, brown', 'rice'), section: { ...BASE_SECTIONS[1], aiHidden: true } }
+    await state().updateSection('n1', 'b', { content: 'rice, brown' }, save)
+    expect(contents(onDisk())).toEqual({ a: 'one\ntwo\nthree', b: 'rice, brown' })
+    expect(onDisk().sections.find((s) => s.id === 'b')).toMatchObject({ name: 'Later' })
+  })
+
+  it('a section deleted HERE stays deleted; undeleted and deleted elsewhere, it comes back again', async () => {
+    setup()
+    const late = async (content: string) =>
+      state().updateSection('n1', 'b', { content }, { ...recordSave(createContentSync('rice'), content, 'rice'), section: BASE_SECTIONS[1] })
+    await state().mutateSections('n1', (ss) => ss.filter((s) => s.id !== 'b'))
+    await late('too late')
+    expect(Object.keys(contents(onDisk()))).toEqual(['a'])
+    await state().mutateSections('n1', (ss) => [...ss, BASE_SECTIONS[1]]) // undo
+    cliEdit((ss) => ss.filter((s) => s.id !== 'b'))
+    await state().syncNote(FILE_PATH)
+    await late('in time')
+    expect(contents(onDisk()).b).toBe('in time')
+  })
+
+  it.each([
+    ['archiveNote', () => state().archiveNote('n1'), { archived: true }],
+    ['setNoteExpiry', () => state().setNoteExpiry('n1', 5), {}],
+    ['makeNotePermanent', () => state().makeNotePermanent('n1'), {}],
+  ] as const)('%s over a section the CLI just created: it stays listed', async (name, run, expected) => {
+    disk = folderFiles(BASE_SECTIONS, { expiresAt: '2026-12-01T00:00:00.000Z' })
+    useNotesStore.setState({ notes: [onDisk()] })
+    const n = onDisk()
+    disk = folderFiles([...n.sections, { id: 'c', name: 'Agent', content: 'report' }], { title: 'Renamed', expiresAt: n.expiresAt })
+    await run()
+    const written = onDisk()
+    expect(written.sections.map((s) => s.id)).toEqual(['a', 'b', 'c'])
+    expect(written).toMatchObject({ title: 'Renamed', ...expected })
+    if (name === 'makeNotePermanent') expect(written.expiresAt).toBeUndefined()
+    if (name === 'setNoteExpiry') expect(written.expiresAt).not.toBe(n.expiresAt)
+    expect(state().notes[0].sections.map((s) => s.id)).toEqual(['a', 'b', 'c'])
+    expect(writes.every((w) => w.expectFiles !== undefined)).toBe(true)
+  })
+})
+
+describe('two windows writing one note, 250 ms a write', () => {
+  it('both sections\' and both lines\' text survive, with no unconditional write', async () => {
+    vi.useFakeTimers()
+    try {
+      setup()
+      const inDisk = disk
+      // Two stores: each window has its own, over the same disk and main.
+      vi.resetModules()
+      const one = await import('../../src/stores/notesStore')
+      vi.resetModules()
+      const two = await import('../../src/stores/notesStore')
+      const write = window.noteflow.writeNote
+      const bridge = window as unknown as { noteflow: unknown }
+      const base = bridge.noteflow as Record<string, unknown>
+      bridge.noteflow = new Proxy({}, { get: (_t, name: string) => (name === 'writeNote'
+        ? async (payload: NoteWritePayload) => {
+            await new Promise((r) => setTimeout(r, 250))
+            const res = await write(payload)
+            if (res.ok) setTimeout(() => { for (const w of [one, two]) void w.useNotesStore.getState().syncNote(FILE_PATH) }, 5)
+            return res
+          }
+        : base[name]) })
+      disk = inDisk
+      const start = 'first paragraph\n\nsecond paragraph'
+      disk = folderFiles([{ id: 'a', name: 'Today', content: start }])
+      for (const w of [one, two]) w.useNotesStore.setState({ notes: [onDisk()] })
+      const texts = ['', '']
+      const sync = [one, two].map(() => createContentSync(start))
+      for (let i = 0; i < 12; i++) {
+        for (const k of [0, 1] as const) {
+          const w = [one, two][k]
+          texts[k] += String.fromCharCode(97 + i)
+          const stored = w.useNotesStore.getState().notes[0].sections[0].content
+          const shown = resolveExternalContent(sync[k], { incoming: stored, current: stored, pending: false })
+          void shown
+          const word = k === 0 ? 'first' : 'second'
+          const content = stored.replace(new RegExp(`${word} paragraph\\w*`), `${word} paragraph${texts[k]}`)
+          void w.useNotesStore.getState().updateSection('n1', 'a', { content }, recordSave(sync[k], content, stored))
+        }
+        await vi.advanceTimersByTimeAsync(i % 3 === 0 ? 60 : 400)
+      }
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(contents(onDisk()).a).toBe(`first paragraph${texts[0]}\n\nsecond paragraph${texts[1]}`)
+      expect(writes.every((w) => w.expectFiles !== undefined)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+      vi.resetModules()
+    }
+  }, 30_000)
 })

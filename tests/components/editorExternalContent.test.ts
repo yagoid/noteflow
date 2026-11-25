@@ -8,6 +8,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from 'react'
 import { load, save } from '../helpers/editorPipeline'
+import { decryptSections } from '../../src/lib/cryptoUtils'
+import { useNotesStore } from '../../src/stores/notesStore'
 import { openLiveNote, type LiveNote, type Pane } from '../helpers/liveNote'
 
 const R = '🤖'
@@ -197,6 +199,49 @@ describe.each(MODES)('%s', (mode: Mode) => {
     await type(pane, 'prose here!', '!')
     await live.settle()
     expect(live.content()).toBe(before.replace('here!', 'here!!'))
+  })
+})
+
+describe.each(MODES)('%s: the section goes away', (mode: Mode) => {
+  it('deleted by another process with an edit waiting on its debounce: the edit brings it back', async () => {
+    const pane = await open(mode, 'prose here')
+    await type(pane, 'prose here', ' and more')
+    live.externalSections((list) => list.filter((x) => x.id !== 'a'))
+    await live.settle()
+    expect(live.content('a')).toBe('prose here and more')
+    expect(live.content('b')).toBe('rice')
+  })
+})
+
+describe('text mode, another section shown', () => {
+  it('the save of the section left behind still merges with what reached it meanwhile', async () => {
+    const pane = await open('raw', 'prose here\n\nend')
+    await type(pane, 'prose here', ' mine')
+    await act(async () => { window.dispatchEvent(new CustomEvent('noteflow:request-section', { detail: { noteId: 'n1', sectionId: 'b' } })) })
+    live.external('a', (c) => `${c}\n\nfrom the agent`)
+    await live.settle()
+    expect(live.content('a')).toBe('prose here mine\n\nend\n\nfrom the agent')
+  })
+
+  it('a section deleted here with an edit waiting stays deleted', async () => {
+    const pane = await open('raw', 'prose here')
+    await type(pane, 'prose here', ' mine')
+    await act(async () => { await useNotesStore.getState().mutateSections('n1', (list) => list.filter((x) => x.id !== 'a')) })
+    await live.settle()
+    expect(live.storedIds()).toEqual(['b'])
+  })
+})
+
+describe('encrypting with an edit waiting on its debounce', () => {
+  it.each(['rich', 'raw'] as const)('%s: it goes into the ciphertext', async (mode) => {
+    const pane = await open(mode, 'prose here')
+    await type(pane, 'prose here', ' typed last')
+    vi.useRealTimers() // PBKDF2 runs outside the timers
+    await act(async () => { await useNotesStore.getState().encryptNote('n1', 'pw', { iterations: 100_000 }) })
+    const note = useNotesStore.getState().notes[0]
+    const inside = await decryptSections(note.encryption!, 'pw')
+    expect(inside.find((x) => x.id === 'a')?.content).toBe('prose here typed last')
+    vi.useFakeTimers()
   })
 })
 

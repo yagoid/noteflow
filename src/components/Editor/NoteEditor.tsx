@@ -535,7 +535,8 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton = 
   // Target captured now: when the save fires the pane may show another note.
   const scheduleRawSave = (content: string) => {
     const target = noteRef.current
-    const sectionId = activeSection?.id
+    const section = activeSection
+    const sectionId = section?.id
     if (!target || !sectionId) return
     const key = `${target.id}/${sectionId}`
     // The sync of the section this edit belongs to: another one may be in the buffer
@@ -552,7 +553,7 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton = 
       const stored = useNotesStore.getState().notes.find((n) => n.id === target.id)
         ?.sections.find((s) => s.id === sectionId)?.content ?? ''
       if (!needsSave(sync, content, stored)) return
-      void updateSection(target.id, sectionId, { content }, recordSave(sync, content, stored))
+      void updateSection(target.id, sectionId, { content }, { ...recordSave(sync, content, stored), section })
     }, key)
   }
 
@@ -640,7 +641,9 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton = 
     }
     if (note.sections.some((s) => s.id === activeSectionId)) return
     const fallback = note.sections[0]
-    rawSave.cancel()
+    // Written all the same: the store brings back a section deleted elsewhere (not one
+    // deleted here) and keeps the edit of a note just locked.
+    rawSave.flush()
     setActiveSectionId(fallback?.id ?? null)
     setRawContent(fallback?.content ?? '')
     closeRename()
@@ -841,7 +844,7 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton = 
   // `save`: what the edit was made on (updateSection merges it with anything else).
   const handleSectionContentChange = (content: string, save: SectionSave) => {
     if (!activeSection) return
-    void updateSection(note.id, activeSection.id, { content }, save)
+    void updateSection(note.id, activeSection.id, { content }, { ...save, section: activeSection })
   }
 
   const handleCopyAllText = () => {

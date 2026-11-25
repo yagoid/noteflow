@@ -39,8 +39,12 @@ export interface LiveNote {
   onWrite: ((before: string, after: string, id: string) => void) | null
   content(id?: string): string
   stored(id?: string): string
+  /** The sections of the store's note. */
+  storedIds(): string[]
   /** Another process rewrites a section (and note.md); the windows hear of it WATCH_MS later. */
   external(id: string, fn: (content: string) => string): void
+  /** The same for the section list (one deleted or added by another process). */
+  externalSections(fn: (sections: NoteSection[]) => NoteSection[]): void
   /** Mounts the note in a pane (`raw`: text mode comes from the section). Several = split panes. */
   pane(sectionId?: string): Promise<Pane>
   sticky(sectionId: string): Promise<Pane>
@@ -125,11 +129,13 @@ export async function openLiveNote(sections: NoteSection[]): Promise<LiveNote> {
 
   live.content = (id = 'a') => onDisk().sections.find((s) => s.id === id)!.content
   live.stored = (id = 'a') => store().notes.find((n) => n.id === 'n1')!.sections.find((s) => s.id === id)!.content
-  live.external = (id, fn) => {
-    const now = onDisk()
-    live.disk = serializeNoteFolder(note(now.sections.map((s) => (s.id === id ? { ...s, content: fn(s.content), updated: new Date().toISOString() } : s)))).files
+  live.storedIds = () => store().notes[0].sections.map((s) => s.id)
+  live.externalSections = (fn) => {
+    live.disk = serializeNoteFolder(note(fn(onDisk().sections))).files
     setTimeout(() => { void store().syncNote(FILE_PATH) }, WATCH_MS)
   }
+  live.external = (id, fn) =>
+    live.externalSections((list) => list.map((s) => (s.id === id ? { ...s, content: fn(s.content), updated: new Date().toISOString() } : s)))
   live.tick = async (ms) => {
     await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
     await flush()

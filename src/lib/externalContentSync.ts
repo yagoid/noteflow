@@ -21,6 +21,7 @@
 // leading blank line is a real change that must be saved.
 
 import { mergeContent, newestHeld, sameContent } from './contentMerge'
+import type { NoteSection } from '../types'
 
 export { sameContent }
 
@@ -92,13 +93,21 @@ export function needsSave(sync: ContentSync, content: string, storeContent: stri
  * → what goes with the write (notesStore.updateSection).
  */
 export function recordSave(sync: ContentSync, saved: string, storeContent: string): SectionSave {
-  const save: SectionSave = { history: [sync.base, ...sync.expected], onLanded: () => noteLanded(sync, saved) }
+  const save: SectionSave = {
+    history: [sync.base, ...sync.expected],
+    onLanded: () => noteLanded(sync, saved),
+    onFailed: () => noteFailed(sync, saved),
+    isLatest: () => latestSave.get(sync) === save,
+  }
+  latestSave.set(sync, save)
   if (!needsSave(sync, saved, storeContent)) return save
   sync.outbox.push(saved)
   sync.expected.push(saved)
   if (sync.outbox.length > OUTBOX_LIMIT) dropSaves(sync, sync.outbox.length - OUTBOX_LIMIT)
   return save
 }
+
+const latestSave = new WeakMap<ContentSync, SectionSave>()
 
 /** What an editor's save of a section's content takes to the store with it. */
 export interface SectionSave {
@@ -110,6 +119,12 @@ export interface SectionSave {
   history: readonly string[]
   /** Called once the write has landed, right before the store changes. */
   onLanded: () => void
+  /** Called when it was given up for now (refused over and over): the text is unsaved again. */
+  onFailed?: () => void
+  /** Whether the editor hasn't saved anything newer since. */
+  isLatest?: () => boolean
+  /** The section as the editor knew it: what brings it back if it was deleted elsewhere meanwhile. */
+  section?: NoteSection
 }
 
 /**
@@ -129,6 +144,14 @@ function noteLanded(sync: ContentSync, saved: string): void {
  *  a content saved twice (typed away and back) is most likely the first one still in flight. */
 function echoIndex(sync: ContentSync, incoming: string): number {
   return sync.outbox.findIndex((saved, i) => sameContent(saved, incoming) || sameContent(sync.expected[i], incoming))
+}
+
+/** A save of ours won't land: what is on screen needs saving again. */
+function noteFailed(sync: ContentSync, saved: string): void {
+  const index = sync.outbox.lastIndexOf(saved)
+  if (index < 0) return
+  sync.outbox.splice(index, 1)
+  sync.expected.splice(index, 1)
 }
 
 export type ExternalContentDecision =

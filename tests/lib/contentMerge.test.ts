@@ -139,6 +139,10 @@ describe('rebaseContent: a queued save meeting the store', () => {
     // The save before it failed: the store is still at the last confirmed one.
     expect(rebaseContent(['s0', 's1'], 's2', 's0').text).toBe('s2')
   })
+  it('finds an earlier save, the next one (a deletion) not landed yet: goes as it is, what it deleted stays deleted', () => {
+    const history = ['a', 'a\n\nx\n\ny', 'a\n\nx']
+    expect(rebaseContent(history, 'a\n\nx\n\nz', 'a\n\nx\n\ny').text).toBe('a\n\nx\n\nz')
+  })
   it('finds somebody else\'s text: merged in, from the last confirmed version', () => {
     expect(rebaseContent(['a\n\nb'], 'a typed\n\nb', 'a\n\nb\n\ncli').text).toBe('a typed\n\nb\n\ncli')
   })
