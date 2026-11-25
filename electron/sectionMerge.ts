@@ -1168,6 +1168,7 @@ interface Place {
   key: string
   head: number
   parent: number
+  parentKey: string
 }
 
 function placesOf(blocks: readonly Block[], m: Match | null): Place[] {
@@ -1183,7 +1184,7 @@ function placesOf(blocks: readonly Block[], m: Match | null): Place[] {
     if (b.kind !== 'item') open.length = 0
     while (open.length && blocks[open[open.length - 1]].level >= b.level) open.pop()
     const parent = open.length ? open[open.length - 1] : -1
-    out.push({ key: b.kind === 'item' ? `${head}\n${parent >= 0 ? blocks[parent].key : ''}` : head, head: headAt, parent: parent < 0 ? -2 : m ? m.toBase[parent] : parent })
+    out.push({ key: b.kind === 'item' ? `${head}\n${parent >= 0 ? blocks[parent].key : ''}` : head, head: headAt, parent: parent < 0 ? -2 : m ? m.toBase[parent] : parent, parentKey: parent >= 0 ? blocks[parent].key : '' })
     if (b.kind === 'item') open.push(i)
   })
   return out
@@ -1210,12 +1211,17 @@ function movedTwin(B: readonly Block[], b: number, S: readonly Block[], s: numbe
   return differ(p.parent, q.parent) || differ(p.head, q.head)
 }
 
-/** Two new blocks under two headings, or two items, that both sides have: two blocks (but for one agent task, which is one wherever it is). */
-function farApart(p: Place, q: Place, a: Block, b: Block, inBoth: (i: number) => boolean): boolean {
-  if (a.marker && markerId(a) === markerId(b)) return false
+/** Two new blocks under two headings, or two items: two blocks (but for one agent task, which is one wherever it is). `beside`: next to the same block on both sides. */
+function farApart(p: Place, q: Place, a: Block, b: Block, inBoth: (i: number) => boolean, beside: boolean): boolean {
+  if ((a.marker && markerId(a) === markerId(b)) || a.kind === 'conflict') return false
+  // One that is in both texts (or none at all) is another than whatever the other block is under; of two new ones, two texts are two.
   const known = (i: number) => i === -2 || (i >= 0 && inBoth(i))
-  const differ = (i: number, k: number) => i !== k && known(i) && known(k)
-  return a.kind !== 'conflict' && (differ(p.head, q.head) || differ(p.parent, q.parent))
+  const parents = () => {
+    const [i, k] = [p.parent, q.parent]
+    if (i === -1 && k === -1) return p.parentKey !== q.parentKey && !extendedBy(p.parentKey, q.parentKey) && !extendedBy(q.parentKey, p.parentKey)
+    return i !== k && (known(i) ? known(k) || k === -1 : known(k) && i === -1)
+  }
+  return parents() || (!beside && p.head !== q.head && known(p.head) && known(q.head))
 }
 
 /** Matches of a block that stay in base order (the others moved) bound the holes. */
@@ -1407,7 +1413,7 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
     // (Next to the same block on both sides it is one, wherever that block went.)
     const inBoth = (b: number) => ml.toSide[b] >= 0 && mr.toSide[b] >= 0
     const beside = (l: number, r: number) => [-1, 1].some((d) => L[l + d] && R[r + d] && (tieL[l + d] === r + d || (ml.toBase[l + d] >= 0 && ml.toBase[l + d] === mr.toBase[r + d])))
-    const same = (l: number, r: number) => ml.toBase[l] < 0 && mr.toBase[r] < 0 && tieL[l] < 0 && tieR[r] < 0 && !apart(L[l], R[r]) && (!farApart(placeL[l], placeR[r], L[l], R[r], inBoth) || beside(l, r))
+    const same = (l: number, r: number) => ml.toBase[l] < 0 && mr.toBase[r] < 0 && tieL[l] < 0 && tieR[r] < 0 && !apart(L[l], R[r]) && !farApart(placeL[l], placeR[r], L[l], R[r], inBoth, beside(l, r))
     const tl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : tok(b)))
     const tr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : tok(b)))
     for (const [l, r] of lcs(tl, tr)) if (same(l, r)) tie(l, r)
@@ -1546,6 +1552,7 @@ function identify(B: readonly Block[] | null, L: readonly Block[], R: readonly B
   takenEdits()
   settleTwins(B, L, R, ml, mr)
   settleTwins(B, R, L, mr, ml)
+  keepTwins(B, L, R, ml, mr)
   bind('L', true)
   bind('R', true)
   ownBoards(B, L, ml, R, mr, tieL, tieR)
@@ -1739,6 +1746,34 @@ function settleTwins(B: readonly Block[], A: readonly Block[], O: readonly Block
   }
 }
 
+/**
+ * Of several with one text in one place, each side deleted another one: as many
+ * as both have stay (told by their box alone, all of them would go). Of two, the
+ * one that stays is ticked if either was.
+ */
+function keepTwins(B: readonly Block[], X: readonly Block[], Y: readonly Block[], mx: Match, my: Match): void {
+  const groups = new Map<string, number[]>()
+  B.forEach((b, i) => {
+    if (b.twin !== 'several') return
+    const at = under(B, i)
+    const k = `${at.head} ${at.parent}\n${headKeyOf(b)}`
+    const list = groups.get(k)
+    if (list) list.push(i)
+    else groups.set(k, [i])
+  })
+  for (const g of groups.values()) {
+    const left = (m: Match, o: Match, S: readonly Block[]) => g.filter((b) => m.toSide[b] >= 0 && o.toSide[b] < 0 && !changed(S[m.toSide[b]], B[b]))
+    const [gx, gy] = [left(mx, my, X), left(my, mx, Y)]
+    for (let i = 0; i < Math.min(gx.length, gy.length); i++) {
+      const toX = B[gx[i]].box !== 'x'
+      const [m, from, to] = toX ? [my, gy[i], gx[i]] : [mx, gx[i], gy[i]]
+      const s = m.toSide[from]
+      m.toSide[from] = -1
+      pairUp(m, s, to)
+    }
+  }
+}
+
 /** No base: the blocks both sides have are the common ground, everything else is new. */
 function identifyTwo(L: readonly Block[], R: readonly Block[]): Identity {
   const m = matchExact(L, R) // toBase: R → L
@@ -1845,6 +1880,8 @@ interface Ctx {
   conflicts: number
   /** Texts that are in the result within a longer one (longerText): not lost. */
   absorbed: Set<string>
+  /** Some text is there several times. */
+  twins?: boolean
 }
 
 function absorb(ctx: Ctx, lines: readonly string[]): void {
@@ -2883,6 +2920,7 @@ function mergeTexts(ctx: Ctx, base: readonly string[] | null, x: readonly string
 
 function mergeDocs(ctx: Ctx, B: Doc | null, X: Doc, Y: Doc): string[] {
   markTwins(B ? B.blocks : null, X.blocks, Y.blocks)
+  ctx.twins ||= [X, Y].some((d) => d.blocks.some((b) => b.twin === 'several'))
   const { elems, ofL, ofR } = identify(B ? B.blocks : null, X.blocks, Y.blocks)
   const result: Array<Out[] | null> = elems.map((e) => {
     const b = B && e.b >= 0 ? B.blocks[e.b] : undefined
@@ -2982,7 +3020,7 @@ function underTheirOwn(elems: readonly Elem[], result: ReadonlyArray<Out[] | nul
     const at = out.indexOf(e)
     let k = at - 1
     while (k >= 0 && (item(out[k])?.level ?? -1) >= own.level) k--
-    if (k < 0 || out[k] === want || !out.includes(want)) continue
+    if ((k >= 0 && out[k] === want) || !out.includes(want)) continue
     let end = at + 1
     while (end < out.length && (item(out[end])?.level ?? -1) > own.level) end++
     const moved = out.slice(at, end)
@@ -3365,11 +3403,53 @@ function losesText(base: readonly string[] | null, x: readonly string[], y: read
   return false
 }
 
-/** Are the lines of `a` all in `b`, in order? */
+/** Are the lines of `a` all in `b`, in order, each item under the same item and heading? */
 function onlyAdds(a: readonly string[], b: readonly string[]): boolean {
-  let i = 0
-  for (const line of b) if (i < a.length && a[i] === line) i++
-  return i === a.length
+  const within = (p: readonly string[], q: readonly string[]) => {
+    let i = 0
+    for (const line of q) if (i < p.length && p[i] === line) i++
+    return i === p.length
+  }
+  return within(a, b) && within(placedLines(a), placedLines(b))
+}
+
+/** Every line; an item with the heading above it and the item it hangs from. */
+function placedLines(lines: readonly string[]): string[] {
+  let head = ''
+  const open: Array<{ level: number; line: string }> = []
+  return lines.map((line) => {
+    if (HEAD_RE.test(line)) {
+      head = line
+      open.length = 0
+    }
+    if (!ITEM_RE.test(line)) return line
+    const level = parseHead(line).indent.length
+    while (open.length && open[open.length - 1].level >= level) open.pop()
+    const parent = open.length ? open[open.length - 1].line : ''
+    open.push({ level, line })
+    return `${line}\n${head}\n${parent}`
+  })
+}
+
+/** Is there an item both sides have, in one place, fewer times than either has it — and its text there as well (an annotation may have been set on it)? */
+function losesTwin(x: readonly string[], y: readonly string[], out: readonly string[]): boolean {
+  const count = (lines: readonly string[]) => {
+    const c = new Map<string, number>()
+    const add = (t: string) => c.set(t, (c.get(t) ?? 0) + 1)
+    const bare = (line: string) => textsOf(line).join('\n')
+    for (const placed of placedLines(lines)) {
+      const [line, head, parent] = placed.split('\n')
+      if (parent === undefined || bare(line) === '') continue
+      const at = `${head}\n${parent && textsOf(parent)[0]}`
+      add(`text ${at}\n${textsOf(line)[0]}`)
+      add(`place ${at}\n${bare(line)}`)
+    }
+    return c
+  }
+  const [cx, cy, co] = [x, y, out].map(count)
+  const fewer = (t: string) => (co.get(t) ?? 0) < Math.min(cx.get(t) ?? 0, cy.get(t) ?? 0)
+  for (const t of cx.keys()) if (t.startsWith('place ') && fewer(t) && fewer(`text ${t.slice(6).split('\n').slice(0, 3).join('\n')}`)) return true
+  return false
 }
 
 /** The last resort: what the sides do not share at either end, whole, between markers. */
@@ -3412,7 +3492,7 @@ function mergeOnce(cache: Read, base: string | null, a: string, b: string, label
     const [db, dx, dy] = o ? regroup(doc(o), doc(x), doc(y)) : [null, doc(x), doc(y)]
     lines = mergeDocs(ctx, db, dx, dy)
   }
-  if (net && losesText(o ? o.lines : null, x.lines, y.lines, lines, ctx.absorbed)) {
+  if (net && (losesText(o ? o.lines : null, x.lines, y.lines, lines, ctx.absorbed) || (ctx.conflicts === 0 && ctx.twins && losesTwin(x.lines, y.lines, lines)))) {
     ctx = { labels: ls, conflicts: 0, absorbed: new Set() }
     lines = coarse(ctx, x.lines, y.lines)
   }

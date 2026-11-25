@@ -112,6 +112,9 @@ export function judgeTwins(c: TwinsCase, text: string): string[] {
     const want = Math.max(fresh(c.local, names.l), fresh(c.remote, names.r))
     // (One that carries more may be the same one: the date set on it, the agent task it was given.)
     const more = (n: string) => n.split('/').every((v, i) => v === x.split('/')[i] || (i > 1 && x.split('/')[i] === ''))
+    // (The same agent task: there, the date another side took off it or not.)
+    const id = x.split('/')[3]
+    if (id && names.m.some((n) => n.endsWith(`/${id}`))) continue
     if (!marked && names.m.filter(more).length < want) out.push(`lost: ${x}`)
   }
   // Never fewer tasks of one text than those neither side deleted, plus the new ones of the side that has more.
@@ -121,6 +124,14 @@ export function judgeTwins(c: TwinsCase, text: string): string[] {
     const fresh = (s: readonly Task[]) => s.filter((x) => x.text === t && !of(c.base, x.uid)).length
     if (count(got.map((g) => g.bare), t) < kept + Math.max(fresh(c.local), fresh(c.remote))) out.push(`~fewer: ${t}`)
   }
+  // What both sides have, as many times as both have it (or its text, with another date).
+  const bare = (n: string) => n.split('/').slice(0, 2).join('/')
+  for (const x of new Set(names.l)) {
+    const min = (n: (s: readonly string[]) => number) => Math.min(n(names.l), n(names.r))
+    if (count(names.m, x) >= min((s) => count(s, x))) continue
+    if (count(names.m.map(bare), bare(x)) < min((s) => count(s.map(bare), bare(x)))) out.push(`gone: ${x}`)
+  }
+  if (!marked && /^ /.test(text) && twinsText(c.local)[0] !== ' ' && twinsText(c.remote)[0] !== ' ') out.push('no parent: the first line')
   for (const b of c.base) {
     const [l, r] = [of(c.local, b.uid), of(c.remote, b.uid)]
     const name = nameOf(c.base, b)

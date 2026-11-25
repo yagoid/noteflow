@@ -470,3 +470,37 @@ describe('third round: tasks with the same text', () => {
     }
   })
 })
+
+describe('fourth round', () => {
+  const add = (parent: string, ...subs: string[]) => J(T(parent), ...subs.map((x) => `  - [ ] ${x}`))
+
+  it('two tasks with one text, each side deleted another one: one stays', () => {
+    const [off, on] = [T('tests'), T('tests', 'x')]
+    expect(merge(J(off, on), off, on)).toEqual({ content: on, conflicts: 0 })
+    expect(merge(J(on, off), off, on)).toEqual({ content: on, conflicts: 0 })
+    for (const z of ['z', T('z')]) {
+      expect(merge(J(on, off, z), J(off, z), J(on, z))).toEqual({ content: J(on, z), conflicts: 0 })
+    }
+    expect(merge(J(on, off, T('z')), J(off, T('z'), T('mine')), J(on, T('zz')), true).content.split('\n').sort()).toEqual([on, T('zz'), T('mine')].sort())
+    expect(count(merge(J(on, off, off), J(off, off), J(on, off), true).content, 'tests')).toBe(2)
+    expect(count(merge(J(`  ${off}`, on), off, on, true).content, 'tests')).toBe(1)
+    const lines = (box: string, ...c: string[]) => J(T('tests', box), ...c)
+    expect(count(merge(J(lines(' ', 'uno'), lines('x', 'dos')), lines(' ', 'uno'), lines('x', 'dos'), true).content, 'tests')).toBe(1)
+    // The date tells them.
+    const [a, b] = [T('tests \u{1F4C5}2026-12-01'), T('tests \u{1F4C5}2026-12-02')]
+    expect(merge(J(a, b, T('z')), J(a, T('z')), J(b, T('z'))).content).toBe(T('z'))
+  })
+
+  it('a new subtask is never left without its parent', () => {
+    expect(merge(add('casa', 'pan integral'), add('casa', 'riego'), J(T('pan integral'), T('casa'))).content).toBe(add('casa', 'riego'))
+  })
+
+  it('the same new subtask under two tasks, one of them new: two', () => {
+    expect(merge(T('A'), add('A', 'probar'), J(T('A'), add('B', 'probar')))).toEqual({ content: J(add('A', 'probar'), add('B', 'probar')), conflicts: 0 })
+    expect(merge(J(T('A'), T('z')), J(add('A', 'probar'), T('z')), J(T('A'), add('B', 'probar'), T('z')))).toEqual({ content: J(add('A', 'probar'), add('B', 'probar'), T('z')), conflicts: 0 })
+    expect(count(merge(T('A'), J(T('A'), add('C', 'probar')), J(T('A'), add('B', 'probar'))).content, 'probar')).toBe(2)
+    // What one side took from the other is there once.
+    expect(merge(T('A'), J(T('A'), add('B', 'probar')), J(T('A'), add('B', 'probar', 'otra')))).toEqual({ content: J(T('A'), add('B', 'probar', 'otra')), conflicts: 0 })
+    expect(merge('a', J('a', '- cli'), J('a', '- cli', 'typed')).content).toBe(J('a', '- cli', 'typed'))
+  })
+})

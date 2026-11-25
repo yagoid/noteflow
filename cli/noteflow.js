@@ -2248,7 +2248,7 @@ function placesOf(blocks, m) {
         while (open.length && blocks[open[open.length - 1]].level >= b.level)
             open.pop();
         const parent = open.length ? open[open.length - 1] : -1;
-        out.push({ key: b.kind === 'item' ? `${head}\n${parent >= 0 ? blocks[parent].key : ''}` : head, head: headAt, parent: parent < 0 ? -2 : m ? m.toBase[parent] : parent });
+        out.push({ key: b.kind === 'item' ? `${head}\n${parent >= 0 ? blocks[parent].key : ''}` : head, head: headAt, parent: parent < 0 ? -2 : m ? m.toBase[parent] : parent, parentKey: parent >= 0 ? blocks[parent].key : '' });
         if (b.kind === 'item')
             open.push(i);
     });
@@ -2275,12 +2275,17 @@ function movedTwin(B, b, S, s, m) {
     };
     return differ(p.parent, q.parent) || differ(p.head, q.head);
 }
-function farApart(p, q, a, b, inBoth) {
-    if (a.marker && markerId(a) === markerId(b))
+function farApart(p, q, a, b, inBoth, beside) {
+    if ((a.marker && markerId(a) === markerId(b)) || a.kind === 'conflict')
         return false;
     const known = (i) => i === -2 || (i >= 0 && inBoth(i));
-    const differ = (i, k) => i !== k && known(i) && known(k);
-    return a.kind !== 'conflict' && (differ(p.head, q.head) || differ(p.parent, q.parent));
+    const parents = () => {
+        const [i, k] = [p.parent, q.parent];
+        if (i === -1 && k === -1)
+            return p.parentKey !== q.parentKey && !extendedBy(p.parentKey, q.parentKey) && !extendedBy(q.parentKey, p.parentKey);
+        return i !== k && (known(i) ? known(k) || k === -1 : known(k) && i === -1);
+    };
+    return parents() || (!beside && p.head !== q.head && known(p.head) && known(q.head));
 }
 function holesOf(base, side, m, freeB, freeS) {
     const matched = [];
@@ -2462,7 +2467,7 @@ function identify(B, L, R) {
         const tok = (b) => (b.marker && il.get(markerId(b)) === 1 && ir.get(markerId(b)) === 1 ? `id ${markerId(b)}` : tokenOf(b));
         const inBoth = (b) => ml.toSide[b] >= 0 && mr.toSide[b] >= 0;
         const beside = (l, r) => [-1, 1].some((d) => L[l + d] && R[r + d] && (tieL[l + d] === r + d || (ml.toBase[l + d] >= 0 && ml.toBase[l + d] === mr.toBase[r + d])));
-        const same = (l, r) => ml.toBase[l] < 0 && mr.toBase[r] < 0 && tieL[l] < 0 && tieR[r] < 0 && !apart(L[l], R[r]) && (!farApart(placeL[l], placeR[r], L[l], R[r], inBoth) || beside(l, r));
+        const same = (l, r) => ml.toBase[l] < 0 && mr.toBase[r] < 0 && tieL[l] < 0 && tieR[r] < 0 && !apart(L[l], R[r]) && !farApart(placeL[l], placeR[r], L[l], R[r], inBoth, beside(l, r));
         const tl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : tok(b)));
         const tr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : tok(b)));
         for (const [l, r] of lcs(tl, tr))
@@ -2627,6 +2632,7 @@ function identify(B, L, R) {
     takenEdits();
     settleTwins(B, L, R, ml, mr);
     settleTwins(B, R, L, mr, ml);
+    keepTwins(B, L, R, ml, mr);
     bind('L', true);
     bind('R', true);
     ownBoards(B, L, ml, R, mr, tieL, tieR);
@@ -2826,6 +2832,31 @@ function settleTwins(B, A, O, ma, mo) {
             const a = ma.toSide[k];
             ma.toSide[k] = -1;
             pairUp(ma, a, d);
+        }
+    }
+}
+function keepTwins(B, X, Y, mx, my) {
+    const groups = new Map();
+    B.forEach((b, i) => {
+        if (b.twin !== 'several')
+            return;
+        const at = under(B, i);
+        const k = `${at.head} ${at.parent}\n${headKeyOf(b)}`;
+        const list = groups.get(k);
+        if (list)
+            list.push(i);
+        else
+            groups.set(k, [i]);
+    });
+    for (const g of groups.values()) {
+        const left = (m, o, S) => g.filter((b) => m.toSide[b] >= 0 && o.toSide[b] < 0 && !changed(S[m.toSide[b]], B[b]));
+        const [gx, gy] = [left(mx, my, X), left(my, mx, Y)];
+        for (let i = 0; i < Math.min(gx.length, gy.length); i++) {
+            const toX = B[gx[i]].box !== 'x';
+            const [m, from, to] = toX ? [my, gy[i], gx[i]] : [mx, gx[i], gy[i]];
+            const s = m.toSide[from];
+            m.toSide[from] = -1;
+            pairUp(m, s, to);
         }
     }
 }
@@ -3949,6 +3980,7 @@ function mergeTexts(ctx, base, x, y) {
 }
 function mergeDocs(ctx, B, X, Y) {
     markTwins(B ? B.blocks : null, X.blocks, Y.blocks);
+    ctx.twins || (ctx.twins = [X, Y].some((d) => d.blocks.some((b) => b.twin === 'several')));
     const { elems, ofL, ofR } = identify(B ? B.blocks : null, X.blocks, Y.blocks);
     const result = elems.map((e) => {
         const b = B && e.b >= 0 ? B.blocks[e.b] : undefined;
@@ -4057,7 +4089,7 @@ function underTheirOwn(elems, result, X, Y, ofX, ofY, order) {
         let k = at - 1;
         while (k >= 0 && (item(out[k])?.level ?? -1) >= own.level)
             k--;
-        if (k < 0 || out[k] === want || !out.includes(want))
+        if ((k >= 0 && out[k] === want) || !out.includes(want))
             continue;
         let end = at + 1;
         while (end < out.length && (item(out[end])?.level ?? -1) > own.level)
@@ -4455,11 +4487,54 @@ function losesText(base, x, y, out, absorbed) {
     return false;
 }
 function onlyAdds(a, b) {
-    let i = 0;
-    for (const line of b)
-        if (i < a.length && a[i] === line)
-            i++;
-    return i === a.length;
+    const within = (p, q) => {
+        let i = 0;
+        for (const line of q)
+            if (i < p.length && p[i] === line)
+                i++;
+        return i === p.length;
+    };
+    return within(a, b) && within(placedLines(a), placedLines(b));
+}
+function placedLines(lines) {
+    let head = '';
+    const open = [];
+    return lines.map((line) => {
+        if (HEAD_RE.test(line)) {
+            head = line;
+            open.length = 0;
+        }
+        if (!ITEM_RE.test(line))
+            return line;
+        const level = parseHead(line).indent.length;
+        while (open.length && open[open.length - 1].level >= level)
+            open.pop();
+        const parent = open.length ? open[open.length - 1].line : '';
+        open.push({ level, line });
+        return `${line}\n${head}\n${parent}`;
+    });
+}
+function losesTwin(x, y, out) {
+    const count = (lines) => {
+        const c = new Map();
+        const add = (t) => c.set(t, (c.get(t) ?? 0) + 1);
+        const bare = (line) => textsOf(line).join('\n');
+        for (const placed of placedLines(lines)) {
+            const [line, head, parent] = placed.split('\n');
+            if (parent === undefined || bare(line) === '')
+                continue;
+            const at = `${head}\n${parent && textsOf(parent)[0]}`;
+            add(`text ${at}\n${textsOf(line)[0]}`);
+            add(`place ${at}\n${bare(line)}`);
+        }
+        return c;
+    };
+    const [cx, cy, co] = [x, y, out].map(count);
+    const fewer = (t) => (co.get(t) ?? 0) < Math.min(cx.get(t) ?? 0, cy.get(t) ?? 0);
+    for (const t of cx.keys())
+        if (t.startsWith('place ') && fewer(t) && fewer(`text ${t.slice(6).split('\n').slice(0, 3).join('\n')}`))
+            return true;
+    return false;
 }
 function coarse(ctx, x, y) {
     let p = 0;
@@ -4502,7 +4577,7 @@ function mergeOnce(cache, base, a, b, labels, net) {
         const [db, dx, dy] = o ? regroup(doc(o), doc(x), doc(y)) : [null, doc(x), doc(y)];
         lines = mergeDocs(ctx, db, dx, dy);
     }
-    if (net && losesText(o ? o.lines : null, x.lines, y.lines, lines, ctx.absorbed)) {
+    if (net && (losesText(o ? o.lines : null, x.lines, y.lines, lines, ctx.absorbed) || (ctx.conflicts === 0 && ctx.twins && losesTwin(x.lines, y.lines, lines)))) {
         ctx = { labels: ls, conflicts: 0, absorbed: new Set() };
         lines = coarse(ctx, x.lines, y.lines);
     }
