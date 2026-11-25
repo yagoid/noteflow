@@ -1916,15 +1916,17 @@ const DEFAULT_SECTION_CONFLICT_LABELS = {
     remote: '⚠️ Sync conflict — version already synced:',
     end: '⚠️ End of sync conflict',
 };
-function splitLines(text) {
+function splitLines(source) {
+    const bom = source.startsWith('\uFEFF');
+    const text = bom ? source.slice(1) : source;
     if (text === '')
-        return { lines: [], eol: null, finalNewline: false };
+        return { bom, lines: [], eol: null, finalNewline: false };
     const eol = text.includes('\r\n') ? '\r\n' : text.includes('\n') ? '\n' : null;
     const lines = text.split(/\r?\n/);
     const finalNewline = lines[lines.length - 1] === '';
     if (finalNewline)
         lines.pop();
-    return { lines, eol, finalNewline };
+    return { bom, lines, eol, finalNewline };
 }
 const isBlank = (line) => line.trim() === '';
 function sameLines(a, b) {
@@ -1989,6 +1991,7 @@ function myersMatches(a, b) {
     }
     return out.reverse();
 }
+const LONG_DIFF = 400;
 function lcs(a, b) {
     let start = 0;
     while (start < a.length && start < b.length && a[start] === b[start])
@@ -2002,13 +2005,88 @@ function lcs(a, b) {
     const out = [];
     for (let i = 0; i < start; i++)
         out.push([i, i]);
-    for (const [i, j] of myersMatches(a.slice(start, endA), b.slice(start, endB)))
-        out.push([i + start, j + start]);
+    const all = endA - start + endB - start <= LONG_DIFF;
+    const common = (t, from, to, other) => Array.from({ length: to - from }, (_, i) => from + i).filter((i) => all || other.has(t[i]));
+    const ia = common(a, start, endA, new Set(all ? [] : b.slice(start, endB)));
+    const ib = common(b, start, endB, new Set(all ? [] : a.slice(start, endA)));
+    for (const [i, j] of myersMatches(ia.map((i) => a[i]), ib.map((j) => b[j])))
+        out.push([ia[i], ib[j]]);
     for (let i = 0; i < a.length - endA; i++)
         out.push([endA + i, endB + i]);
     return out;
 }
-const lineWords = (line) => line.match(/[\p{L}\p{N}_]+/gu) ?? [];
+let ownLabels = new Set();
+let ownEnd = '';
+const vocabulary = new Map();
+const isNumberWord = [];
+let tally = new Int32Array(1024);
+const lineWordCache = new Map();
+let budget = 0;
+const PASS_BUDGET = 15000000;
+function resetMerge(labels) {
+    ownLabels = new Set(labels);
+    ownEnd = labels[2] ?? '';
+    vocabulary.clear();
+    isNumberWord.length = 0;
+    lineWordCache.clear();
+    budget = PASS_BUDGET;
+}
+function wordIds(text) {
+    const words = text.match(/[\p{L}\p{N}_]+/gu) ?? text.match(/\S+/g) ?? [];
+    const out = new Int32Array(words.length);
+    words.forEach((w, i) => {
+        let id = vocabulary.get(w);
+        if (id === undefined) {
+            id = vocabulary.size;
+            vocabulary.set(w, id);
+            isNumberWord.push(/^\d+$/.test(w));
+            if (id >= tally.length) {
+                const bigger = new Int32Array(tally.length * 2);
+                bigger.set(tally);
+                tally = bigger;
+            }
+        }
+        out[i] = id;
+    });
+    return out;
+}
+function lineWords(line) {
+    let w = lineWordCache.get(line);
+    if (!w) {
+        w = wordIds(line);
+        lineWordCache.set(line, w);
+    }
+    return w;
+}
+const UNLIKE = { dice: 0, contained: false, sameNumbers: true };
+function compareWords(a, b) {
+    const total = a.length + b.length;
+    if (a.length === 0 || b.length === 0 || 10 * Math.min(a.length, b.length) < total)
+        return UNLIKE;
+    budget -= total;
+    if (budget < 0)
+        return UNLIKE;
+    let common = 0;
+    let sameNumbers = true;
+    for (let i = 0; i < a.length; i++)
+        tally[a[i]]++;
+    for (let i = 0; i < b.length; i++) {
+        const w = b[i];
+        if (tally[w] > 0) {
+            tally[w]--;
+            common++;
+        }
+        else if (isNumberWord[w])
+            sameNumbers = false;
+    }
+    for (let i = 0; i < a.length; i++) {
+        const w = a[i];
+        if (tally[w] > 0 && isNumberWord[w])
+            sameNumbers = false;
+        tally[w] = 0;
+    }
+    return { dice: (2 * common) / total, contained: common === Math.min(a.length, b.length), sameNumbers };
+}
 const lineLikeness = (a, b, least = 0.5) => {
     const { dice } = compareWords(lineWords(a), lineWords(b));
     return dice >= least ? dice : 0;
@@ -2076,17 +2154,19 @@ function alignLines(base, x, y) {
             for (const h of holes(i))
                 fn(i, h);
     };
-    both((i, h) => { for (const [b, s] of alignHole(h.bs, h.ss, (b, s) => (fits(i, b, s) ? lineLikeness(base[b], texts[i][s]) : 0)))
-        set(i, b, s); });
+    const align = (i, h, sim) => {
+        const size = { a: (b) => lineWords(base[b]).length, b: (s) => lineWords(texts[i][s]).length };
+        for (const [b, s] of alignHole(h.bs, h.ss, (b, s) => (fits(i, b, s) ? sim(b, s) : 0), size))
+            set(i, b, s);
+    };
+    both((i, h) => align(i, h, (b, s) => lineLikeness(base[b], texts[i][s])));
     both((i, h) => { if (h.bs.length === h.ss.length)
         h.bs.forEach((b, k) => set(i, b, h.ss[k])); });
     both((i, h) => {
         const o = i === 0 ? 1 : 0;
-        for (const [b, s] of alignHole(h.bs, h.ss, (b, s) => (to[o][b] >= 0 && fits(i, b, s) ? lineLikeness(texts[o][to[o][b]], texts[i][s]) : 0)))
-            set(i, b, s);
+        align(i, h, (b, s) => (to[o][b] >= 0 ? lineLikeness(texts[o][to[o][b]], texts[i][s]) : 0));
     });
-    both((i, h) => { for (const [b, s] of alignHole(h.bs, h.ss, (b, s) => (fits(i, b, s) ? lineLikeness(base[b], texts[i][s], 0.01) : 0)))
-        set(i, b, s); });
+    both((i, h) => align(i, h, (b, s) => lineLikeness(base[b], texts[i][s], 0.01)));
     both((i, h) => {
         let k = 0;
         for (const s of h.ss) {
@@ -2101,6 +2181,8 @@ function alignLines(base, x, y) {
 const range = (from, to) => Array.from({ length: Math.max(0, to - from) }, (_, k) => from + k);
 function mergeLines(base, l, r, mergeLine) {
     const [tl, tr] = alignLines(base, l, r);
+    if (movedAndEdited(base, l, tl, r, tr) || movedAndEdited(base, r, tr, l, tl))
+        return null;
     const out = [];
     let b0 = 0;
     let l0 = 0;
@@ -2153,6 +2235,21 @@ function mergeLines(base, l, r, mergeLine) {
     return out;
 }
 const noLine = () => null;
+function newLines(side, to) {
+    const matched = new Set(to);
+    return new Set(side.filter((_, k) => !matched.has(k)));
+}
+function movedAndEdited(base, side, to, other, otherTo) {
+    let fresh = null;
+    for (let b = 0; b < base.length; b++) {
+        if (to[b] >= 0 || otherTo[b] < 0 || other[otherTo[b]] === base[b] || base[b].trim().length < 3)
+            continue;
+        fresh ?? (fresh = newLines(side, to));
+        if (fresh.has(base[b]))
+            return true;
+    }
+    return false;
+}
 const ITEM_RE = /^([ \t]*)([-*+]|(\d+)\.)(?=[ \t]|$)(.*)$/;
 const BOX_RE = /^([ \t]\[)([ xX])(\])(?= |$)/;
 const MARKER_RE = /(^|[ \t])\u{1F916}([a-z0-9]{5}):([A-Za-z][A-Za-z0-9_-]*)(?=[ \t]|$)/u;
@@ -2160,11 +2257,28 @@ const FENCE_RE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
 const HEAD_RE = /^#{1,6}[ \t]/;
 const MARK_RE = /^[ \t]*<!--/;
 const TABLE_RE = /^[ \t]*\|/;
-const WARN_RE = /^>[ \t]*⚠/;
-const DRAWING_OPEN_RE = /^<!--[ \t]*drawing(?:[ \t]+(.*?))?[ \t]*-->[ \t]*$/;
-const DRAWING_CLOSE_RE = /^<!--[ \t]*\/drawing[ \t]*-->[ \t]*$/;
-const END_LABEL_RE = /^>[ \t]*⚠️? (?:End of sync conflict|Fin del conflicto de sincronización)/;
+const WHEN = '(?: \\(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\))?';
+const VERSION_RE = new RegExp(`^>[ \\t]*\u26A0\uFE0F? (?:Sync conflict${WHEN} \u2014 (?:version already synced|this device[\u2019']s version|version from [^:]+)` +
+    `|Conflicto de sincronizaci\u00F3n${WHEN} \u2014 (?:versi\u00F3n ya sincronizada|versi\u00F3n de [^:]+)):(.*)$`);
+const END_RE = /^>[ \t]*\u26A0\uFE0F? (?:End of sync conflict|Fin del conflicto de sincronizaci\u00F3n)(?![\p{L}\p{N}_])(.*)$/u;
+function labelOf(line) {
+    if (line[0] !== '>')
+        return null;
+    if (ownLabels.has(line))
+        return { end: line === ownEnd, note: '' };
+    const v = VERSION_RE.exec(line);
+    if (v)
+        return { end: false, note: v[1].trim() };
+    const e = END_RE.exec(line);
+    return e ? { end: true, note: e[1].trim() } : null;
+}
+const isLabel = (line) => labelOf(line) !== null;
 const markerId = (b) => b.marker.slice(0, 5);
+const NOTES = [
+    ['due', /(^|[ \t])(\u{1F4C5}\d{4}-\d{2}-\d{2})(?=[ \t]|$)/u],
+    ['alarm', /(^|[ \t])(\u23F0\d{2}:\d{2})(?=[ \t]|$)/u],
+    ['rank', /(^|[ \t])(\u{1F53A}(?:low|medium|high))(?=[ \t]|$)/u],
+];
 function parseHead(line) {
     const m = ITEM_RE.exec(line);
     const ordered = m[3] !== undefined;
@@ -2176,17 +2290,30 @@ function parseHead(line) {
         rest = rest.slice(bm[0].length);
     }
     const mk = MARKER_RE.exec(rest);
-    return {
+    const head = {
         indent: m[1],
         bullet: ordered ? 'ol' : m[2],
         ord: m[3] ?? '',
         box,
         marker: mk ? `${mk[2]}:${mk[3]}` : '',
+        due: '',
+        alarm: '',
+        rank: '',
         body: mk ? withoutMarker(rest) : rest,
     };
+    if (box) {
+        for (const [name, re] of NOTES) {
+            const note = re.exec(head.body);
+            if (!note)
+                continue;
+            head[name] = note[2];
+            head.body = trimEnd(head.body.replace(re, ''));
+        }
+    }
+    return head;
 }
 function withoutMarker(text) {
-    return text.replace(MARKER_RE, '').replace(/[ \t]+$/, '');
+    return trimEnd(text.replace(MARKER_RE, ''));
 }
 function dress(line, want) {
     const p = parseHead(line);
@@ -2200,6 +2327,15 @@ function dress(line, want) {
     }
     if (p.box !== want.box)
         open = want.box ? ` [${want.box}]` : '';
+    const adds = NOTES.some(([name]) => !p[name] && want[name]);
+    if (adds) {
+        rest = [trimEnd(p.body), ...NOTES.map(([name]) => want[name]), want.marker ? `\u{1F916}${want.marker}` : ''].filter((v, i) => i === 0 || v !== '').join(' ');
+        return want.indent + bullet + open + rest;
+    }
+    for (const [name, re] of NOTES) {
+        if (p[name] !== want[name])
+            rest = want[name] ? rest.replace(re, (_m, sp) => `${sp}${want[name]}`) : trimEnd(rest.replace(re, ''));
+    }
     if (p.marker !== want.marker) {
         if (p.marker && want.marker) {
             rest = rest.replace(MARKER_RE, (_m, sp) => `${sp}\u{1F916}${want.marker}`);
@@ -2208,25 +2344,45 @@ function dress(line, want) {
             rest = withoutMarker(rest);
         }
         else {
-            const text = rest.replace(/[ \t]+$/, '');
-            rest = `${text} \u{1F916}${want.marker}`;
+            rest = `${trimEnd(rest)} \u{1F916}${want.marker}`;
         }
     }
     return want.indent + bullet + open + rest;
 }
-const PLAIN = { indent: '', bullet: '-', ord: '', box: '', marker: '' };
-const trimEnd = (s) => s.replace(/[ \t]+$/, '');
+const PLAIN = { indent: '', bullet: '-', ord: '', box: '', marker: '', due: '', alarm: '', rank: '' };
+function trimEnd(s) {
+    let n = s.length;
+    while (n > 0 && (s[n - 1] === ' ' || s[n - 1] === '\t'))
+        n--;
+    return n === s.length ? s : s.slice(0, n);
+}
+function commentOf(line) {
+    if (!line.startsWith('<!--'))
+        return null;
+    const t = trimEnd(line);
+    if (t.length < 7 || !t.endsWith('-->'))
+        return null;
+    const inner = t.slice(4, -3).trim();
+    const m = /^\/?[\w-]+/.exec(inner);
+    if (!m || inner.includes('-->'))
+        return null;
+    const rest = inner.slice(m[0].length);
+    return rest === '' || rest[0] === ' ' || rest[0] === '\t' ? { name: m[0], rest: rest.trim() } : null;
+}
 function makeItem(lines) {
     const p = parseHead(lines[0]);
     const key = [p.body.trim(), ...lines.slice(1).map(trimEnd)].join('\n');
-    return { kind: 'item', lines, key, id: `item\n${key}`, level: p.indent.length, indent: p.indent, bullet: p.bullet, ord: p.ord, box: p.box, marker: p.marker };
+    return { kind: 'item', lines, key, id: `item\n${key}`, level: p.indent.length, indent: p.indent, bullet: p.bullet, ord: p.ord, box: p.box, marker: p.marker, due: p.due, alarm: p.alarm, rank: p.rank };
 }
 function plain(kind, lines) {
     const key = kind === 'conflict' ? conflictKey(lines) : lines.map(trimEnd).join('\n');
-    return { kind, lines, key, id: `${kind}\n${key}`, level: -1, indent: '', bullet: '', ord: '', box: '', marker: '' };
+    return { kind, lines, key, id: `${kind}\n${key}`, level: -1, indent: '', bullet: '', ord: '', box: '', marker: '', due: '', alarm: '', rank: '' };
 }
 function conflictKey(lines) {
-    return lines.map((l) => (WARN_RE.test(l) ? '>' : trimEnd(l))).join('\n');
+    return lines.map((l) => {
+        const label = labelOf(l);
+        return label ? `> ${label.note}` : trimEnd(l);
+    }).join('\n');
 }
 function continues(line) {
     if (isBlank(line) || ITEM_RE.test(line) || MARK_RE.test(line) || HEAD_RE.test(line) || TABLE_RE.test(line) || /^[ \t]*>/.test(line))
@@ -2257,29 +2413,38 @@ function drawingEnd(lines, i) {
         return -1;
     while (j < lines.length && isBlank(lines[j]))
         j++;
-    return j < lines.length && DRAWING_CLOSE_RE.test(lines[j]) ? j + 1 : -1;
+    const close = j < lines.length ? commentOf(lines[j]) : null;
+    return close && close.name === '/drawing' && close.rest === '' ? j + 1 : -1;
 }
-function conflictEnd(lines, i, endLabel) {
-    const isEnd = (line) => line === endLabel || END_LABEL_RE.test(line) || !/:[ \t]*$/.test(line);
-    const known = (line) => line === endLabel || END_LABEL_RE.test(line);
+function labelsOf(lines) {
+    const out = [];
+    lines.forEach((l, i) => {
+        const label = labelOf(l);
+        if (label)
+            out.push({ i, end: label.end });
+    });
+    return out;
+}
+const MAX_LABELS = 600;
+function conflictEnd(labels, k) {
     let open = 0;
     let ends = 0;
-    for (let j = i; j < lines.length; j++) {
-        if (!WARN_RE.test(lines[j]))
-            continue;
-        if (known(lines[j]) || (j > i && isEnd(lines[j]) && open === 2 * (ends + 1))) {
-            ends++;
-            if (open === 2 * ends)
-                return j + 1;
-            if (open < 2 * ends)
-                return -1;
-        }
-        else
+    for (let j = k; j < labels.length && j < k + MAX_LABELS; j++) {
+        if (!labels[j].end) {
             open++;
+            continue;
+        }
+        ends++;
+        if (open === 2 * ends)
+            return labels[j].i + 1;
+        if (open < 2 * ends)
+            return -1;
     }
     return -1;
 }
-function tokenize(lines, fences, endLabel) {
+function tokenize(lines, fences) {
+    const labels = labelsOf(lines);
+    let nextLabel = 0;
     const blocks = [];
     const gaps = [];
     let gap = [];
@@ -2297,8 +2462,10 @@ function tokenize(lines, fences, endLabel) {
             i++;
             continue;
         }
-        if (WARN_RE.test(line)) {
-            const end = conflictEnd(lines, i, endLabel);
+        while (nextLabel < labels.length && labels[nextLabel].i < i)
+            nextLabel++;
+        if (nextLabel < labels.length && labels[nextLabel].i === i) {
+            const end = conflictEnd(labels, nextLabel);
             if (end > 0)
                 push(plain('conflict', lines.slice(i, end)));
             else
@@ -2306,7 +2473,7 @@ function tokenize(lines, fences, endLabel) {
             i = end > 0 ? end : i + 1;
             continue;
         }
-        if (fences && DRAWING_OPEN_RE.test(line)) {
+        if (fences && commentOf(line)?.name === 'drawing') {
             const end = drawingEnd(lines, i);
             if (end > 0) {
                 push(plain('drawing', lines.slice(i, end)));
@@ -2359,8 +2526,8 @@ const keyOf = (b) => b.id;
 function insideOf(b) {
     if (b.inside)
         return b.inside;
-    const body = b.lines.filter((l) => !WARN_RE.test(l));
-    const doc = tokenize(body, !leavesFenceOpen(body), '');
+    const body = b.lines.filter((l) => !isLabel(l));
+    const doc = tokenize(body, !leavesFenceOpen(body));
     const inside = { keys: new Set(), ids: new Set() };
     for (const x of doc.blocks) {
         inside.keys.add(keyOf(x));
@@ -2403,7 +2570,7 @@ class Held {
 }
 function versionsOf(b) {
     const at = [];
-    b.lines.forEach((l, i) => { if (WARN_RE.test(l))
+    b.lines.forEach((l, i) => { if (isLabel(l))
         at.push(i); });
     if (at.length !== 3 || at[0] !== 0 || at[2] !== b.lines.length - 1)
         return null;
@@ -2421,50 +2588,68 @@ const NEAR = 0.75;
 const NEAR_OTHER_NUMBERS = 0.85;
 const IN_PLACE = 0.65;
 function wordsOf(b) {
-    if (!b.words) {
-        b.words = [];
-        for (const w of b.key.split(/\s+/)) {
-            const core = w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-            if (core)
-                b.words.push(core);
-        }
-        if (b.words.length === 0)
-            b.words.push(...b.key.split(/\s+/).filter(Boolean));
-    }
-    return b.words;
+    return (b.words ?? (b.words = wordIds(b.key)));
 }
-const isNumber = (w) => /^\d+(?:[.,:/-]\d+)*$/.test(w);
-function compareWords(a, b) {
-    if (a.length === 0 || b.length === 0)
-        return { dice: 0, contained: false, sameNumbers: true };
-    const count = new Map();
-    for (const w of a)
-        count.set(w, (count.get(w) ?? 0) + 1);
-    let common = 0;
-    let sameNumbers = true;
-    for (const w of b) {
-        const c = count.get(w) ?? 0;
-        if (c > 0) {
-            common++;
-            count.set(w, c - 1);
-        }
-        else if (isNumber(w))
-            sameNumbers = false;
-    }
-    for (const [w, c] of count)
-        if (c > 0 && isNumber(w))
-            sameNumbers = false;
-    return { dice: (2 * common) / (a.length + b.length), contained: common === Math.min(a.length, b.length), sameNumbers };
+function headWordsOf(b) {
+    return (b.headWords ?? (b.headWords = b.kind === 'item' && b.lines.length > 1 ? wordIds(headOf(b)) : wordsOf(b)));
 }
-const comparable = (a, b) => a.kind === b.kind && a.kind !== 'conflict' && a.kind !== 'warn' && a.kind !== 'mark';
+function compareBlocks(a, b) {
+    const whole = compareWords(wordsOf(a), wordsOf(b));
+    if (a.kind !== 'item' || (a.lines.length === 1 && b.lines.length === 1))
+        return whole;
+    const head = compareWords(headWordsOf(a), headWordsOf(b));
+    return head.dice > whole.dice ? head : whole;
+}
+const comparable = (a, b) => a.kind === b.kind && a.kind !== 'conflict' && a.kind !== 'warn' && a.kind !== 'mark' && !apart(a, b);
+const notesOf = (b) => [b.due, b.alarm, b.rank, markerId(b)];
+const NOTHING = notesOf({ due: '', alarm: '', rank: '', marker: '' }).join(' ');
+function apart(a, b) {
+    if (a.kind !== 'item' || b.kind !== 'item')
+        return false;
+    if (a.twin !== 'several' && b.twin !== 'several' && !(a.twin === 'new' && b.twin === 'new'))
+        return false;
+    if (a.marker && markerId(a) === markerId(b))
+        return false;
+    let more = 0;
+    for (const k of ['due', 'alarm', 'rank', 'marker']) {
+        if (a[k] === b[k])
+            continue;
+        if (a[k] !== '' && b[k] !== '')
+            return true;
+        more |= a[k] !== '' ? 1 : 2;
+    }
+    return more === 3;
+}
+function markTwins(B, X, Y) {
+    const count = (blocks) => {
+        const c = new Map();
+        for (const b of blocks)
+            if (b.kind === 'item')
+                c.set(headOf(b), (c.get(headOf(b)) ?? 0) + 1);
+        return c;
+    };
+    const [cb, cx, cy] = [count(B ?? []), count(X), count(Y)];
+    const n = (c, text) => c.get(text) ?? 0;
+    for (const blocks of [B ?? [], X, Y]) {
+        for (const b of blocks) {
+            if (b.kind !== 'item')
+                continue;
+            const text = headOf(b);
+            const several = n(cb, text) > 1 || n(cx, text) > 1 || n(cy, text) > 1;
+            b.twin = several ? 'several' : n(cb, text) === 0 && n(cx, text) > 0 && n(cy, text) > 0 ? 'new' : '';
+        }
+    }
+}
+const tokenOf = (b) => (b.twin && notesOf(b).join(' ') !== NOTHING ? `${b.id}\n${notesOf(b).join(' ')}` : b.id);
 function nearness(a, b) {
-    const { dice, sameNumbers } = compareWords(wordsOf(a), wordsOf(b));
+    const { dice, sameNumbers } = compareBlocks(a, b);
     return dice >= (sameNumbers ? NEAR : NEAR_OTHER_NUMBERS) ? dice : 0;
 }
-function likeness(a, b) {
-    const { dice, contained, sameNumbers } = compareWords(wordsOf(a), wordsOf(b));
+function likeness(a, b, other) {
+    const { dice, contained, sameNumbers } = compareBlocks(a, b);
     let s = sameNumbers || dice >= NEAR ? dice : 0;
-    if (s < NEAR && a.kind === 'item' && (a.box !== b.box || markerId(a) !== markerId(b)))
+    const odd = a.kind === 'item' && ((a.box !== b.box && b.box !== other?.box) || (markerId(a) !== markerId(b) && (!other || markerId(other) !== markerId(b))));
+    if (s < NEAR && odd)
         s = 0;
     if (s < IN_PLACE && sameNumbers) {
         if (contained)
@@ -2473,17 +2658,23 @@ function likeness(a, b) {
             const x = a.key;
             const y = b.key;
             const max = Math.max(x.length, y.length);
-            let p = 0;
-            while (p < x.length && p < y.length && x[p] === y[p])
-                p++;
-            let q = 0;
-            while (q < x.length - p && q < y.length - p && x[x.length - 1 - q] === y[y.length - 1 - q])
-                q++;
-            if (Math.min(x.length, y.length) >= 4 && p + q >= 0.75 * max)
+            const min = Math.min(x.length, y.length);
+            if (min >= 4 && min >= 0.75 * max && budget > 0) {
+                let p = 0;
+                while (p < min && x[p] === y[p])
+                    p++;
+                let q = 0;
+                while (q < min - p && x[x.length - 1 - q] === y[y.length - 1 - q])
+                    q++;
+                budget -= p + q;
+                if (p + q >= 0.75 * max)
+                    s = IN_PLACE;
+            }
+            if (min >= 3 && !odd && (x.startsWith(y) || y.startsWith(x)) && !/\d$/.test(min === x.length ? x : y))
                 s = IN_PLACE;
         }
     }
-    if (s < IN_PLACE && a.lines.length > 1 && b.lines.length > 1) {
+    if (s < IN_PLACE && a.lines.length > 1 && b.lines.length > 1 && a.lines.length * b.lines.length <= 400) {
         if (a.lines.slice(1).some((l) => l.trim().length >= 8 && b.lines.indexOf(l, 1) > 0))
             s = IN_PLACE;
     }
@@ -2549,20 +2740,44 @@ const pairUp = (m, s, b) => {
     m.toBase[s] = b;
     m.toSide[b] = s;
 };
+const MAX_ALIKE = 40;
 function matchExact(base, side) {
     const m = { toBase: new Int32Array(side.length).fill(-1), toSide: new Int32Array(base.length).fill(-1) };
     const cb = idCounts(base);
     const cs = idCounts(side);
     const sure = (b) => b.marker !== '' && cb.get(markerId(b)) === 1 && cs.get(markerId(b)) === 1;
-    const tok = (b) => (sure(b) ? `id ${markerId(b)}` : keyOf(b));
-    for (const [b, s] of lcs(base.map(tok), side.map(tok)))
-        pairUp(m, s, b);
-    const by = (of) => {
+    const tok = (b) => (sure(b) ? `id ${markerId(b)}` : tokenOf(b));
+    const placeB = placesOf(base, null);
+    let placeS = placesOf(side, m);
+    const elsewhere = (b, s) => {
+        const p = placeB[b];
+        const q = placeS[s];
+        const differ = (i, k) => (i < 0 || m.toSide[i] >= 0) && k !== -1 && i !== k;
+        return differ(p.parent, q.parent) || differ(p.head, q.head);
+    };
+    const twins = base.some((b) => b.twin === 'several');
+    const boxes = new Map();
+    for (const b of base)
+        if (b.twin === 'several')
+            boxes.set(tokenOf(b), (boxes.get(tokenOf(b)) ?? b.box) === b.box ? b.box : 'both');
+    const mixed = (b) => boxes.get(tokenOf(b)) === 'both';
+    const align = (of, several) => {
+        const tb = base.map((b, i) => (m.toSide[i] >= 0 ? `#${i}` : of(b)));
+        const ts = side.map((b, i) => (m.toBase[i] >= 0 ? `#${m.toBase[i]}` : of(b)));
+        for (const [b, s] of lcs(tb, ts)) {
+            if (m.toSide[b] >= 0 || m.toBase[s] >= 0 || (base[b].twin === 'several') !== several)
+                continue;
+            if (!several || (!apart(base[b], side[s]) && !elsewhere(b, s)))
+                pairUp(m, s, b);
+        }
+    };
+    align(tok, false);
+    const by = (of, ok = () => true) => {
         const free = new Map();
         base.forEach((b, i) => {
             if (m.toSide[i] >= 0)
                 return;
-            const k = of(b);
+            const k = of(b, placeB[i]);
             if (k === null)
                 return;
             const list = free.get(k);
@@ -2576,31 +2791,53 @@ function matchExact(base, side) {
         side.forEach((b, s) => {
             if (m.toBase[s] >= 0)
                 return;
-            const k = of(b);
+            const k = of(b, placeS[s]);
             const list = k === null ? undefined : free.get(k);
-            if (list && list.length)
-                pairUp(m, s, list.shift());
+            if (!list)
+                return;
+            for (let n = 0; n < list.length && n < MAX_ALIKE; n++) {
+                if (apart(base[list[n]], b) || !ok(list[n], s))
+                    continue;
+                pairUp(m, s, list.splice(n, 1)[0]);
+                break;
+            }
         });
     };
     by((b) => (sure(b) ? markerId(b) : null));
-    const texted = (b) => b.key !== '' && b.kind !== 'mark' && !sure(b);
+    const texted = (b) => b.key !== '' && b.kind !== 'mark' && b.twin !== 'several' && !sure(b);
     by((b) => (texted(b) ? `${b.kind}\n${b.lines.join('\n')}` : null));
-    by((b) => (texted(b) ? keyOf(b) : null));
-    by((b) => (b.kind === 'item' && !sure(b) ? headOf(b) || null : null));
+    by((b) => (texted(b) ? tokenOf(b) : null));
+    by((b) => (b.kind === 'item' && b.twin !== 'several' && !sure(b) && headOf(b) ? headKeyOf(b) : null));
+    if (twins) {
+        const twin = (b) => b.twin === 'several' && !sure(b) && headOf(b) !== '';
+        placeS = placesOf(side, m);
+        if (base.some(mixed))
+            align((b) => (mixed(b) && !sure(b) ? `${tokenOf(b)}\n[${b.box}]` : tok(b)), true);
+        align(tok, true);
+        for (const here of [true, false]) {
+            placeS = placesOf(side, m);
+            const at = (p) => (here && p ? `${p.head} ${p.parent}\n` : '');
+            const ok = (b, s) => here || !elsewhere(b, s);
+            by((b, p) => (twin(b) ? `${at(p)}${headKeyOf(b)}\n[${b.box}]` : null), ok);
+            by((b, p) => (twin(b) ? at(p) + headKeyOf(b) : null), ok);
+            by((b, p) => (twin(b) ? at(p) + headOf(b) : null), ok);
+        }
+    }
     matchBoards(base, side, m);
     return m;
 }
-const BOARD_OPEN_RE = /^<!--[ \t]*kanban(?:[ \t]|-->)/;
-const BOARD_CLOSE_RE = /^<!--[ \t]*\/kanban[ \t]*-->/;
+function boardMark(b) {
+    const c = b.kind === 'mark' ? commentOf(b.lines[0]) : null;
+    return c?.name === 'kanban' ? 1 : c?.name === '/kanban' ? -1 : 0;
+}
 function boardsOf(blocks) {
     const out = [];
     let open = -1;
     blocks.forEach((b, i) => {
-        if (b.kind !== 'mark')
-            return;
-        if (BOARD_OPEN_RE.test(b.lines[0]))
+        const mark = boardMark(b);
+        if (mark > 0)
             open = i;
-        else if (open >= 0 && BOARD_CLOSE_RE.test(b.lines[0])) {
+        else if (open >= 0 && mark < 0) {
             out.push([open, i]);
             open = -1;
         }
@@ -2647,26 +2884,61 @@ function matchBoards(base, side, m) {
         }
     }
 }
+const headKeyOf = (b) => (b.kind !== 'item' ? b.id : b.twin && notesOf(b).join(' ') !== NOTHING ? `item\n${headOf(b)}\n${notesOf(b).join(' ')}` : `item\n${headOf(b)}`);
 const headOf = (b) => (b.lines.length > 1 ? b.key.split('\n', 1)[0] : b.key);
-function placesOf(blocks) {
+function placesOf(blocks, m) {
     const out = [];
     let head = '';
+    let headAt = -2;
     const open = [];
-    for (const b of blocks) {
-        if (b.kind === 'head' || b.kind === 'mark')
+    blocks.forEach((b, i) => {
+        if (b.kind === 'head' || b.kind === 'mark') {
             head = b.key;
-        if (b.kind === 'item') {
-            while (open.length && open[open.length - 1].level >= b.level)
-                open.pop();
-            out.push(`${head}\n${open.length ? open[open.length - 1].key : ''}`);
-            open.push(b);
+            headAt = m ? m.toBase[i] : i;
         }
-        else {
+        if (b.kind !== 'item')
             open.length = 0;
-            out.push(head);
-        }
-    }
+        while (open.length && blocks[open[open.length - 1]].level >= b.level)
+            open.pop();
+        const parent = open.length ? open[open.length - 1] : -1;
+        out.push({ key: b.kind === 'item' ? `${head}\n${parent >= 0 ? blocks[parent].key : ''}` : head, head: headAt, parent: parent < 0 ? -2 : m ? m.toBase[parent] : parent, parentKey: parent >= 0 ? blocks[parent].key : '' });
+        if (b.kind === 'item')
+            open.push(i);
+    });
     return out;
+}
+function under(blocks, i) {
+    let k = i - 1;
+    while (k >= 0 && blocks[k].kind === 'item' && blocks[k].level >= blocks[i].level)
+        k--;
+    const parent = blocks[i].kind === 'item' && k >= 0 && blocks[k].kind === 'item' ? k : -2;
+    while (k >= 0 && blocks[k].kind !== 'head' && blocks[k].kind !== 'mark')
+        k--;
+    return { parent, head: k >= 0 ? k : -2 };
+}
+function movedTwin(B, b, S, s, m) {
+    if ((B[b].twin !== 'several' && S[s].twin !== 'several') || headOf(B[b]) !== headOf(S[s]))
+        return false;
+    if (B[b].marker && markerId(B[b]) === markerId(S[s]))
+        return false;
+    const [p, q] = [under(B, b), under(S, s)];
+    const differ = (i, k) => {
+        const to = k < 0 ? k : m.toBase[k];
+        return to !== i && (i < 0 || m.toSide[i] >= 0) && to !== -1;
+    };
+    return differ(p.parent, q.parent) || differ(p.head, q.head);
+}
+function farApart(p, q, a, b, inBoth, beside) {
+    if ((a.marker && markerId(a) === markerId(b)) || a.kind === 'conflict')
+        return false;
+    const known = (i) => i === -2 || (i >= 0 && inBoth(i));
+    const parents = () => {
+        const [i, k] = [p.parent, q.parent];
+        if (i === -1 && k === -1)
+            return p.parentKey !== q.parentKey && !extendedBy(p.parentKey, q.parentKey) && !extendedBy(q.parentKey, p.parentKey);
+        return i !== k && (known(i) ? known(k) || k === -1 : known(k) && i === -1);
+    };
+    return parents() || (!beside && p.head !== q.head && known(p.head) && known(q.head));
 }
 function holesOf(base, side, m, freeB, freeS) {
     const matched = [];
@@ -2736,10 +3008,17 @@ function nearPairs(a, freeA, b, freeB) {
     }
     return out.sort((x, y) => y.sim - x.sim || x.a - y.a || x.b - y.b);
 }
-function alignHole(as, bs, sim) {
+function alignHole(as, bs, sim, size) {
     const n = as.length;
     const m = bs.length;
     if (n * m > MAX_CELLS)
+        return [];
+    let words = 0;
+    for (const i of as)
+        words += m * size.a(i);
+    for (const j of bs)
+        words += n * size.b(j);
+    if (words > budget)
         return [];
     const w = m + 1;
     const s = new Float64Array(n * m);
@@ -2768,6 +3047,7 @@ function alignHole(as, bs, sim) {
     }
     return out;
 }
+const sizesOf = (A, B) => ({ a: (i) => wordsOf(A[i]).length, b: (j) => wordsOf(B[j]).length });
 const isText = (b) => b.kind !== 'item' && b.kind !== 'conflict' && b.kind !== 'warn';
 function tagOf(b) {
     if (b.kind === 'mark')
@@ -2813,6 +3093,20 @@ function identify(B, L, R) {
         return identifyTwo(L, R);
     const ml = matchExact(B, L);
     const mr = matchExact(B, R);
+    for (const [m, S, o, O] of [[ml, L, mr, R], [mr, R, ml, L]]) {
+        const fresh = new Set();
+        O.forEach((x, i) => { if (x.twin === 'several' && o.toBase[i] < 0)
+            fresh.add(tokenOf(x)); });
+        if (fresh.size === 0)
+            continue;
+        S.forEach((x, s) => {
+            const b = m.toBase[s];
+            if (b < 0 || x.twin !== 'several' || tokenOf(x) === tokenOf(B[b]) || !fresh.has(tokenOf(x)) || o.toSide[b] < 0 || tokenOf(O[o.toSide[b]]) === tokenOf(x))
+                return;
+            m.toBase[s] = -1;
+            m.toSide[b] = -1;
+        });
+    }
     const tieL = new Int32Array(L.length).fill(-1);
     const tieR = new Int32Array(R.length).fill(-1);
     const tie = (l, r) => {
@@ -2820,12 +3114,26 @@ function identify(B, L, R) {
         tieR[r] = l;
     };
     {
-        const tl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : keyOf(b)));
-        const tr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : keyOf(b)));
+        const placeL = placesOf(L, ml);
+        const placeR = placesOf(R, mr);
+        const [il, ir] = [idCounts(L), idCounts(R)];
+        const tok = (b) => (b.marker && il.get(markerId(b)) === 1 && ir.get(markerId(b)) === 1 ? `id ${markerId(b)}` : tokenOf(b));
+        const inBoth = (b) => ml.toSide[b] >= 0 && mr.toSide[b] >= 0;
+        const beside = (l, r) => [-1, 1].some((d) => L[l + d] && R[r + d] && (tieL[l + d] === r + d || (ml.toBase[l + d] >= 0 && ml.toBase[l + d] === mr.toBase[r + d])));
+        const same = (l, r) => ml.toBase[l] < 0 && mr.toBase[r] < 0 && tieL[l] < 0 && tieR[r] < 0 && !apart(L[l], R[r]) && !farApart(placeL[l], placeR[r], L[l], R[r], inBoth, beside(l, r));
+        const tl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : tok(b)));
+        const tr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : tok(b)));
         for (const [l, r] of lcs(tl, tr))
-            if (ml.toBase[l] < 0 && mr.toBase[r] < 0)
+            if (same(l, r))
                 tie(l, r);
-        tieLeftovers(L, R, (l) => ml.toBase[l] < 0 && tieL[l] < 0, (r) => mr.toBase[r] < 0 && tieR[r] < 0, tie);
+        if (L.some((b) => b.kind === 'item' && b.lines.length > 1) || R.some((b) => b.kind === 'item' && b.lines.length > 1)) {
+            const hl = L.map((b, i) => (ml.toBase[i] >= 0 ? `#${ml.toBase[i]}` : tieL[i] >= 0 ? `=${i}` : headKeyOf(b)));
+            const hr = R.map((b, i) => (mr.toBase[i] >= 0 ? `#${mr.toBase[i]}` : tieR[i] >= 0 ? `=${tieR[i]}` : headKeyOf(b)));
+            for (const [l, r] of lcs(hl, hr))
+                if (same(l, r) && headOf(L[l]) !== '')
+                    tie(l, r);
+        }
+        tieLeftovers(L, R, placeL, placeR, (l) => ml.toBase[l] < 0 && tieL[l] < 0, (r) => mr.toBase[r] < 0 && tieR[r] < 0, same, tie);
     }
     const held = { L: new Set(), R: new Set() };
     const bind = (side, last = false) => {
@@ -2866,40 +3174,43 @@ function identify(B, L, R) {
     };
     const takenEdits = () => {
         for (const [m, S, o, O] of [[ml, L, mr, R], [mr, R, ml, L]]) {
-            const byKey = new Map();
-            S.forEach((b, i) => {
-                if (m.toBase[i] >= 0)
-                    return;
-                const k = keyOf(b);
-                const list = byKey.get(k);
-                if (list)
-                    list.push(i);
-                else
-                    byKey.set(k, [i]);
-            });
-            if (byKey.size === 0)
-                continue;
-            for (let b = 0; b < B.length; b++) {
-                if (o.toSide[b] < 0 || m.toSide[b] >= 0)
+            for (const of of [tokenOf, headKeyOf]) {
+                const byKey = new Map();
+                S.forEach((b, i) => {
+                    if (m.toBase[i] >= 0)
+                        return;
+                    const k = of(b);
+                    const list = byKey.get(k);
+                    if (list)
+                        list.push(i);
+                    else
+                        byKey.set(k, [i]);
+                });
+                if (byKey.size === 0)
                     continue;
-                const ob = O[o.toSide[b]];
-                if (keyOf(ob) === keyOf(B[b]))
-                    continue;
-                const list = byKey.get(keyOf(ob));
-                if (list && list.length)
-                    pairUp(m, list.shift(), b);
+                for (let b = 0; b < B.length; b++) {
+                    if (o.toSide[b] < 0 || m.toSide[b] >= 0)
+                        continue;
+                    const ob = O[o.toSide[b]];
+                    if (of(ob) === of(B[b]) || ob.key === '')
+                        continue;
+                    const list = byKey.get(of(ob));
+                    const at = list ? list.slice(0, MAX_ALIKE).findIndex((i) => !apart(B[b], S[i]) && !movedTwin(B, b, S, i, m)) : -1;
+                    if (list && at >= 0)
+                        pairUp(m, list.splice(at, 1)[0], b);
+                }
             }
         }
     };
     takenEdits();
-    matchMarked(B, L, ml);
-    matchMarked(B, R, mr);
+    matchMarked(B, L, ml, R);
+    matchMarked(B, R, mr, L);
     bind('L');
     bind('R');
     const pair = (side, s, b) => {
         const m = side === 'L' ? ml : mr;
         const o = side === 'L' ? mr : ml;
-        if (m.toSide[b] >= 0 || m.toBase[s] >= 0 || held[side].has(b))
+        if (m.toSide[b] >= 0 || m.toBase[s] >= 0 || held[side].has(b) || movedTwin(B, b, side === 'L' ? L : R, s, m))
             return false;
         const t = side === 'L' ? tieL[s] : tieR[s];
         if (t >= 0) {
@@ -2939,13 +3250,13 @@ function identify(B, L, R) {
                 pair(side, s, child - 1);
         }
     }
-    const sides = [['L', ml, L], ['R', mr, R]];
-    for (const [side, m, S] of L.some((b, i) => b.kind === 'conflict' && ml.toBase[i] < 0) ? [sides[1], sides[0]] : sides) {
+    const sides = [['L', ml, L, mr, R], ['R', mr, R, ml, L]];
+    for (const [side, m, S, o, O] of L.some((b, i) => b.kind === 'conflict' && ml.toBase[i] < 0) ? [sides[1], sides[0]] : sides) {
         bind(side);
         const lines = new Set(S.flatMap((b) => b.lines));
         for (const hole of holesOf(B, S, m, (b) => m.toSide[b] < 0 && !held[side].has(b), (s) => m.toBase[s] < 0)) {
-            const sim = (b, s) => (comparable(B[b], S[s]) ? likeness(B[b], S[s]) : 0);
-            const alike = alignHole(hole.bs, hole.ss, sim);
+            const sim = (b, s) => (comparable(B[b], S[s]) ? likeness(B[b], S[s], o.toSide[b] >= 0 ? O[o.toSide[b]] : undefined) : 0);
+            const alike = alignHole(hole.bs, hole.ss, sim, sizesOf(B, S));
             for (const [b, s] of alike)
                 pair(side, s, b);
             for (const [b, s] of pairText(hole.bs, hole.ss, B, S, alike))
@@ -2967,15 +3278,75 @@ function identify(B, L, R) {
         for (const p of nearPairs(O, openT, S, range(0, S.length).filter((s) => m.toBase[s] < 0 && across.toBase[s] < 0)))
             pair(side, p.b, o.toBase[p.a]);
         for (const hole of holesOf(O, S, across, open, (s) => m.toBase[s] < 0 && across.toBase[s] < 0)) {
-            for (const [t, s] of alignHole(hole.bs, hole.ss, (t, s) => (comparable(O[t], S[s]) ? Math.min(likeness(B[o.toBase[t]], S[s]), likeness(O[t], S[s])) : 0)))
+            for (const [t, s] of alignHole(hole.bs, hole.ss, (t, s) => (comparable(O[t], S[s]) ? Math.min(likeness(B[o.toBase[t]], S[s], O[t]), likeness(O[t], S[s])) : 0), sizesOf(O, S)))
                 pair(side, s, o.toBase[t]);
         }
     }
     takenEdits();
     settleTwins(B, L, R, ml, mr);
     settleTwins(B, R, L, mr, ml);
+    keepTwins(B, L, R, ml, mr);
     bind('L', true);
     bind('R', true);
+    ownBoards(B, L, ml, R, mr, tieL, tieR);
+    ownBoards(B, R, mr, L, ml, tieR, tieL);
+    const sig = (x) => notesOf(x).join(' ');
+    const byWhole = new Map();
+    const own = (S, m, not, O, o, t) => {
+        const x = O[t];
+        let by = byWhole.get(S);
+        if (!by) {
+            by = new Map();
+            for (let i = 0; i < S.length; i++) {
+                if (S[i].kind !== 'item')
+                    continue;
+                const k = `${headOf(S[i])}\n${sig(S[i])}`;
+                const list = by.get(k);
+                if (list)
+                    list.push(i);
+                else
+                    by.set(k, [i]);
+            }
+            byWhole.set(S, by);
+        }
+        return by.get(`${headOf(x)}\n${sig(x)}`)?.find((i) => {
+            if (i === not || m.toBase[i] >= 0)
+                return false;
+            if (x.marker)
+                return true;
+            const at = (k, of) => (k < 0 ? k : of.toBase[k]);
+            const [p, q] = [under(S, i), under(O, t)];
+            const same = (a, b) => a === -1 || b === -1 || a === b;
+            return same(at(p.parent, m), at(q.parent, o)) && same(at(p.head, m), at(q.head, o));
+        }) ?? -1;
+    };
+    for (let b = 0; b < B.length; b++) {
+        const [l, r] = [ml.toSide[b], mr.toSide[b]];
+        if (l < 0 || r < 0 || !(newIds(B[b], L[l], R[r]) || (B[b].twin === 'several' && apart(L[l], R[r]))))
+            continue;
+        const [m, S, s, o, O, t] = sig(L[l]) <= sig(R[r]) ? [mr, R, r, ml, L, l] : [ml, L, l, mr, R, r];
+        const [tieS, tieO] = m === ml ? [tieL, tieR] : [tieR, tieL];
+        const loose = (i) => {
+            if (tieS[i] >= 0)
+                tieO[tieS[i]] = -1;
+            tieS[i] = -1;
+        };
+        m.toBase[s] = -1;
+        m.toSide[b] = -1;
+        const mine = own(S, m, s, O, o, t);
+        if (mine >= 0) {
+            loose(mine);
+            pairUp(m, mine, b);
+        }
+        loose(s);
+        const theirs = own(O, o, t, S, m, s);
+        if (theirs >= 0) {
+            if (tieO[theirs] >= 0)
+                tieS[tieO[theirs]] = -1;
+            tieS[s] = theirs;
+            tieO[theirs] = s;
+        }
+    }
     const elems = [];
     const ofL = new Int32Array(L.length);
     const ofR = new Int32Array(R.length);
@@ -2997,14 +3368,46 @@ function identify(B, L, R) {
             add({ b: -1, l: -1, r });
     return { elems, ofL, ofR };
 }
-function matchMarked(B, S, m) {
+function ownBoards(B, S, m, O, o, tieS, tieO) {
+    const boards = boardsOf(B);
+    if (boards.length === 0)
+        return;
+    for (const [so, sc] of boardsOf(S)) {
+        const at = boards.find(([bo, bc]) => m.toBase[so] === bo && m.toBase[sc] === bc);
+        if (!at || at[1] - at[0] < 2 || sc - so < 2)
+            continue;
+        const inside = range(so + 1, sc);
+        if (inside.some((s) => m.toBase[s] > at[0] && m.toBase[s] < at[1]))
+            continue;
+        const theirs = boardsOf(O).find(([oo, oc]) => o.toBase[oo] < 0 && o.toBase[oc] < 0 && tieO[oo] < 0 && tieO[oc] < 0 && inside.some((s) => tieS[s] > oo && tieS[s] < oc));
+        if (!theirs && (o.toSide[at[0]] >= 0 || o.toSide[at[1]] >= 0))
+            continue;
+        for (const [k, s] of [so, sc].entries()) {
+            m.toSide[m.toBase[s]] = -1;
+            m.toBase[s] = -1;
+            if (!theirs)
+                continue;
+            tieS[s] = theirs[k];
+            tieO[theirs[k]] = s;
+        }
+    }
+}
+const oneTask = (a, b) => !a.marker || !b.marker || markerId(a) === markerId(b);
+function newIds(b, l, r) {
+    if (!l.marker || !r.marker || markerId(l) === markerId(r))
+        return false;
+    return l.kind === 'item' && r.kind === 'item' && l.marker !== b.marker && r.marker !== b.marker;
+}
+function matchMarked(B, S, m, O) {
     if (!S.some((c, s) => c.kind === 'conflict' && m.toBase[s] < 0))
         return;
     B.forEach((b, i) => {
         if (b.kind !== 'conflict' || m.toSide[i] >= 0)
             return;
         const inside = insideOf(b);
-        const s = S.findIndex((c, k) => c.kind === 'conflict' && m.toBase[k] < 0 && ([...insideOf(c).keys].some((key) => inside.keys.has(key)) || compareWords(wordsOf(b), wordsOf(c)).dice >= IN_PLACE));
+        const alike = range(0, S.length).filter((k) => S[k].kind === 'conflict' && m.toBase[k] < 0 &&
+            ([...insideOf(S[k]).keys].some((key) => inside.keys.has(key)) || compareBlocks(b, S[k]).dice >= IN_PLACE));
+        const s = alike.find((k) => O.some((c) => c.id === S[k].id)) ?? alike[0] ?? -1;
         if (s >= 0)
             pairUp(m, s, i);
     });
@@ -3014,50 +3417,60 @@ function keepsChild(B, b, S, s, m) {
         return false;
     return S[s].kind === 'item' && S[s].level === B[b].level && m.toBase[s + 1] === b + 1 && B[b + 1].level > B[b].level && S[s + 1].level > S[s].level;
 }
-function tieLeftovers(L, R, freeL, freeR, tie) {
+function tieLeftovers(L, R, placeL, placeR, freeL, freeR, same, tie) {
     const byId = new Map();
-    L.forEach((b, i) => { if (b.marker && freeL(i) && !byId.has(markerId(b)))
+    L.forEach((b, i) => { if (b.marker && !byId.has(markerId(b)))
         byId.set(markerId(b), i); });
     R.forEach((b, i) => {
-        const l = b.marker && freeR(i) ? byId.get(markerId(b)) : undefined;
-        if (l !== undefined && freeL(l))
+        const l = b.marker ? byId.get(markerId(b)) : undefined;
+        if (l !== undefined && same(l, i))
             tie(l, i);
     });
     const byKey = new Map();
-    L.forEach((b, i) => {
-        if (!freeL(i) || b.key === '' || b.kind === 'mark')
-            return;
-        const list = byKey.get(keyOf(b));
+    const add = (k, i) => {
+        const list = byKey.get(k);
         if (list)
             list.push(i);
         else
-            byKey.set(keyOf(b), [i]);
+            byKey.set(k, [i]);
+    };
+    L.forEach((b, i) => {
+        if (b.key === '' || b.kind === 'mark' || !freeL(i))
+            return;
+        add(tokenOf(b), i);
+        if (b.twin === 'new')
+            add(`any ${b.id}`, i);
     });
-    if (byKey.size === 0)
-        return;
-    const placeL = placesOf(L);
-    const placeR = placesOf(R);
-    for (const particular of [false, true]) {
-        R.forEach((b, r) => {
-            if (!freeR(r))
-                return;
-            const list = byKey.get(keyOf(b));
-            if (!list)
-                return;
-            const l = list.find((x) => freeL(x) && (particular ? b.kind !== 'line' && b.kind !== 'head' && (wordsOf(b).length >= 4 || b.key.length >= 24) || b.kind === 'conflict' : placeL[x] === placeR[r]));
-            if (l !== undefined)
+    for (const of of [tokenOf, (b) => (b.twin === 'new' ? `any ${b.id}` : '')]) {
+        for (const particular of [false, true]) {
+            R.forEach((b, r) => {
+                const list = byKey.get(of(b));
+                if (!list)
+                    return;
+                if (!freeR(r))
+                    return;
+                const l = list.slice(0, MAX_ALIKE).find((x) => same(x, r) && (particular ? b.kind !== 'line' && b.kind !== 'head' && (wordsOf(b).length >= 4 || b.key.length >= 24) || b.kind === 'conflict' : placeL[x].key === placeR[r].key));
+                if (l === undefined)
+                    return;
                 tie(l, r);
-        });
+                for (const k of [tokenOf(L[l]), `any ${L[l].id}`]) {
+                    const rest = byKey.get(k);
+                    const at = rest ? rest.indexOf(l) : -1;
+                    if (rest && at >= 0)
+                        rest.splice(at, 1);
+                }
+            });
+        }
     }
 }
 function settleTwins(B, A, O, ma, mo) {
     const groups = new Map();
     B.forEach((b, i) => {
-        const list = groups.get(keyOf(b));
+        const list = groups.get(tokenOf(b));
         if (list)
             list.push(i);
         else
-            groups.set(keyOf(b), [i]);
+            groups.set(tokenOf(b), [i]);
     });
     for (const g of groups.values()) {
         if (g.length < 2 || g.length > 200)
@@ -3071,6 +3484,8 @@ function settleTwins(B, A, O, ma, mo) {
                 const o = mo.toSide[x];
                 if (a < 0 || !sameLines(B[x].lines, B[d].lines))
                     return false;
+                if (under(B, x).parent !== under(B, d).parent || under(B, x).head !== under(B, d).head)
+                    return false;
                 const alone = o < 0 || (edited && !changed(O[o], B[x]));
                 return alone && (!changed(A[a], B[x]) || (edited && sameLines(A[a].lines, O[mo.toSide[d]].lines)));
             });
@@ -3079,6 +3494,31 @@ function settleTwins(B, A, O, ma, mo) {
             const a = ma.toSide[k];
             ma.toSide[k] = -1;
             pairUp(ma, a, d);
+        }
+    }
+}
+function keepTwins(B, X, Y, mx, my) {
+    const groups = new Map();
+    B.forEach((b, i) => {
+        if (b.twin !== 'several')
+            return;
+        const at = under(B, i);
+        const k = `${at.head} ${at.parent}\n${headKeyOf(b)}`;
+        const list = groups.get(k);
+        if (list)
+            list.push(i);
+        else
+            groups.set(k, [i]);
+    });
+    for (const g of groups.values()) {
+        const left = (m, o, S) => g.filter((b) => m.toSide[b] >= 0 && o.toSide[b] < 0 && !changed(S[m.toSide[b]], B[b]));
+        const [gx, gy] = [left(mx, my, X), left(my, mx, Y)];
+        for (let i = 0; i < Math.min(gx.length, gy.length); i++) {
+            const toX = B[gx[i]].box !== 'x';
+            const [m, from, to] = toX ? [my, gy[i], gx[i]] : [mx, gx[i], gy[i]];
+            const s = m.toSide[from];
+            m.toSide[from] = -1;
+            pairUp(m, s, to);
         }
     }
 }
@@ -3112,11 +3552,11 @@ function identifyTwo(L, R) {
     const freeR = (r) => m.toBase[r] < 0 && !heldR.has(r);
     const free = (S, ok) => S.map((_, i) => i).filter(ok);
     for (const p of nearPairs(L, free(L, freeL), R, free(R, freeR)))
-        if (freeL(p.a) && freeR(p.b))
+        if (freeL(p.a) && freeR(p.b) && oneTask(L[p.a], R[p.b]))
             pairUp(m, p.b, p.a);
     for (const hole of holesOf(L, R, m, freeL, freeR)) {
-        const sim = (l, r) => (comparable(L[l], R[r]) ? likeness(L[l], R[r]) : 0);
-        const alike = alignHole(hole.bs, hole.ss, sim);
+        const sim = (l, r) => (comparable(L[l], R[r]) && oneTask(L[l], R[r]) ? likeness(L[l], R[r]) : 0);
+        const alike = alignHole(hole.bs, hole.ss, sim, sizesOf(L, R));
         for (const [l, r] of alike)
             pairUp(m, r, l);
         for (const [l, r] of pairText(hole.bs, hole.ss, L, R, alike))
@@ -3158,9 +3598,26 @@ function tieMarker(l, r) {
         return smaller(l, r);
     return `${l.slice(0, 5)}:${furtherState(l.slice(6), r.slice(6))}`;
 }
+const RANKS = ['\u{1F53A}high', '\u{1F53A}medium', '\u{1F53A}low'];
+const tieNote = (l, r) => {
+    if (!l || !r)
+        return l || r;
+    const [pl, pr] = [RANKS.indexOf(l), RANKS.indexOf(r)];
+    return pl >= 0 && pr >= 0 ? (pl <= pr ? l : r) : smaller(l, r);
+};
 const tieBox = (l, r) => (l === 'x' || r === 'x' ? 'x' : l || r);
 function changed(a, b) {
-    return a.key !== b.key || a.box !== b.box || (a.marker !== b.marker && a.marker !== '');
+    return a.key !== b.key || a.box !== b.box || ['marker', 'due', 'alarm', 'rank'].some((k) => a[k] !== b[k] && a[k] !== '');
+}
+function absorb(ctx, lines) {
+    for (const line of lines)
+        for (const t of textsOf(line))
+            ctx.absorbed.add(t);
+}
+function absorbAttrs(ctx, x, y) {
+    for (const v of [x, y])
+        for (const t of textsOf(v.lines[0]).slice(1))
+            ctx.absorbed.add(t);
 }
 function conflictBlock(ctx, v) {
     ctx.conflicts++;
@@ -3170,8 +3627,41 @@ function conflictBlock(ctx, v) {
     return plain('conflict', [...first[0], ...first[1], ctx.labels[2]]);
 }
 const NL = '\n';
-function longerText(x, y) {
-    return extendedBy(x, y) ? 'y' : extendedBy(y, x) ? 'x' : null;
+function longerText(b, x, y) {
+    const more = extendedBy(x, y) ? 'y' : extendedBy(y, x) ? 'x' : null;
+    if (more === null || b === undefined)
+        return more;
+    const [short, long] = more === 'x' ? [y, x] : [x, y];
+    if (b === short || extendedBy(b, short))
+        return more;
+    const wordsOf = (t) => t.split(/\s+/).filter((w) => w !== '');
+    const [inBase, inShort] = [wordsOf(b), wordsOf(short)];
+    if (long.startsWith(short) && /^\S/.test(long.slice(short.length)))
+        return wordsWithin(b, short) ? more : null;
+    const took = without(inBase, inShort);
+    return without(wordsOf(long), inShort).some((w) => took.includes(w)) ? null : more;
+}
+function without(a, b) {
+    const left = new Map();
+    for (const w of b)
+        left.set(w, (left.get(w) ?? 0) + 1);
+    return a.filter((w) => {
+        const n = left.get(w) ?? 0;
+        if (n > 0)
+            left.set(w, n - 1);
+        return n === 0;
+    });
+}
+function wordsWithin(a, b) {
+    const wb = b.split(/\s+/);
+    let j = 0;
+    for (const w of a.split(/\s+/)) {
+        while (j < wb.length && wb[j] !== w)
+            j++;
+        if (j++ >= wb.length)
+            return false;
+    }
+    return true;
 }
 function extendedBy(a, b) {
     if (a === '' || b.length <= a.length)
@@ -3203,12 +3693,14 @@ function mergeVersions(ctx, b, x, y) {
         return [mergeItems(ctx, b, x, y)];
     if (x.key === y.key)
         return [x.lines.join('\n') <= y.lines.join('\n') ? x : y];
-    const merged = b ? mergeBody(b, x, y) : null;
+    const merged = b ? mergeBody(ctx, b, x, y) : null;
     if (merged && merged.length > 0)
         return [plain(x.kind, merged)];
-    const more = x.kind === 'line' || x.kind === 'head' ? longerText(x.key, y.key) : null;
-    if (more !== null)
+    const more = x.kind === 'line' || x.kind === 'head' ? longerText(b?.key, x.key, y.key) : null;
+    if (more !== null) {
+        absorb(ctx, more === 'x' ? y.lines : x.lines);
         return [more === 'x' ? x : y];
+    }
     if (x.kind === 'line' || x.kind === 'head')
         return [{ prose: { x: x.lines, y: y.lines } }];
     return [conflictBlock(ctx, { x: x.lines, y: y.lines })];
@@ -3221,13 +3713,15 @@ function mergeItems(ctx, b, x, y) {
         ord = x.ord || y.ord;
     const box = three(b?.box, x.box, y.box, tieBox);
     const marker = three(b?.marker, x.marker, y.marker, tieMarker);
-    const want = { indent, bullet, ord: bullet === 'ol' ? ord : '', box: bullet === 'ol' ? '' : box, marker };
-    const dressed = (lines, withMarker = marker) => [dress(lines[0], { ...want, marker: withMarker }), ...lines.slice(1)];
+    const note = (k) => three(b?.[k], x[k], y[k], tieNote);
+    const want = { indent, bullet, ord: bullet === 'ol' ? ord : '', box: bullet === 'ol' ? '' : box, marker, due: note('due'), alarm: note('alarm'), rank: note('rank') };
+    const dressed = (lines) => [dress(lines[0], want), ...lines.slice(1)];
     const raw = (v) => [dress(v.lines[0], PLAIN), ...v.lines.slice(1)];
     const rx = raw(x);
     const ry = raw(y);
     const rb = b && b.kind === 'item' ? raw(b) : undefined;
     let text = null;
+    absorbAttrs(ctx, x, y);
     if (x.key === y.key)
         text = rb && sameLines(rx, rb) ? y.lines : rb && sameLines(ry, rb) ? x.lines : rx.join('\n') <= ry.join('\n') ? x.lines : y.lines;
     else if (b && x.key === b.key)
@@ -3241,44 +3735,305 @@ function mergeItems(ctx, b, x, y) {
         if (lines && lines.length > 0 && (lines[0] === rx[0] || lines[0] === ry[0]) && lines.slice(1).every((l) => !ITEM_RE.test(l)))
             return makeItem(dressed(lines));
     }
-    const more = longerText(rx.join(NL), ry.join(NL));
-    if (more !== null)
+    const more = longerText(rb?.join(NL), rx.join(NL), ry.join(NL));
+    if (more !== null) {
+        absorb(ctx, more === 'x' ? y.lines : x.lines);
         return makeItem(dressed(more === 'x' ? x.lines : y.lines));
+    }
     const firstIsX = rx.join('\n') <= ry.join('\n');
-    const vx = dressed(x.lines, firstIsX ? marker : '');
-    const vy = dressed(y.lines, firstIsX ? '' : marker);
+    const own = (v, o) => Object.fromEntries(['due', 'alarm', 'rank'].map((k) => [k, b && v[k] === b[k] ? o[k] : v[k] || o[k]]));
+    const version = (v, o, m) => [dress(v.lines[0], { ...want, ...own(v, o), marker: m }), ...v.lines.slice(1)];
+    const vx = version(x, y, firstIsX ? marker : '');
+    const vy = version(y, x, firstIsX ? '' : marker);
     ctx.conflicts++;
     const px = [ctx.labels[0], '', ...vx, ''];
     const py = [ctx.labels[1], '', ...vy, ''];
     return plain('conflict', [...(firstIsX ? [...px, ...py] : [...py, ...px]), ctx.labels[2]]);
 }
 const cellsOf = (row) => row.split(/(?<!\\)\|/);
-function mergeRow(b, x, y) {
+function mergeRow(ctx, b, x, y) {
     const [cb, cx, cy] = [cellsOf(b), cellsOf(x), cellsOf(y)];
     if (cb.length !== cx.length || cb.length !== cy.length)
         return null;
+    const filled = cb.some((c) => c.trim() !== '');
+    const kept = (c, d) => c.some((v, i) => v.trim() !== '' && (v.trim() === cb[i].trim() || v.trim() === d[i].trim()));
+    if (filled && !(kept(cx, cy) && kept(cy, cx)))
+        return null;
     const out = [];
     for (let i = 0; i < cb.length; i++) {
-        if (cx[i].trim() === cy[i].trim())
+        const [tb, tx, ty] = [cb[i].trim(), cx[i].trim(), cy[i].trim()];
+        if (tx === ty)
             out.push(smaller(cx[i], cy[i]));
-        else if (cx[i].trim() === cb[i].trim())
+        else if (tx === tb)
             out.push(cy[i]);
-        else if (cy[i].trim() === cb[i].trim())
+        else if (ty === tb)
             out.push(cx[i]);
         else {
-            const more = longerText(cx[i].trim(), cy[i].trim());
+            const more = longerText(tb, tx, ty);
             if (more === null)
                 return null;
+            ctx.absorbed.add(`|${more === 'x' ? ty : tx}`);
             out.push(more === 'x' ? cx[i] : cy[i]);
         }
     }
     return out.join('|');
 }
-function mergeBody(b, x, y) {
+function valuesOf(row) {
+    const c = cellsOf(row).map((v) => v.trim());
+    if (c.length > 1 && c[0] === '')
+        c.shift();
+    if (c.length > 1 && c[c.length - 1] === '')
+        c.pop();
+    return c;
+}
+const isRule = (row) => valuesOf(row).every((c) => /^:?-+:?$/.test(c));
+function mergeTable(ctx, b, x, y) {
+    const whole = (t) => t.length >= 2 && isRule(t[1]);
+    if (!whole(b) || !whole(x) || !whole(y)) {
+        const width = valuesOf(b[0]).length;
+        return [...b, ...x, ...y].every((row) => valuesOf(row).length === width) ? mergeRows(ctx, b, x, y, false) : null;
+    }
+    const [hb, hx, hy] = [b, x, y].map((t) => valuesOf(t[0]));
+    const inPlace = (h, g) => h.length === g.length && g.every((name, i) => h.indexOf(name) < 0 || h[i] === name);
+    const under = (t, i) => new Set(t.slice(2).map((r) => valuesOf(r)[i] ?? '').filter((v) => v !== ''));
+    const shared = (p, q) => [...p].filter((v) => q.has(v)).length;
+    const [px, py] = [inPlace(hb, hx), inPlace(hb, hy)];
+    const unnamed = (h) => h.includes('') || new Set(h).size < h.length;
+    if (unnamed(hb) || unnamed(hx) || unnamed(hy)) {
+        if (!px || !py)
+            return null;
+        const values = hb.map((_, i) => under(b, i));
+        for (const t of [x, y]) {
+            for (let i = 0; i < hb.length; i++) {
+                const now = under(t, i);
+                const own = shared(now, values[i]);
+                const lost = own === 0 && now.size > 0 && values[i].size > 0 && (!sameLines(hx, hb) || !sameLines(hy, hb));
+                if (lost || values.some((v, k) => k !== i && shared(now, v) > own))
+                    return null;
+            }
+        }
+    }
+    const inBase = new Set(b.map((r) => valuesOf(r).join(' | ')));
+    const replaced = (t, k, was, u, other) => {
+        const now = under(t, k);
+        if (t.length <= 2)
+            return other === null ? u.length > 2 : u.slice(2).some((r) => !inBase.has(valuesOf(r).join(' | ')));
+        if (was.size === 0)
+            return false;
+        if (now.size === 0)
+            return other === null || other.size > 0;
+        return shared(now, was) + (other ? shared(now, other) : 0) === 0;
+    };
+    for (const [t, h, same, u, g, also] of [[x, hx, px, y, hy, py], [y, hy, py, x, hx, px]]) {
+        for (let i = 0; same && i < hb.length; i++) {
+            if (h[i] === hb[i] || (also && h[i] === g[i]))
+                continue;
+            if (replaced(t, i, under(b, i), u, also ? under(u, i) : null))
+                return null;
+        }
+    }
+    if (px && py)
+        return mergeRows(ctx, b, x, y, true);
+    const both = !px && !py;
+    if (both && (!inPlace(hx, hy) || hx.some((name, i) => name !== hy[i] && hb.includes(name) === hb.includes(hy[i]))))
+        return null;
+    const [side, hs, o, ho] = px ? [y, hy, x, hx] : [x, hx, y, hy];
+    if ([hb, hs, ho].some((h) => new Set(h).size < h.length || h.includes('')))
+        return null;
+    const from = hs.map((name, k) => {
+        const i = hb.indexOf(name);
+        if (i >= 0)
+            return i;
+        return both ? hb.indexOf(ho[k]) : ho.findIndex((n, q) => n === name && hb[q] !== n);
+    });
+    if (both) {
+        for (let k = 0; k < from.length; k++) {
+            if (hx[k] === hy[k] || from[k] < 0)
+                continue;
+            const was = under(b, from[k]);
+            if (replaced(x, k, was, y, under(y, k)) || replaced(y, k, was, x, under(x, k)))
+                return null;
+        }
+    }
+    const gone = hb.map((_, i) => i).filter((i) => !from.includes(i));
+    if (gone.length > 0 && from.includes(-1))
+        return null;
+    const row = (cells) => `| ${cells.join(' | ')} |`;
+    const ragged = (t, n) => t.some((r) => valuesOf(r).length !== n);
+    if (ragged(b, hb.length) || ragged(o, ho.length) || ragged(side, hs.length))
+        return null;
+    if (!both) {
+        const baseRows = new Set(b.map((r) => row(valuesOf(r))));
+        const [, to] = alignLines(b, b, o);
+        const rowBefore = new Map();
+        to.forEach((k, i) => { if (k >= 0)
+            rowBefore.set(k, i); });
+        for (let k = 2; k < o.length; k++) {
+            const cells = valuesOf(o[k]);
+            if (baseRows.has(row(cells)))
+                continue;
+            const was = rowBefore.has(k) ? valuesOf(b[rowBefore.get(k)]) : null;
+            if (gone.some((i) => cells[i] !== '' && cells[i] !== was?.[i]))
+                return null;
+        }
+        if (gone.length === 0 && !from.includes(-1)) {
+            const known = (i) => new Set([...under(b, i), ...under(o, i)]);
+            let byName = 0;
+            let byPlace = 0;
+            from.forEach((i, k) => {
+                const values = under(side, k);
+                byName += shared(values, known(i));
+                byPlace += shared(values, known(k));
+            });
+            if (byPlace >= byName && (byName > 0 || byPlace > 0))
+                return null;
+        }
+    }
+    const project = (t) => t.map((r, k) => {
+        const cells = valuesOf(r);
+        return row(from.map((i) => (i >= 0 ? cells[i] : k === 1 ? '---' : '')));
+    });
+    const ns = side.map((r) => row(valuesOf(r)));
+    const out = mergeRows(ctx, project(b), ns, both ? o.map((r) => row(valuesOf(r))) : project(o), true);
+    if (!out)
+        return null;
+    const written = new Map(ns.map((r, k) => [r, side[k]]));
+    return out.map((r) => written.get(r) ?? r);
+}
+function mergeRows(ctx, b, x, y, headed) {
+    const key = (r) => valuesOf(r).join(' | ');
+    const kb = b.map(key);
+    const sides = [x, y];
+    const ks = [x.map(key), y.map(key)];
+    const to = [new Int32Array(b.length).fill(-1), new Int32Array(b.length).fill(-1)];
+    const from = [new Int32Array(x.length).fill(-1), new Int32Array(y.length).fill(-1)];
+    const match = (i, r, k) => {
+        if (to[i][r] >= 0 || from[i][k] >= 0)
+            return;
+        to[i][r] = k;
+        from[i][k] = r;
+    };
+    for (const i of [0, 1]) {
+        if (headed)
+            for (const r of [0, 1])
+                match(i, r, r);
+        for (const [r, k] of lcs(kb, ks[i]))
+            match(i, r, k);
+        const free = new Map();
+        ks[i].forEach((t, k) => { if (from[i][k] < 0)
+            free.set(t, [...(free.get(t) ?? []), k]); });
+        kb.forEach((t, r) => {
+            const k = to[i][r] < 0 ? free.get(t)?.shift() : undefined;
+            if (k !== undefined)
+                match(i, r, k);
+        });
+    }
+    const cells = { b: b.map(valuesOf), s: [x.map(valuesOf), y.map(valuesOf)] };
+    for (const i of [0, 1]) {
+        const pairs = [];
+        const freeB = range(0, b.length).filter((r) => to[i][r] < 0);
+        const freeS = range(0, sides[i].length).filter((k) => from[i][k] < 0);
+        if (freeB.length * freeS.length > 40000)
+            continue;
+        for (const r of freeB) {
+            for (const k of freeS) {
+                const [cb, cs] = [cells.b[r], cells.s[i][k]];
+                let n = 0;
+                for (let c = 0; c < cb.length; c++)
+                    if (cb[c] !== '' && cb[c] === cs[c])
+                        n++;
+                if (n > 0 && 2 * n >= cb.filter((v) => v !== '').length)
+                    pairs.push({ r, k, n });
+            }
+        }
+        pairs.sort((p, q) => q.n - p.n || Math.abs(p.r - p.k) - Math.abs(q.r - q.k) || p.r - q.r || p.k - q.k);
+        for (const q of pairs)
+            match(i, q.r, q.k);
+    }
+    for (const i of [0, 1]) {
+        const o = i === 0 ? 1 : 0;
+        for (let r = 0; r < b.length; r++) {
+            if (to[i][r] >= 0 || to[o][r] < 0)
+                continue;
+            const text = ks[o][to[o][r]];
+            const k = ks[i].findIndex((t, q) => t === text && from[i][q] < 0);
+            if (k >= 0)
+                match(i, r, k);
+        }
+    }
+    const rest = range(0, b.length).filter((r) => to[0][r] < 0 || to[1][r] < 0);
+    const restOf = (i) => range(0, sides[i].length).filter((k) => from[i][k] < 0 || rest.includes(from[i][k]));
+    const left = [restOf(0), restOf(1)];
+    const lines = alignLines(rest.map((r) => kb[r]), left[0].map((k) => ks[0][k]), left[1].map((k) => ks[1][k]));
+    for (const i of [0, 1]) {
+        const o = i === 0 ? 1 : 0;
+        lines[i].forEach((n, n2) => {
+            if (n < 0)
+                return;
+            const [r, k] = [rest[n2], left[i][n]];
+            const twin = from[i][k] < 0 ? ks[o].findIndex((t, q) => t === ks[i][k] && from[o][q] < 0) : -1;
+            if (twin >= 0 && to[o][r] >= 0)
+                return;
+            match(i, r, k);
+            if (twin >= 0)
+                match(o, r, twin);
+        });
+    }
+    const result = [];
+    const pos = [];
+    const of = [new Int32Array(x.length).fill(-1), new Int32Array(y.length).fill(-1)];
+    const add = (line, r, k, q) => {
+        if (k >= 0)
+            of[0][k] = result.length;
+        if (q >= 0)
+            of[1][q] = result.length;
+        result.push(line);
+        pos.push(r);
+    };
+    for (let r = 0; r < b.length; r++) {
+        const [k, q] = [to[0][r], to[1][r]];
+        if (k >= 0 && q >= 0) {
+            const [tx, ty] = [ks[0][k], ks[1][q]];
+            const line = tx === ty ? smaller(x[k], y[q]) : tx === kb[r] ? y[q] : ty === kb[r] ? x[k] : mergeRow(ctx, b[r], x[k], y[q]);
+            if (line === null)
+                return null;
+            add(line, r, k, q);
+        }
+        else if (k >= 0 && ks[0][k] !== kb[r])
+            add(x[k], r, k, -1);
+        else if (q >= 0 && ks[1][q] !== kb[r])
+            add(y[q], r, -1, q);
+    }
+    const fresh = new Map();
+    ks[1].forEach((t, q) => { if (from[1][q] < 0)
+        fresh.set(t, [...(fresh.get(t) ?? []), q]); });
+    ks[0].forEach((t, k) => {
+        if (from[0][k] >= 0)
+            return;
+        const q = fresh.get(t)?.shift() ?? -1;
+        add(q >= 0 ? smaller(x[k], y[q]) : x[k], -1, k, q);
+    });
+    for (const qs of fresh.values())
+        for (const q of qs)
+            add(y[q], -1, -1, q);
+    const order = mergeOrder({
+        hasBase: true,
+        whole: null,
+        seqX: [...of[0]].filter((e) => e >= 0),
+        seqY: [...of[1]].filter((e) => e >= 0),
+        basePos: (e) => pos[e],
+        level: () => -1,
+        text: (e) => result[e],
+    });
+    if (headed && (order.length < 2 || pos[order[0]] !== 0 || pos[order[1]] !== 1))
+        return null;
+    return order.map((e) => result[e]);
+}
+function mergeBody(ctx, b, x, y) {
     if (b.kind !== x.kind)
         return null;
     if (x.kind === 'table')
-        return mergeLines(b.lines, x.lines, y.lines, mergeRow);
+        return mergeTable(ctx, b.lines, x.lines, y.lines);
     if (x.kind === 'fence') {
         const out = mergeLines(b.lines, x.lines, y.lines, noLine);
         return out && out.length > 0 && opensFence(out[0]) && fenceEnd(out, 0) === out.length ? out : null;
@@ -3297,13 +4052,18 @@ function mergeAttrs(b, x, y) {
     if (trimEnd(x) === trimEnd(b))
         return y;
     const parse = (line) => {
-        const m = /^<!--[ \t]*(kanban|drawing)((?:[ \t]+[\w-]+="[^"]*")*)[ \t]*-->[ \t]*$/.exec(line);
-        if (!m)
+        const c = commentOf(line);
+        if (!c || (c.name !== 'kanban' && c.name !== 'drawing'))
             return null;
         const attrs = new Map();
-        for (const a of m[2].matchAll(/([\w-]+)="([^"]*)"/g))
+        const one = /[ \t]*([\w-]+)="([^"]*)"/y;
+        while (one.lastIndex < c.rest.length) {
+            const a = one.exec(c.rest);
+            if (!a)
+                return null;
             attrs.set(a[1], a[2]);
-        return { name: m[1], attrs };
+        }
+        return { name: c.name, attrs };
     };
     const [pb, px, py] = [parse(b), parse(x), parse(y)];
     if (!pb || !px || !py || px.name !== py.name)
@@ -3371,6 +4131,19 @@ function mergeScene(b, x, y) {
                 merged.set(id, line);
         }
     }
+    const pending = [...merged.values()];
+    while (pending.length > 0) {
+        const line = pending.pop();
+        for (const [kind, re] of [['file', /"fileId":"([^"]+)"/], ['el', /"containerId":"([^"]+)"/]]) {
+            const m = line.startsWith('{"id"') ? re.exec(line) : null;
+            const id = m ? `${kind} ${m[1]}` : '';
+            const need = m && !merged.has(id) ? px.get(id) ?? py.get(id) : undefined;
+            if (need === undefined)
+                continue;
+            merged.set(id, need);
+            pending.push(need);
+        }
+    }
     const ids = [...pb.keys(), ...[...px.keys(), ...py.keys()].filter((id) => !pb.has(id))];
     const num = new Map([...new Set(ids)].map((id, i) => [id, i]));
     const seq = (p) => [...p.keys()].filter((id) => merged.has(id)).map((id) => num.get(id));
@@ -3398,14 +4171,16 @@ function mergeConflicts(b, x, y) {
     if (vx && vy && vb) {
         const parts = [];
         for (const k of [0, 1]) {
-            const ctx = { labels: ['', '', ''], conflicts: 0 };
-            const merged = mergeTexts(ctx, vb.parts[k], vx.parts[k], vy.parts[k], '');
+            const ctx = { labels: ['', '', ''], conflicts: 0, absorbed: new Set() };
+            const merged = mergeTexts(ctx, vb.parts[k], vx.parts[k], vy.parts[k]);
             if (ctx.conflicts > 0)
                 break;
             parts.push(merged);
         }
-        if (parts.length === 2) {
-            const label = (k) => three(vb.labels[k], vx.labels[k], vy.labels[k], smaller);
+        const noteOf = (line) => labelOf(line)?.note ?? '';
+        const label = (k) => three(vb.labels[k], vx.labels[k], vy.labels[k], (p, q) => (noteOf(p) === noteOf(q) ? smaller(p, q) : noteOf(p) === noteOf(vb.labels[k]) ? q : p));
+        const clash = [0, 1, 2].some((k) => noteOf(vx.labels[k]) !== noteOf(vy.labels[k]) && noteOf(vx.labels[k]) !== noteOf(vb.labels[k]) && noteOf(vy.labels[k]) !== noteOf(vb.labels[k]));
+        if (parts.length === 2 && !clash) {
             return [plain('conflict', [label(0), '', ...parts[0], '', label(1), '', ...parts[1], '', label(2)])];
         }
     }
@@ -3447,7 +4222,8 @@ function mergeIntoConflict(b, c, o) {
         }
         done = true;
         const box = three(base?.box, item.box, o.box, tieBox);
-        lines.push(dress(o.lines[0], { ...item, box, marker: item.marker }), ...o.lines.slice(1));
+        const note = (k) => three(base?.[k], item[k], o[k], tieNote);
+        lines.push(dress(o.lines[0], { ...item, box, marker: item.marker, due: note('due'), alarm: note('alarm'), rank: note('rank') }), ...o.lines.slice(1));
     }
     return [withStateInside(plain('conflict', lines), base, o)];
 }
@@ -3790,7 +4566,68 @@ function read(cache, text) {
     }
     return r;
 }
-function mergeTexts(ctx, base, x, y, endLabel) {
+const MAX_RUN = 8;
+function joined(doc, from, to) {
+    if (to - from < 2)
+        return doc;
+    const lines = [];
+    for (let i = from; i < to; i++)
+        lines.push(...(i > from ? doc.gaps[i] : []), ...doc.blocks[i].lines);
+    return {
+        blocks: [...doc.blocks.slice(0, from), plain('line', lines), ...doc.blocks.slice(to)],
+        gaps: [...doc.gaps.slice(0, from + 1), ...doc.gaps.slice(to)],
+    };
+}
+function regroup(B, X, Y) {
+    let docs = [B, X, Y];
+    for (let round = 0; round < 4; round++) {
+        const next = regroupOne(docs);
+        if (!next)
+            break;
+        docs = next;
+    }
+    return docs;
+}
+function regroupOne([B, X, Y]) {
+    const keys = (d) => d.blocks.map(keyOf);
+    for (const [S, O, swap] of [[X, Y, false], [Y, X, true]]) {
+        const same = [...lcs(keys(B), keys(S)), [B.blocks.length, S.blocks.length]];
+        const other = new Map(lcs(keys(B), keys(O)));
+        let b0 = 0;
+        let s0 = 0;
+        for (const [b1, s1] of same) {
+            const [nb, ns] = [b1 - b0, s1 - s0];
+            const [from, sFrom] = [b0, s0];
+            b0 = b1 + 1;
+            s0 = s1 + 1;
+            if (nb === ns || (nb !== 1 && ns !== 1) || nb < 1 || ns < 1 || nb > MAX_RUN || ns > MAX_RUN)
+                continue;
+            const run = (d, i, j) => d.blocks.slice(i, j);
+            const [rb, rs] = [run(B, from, b1), run(S, sFrom, s1)];
+            if ([...rb, ...rs].some((b) => b.kind !== 'line'))
+                continue;
+            const words = (bs) => lineWords(bs.map((b) => b.key).join(' '));
+            const [wb, ws] = [words(rb), words(rs)];
+            if (Math.min(wb.length, ws.length) < 3 || compareWords(wb, ws).dice < 0.8)
+                continue;
+            const oFrom = from === 0 ? 0 : (other.get(from - 1) ?? -2) + 1;
+            const oTo = b1 === B.blocks.length ? O.blocks.length : other.get(b1) ?? -1;
+            if (oFrom < 0 || oTo <= oFrom || oTo - oFrom > MAX_RUN)
+                continue;
+            const ro = run(O, oFrom, oTo);
+            if (ro.some((b) => b.kind !== 'line') || (ro.length === rb.length && ro.every((b, i) => b.key === rb[i].key)))
+                continue;
+            if (ro.length === 1 && rs.length === 1 && rb.length === 1)
+                continue;
+            const [db, ds, dO] = [joined(B, from, b1), joined(S, sFrom, s1), joined(O, oFrom, oTo)];
+            if (db === B && ds === S && dO === O)
+                continue;
+            return swap ? [db, dO, ds] : [db, ds, dO];
+        }
+    }
+    return null;
+}
+function mergeTexts(ctx, base, x, y) {
     if (sameLines(x, y))
         return [...x];
     if (base && sameLines(base, x))
@@ -3798,12 +4635,13 @@ function mergeTexts(ctx, base, x, y, endLabel) {
     if (base && sameLines(base, y))
         return [...x];
     const fences = !leavesFenceOpen(x) && !leavesFenceOpen(y) && !(base && leavesFenceOpen(base));
-    const B = base ? tokenize(base, fences, endLabel) : null;
-    const X = tokenize(x, fences, endLabel);
-    const Y = tokenize(y, fences, endLabel);
+    const B = base ? tokenize(base, fences) : null;
+    const X = tokenize(x, fences);
+    const Y = tokenize(y, fences);
     return mergeDocs(ctx, B, X, Y);
 }
 function mergeDocs(ctx, B, X, Y) {
+    markTwins(B ? B.blocks : null, X.blocks, Y.blocks);
     const { elems, ofL, ofR } = identify(B ? B.blocks : null, X.blocks, Y.blocks);
     const result = elems.map((e) => {
         const b = B && e.b >= 0 ? B.blocks[e.b] : undefined;
@@ -3815,10 +4653,14 @@ function mergeDocs(ctx, B, X, Y) {
         return b && !changed(only, b) ? null : [only];
     });
     dropHeld(elems, result, X.blocks, Y.blocks, ofL, ofR);
-    for (const [blocks, of, other] of [[X.blocks, ofL, 'r'], [Y.blocks, ofR, 'l']]) {
+    const [px, py, pb] = parentsOf(elems, B ? B.blocks : [], X.blocks, Y.blocks, ofL, ofR);
+    for (const [blocks, of, other, mine, theirs] of [[X.blocks, ofL, 'r', px, py], [Y.blocks, ofR, 'l', py, px]]) {
         for (let i = 0; i < blocks.length; i++) {
             const e = of[i];
-            if (blocks[i].level <= 0 || result[e] === null || elems[e][other] >= 0)
+            if (blocks[i].level <= 0 || result[e] === null)
+                continue;
+            const was = pb.get(e);
+            if (elems[e][other] >= 0 && (elems[e].b < 0 || mine.get(e) === was || theirs.get(e) !== was || (was !== undefined && result[was] !== null)))
                 continue;
             let lv = blocks[i].level;
             for (let k = i - 1; k >= 0 && lv > 0; k--) {
@@ -3840,7 +4682,7 @@ function mergeDocs(ctx, B, X, Y) {
                 .map((v) => ('prose' in v ? [v.prose.x.join('\n'), v.prose.y.join('\n')].sort().join('\n') : v.kind === 'item' ? v.key : v.lines.join('\n')))
                 .join('\n')
                 .split('\n')
-                .filter((l) => !isBlank(l) && !WARN_RE.test(l))
+                .filter((l) => !isBlank(l) && !isLabel(l))
                 .join('\n');
             textCache.set(e, t);
         }
@@ -3849,23 +4691,125 @@ function mergeDocs(ctx, B, X, Y) {
     const blockOf = (e) => (elems[e].l >= 0 ? X.blocks[elems[e].l] : Y.blocks[elems[e].r]);
     const stands = standIns(B ? B.blocks : [], X.blocks, Y.blocks, elems, ofL, ofR, result);
     const seqOf = (of, stand) => [...of].map((e) => stand.get(e) ?? e).filter((e) => result[e] !== null);
-    const order = mergeOrder({
+    const order = underTheirOwn(elems, result, B ? B.blocks : [], X.blocks, Y.blocks, ofL, ofR, mergeOrder({
         hasBase: B !== null,
-        whole: holdsAll(elems, result, X.blocks, ofL, 'l') ? (holdsAll(elems, result, Y.blocks, ofR, 'r') ? null : 'x') : holdsAll(elems, result, Y.blocks, ofR, 'r') ? 'y' : null,
+        whole: whichHolds(elems, result, X.blocks, ofL, Y.blocks, ofR),
         seqX: seqOf(ofL, stands.x),
         seqY: seqOf(ofR, stands.y),
         basePos: (e) => stands.place.get(e) ?? elems[e].b,
         level: (e) => blockOf(e).level,
-        board: (e) => (blockOf(e).kind !== 'mark' ? 0 : BOARD_OPEN_RE.test(blockOf(e).lines[0]) ? 1 : BOARD_CLOSE_RE.test(blockOf(e).lines[0]) ? -1 : 0),
+        board: (e) => boardMark(blockOf(e)),
         text,
-    });
-    renumber(elems, result, order, X.blocks, Y.blocks);
+    }));
+    renumber(elems, result, order, B ? B.blocks : null, X.blocks, Y.blocks);
     return render(ctx, elems, result, order, B, X, Y);
+}
+function parentsOf(elems, B, X, Y, ofX, ofY) {
+    const parents = (S, of) => {
+        const out = new Map();
+        const open = [];
+        S.forEach((b, i) => {
+            if (b.kind !== 'item')
+                open.length = 0;
+            while (open.length && S[open[open.length - 1]].level >= b.level)
+                open.pop();
+            if (b.kind !== 'item')
+                return;
+            if (open.length)
+                out.set(of[i], of[open[open.length - 1]]);
+            open.push(i);
+        });
+        return out;
+    };
+    const ofB = new Int32Array(B.length).fill(-1);
+    elems.forEach((e, i) => { if (e.b >= 0)
+        ofB[e.b] = i; });
+    return [parents(X, ofX), parents(Y, ofY), parents(B, ofB)];
+}
+function underTheirOwn(elems, result, B, X, Y, ofX, ofY, order) {
+    const item = (e) => {
+        const v = result[e];
+        return v && v.length === 1 && !('prose' in v[0]) && v[0].kind === 'item' ? v[0] : null;
+    };
+    if (!order.some((e) => (item(e)?.level ?? 0) > 0))
+        return order;
+    const [px, py, pb] = parentsOf(elems, B, X, Y, ofX, ofY);
+    let out = order;
+    const hangs = new Map();
+    const above = [];
+    for (const e of order) {
+        const b = item(e);
+        if (!b)
+            above.length = 0;
+        while (above.length && item(above[above.length - 1]).level >= (b?.level ?? -1))
+            above.pop();
+        if (b && above.length)
+            hangs.set(e, above[above.length - 1]);
+        if (b)
+            above.push(e);
+    }
+    for (const e of order) {
+        const own = item(e);
+        if (!own || own.level <= 0)
+            continue;
+        const [inX, inY] = [px.get(e), py.get(e)];
+        const there = (n) => n !== undefined && result[n] !== null;
+        let want = elems[e].l < 0 ? inY : elems[e].r < 0 || inX === inY || inY === pb.get(e) ? inX : inX === pb.get(e) ? inY : undefined;
+        if (elems[e].l >= 0 && elems[e].r >= 0 && want !== undefined && !there(want) && !hangs.has(e))
+            want = want === inX ? inY : inX;
+        const top = want === undefined ? null : item(want);
+        if (want === undefined || hangs.get(e) === want || !top || top.level >= own.level)
+            continue;
+        const at = out.indexOf(e);
+        let k = at - 1;
+        while (k >= 0 && (item(out[k])?.level ?? -1) >= own.level)
+            k--;
+        if ((k >= 0 && out[k] === want) || !out.includes(want))
+            continue;
+        let end = at + 1;
+        while (end < out.length && (item(out[end])?.level ?? -1) > own.level)
+            end++;
+        const moved = out.slice(at, end);
+        const rest = [...out.slice(0, at), ...out.slice(end)];
+        if (moved.includes(want))
+            continue;
+        const [S, of, s] = elems[e].l >= 0 && inX === want ? [X, ofX, elems[e].l] : [Y, ofY, elems[e].r];
+        const w = rest.indexOf(want);
+        let last = w + 1;
+        while (last < rest.length && (item(rest[last])?.level ?? -1) > top.level)
+            last++;
+        let to = w + 1;
+        for (let i = s - 1; i >= 0 && of[i] !== want; i--) {
+            const n = rest.indexOf(of[i]);
+            if (n <= w || n >= last)
+                continue;
+            to = n + 1;
+            while (to < last && (item(rest[to])?.level ?? -1) > own.level)
+                to++;
+            break;
+        }
+        if (S[s].kind === 'item')
+            out = [...rest.slice(0, to), ...moved, ...rest.slice(to)];
+    }
+    let top = -1;
+    out.forEach((e, i) => {
+        const b = item(e);
+        const v = i > 0 ? result[out[i - 1]] : [];
+        const marked = v.some((x) => 'prose' in x || x.kind === 'conflict');
+        const flat = [X[elems[e].l], Y[elems[e].r]].some((x) => x?.kind === 'item' && x.level === 0);
+        if (b && b.level > 0 && top < 0 && !marked && flat)
+            result[e] = [makeItem([dress(b.lines[0], { ...parseHead(b.lines[0]), indent: '' }), ...b.lines.slice(1)])];
+        const now = item(e);
+        top = now ? (top < 0 ? now.level : Math.min(top, now.level)) : marked ? top : -1;
+        if (now && now.level === 0)
+            top = 0;
+    });
+    return out;
 }
 function sameBlock(a, b) {
     if (a.kind !== 'item' || b.kind !== 'item')
         return sameLines(a.lines, b.lines);
-    return a.key === b.key && a.box === b.box && a.marker === b.marker && a.indent === b.indent && a.bullet === b.bullet;
+    return a.key === b.key && a.box === b.box && a.marker === b.marker && a.due === b.due && a.alarm === b.alarm && a.rank === b.rank && a.indent === b.indent && a.bullet === b.bullet;
 }
 function holdsAll(elems, result, S, of, side) {
     if (of.some((e) => result[e] === null))
@@ -3876,6 +4820,10 @@ function holdsAll(elems, result, S, of, side) {
             return true;
         return e[side] >= 0 && v.length === 1 && !('prose' in v[0]) && sameBlock(v[0], S[e[side]]);
     });
+}
+function whichHolds(elems, result, X, ofX, Y, ofY) {
+    const [x, y] = [holdsAll(elems, result, X, ofX, 'l'), holdsAll(elems, result, Y, ofY, 'r')];
+    return x === y ? null : x ? 'x' : 'y';
 }
 function standIns(B, X, Y, elems, ofL, ofR, result) {
     const out = { place: new Map(), x: new Map(), y: new Map() };
@@ -3935,7 +4883,7 @@ function dropHeld(elems, result, X, Y, ofX, ofY) {
         });
     }
 }
-function renumber(elems, result, order, X, Y) {
+function renumber(elems, result, order, B, X, Y) {
     const item = (e) => {
         const v = result[e];
         if (v.length !== 1 || 'prose' in v[0] || v[0].kind !== 'item')
@@ -3987,12 +4935,15 @@ function renumber(elems, result, order, X, Y) {
                 break;
             run.push(order[j]);
         }
-        const sequential = run.every((e) => {
+        const starts = run.flatMap((e) => [...(elems[e].l >= 0 ? [startOf(X, elems[e].l)] : []), ...(elems[e].r >= 0 ? [startOf(Y, elems[e].r)] : [])]);
+        const before = B ? run.flatMap((e) => (elems[e].b >= 0 && B[elems[e].b].bullet === 'ol' ? [startOf(B, elems[e].b)] : [])) : [];
+        const counted = starts.every((n) => n === starts[0]) && (starts[0] === 1 || before.every((n) => n === starts[0]));
+        const sequential = counted && run.every((e) => {
             const { l, r } = elems[e];
             return (l < 0 || (X[l].bullet === 'ol' && inARow(X, l))) && (r < 0 || (Y[r].bullet === 'ol' && inARow(Y, r)));
         });
         if (sequential) {
-            const start = Math.min(...run.flatMap((e) => [elems[e].l >= 0 ? startOf(X, elems[e].l) : Infinity, elems[e].r >= 0 ? startOf(Y, elems[e].r) : Infinity]));
+            const start = starts[0];
             run.forEach((e, k) => {
                 const b = item(e);
                 const ord = String(start + k);
@@ -4132,17 +5083,81 @@ function singleIds(out, x, y) {
     }
     return lines;
 }
-function bareText(line) {
-    return (ITEM_RE.test(line) ? parseHead(line).body : line).trim();
-}
-function losesText(base, x, y, out) {
+function onceUnder(out, base, x, y) {
     const count = (lines) => {
         const c = new Map();
+        for (const l of lines)
+            c.set(l, (c.get(l) ?? 0) + 1);
+        return c;
+    };
+    const co = count(out);
+    const [cb, cx, cy] = [base, x, y].map(count);
+    const extra = new Map();
+    for (const [line, n] of co) {
+        const most = Math.max(cb.get(line) ?? 0, cx.get(line) ?? 0, cy.get(line) ?? 0);
+        if (n > most && cb.has(line) && continues(line) && line.trim().length >= 3)
+            extra.set(line, n - most);
+    }
+    if (extra.size === 0)
+        return out;
+    const drop = new Set();
+    let under = false;
+    let fence = false;
+    let marked = 0;
+    out.forEach((line, i) => {
+        const label = labelOf(line);
+        if (label)
+            marked += label.end ? -2 : 1;
+        if (opensFence(line) || (fence && FENCE_RE.test(line)))
+            fence = !fence;
+        if (ITEM_RE.test(line))
+            under = true;
+        else if (!continues(line))
+            under = false;
+        else if (under && !fence && marked <= 0 && (extra.get(line) ?? 0) > 0 && out.indexOf(line) < i) {
+            extra.set(line, extra.get(line) - 1);
+            drop.add(i);
+        }
+    });
+    return drop.size === 0 ? out : out.filter((_, i) => !drop.has(i));
+}
+function textsOf(line) {
+    if (!ITEM_RE.test(line))
+        return [line.trim()];
+    const h = parseHead(line);
+    const out = [h.body.trim()];
+    if (h.due || h.alarm || h.rank)
+        out.push(`${out[0]}\n${h.due} ${h.alarm} ${h.rank}`);
+    if (h.marker)
+        out.push(`id ${h.marker.slice(0, 5)}`);
+    return out;
+}
+function losesText(base, x, y, out, absorbed) {
+    const items = new Set();
+    const count = (lines) => {
+        const c = new Map();
+        const add = (t) => c.set(t, (c.get(t) ?? 0) + 1);
         for (const line of lines) {
-            if (isBlank(line) || WARN_RE.test(line) || TABLE_RE.test(line) || MARK_RE.test(line) || FENCE_RE.test(line) || line[0] === '{')
+            if (isBlank(line) || FENCE_RE.test(line))
                 continue;
-            const t = bareText(line);
-            c.set(t, (c.get(t) ?? 0) + 1);
+            const label = labelOf(line);
+            const comment = label ? null : commentOf(line);
+            if (label) {
+                if (label.note)
+                    add(label.note);
+            }
+            else if (TABLE_RE.test(line)) {
+                for (const v of valuesOf(line))
+                    if (v !== '' && !/^:?-+:?$/.test(v))
+                        add(`|${v}`);
+            }
+            else if (!comment || !/^\/?(?:kanban|drawing)$/.test(comment.name)) {
+                const texts = textsOf(line);
+                texts.forEach(add);
+                if (ITEM_RE.test(line))
+                    for (const t of texts)
+                        items.add(t);
+            }
         }
         return c;
     };
@@ -4150,21 +5165,42 @@ function losesText(base, x, y, out) {
     const cb = count(base ?? []);
     const cx = count(x);
     const cy = count(y);
-    const there = (t) => {
-        if (co.has(t))
-            return true;
-        for (const o of co.keys())
-            if (extendedBy(t, o))
-                return true;
-        return false;
-    };
+    const there = (t, n) => absorbed.has(t) || (co.get(t) ?? 0) >= (items.has(t) && !t.startsWith('id ') ? n : 1);
     for (const [t, n] of cx)
-        if (!co.has(t) && (!cb.has(t) || (n === 1 && cb.get(t) === 1 && cy.get(t) === 1)) && !there(t))
+        if (!cb.has(t) ? !there(t, n) : n === 1 && cb.get(t) === 1 && cy.get(t) === 1 && !there(t, 1))
             return true;
-    for (const t of cy.keys())
-        if (!co.has(t) && !cb.has(t) && !there(t))
+    for (const [t, n] of cy)
+        if (!cb.has(t) && !there(t, n))
             return true;
     return false;
+}
+function onlyAdds(a, b) {
+    const within = (p, q) => {
+        let i = 0;
+        for (const line of q)
+            if (i < p.length && p[i] === line)
+                i++;
+        return i === p.length;
+    };
+    return within(a, b) && within(placedLines(a), placedLines(b));
+}
+function placedLines(lines) {
+    let head = '';
+    const open = [];
+    return lines.map((line) => {
+        if (HEAD_RE.test(line)) {
+            head = line;
+            open.length = 0;
+        }
+        if (!ITEM_RE.test(line))
+            return line;
+        const level = parseHead(line).indent.length;
+        while (open.length && open[open.length - 1].level >= level)
+            open.pop();
+        const parent = open.length ? open[open.length - 1].line : '';
+        open.push({ level, line });
+        return `${line}\n${head}\n${parent}`;
+    });
 }
 function coarse(ctx, x, y) {
     let p = 0;
@@ -4188,30 +5224,42 @@ function mergeOnce(cache, base, a, b, labels, net) {
     const y = read(cache, swap ? a : b);
     const o = base === null ? null : read(cache, base);
     const ls = [swap ? labels.b : labels.a, swap ? labels.a : labels.b, labels.end];
-    let ctx = { labels: ls, conflicts: 0 };
+    let ctx = { labels: ls, conflicts: 0, absorbed: new Set() };
     let lines;
+    budget = PASS_BUDGET;
     if (sameLines(x.lines, y.lines) || (o && sameLines(o.lines, y.lines)))
         lines = [...x.lines];
     else if (o && sameLines(o.lines, x.lines))
         lines = [...y.lines];
+    else if (o && onlyAdds(o.lines, y.lines) && onlyAdds(y.lines, x.lines))
+        lines = [...x.lines];
+    else if (o && onlyAdds(o.lines, x.lines) && onlyAdds(x.lines, y.lines))
+        lines = [...y.lines];
+    else if (Math.max(x.lines.length, y.lines.length, o ? o.lines.length : 0) > MAX_LINES)
+        lines = coarse(ctx, x.lines, y.lines);
     else {
         const fences = !x.open && !y.open && !(o && o.open);
-        const doc = (r) => { var _a, _b; return ((_a = r.docs)[_b = fences ? 1 : 0] ?? (_a[_b] = tokenize(r.lines, fences, labels.end))); };
-        lines = mergeDocs(ctx, o ? doc(o) : null, doc(x), doc(y));
+        const doc = (r) => { var _a, _b; return ((_a = r.docs)[_b = fences ? 1 : 0] ?? (_a[_b] = tokenize(r.lines, fences))); };
+        const [db, dx, dy] = o ? regroup(doc(o), doc(x), doc(y)) : [null, doc(x), doc(y)];
+        lines = mergeDocs(ctx, db, dx, dy);
     }
-    if (net && losesText(o ? o.lines : null, x.lines, y.lines, lines)) {
-        ctx = { labels: ls, conflicts: 0 };
+    if (net && losesText(o ? o.lines : null, x.lines, y.lines, lines, ctx.absorbed)) {
+        ctx = { labels: ls, conflicts: 0, absorbed: new Set() };
         lines = coarse(ctx, x.lines, y.lines);
     }
+    if (o)
+        lines = onceUnder(lines, o.lines, x.lines, y.lines);
     lines = singleIds(lines, x.lines, y.lines);
     const finalNewline = o && x.finalNewline === o.finalNewline ? y.finalNewline : o && y.finalNewline === o.finalNewline ? x.finalNewline : x.finalNewline || y.finalNewline;
     const eols = [x.eol, y.eol].filter((e) => e !== null);
     const eol = eols.length > 0 && eols.every((e) => e === '\r\n') ? '\r\n' : '\n';
-    return { text: lines.length === 0 ? '' : lines.join(eol) + (finalNewline ? eol : ''), conflicts: ctx.conflicts };
+    return { text: (x.bom && y.bom ? '\uFEFF' : '') + (lines.length === 0 ? '' : lines.join(eol) + (finalNewline ? eol : '')), conflicts: ctx.conflicts };
 }
+const MAX_LINES = 40000;
 const MAX_CHECKED_CONFLICTS = 200;
 function mergeSectionText(base, local, remote, labels = DEFAULT_SECTION_CONFLICT_LABELS) {
     const ls = { a: `> ${labels.local}`, b: `> ${labels.remote}`, end: `> ${labels.end}` };
+    resetMerge([ls.a, ls.b, ls.end]);
     const cache = new Map();
     const first = mergeOnce(cache, base, local, remote, ls, true);
     if (first.text === local || first.text === remote || first.conflicts > MAX_CHECKED_CONFLICTS)
@@ -4246,12 +5294,12 @@ const META_RE = /^([A-Za-z][A-Za-z0-9]*):[ \t]?(.*)$/;
 function readTaskDoc(text) {
     const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
     const blocks = [];
-    let lossless = true;
+    const loose = [];
     for (let i = 0; i < lines.length;) {
         const open = TASK_OPEN_RE.exec(lines[i]);
         if (!open) {
-            if (!isBlank(lines[i]) && !WARN_RE.test(lines[i]))
-                lossless = false;
+            if (!isBlank(lines[i]) && !isLabel(lines[i]))
+                loose.push(trimEnd(lines[i]));
             i++;
             continue;
         }
@@ -4267,12 +5315,13 @@ function readTaskDoc(text) {
         }
         const sep = inner.indexOf('---');
         const meta = new Map();
+        const odd = [];
         for (const line of sep < 0 ? inner : inner.slice(0, sep)) {
             const m = META_RE.exec(line);
             if (m)
                 meta.set(m[1], m[2].trim());
-            else if (!isBlank(line) && !WARN_RE.test(line))
-                lossless = false;
+            else if (!isBlank(line) && !isLabel(line))
+                odd.push(trimEnd(line));
         }
         const body = sep < 0 ? [] : inner.slice(sep + 1);
         while (body.length && isBlank(body[0]))
@@ -4280,30 +5329,34 @@ function readTaskDoc(text) {
         while (body.length && isBlank(body[body.length - 1]))
             body.pop();
         if (body.length)
-            body[body.length - 1] = body[body.length - 1].replace(/\s+$/, '');
+            body[body.length - 1] = body[body.length - 1].trimEnd();
         for (const [k, v] of meta)
             if (v === '')
                 meta.delete(k);
         const twin = blocks.find((b) => b.id === open[1]);
         if (!twin)
-            blocks.push({ id: open[1], meta, body });
+            blocks.push({ id: open[1], meta, odd, body });
         else {
             for (const [k, v] of meta)
                 if (!twin.meta.has(k))
                     twin.meta.set(k, v);
+            twin.odd = unionLines(twin.odd, odd);
             twin.body = unionLines(twin.body, body);
         }
     }
-    return { blocks, lossless };
+    return { blocks, loose };
 }
-function writeTaskDoc(blocks) {
+function writeTaskDoc(blocks, loose = []) {
     const parts = blocks.map((b) => [
         `<!-- task:${b.id} -->`,
         ...[...AGENT_DOC_KEYS.filter((k) => b.meta.has(k)), ...[...b.meta.keys()].filter((k) => !AGENT_DOC_KEYS.includes(k))].map((k) => `${k}: ${b.meta.get(k)}`),
+        ...b.odd,
         '---',
         ...b.body.map((line) => (TASK_OPEN_RE.test(line) || TASK_CLOSE_RE.test(line) ? `\\${line}` : line)),
         `<!-- /task:${b.id} -->`,
     ].join('\n'));
+    if (loose.length)
+        parts.unshift(loose.join('\n'));
     return parts.length ? `${parts.join('\n\n')}\n` : '';
 }
 function unionLines(x, y) {
@@ -4329,7 +5382,7 @@ function mergeTask(b, x, y) {
     const later = signalOf(x) === signalOf(y) ? null : signalOf(x) > signalOf(y) ? 'x' : 'y';
     for (const k of [...new Set([...x.meta.keys(), ...y.meta.keys()])].sort()) {
         const [vx, vy] = [x.meta.get(k) ?? '', y.meta.get(k) ?? ''];
-        const value = three(b ? b.meta.get(k) ?? '' : undefined, vx, vy, () => {
+        const value = k === 'lastSignal' ? (vx > vy ? vx : vy) : three(b ? b.meta.get(k) ?? '' : undefined, vx, vy, () => {
             if (!b && (!vx || !vy))
                 return vx || vy;
             if (vx && vy) {
@@ -4345,14 +5398,17 @@ function mergeTask(b, x, y) {
         if (value !== '')
             meta.set(k, value);
     }
-    const body = sameLines(x.body, y.body) ? x.body
-        : b && sameLines(x.body, b.body) ? y.body
-            : b && sameLines(y.body, b.body) ? x.body
-                : (b ? mergeLines(b.body, x.body, y.body, noLine) : null) ?? unionLines(x.body, y.body);
-    return { id: x.id, meta, body };
+    return { id: x.id, meta, odd: mergeText(b?.odd, x.odd, y.odd), body: mergeText(b?.body, x.body, y.body) };
+}
+function mergeText(b, x, y) {
+    if (sameLines(x, y) || (b && sameLines(y, b)))
+        return [...x];
+    if (b && sameLines(x, b))
+        return [...y];
+    return (b ? mergeLines(b, x, y, noLine) : null) ?? unionLines(x, y);
 }
 function taskChanged(b, s) {
-    if (!sameLines(b.body, s.body))
+    if (!sameLines(b.body, s.body) || !sameLines(b.odd, s.odd))
         return true;
     for (const k of new Set([...b.meta.keys(), ...s.meta.keys()])) {
         if (k !== 'orphanedAt' && b.meta.get(k) !== s.meta.get(k))
@@ -4361,10 +5417,11 @@ function taskChanged(b, s) {
     return false;
 }
 function sameTaskDoc(a, b) {
-    const sorted = (d) => writeTaskDoc(d.map((t) => ({ ...t, meta: new Map([...t.meta].sort(([p], [q]) => (p < q ? -1 : 1))) })));
+    const sorted = (d) => writeTaskDoc(d.blocks.map((t) => ({ ...t, meta: new Map([...t.meta].sort(([p], [q]) => (p < q ? -1 : 1))) })), d.loose);
     return sorted(a) === sorted(b);
 }
 function mergeAgentDoc(base, local, remote) {
+    resetMerge([]);
     if (local === remote || (base !== null && base === remote))
         return { content: local, conflicts: 0 };
     if (base !== null && base === local)
@@ -4373,11 +5430,6 @@ function mergeAgentDoc(base, local, remote) {
     const x = readTaskDoc(a);
     const y = readTaskDoc(z);
     const o = base === null ? null : readTaskDoc(base);
-    if (!x.lossless || !y.lossless) {
-        const [lx, ly] = [splitLines(a).lines, splitLines(z).lines];
-        const lines = (base === null ? null : mergeLines(splitLines(base).lines, lx, ly, noLine)) ?? unionLines(lx, ly);
-        return { content: lines.length ? `${lines.join('\n')}\n` : '', conflicts: 0 };
-    }
     const ids = [...new Set([...(o ? o.blocks : []), ...x.blocks, ...y.blocks].map((b) => b.id))];
     const at = (d, id) => d?.blocks.find((b) => b.id === id);
     const merged = new Map();
@@ -4401,12 +5453,12 @@ function mergeAgentDoc(base, local, remote) {
         level: () => -1,
         text: (e) => `${merged.get(ids[e])?.meta.get('createdAt') ?? ''} ${ids[e]}`,
     });
-    const blocks = order.map((e) => merged.get(ids[e]));
-    if (sameTaskDoc(blocks, x.blocks))
+    const doc = { blocks: order.map((e) => merged.get(ids[e])), loose: mergeText(o?.loose, x.loose, y.loose) };
+    if (sameTaskDoc(doc, x))
         return { content: a, conflicts: 0 };
-    if (sameTaskDoc(blocks, y.blocks))
+    if (sameTaskDoc(doc, y))
         return { content: z, conflicts: 0 };
-    return { content: writeTaskDoc(blocks), conflicts: 0 };
+    return { content: writeTaskDoc(doc.blocks, doc.loose), conflicts: 0 };
 }
 return { mergeSectionText, mergeAgentDoc, DEFAULT_SECTION_CONFLICT_LABELS };
 })()

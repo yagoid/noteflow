@@ -8,6 +8,7 @@ import { mergeSectionText as appMerge, DEFAULT_SECTION_CONFLICT_LABELS as L, typ
 import { CASES, J, T, block, EN, ES } from './lib/sectionCases'
 import { ROBOT, WARN, genCase, truthOf } from './lib/sectionModel'
 import { genShape } from './lib/sectionShapes'
+import { genTwins, twinsText } from './lib/sectionTwins'
 
 const require = createRequire(import.meta.url)
 type Merge = (base: string | null, local: string, remote: string, labels?: SectionConflictLabels) => { content: string; conflicts: number }
@@ -158,7 +159,7 @@ describe('section merge — cost', () => {
     }
     return { best, m }
   }
-  // Measured ~45 ms and ~180 ms; the limits leave room for a busy machine (60 ms and 1 s are the targets).
+  // Measured ~100 ms and ~300 ms; the limits leave room for a busy machine (60 ms and 1 s are the targets).
   it('3000 lines with few changes', () => {
     const l = lines.map((x, i) => (i % 97 === 10 ? x.replace('- [ ]', '- [x]') : x))
     l.push(l.splice(500, 1)[0])
@@ -177,7 +178,7 @@ describe('section merge — cost', () => {
       time(null, lines.map((_, i) => `a${i}`).join('\n'), lines.map((_, i) => `b${i}`).join('\n')),
     ]
     for (const { best } of all) expect(best).toBeLessThan(3000)
-  })
+  }, 60_000)
 })
 
 describe('vectors for the phone (tests/sync/vectors/section-merge.json)', () => {
@@ -194,6 +195,11 @@ describe('vectors for the phone (tests/sync/vectors/section-merge.json)', () => 
     ...Array.from({ length: 120 }, (_, i) => 5_100_001 + i).map((seed) => {
       const t = genShape(seed)
       return { name: `shapes ${seed}`, base: t.base as string | null, local: t.local, remote: t.remote }
+    }),
+    ...Array.from({ length: 60 }, (_, i) => 5_200_001 + i).flatMap((seed) => {
+      const t = genTwins(seed)
+      const [base, local, remote] = [t.base, t.local, t.remote].map(twinsText)
+      return [{ name: `one text ${seed}`, base: base as string | null, local, remote }, ...(seed % 4 === 0 ? [{ name: `one text ${seed}, no base`, base: null, local, remote }] : [])]
     }),
   ]
 

@@ -63,6 +63,8 @@ export type Op =
   | { k: 'addMarker'; u: number; id: string }
   | { k: 'rmMarker'; u: number }
   | { k: 'edit'; u: number; text: string }
+  /** The continuation line of an item ('' = none). */
+  | { k: 'cont'; u: number; text: string }
   | { k: 'insert'; item: Item; after: number | null }
   /** The item and what hangs from it. */
   | { k: 'delete'; u: number }
@@ -97,6 +99,7 @@ export function applyOp(doc: readonly Item[], op: Op): Applied {
     case 'addMarker': return set(op.u, (it) => (it.kind === 'task' && !it.marker ? { ...it, marker: { id: op.id, state: 'queued' } } : null))
     case 'rmMarker': return set(op.u, (it) => (it.marker ? { ...it, marker: null } : null))
     case 'edit': return set(op.u, (it) => ({ ...it, text: op.text }))
+    case 'cont': return set(op.u, (it) => (it.kind === 'task' || it.kind === 'bullet' ? { ...it, cont: op.text } : null))
     case 'insert': {
       if (at(op.item.uid) >= 0) return { doc: [...doc], skipped: false }
       if (op.after === null) return { doc: [op.item, ...doc], skipped: false }
@@ -145,8 +148,8 @@ export interface Case {
   opsR: Op[]
 }
 
-type Attr = 'text' | 'checked' | 'marker'
-const attrOf = (it: Item, a: Attr): string => (a === 'text' ? it.text : a === 'checked' ? String(it.checked) : it.marker ? `${it.marker.id}:${it.marker.state}` : '')
+type Attr = 'text' | 'cont' | 'checked' | 'marker'
+const attrOf = (it: Item, a: Attr): string => (a === 'text' ? it.text : a === 'cont' ? it.cont : a === 'checked' ? String(it.checked) : it.marker ? `${it.marker.id}:${it.marker.state}` : '')
 
 export interface Truth {
   base: string
@@ -189,7 +192,7 @@ export function truthOf(c: Case): Truth {
   c.base.forEach((b, i) => {
     const l = ml.get(b.uid)
     const r = mr.get(b.uid)
-    const changed = (s: Item | undefined) => (s ? (['text', 'checked', 'marker'] as Attr[]).filter((a) => attrOf(s, a) !== attrOf(b, a)) : [])
+    const changed = (s: Item | undefined) => (s ? (['text', 'cont', 'checked', 'marker'] as Attr[]).filter((a) => attrOf(s, a) !== attrOf(b, a)) : [])
     const cl = changed(l)
     const cr = changed(r)
     if (!l || cl.length) touchedL.push(i)
@@ -236,6 +239,7 @@ export function truthOf(c: Case): Truth {
     return {
       ...it,
       text: pickA((x) => x.text, (x, y) => x === y),
+      cont: pickA((x) => x.cont, (x, y) => x === y),
       checked: pickA((x) => x.checked, (x, y) => x === y),
       marker: pickA((x) => x.marker, (x, y) => (x ? `${x.id}:${x.state}` : '') === (y ? `${y.id}:${y.state}` : '')),
     }
@@ -303,11 +307,11 @@ function genBase(g: Gen): Item[] {
   return out
 }
 
-export const OP_KINDS = ['check', 'check+end', 'uncheck', 'state', 'addMarker', 'rmMarker', 'edit', 'insert', 'delete', 'move', 'moveEnd'] as const
+export const OP_KINDS = ['check', 'check+end', 'uncheck', 'state', 'addMarker', 'rmMarker', 'edit', 'cont', 'insert', 'delete', 'move', 'moveEnd'] as const
 export type OpKind = (typeof OP_KINDS)[number]
 const WEIGHTS: Array<[OpKind, number]> = [
   ['check', 3], ['check+end', 2], ['uncheck', 0.7], ['state', 4], ['addMarker', 0.8], ['rmMarker', 0.5],
-  ['edit', 2.5], ['insert', 2], ['delete', 1.2], ['move', 2], ['moveEnd', 1],
+  ['edit', 2.5], ['cont', 1], ['insert', 2], ['delete', 1.2], ['move', 2], ['moveEnd', 1],
 ]
 
 function genOp(g: Gen, doc: readonly Item[], kind: OpKind, avoid: ReadonlySet<number>): Op[] | null {
@@ -354,16 +358,22 @@ function genOp(g: Gen, doc: readonly Item[], kind: OpKind, avoid: ReadonlySet<nu
       const it = pick(() => true)
       if (!it) return null
       const words = it.text.split(' ')
-      // 0: a word more · 1: the last word replaced · 2: rewritten from scratch
-      const mode = rng.int(3)
-      const text = mode === 0 ? `${it.text} ${g.tag}mas${g.word++}` : mode === 1 ? [...words.slice(0, -1), `${g.tag}otra${g.word++}`].join(' ') : phrase(g)
+      // 0: a word more · 1: the last word replaced · 2: the first one · 3: rewritten from scratch
+      const mode = rng.int(4)
+      const text = mode === 0 ? `${it.text} ${g.tag}mas${g.word++}` : mode === 1 ? [...words.slice(0, -1), `${g.tag}otra${g.word++}`].join(' ') : mode === 2 ? [`${g.tag}otro${g.word++}`, ...words.slice(1)].join(' ') : phrase(g)
       return [{ k: 'edit', u: it.uid, text }]
+    }
+    case 'cont': {
+      const it = pick((x) => x.kind === 'task' || x.kind === 'bullet')
+      if (!it) return null
+      const mode = it.cont ? rng.int(3) : 0
+      return [{ k: 'cont', u: it.uid, text: mode === 1 ? '' : mode === 2 ? `${it.cont} ${g.tag}mas${g.word++}` : `sigue ${phrase(g)}` }]
     }
     case 'insert': {
       const it = pick((x) => x.kind !== 'head')
       const item: Item = it && it.kind === 'para'
         ? { uid: g.uid++, kind: 'para', text: `Apunte: ${phrase(g)}.`, checked: false, marker: null, cont: '', depth: 0 }
-        : { uid: g.uid++, kind: 'task', text: phrase(g), checked: false, marker: null, cont: '', depth: it ? it.depth : 0 }
+        : { uid: g.uid++, kind: 'task', text: phrase(g), checked: false, marker: null, cont: rng.chance(0.2) ? `sigue ${phrase(g)}` : '', depth: it ? it.depth : 0 }
       return it ? [{ k: 'insert', item, after: it.uid }] : null
     }
     case 'delete': { const it = pick(() => true); return it && blockOk(doc, it, avoid) ? [{ k: 'delete', u: it.uid }] : null }

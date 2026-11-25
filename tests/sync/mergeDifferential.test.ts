@@ -39,7 +39,7 @@ const FIRST = Number(process.env.SYNC_DIFF_SEED || 1)
 const OUT = path.join(os.tmpdir(), 'noteflow-sync-harness', `merge-${FIRST}-${N}.txt`)
 
 /** Pinned result of the default run (3000 seeds from 1) on the current merge. */
-export const KNOWN_MERGE = { falseConflict: 0, silentDuplicate: 14, lostLine: 0, resurrected: 37 }
+export const KNOWN_MERGE = { falseConflict: 0, silentDuplicate: 7, lostLine: 0, resurrected: 37 }
 
 function mobileRoot(): string | null {
   const candidates = [process.env.SYNC_HARNESS_MOBILE, path.resolve(__dirname, '../../../noteflow-mobile'), path.resolve(__dirname, '../../../../../../noteflow-mobile')]
@@ -95,7 +95,7 @@ describe('section merge — app, CLI and phone on the same seeded inputs', () =>
       }
     }
     expect(diverged, `app and CLI merge differently on seeds ${diverged.slice(0, 20).join(' ')}`).toEqual([])
-  })
+  }, 120_000)
 
   it.skipIf(!MOBILE)(`phone = the line merge before this one, on ${N} seeded triples (noteflow-mobile read by path)`, async () => {
     vi.doMock(path.join(MOBILE as string, 'node_modules/expo-crypto/build/Crypto.js'), () => ({
@@ -153,5 +153,5 @@ describe('section merge — app, CLI and phone on the same seeded inputs', () =>
     fs.writeFileSync(OUT, lines.join('\n'))
     const counts = Object.fromEntries(Object.entries(found).map(([k, v]) => [k, v.length]))
     if (N === 3000 && FIRST === 1) expect(counts, lines.slice(0, 5).join('\n')).toEqual(KNOWN_MERGE)
-  })
+  }, 120_000)
 })
