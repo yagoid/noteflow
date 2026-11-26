@@ -158,31 +158,47 @@ const ownNoteWrites = new notesWatchFilter_1.OwnNoteWrites();
 // The same for the groups metadata files (writeRootMetadata): an external write to
 // one of them always reloads the windows' groups (groupsMetadataChanged).
 const ownRootWrites = new notesWatchFilter_1.OwnNoteWrites();
-const ROOT_LOCK_ATTEMPTS = 40;
-const ROOT_LOCK_RETRY_MS = 5;
+// As long as the CLI waits for a lock (AGENT_LOCK_WAIT_MS); never blocking the main thread.
+const ROOT_LOCK_WAIT_MS = 10000;
+const ROOT_LOCK_RETRY_MS = 25;
+// The last write of each root metadata file: the next one goes after it, in order.
+const rootMetadataWrites = new Map();
 /**
  * Writes a root metadata JSON of the app (groups.json, folders.json,
  * note-order.json): atomic (a pull, the CLI or a sync upload never reads half of
  * it), under the file's lock — the one the pulls of both backends and the CLI's
  * merges plan and write it under, so neither lands between their read and their
- * write — and remembered by content for the watcher. The lock is held for
- * milliseconds by the others; still busy after ~200 ms, the write goes ahead.
+ * write — and remembered by content for the watcher. Writes of one file go one
+ * after another. The lock is waited for without blocking (others hold it for
+ * milliseconds, a dead holder's is taken over at once); still busy after 10 s,
+ * the write goes ahead without it — the user's edit is worth more — and says so.
  */
 function writeRootMetadata(rel, content) {
-    let lock = (0, diskBases_1.takeNoteLock)(rel);
-    for (let i = 0; !lock && i < ROOT_LOCK_ATTEMPTS; i++) {
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ROOT_LOCK_RETRY_MS);
-        lock = (0, diskBases_1.takeNoteLock)(rel);
-    }
-    if (!lock)
-        console.warn(`[Sync] ${rel}: its lock stayed busy — written without it`);
-    try {
-        ownRootWrites.recordFile(rel, content, Date.now());
-        (0, settingsFile_1.writeFileAtomicSync)(path_1.default.join(NOTES_DIR, rel), content);
-    }
-    finally {
-        lock?.release();
-    }
+    const write = async () => {
+        const deadline = Date.now() + ROOT_LOCK_WAIT_MS;
+        let lock = (0, diskBases_1.takeNoteLock)(rel);
+        while (!lock && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, ROOT_LOCK_RETRY_MS));
+            lock = (0, diskBases_1.takeNoteLock)(rel);
+        }
+        if (!lock)
+            console.warn(`[Sync] ${rel}: its lock stayed busy for ${ROOT_LOCK_WAIT_MS / 1000} s — written without it`);
+        try {
+            ownRootWrites.recordFile(rel, content, Date.now());
+            (0, settingsFile_1.writeFileAtomicSync)(path_1.default.join(NOTES_DIR, rel), content);
+        }
+        finally {
+            lock?.release();
+        }
+    };
+    const next = (rootMetadataWrites.get(rel) ?? Promise.resolve()).then(write);
+    const settled = next.catch(() => undefined);
+    rootMetadataWrites.set(rel, settled);
+    void settled.then(() => {
+        if (rootMetadataWrites.get(rel) === settled)
+            rootMetadataWrites.delete(rel);
+    });
+    return next;
 }
 /** How long the live catch-up waits after a save of the folder (the old internal-write window). */
 const OWN_WRITE_SETTLE_MS = 1500;
@@ -6068,10 +6084,10 @@ electron_1.ipcMain.handle('groups:get', () => {
         return [];
     }
 });
-function applyGroupsSet(groups, senderId, opts) {
+async function applyGroupsSet(groups, senderId, opts) {
     const content = JSON.stringify(groups, null, 2);
     // Our own write: the notes watcher tells its echo by content (writeRootMetadata).
-    writeRootMetadata('groups.json', content);
+    await writeRootMetadata('groups.json', content);
     // Broadcast to other windows so their groups reload immediately
     electron_1.BrowserWindow.getAllWindows().forEach((win) => {
         if (win.webContents.id !== senderId) {
@@ -6084,7 +6100,7 @@ function applyGroupsSet(groups, senderId, opts) {
     const sync = (0, syncProvider_1.getActiveSyncProvider)();
     if (opts?.durablePush) {
         if (!sync.isConnected())
-            return Promise.resolve();
+            return;
         return sync
             .pushPathsNow(NOTES_DIR, ['groups.json'])
             .then(() => undefined)
@@ -6092,9 +6108,7 @@ function applyGroupsSet(groups, senderId, opts) {
     }
     sync.schedulePush('groups.json', content);
 }
-electron_1.ipcMain.handle('groups:set', (event, groups) => {
-    applyGroupsSet(groups, event.sender.id);
-});
+electron_1.ipcMain.handle('groups:set', (event, groups) => applyGroupsSet(groups, event.sender.id));
 electron_1.ipcMain.handle('folders:get', () => {
     try {
         return JSON.parse(fs_1.default.readFileSync(FOLDERS_FILE, 'utf-8'));
@@ -6103,9 +6117,9 @@ electron_1.ipcMain.handle('folders:get', () => {
         return [];
     }
 });
-function applyFoldersSet(folders, senderId, opts) {
+async function applyFoldersSet(folders, senderId, opts) {
     const content = JSON.stringify(folders, null, 2);
-    writeRootMetadata('folders.json', content); // see applyGroupsSet
+    await writeRootMetadata('folders.json', content); // see applyGroupsSet
     // Broadcast to other windows so their folders reload immediately
     electron_1.BrowserWindow.getAllWindows().forEach((win) => {
         if (win.webContents.id !== senderId) {
@@ -6116,7 +6130,7 @@ function applyFoldersSet(folders, senderId, opts) {
     const sync = (0, syncProvider_1.getActiveSyncProvider)();
     if (opts?.durablePush) {
         if (!sync.isConnected())
-            return Promise.resolve();
+            return;
         return sync
             .pushPathsNow(NOTES_DIR, ['folders.json'])
             .then(() => undefined)
@@ -6124,9 +6138,7 @@ function applyFoldersSet(folders, senderId, opts) {
     }
     sync.schedulePush('folders.json', content);
 }
-electron_1.ipcMain.handle('folders:set', (event, folders) => {
-    applyFoldersSet(folders, event.sender.id);
-});
+electron_1.ipcMain.handle('folders:set', (event, folders) => applyFoldersSet(folders, event.sender.id));
 electron_1.ipcMain.handle('section-colors:get', () => {
     try {
         const raw = JSON.parse(fs_1.default.readFileSync(SECTION_COLORS_FILE, 'utf-8'));
@@ -6180,12 +6192,12 @@ electron_1.ipcMain.handle('ui-settings:set', (event, patch) => {
 // Linked notes (external .md, this device only) never reach note-order.json: their place in
 // a context's manual order lives in the local registry and is merged back here (see
 // linkedNotesLogic.splitLinkedOrder / mergeLinkedOrder).
-function writeNoteOrderFile(order) {
+async function writeNoteOrderFile(order) {
     const content = JSON.stringify(order, null, 2);
-    writeRootMetadata('note-order.json', content); // see applyGroupsSet
+    await writeRootMetadata('note-order.json', content); // see applyGroupsSet
     return content;
 }
-electron_1.ipcMain.handle('note-order:get', () => {
+electron_1.ipcMain.handle('note-order:get', async () => {
     let synced = {};
     try {
         synced = JSON.parse(fs_1.default.readFileSync(NOTE_ORDER_FILE, 'utf-8'));
@@ -6195,7 +6207,7 @@ electron_1.ipcMain.handle('note-order:get', () => {
     const cleaned = linkedNotes.adoptLinkedIdsFromSynced(synced);
     if (cleaned) {
         try {
-            (0, syncProvider_1.getActiveSyncProvider)().schedulePush('note-order.json', writeNoteOrderFile(cleaned));
+            (0, syncProvider_1.getActiveSyncProvider)().schedulePush('note-order.json', await writeNoteOrderFile(cleaned));
         }
         catch (err) {
             console.error('[linked] failed to clean note-order.json:', String(err));
@@ -6204,9 +6216,9 @@ electron_1.ipcMain.handle('note-order:get', () => {
     }
     return linkedNotes.mergeNoteOrder(synced);
 });
-electron_1.ipcMain.handle('note-order:set', (event, order) => {
+electron_1.ipcMain.handle('note-order:set', async (event, order) => {
     const content = JSON.stringify(linkedNotes.splitNoteOrder(order), null, 2);
-    writeRootMetadata('note-order.json', content); // see applyGroupsSet
+    await writeRootMetadata('note-order.json', content); // see applyGroupsSet
     electron_1.BrowserWindow.getAllWindows().forEach((win) => {
         if (win.webContents.id !== event.sender.id) {
             win.webContents.send('notes-updated');

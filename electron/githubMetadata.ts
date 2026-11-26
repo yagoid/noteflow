@@ -21,9 +21,34 @@
 import { hashForBase, isMergeableMetadata, planMetadataPull } from './cloudSyncLogic'
 import { mergeMetadata } from './metadataMerge'
 
+/**
+ * `backupRemote`: the local edit won a clash with the remote version (no base
+ * text to tell who changed what): that remote version is kept in the metadata
+ * backups too, so what the other device wrote can be recovered.
+ */
 export type GithubMetadataPullDecision =
-  | { action: 'keep'; push: boolean }
-  | { action: 'write'; content: string; backup: boolean; merged: boolean; push: boolean }
+  | { action: 'keep'; push: boolean; backupRemote?: true }
+  | { action: 'write'; content: string; backup: boolean; merged: boolean; push: boolean; backupRemote?: true }
+
+/** A JSON value with its map keys sorted and its `{ id }` entries by id: two texts that say the same compare equal. */
+function canonical(text: string | null): string {
+  const norm = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      const items = v.map(norm)
+      const byId = items.every((x) => typeof x === 'object' && x !== null && typeof (x as { id?: unknown }).id === 'string')
+      return byId ? [...items].sort((a, b) => ((a as { id: string }).id < (b as { id: string }).id ? -1 : 1)) : items
+    }
+    if (typeof v === 'object' && v !== null) {
+      return Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm((v as Record<string, unknown>)[k])]))
+    }
+    return v
+  }
+  try {
+    return JSON.stringify(norm(JSON.parse(text ?? 'null')))
+  } catch {
+    return ''
+  }
+}
 
 /** Does this text hold what the file is: an array of entries with an id, or a map? */
 export function readableMetadata(relPath: string, content: string | null): boolean {
@@ -73,9 +98,12 @@ export function planGithubMetadataPull(
         ? mergeMetadata(opts.base as string, localContent as string, remoteContent)
         : mergeMetadata(empty, remoteContent, localContent as string)
       if (merged !== null) {
+        // A clash the local edit won: the union the other way round says something else.
+        const clash = !known && canonical(mergeMetadata(empty, localContent as string, remoteContent)) !== canonical(merged)
+        const keepRemote = clash ? { backupRemote: true as const } : {}
         return merged === localContent
-          ? { action: 'keep', push: true }
-          : { action: 'write', content: merged, backup: true, merged: merged !== remoteContent, push: merged !== remoteContent }
+          ? { action: 'keep', push: true, ...keepRemote }
+          : { action: 'write', content: merged, backup: true, merged: merged !== remoteContent, push: merged !== remoteContent, ...keepRemote }
       }
     }
     // Only the remote changed, or the local one can't be read: the remote wins.
@@ -90,7 +118,7 @@ export function planGithubMetadataPull(
   return { ...decision, push: decision.content !== remoteContent }
 }
 
-export type CloudMetadataRowDecision = { action: 'skip' } | { action: 'adopt'; push: boolean } | GithubMetadataPullDecision
+export type CloudMetadataRowDecision = { action: 'skip' } | { action: 'defer' } | { action: 'adopt'; push: boolean } | GithubMetadataPullDecision
 
 /**
  * NoteFlow Cloud: what the pull (or a command of the CLI) does with the row of a
@@ -101,11 +129,16 @@ export type CloudMetadataRowDecision = { action: 'skip' } | { action: 'adopt'; p
  *   - `adopt` the row is what the disk holds, or a version this disk sent: it becomes
  *             the base, the disk stays (`push`: it holds more, a later save);
  *   - otherwise planGithubMetadataPull, as on GitHub: with a base, both edits merged
- *             against it — its text unknown or not trusted (`baseContent` null: read
- *             from the copy of the store), both united with the local edit winning
- *             where they clash; without one, the first-reconcile rule (backup + union
- *             by id), unless an upload of the file is pending here (an edit made
- *             before this disk had bases): then united, the local edit winning too.
+ *             against its text — also a base read from the copy of the store
+ *             (`restored`): older than the disk, it never authorizes a removal or
+ *             an overwrite of what the other side changed after it;
+ *   - the base's text unknown and the file differing from it (I5): with an upload
+ *             of it pending here, both united with the local edit winning where they
+ *             clash (and the remote version backed up); with the store restored,
+ *             `defer` (the next pull, once rebuilt); else the no-base rule;
+ *   - no base: the first-reconcile rule (backup + union by id), unless an upload of
+ *             the file is pending here (an edit made before this disk had bases):
+ *             then united, the local edit winning where they clash.
  * After anything but `skip` the row is the file's base (the disk descends from it).
  * Mirror: planCloudMetadataRow in cli/noteflow.js.
  */
@@ -113,7 +146,7 @@ export function planCloudMetadataRow(
   relPath: string,
   localContent: string | null,
   row: { seq: number | null; content: string },
-  opts: { base: { seq: number; hash: string } | null; baseContent: string | null; pending: boolean; own: boolean },
+  opts: { base: { seq: number; hash: string } | null; baseContent: string | null; pending: boolean; own: boolean; restored?: boolean },
 ): CloudMetadataRowDecision {
   const { base } = opts
   const write = { action: 'write' as const, content: row.content, backup: false, merged: false, push: false }
@@ -121,6 +154,12 @@ export function planCloudMetadataRow(
   if (localContent === row.content) return { action: 'adopt', push: false }
   if (opts.own) return localContent === null ? write : { action: 'adopt', push: true }
   if (!base && !opts.pending) return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false })
-  const edited = base ? localContent !== null && hashForBase(relPath, localContent) !== base.hash : true
-  return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited, base: base ? opts.baseContent : null })
+  if (!base) return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited: true, base: null })
+  const edited = localContent !== null && hashForBase(relPath, localContent) !== base.hash
+  if (edited && !readableMetadata(relPath, opts.baseContent) && !opts.pending) {
+    // Edited here, or only older than the disk? Without its text it can't be told.
+    if (opts.restored) return { action: 'defer' }
+    return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false })
+  }
+  return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited, base: opts.baseContent })
 }

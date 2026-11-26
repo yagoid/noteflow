@@ -644,6 +644,11 @@ function persistState(opts: { fresh?: boolean } = {}): void {
 // mergeAnchors, mergeMetadata). note.md is kept without its `updated` stamps,
 // which its hash leaves out (baseStoreText).
 
+/** The backup of the remote version of a root metadata JSON ('groups.json' → 'groups.remote.json'), next to the local one's. */
+function remoteBackupName(relPath: string): string {
+  return relPath.replace(/\.json$/, '.remote.json')
+}
+
 /** A root metadata JSON (groups.json…): it has a base like a note file, and merges against it. */
 function isRootMetadata(relPath: string): boolean {
   return (CLOUD_METADATA_FILENAMES as readonly string[]).includes(relPath)
@@ -3580,29 +3585,32 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
           const localContent = fs.existsSync(metadataPath) ? fs.readFileSync(metadataPath, 'utf-8') : null
           const base = getCloudBase(state, rel) ?? null
           const own = localContent !== null && ownEchoHashes([{ relPath: rel, seq: entry.seq, content: entry.content, updatedAtMs: entry.updatedAtMs }], { [rel]: localContent }, sentUploads, unconfirmedVersions()).has(rel)
-          // A base read from the copy of the store may be older than this disk: its text decides nothing.
-          const trusted = base !== null && !baseView()?.store.read().restored
           const decision = planCloudMetadataRow(rel, localContent, entry, {
             base,
-            baseContent: trusted ? readBaseContent(base.hash) : null,
+            baseContent: base ? readBaseContent(base.hash) : null,
             // Never an "unsynced local edit" on the first pull (metadataPendingForPull).
             pending: metadataPendingForPull(hasPendingUpsert(state, rel), firstPull),
             own,
+            // Read from the store's copy: a base without its text can't tell an edit here (I5).
+            restored: baseView()?.store.read().restored === true,
           })
           if (decision.action === 'skip') continue
+          if (decision.action === 'defer') {
+            pullAgain.set(entry.pathKey, rel) // once the bases are rebuilt
+            continue
+          }
           onDisk = localContent
+          // Never inside the notes dir — it syncs.
+          const backupTo = (name: string, text: string): void => {
+            backupDir ??= path.join(app.getPath('userData'), 'cloud-metadata-backups', new Date().toISOString().replace(/:/g, '-'))
+            fs.mkdirSync(backupDir, { recursive: true })
+            fs.writeFileSync(path.join(backupDir, name), text, 'utf-8')
+            backedUp++
+          }
+          // The local edit won a clash: what the other device wrote stays recoverable.
+          if ('backupRemote' in decision && decision.backupRemote) backupTo(remoteBackupName(rel), entry.content)
           if (decision.action === 'write') {
-            if (decision.backup && localContent !== null) {
-              // Never inside the notes dir — it syncs.
-              backupDir ??= path.join(
-                app.getPath('userData'),
-                'cloud-metadata-backups',
-                new Date().toISOString().replace(/:/g, '-')
-              )
-              fs.mkdirSync(backupDir, { recursive: true })
-              fs.writeFileSync(path.join(backupDir, rel), localContent, 'utf-8')
-              backedUp++
-            }
+            if (decision.backup && localContent !== null) backupTo(rel, localContent)
             writeFileAtomicSync(metadataPath, decision.content)
             onDisk = decision.content
             hadMetadataChanges = true

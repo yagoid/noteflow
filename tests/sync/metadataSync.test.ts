@@ -374,6 +374,70 @@ describe('NoteFlow Cloud: root metadata edited on both devices (as on GitHub)', 
     expect(await remoteJson(t.s, 'note-order.json')).toEqual({ a: ['y', 'x'] })
   })
 
+  it('an old pending edit without a base wins its clash with a newer one of another device: that one is kept in the backups (2nd review, B / R8)', async () => {
+    const t = await start('cloud', 2, true)
+    const [A, B] = t.pcs
+    await t.settle()
+    t.edit(B, 'groups.json', [{ id: 'a', name: 'A' }, { id: 'y', name: 'Y' }, { id: 'z', name: 'Z' }])
+    await t.settle()
+    t.edit(A, 'groups.json', [{ id: 'a', name: 'A old diary' }, { id: 'y', name: 'Y' }, { id: 'z', name: 'Z' }])
+    A.killApp() // within the debounce: pending
+    const theirs = [{ id: 'a', name: 'A' }, { id: 'z', name: 'Z2' }]
+    t.edit(B, 'groups.json', theirs)
+    await B.runAppTimers(6000)
+    // What an earlier version leaves: the journal, and no base of a root JSON.
+    for (const f of ['cloud-sync-state.json', 'cloud-sync-state.json.bak']) {
+      const file = path.join(A.userData, f)
+      if (!fs.existsSync(file)) continue
+      const st = JSON.parse(fs.readFileSync(file, 'utf-8'))
+      delete st.bases?.['groups.json']
+      delete st.sharedBases
+      fs.writeFileSync(file, JSON.stringify(st))
+    }
+    fs.rmSync(path.join(A.userData, 'sync-bases'), { recursive: true, force: true })
+    await A.startApp()
+    await t.settle()
+    // The pending rename of A stays (no base can tell what B changed after it)…
+    expect(names(await t.s.remoteRoot('groups.json'))).toContain('A old diary')
+    // …and what B wrote is not lost without a trace.
+    const dir = path.join(A.userData, 'cloud-metadata-backups')
+    const copies = fs.readdirSync(dir).map((d) => path.join(dir, d, 'groups.remote.json')).filter((f) => fs.existsSync(f))
+    expect(copies.map((f) => JSON.parse(fs.readFileSync(f, 'utf-8')))).toContainEqual(theirs)
+  })
+
+  it('the same with the CLI: `noteflow pull` keeps the pending edit and backs up the other device\'s version (app = CLI)', async () => {
+    const t = await start('cloud', 2, true)
+    const [A, B] = t.pcs
+    await t.settle()
+    A.killApp()
+    t.edit(B, 'groups.json', [{ id: 'a', name: 'A' }, { id: 'z', name: 'Z' }])
+    await B.runAppTimers(6000)
+    await A.cli(['pull'])
+    // A hand edit the CLI could not send (pending), and no base of groups.json on this disk.
+    fs.writeFileSync(path.join(A.notesDir, 'groups.json'), json([{ id: 'a', name: 'A by hand' }, { id: 'z', name: 'Z' }]))
+    const settingsFile = path.join(A.userData, 'settings.json')
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf-8'))
+    settings.cliCloud = { ...settings.cliCloud, pendingUpserts: ['groups.json'] }
+    fs.writeFileSync(settingsFile, JSON.stringify(settings))
+    for (const f of ['cli-cloud-state.json', 'cli-cloud-state.json.bak', 'cloud-sync-state.json', 'cloud-sync-state.json.bak']) {
+      const file = path.join(A.userData, f)
+      if (!fs.existsSync(file)) continue
+      const st = JSON.parse(fs.readFileSync(file, 'utf-8'))
+      delete st.bases?.['groups.json']
+      delete st.sharedBases
+      fs.writeFileSync(file, JSON.stringify(st))
+    }
+    fs.rmSync(path.join(A.userData, 'sync-bases'), { recursive: true, force: true })
+    const theirs = [{ id: 'a', name: 'A there' }, { id: 'z', name: 'Z' }]
+    t.edit(B, 'groups.json', theirs)
+    await B.runAppTimers(6000)
+    await A.cli(['pull'])
+    expect(names(await t.s.remoteRoot('groups.json'))).toEqual(['A by hand', 'Z'])
+    const dir = path.join(A.userData, 'cloud-metadata-backups')
+    const copies = fs.readdirSync(dir).map((d) => path.join(dir, d, 'groups.remote.json')).filter((f) => fs.existsSync(f))
+    expect(copies.map((f) => JSON.parse(fs.readFileSync(f, 'utf-8')))).toContainEqual(theirs)
+  })
+
   it('an account without groups.json and two devices connecting at once, each with its own: both kept (review P1, 4)', async () => {
     const s = new Sim('cloud', 5)
     sim = s

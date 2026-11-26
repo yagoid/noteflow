@@ -3113,6 +3113,18 @@ async function pullNotesNow(notesDir) {
                     edited: both,
                     base: base?.kind === 'ok' ? base.content : null,
                 });
+                if (decision.backupRemote) {
+                    // The local edit won a clash (no base text): GitHub's version stays recoverable. Best effort.
+                    metadataBackupDir ?? (metadataBackupDir = path_1.default.join(electron_1.app.getPath('userData'), 'github-metadata-backups', new Date().toISOString().replace(/:/g, '-')));
+                    try {
+                        fs_1.default.mkdirSync(metadataBackupDir, { recursive: true });
+                        fs_1.default.writeFileSync(path_1.default.join(metadataBackupDir, metadataFilename.replace(/\.json$/, '.remote.json')), remoteMetadata.content, 'utf-8');
+                        backedUpMetadata++;
+                    }
+                    catch (err) {
+                        console.error(`[GitHubSync] backup of GitHub's ${metadataFilename} failed:`, String(err));
+                    }
+                }
                 if (decision.action === 'write') {
                     if (decision.backup && localContent !== null) {
                         // Never inside the notes dir — it syncs.

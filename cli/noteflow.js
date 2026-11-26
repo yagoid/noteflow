@@ -11599,6 +11599,20 @@ function readableMetadata(relPath, content) {
  * read never replaces a local file that can. `push` = what stays on disk differs
  * from the remote.
  */
+/** Mirror of canonical (electron/githubMetadata.ts): map keys sorted, `{ id }` entries by id. */
+function canonicalMetadata(text) {
+  const norm = (v) => {
+    if (Array.isArray(v)) {
+      const items = v.map(norm)
+      const byId = items.every(x => typeof x === 'object' && x !== null && typeof x.id === 'string')
+      return byId ? [...items].sort((a, b) => (a.id < b.id ? -1 : 1)) : items
+    }
+    if (typeof v === 'object' && v !== null) return Object.fromEntries(Object.keys(v).sort().map(k => [k, norm(v[k])]))
+    return v
+  }
+  try { return JSON.stringify(norm(JSON.parse(text ?? 'null'))) } catch { return '' }
+}
+
 function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
   if (localContent === remoteContent) return { action: 'keep', push: false }
   const localOk = readableMetadata(relPath, localContent)
@@ -11610,9 +11624,12 @@ function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
       const empty = CLOUD_MERGEABLE_METADATA.includes(relPath) ? '[]' : '{}'
       const merged = known ? mergeMetadata(opts.base, localContent, remoteContent) : mergeMetadata(empty, remoteContent, localContent)
       if (merged !== null) {
+        // A clash the local edit won (backupRemote: the remote version is kept in the backups too).
+        const clash = !known && canonicalMetadata(mergeMetadata(empty, localContent, remoteContent)) !== canonicalMetadata(merged)
+        const keepRemote = clash ? { backupRemote: true } : {}
         return merged === localContent
-          ? { action: 'keep', push: true }
-          : { action: 'write', content: merged, backup: true, merged: merged !== remoteContent, push: merged !== remoteContent }
+          ? { action: 'keep', push: true, ...keepRemote }
+          : { action: 'write', content: merged, backup: true, merged: merged !== remoteContent, push: merged !== remoteContent, ...keepRemote }
       }
     }
     return { action: 'write', content: remoteContent, backup: Boolean(opts.edited) && localContent !== null, merged: false, push: false }
@@ -11626,9 +11643,13 @@ function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
  * Mirror of planCloudMetadataRow (electron/githubMetadata.ts): what a Cloud pull
  * (or a command) does with the row of a root metadata file against its base —
  * `skip` (not newer than the base), `adopt` (what the disk holds, or a version it
- * sent: base := row; `push` = it holds more), else planGithubMetadataPull (with
- * a base: three-way; without one: the first-reconcile rule, or both united when
- * an upload of it is pending). After anything but `skip` the row is the base.
+ * sent: base := row; `push` = it holds more), `defer` (the base's text unknown,
+ * the file differing from it, nothing pending and the store read from its copy:
+ * the next pull), else planGithubMetadataPull (with a base: three-way against
+ * its text, also a restored one; its text unknown: pending → united, the local
+ * edit winning a clash, else the no-base rule; without one: the first-reconcile
+ * rule, or united, the local edit winning, when an upload of it is pending).
+ * After anything but `skip` and `defer` the row is the base.
  */
 function planCloudMetadataRow(relPath, localContent, row, opts) {
   const { base } = opts
@@ -11637,8 +11658,13 @@ function planCloudMetadataRow(relPath, localContent, row, opts) {
   if (localContent === row.content) return { action: 'adopt', push: false }
   if (opts.own) return localContent === null ? write : { action: 'adopt', push: true }
   if (!base && !opts.pending) return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false })
-  const edited = base ? localContent !== null && hashForBase(relPath, localContent) !== base.hash : true
-  return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited, base: base ? opts.baseContent : null })
+  if (!base) return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited: true, base: null })
+  const edited = localContent !== null && hashForBase(relPath, localContent) !== base.hash
+  if (edited && !readableMetadata(relPath, opts.baseContent) && !opts.pending) {
+    if (opts.restored) return { action: 'defer' }
+    return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false })
+  }
+  return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited, base: opts.baseContent })
 }
 
 async function buildFileUpsertRow(dek, noteKey, relPath, content, updatedAt, deleted = false) {
@@ -12651,19 +12677,23 @@ function applyCloudMetadataRow(entry, { pending, firstPull, backups }) {
     // A version this disk sent (an answer that never came): its own, not another device's.
     const own = local !== null && Boolean(owner) &&
       (cloudStore(owner).read().sent[rel] || []).some(v => v.hash === hash && (v.stamp === undefined || v.stamp === entry.updatedAtMs))
-    // A base read from the copy of the store may be older than this disk: its text decides nothing.
-    const trusted = base && !(owner && cloudStore(owner).read().restored)
     const decision = planCloudMetadataRow(rel, local, entry, {
-      base, baseContent: trusted ? readCliBaseContent(base.hash) : null, pending: metadataPendingForPull(pending, firstPull), own,
+      base, baseContent: base ? readCliBaseContent(base.hash) : null, pending: metadataPendingForPull(pending, firstPull), own,
+      // Read from the store's copy: a base without its text can't tell an edit here (I5).
+      restored: Boolean(owner) && cloudStore(owner).read().restored === true,
     })
     if (decision.action === 'skip') return null
+    if (decision.action === 'defer') return { deferred: true, push: false, merged: false }
+    const backupTo = (name, text) => {
+      backups.dir = backups.dir || path.join(getSettingsDir(), 'cloud-metadata-backups', new Date().toISOString().replace(/:/g, '-'))
+      fs.mkdirSync(backups.dir, { recursive: true })
+      fs.writeFileSync(path.join(backups.dir, name), text, 'utf-8')
+      backups.count++
+    }
+    // The local edit won a clash: what the other device wrote stays recoverable.
+    if (decision.backupRemote) backupTo(rel.replace(/\.json$/, '.remote.json'), entry.content)
     if (decision.action === 'write') {
-      if (decision.backup && local !== null) {
-        backups.dir = backups.dir || path.join(getSettingsDir(), 'cloud-metadata-backups', new Date().toISOString().replace(/:/g, '-'))
-        fs.mkdirSync(backups.dir, { recursive: true })
-        fs.writeFileSync(path.join(backups.dir, rel), local, 'utf-8')
-        backups.count++
-      }
+      if (decision.backup && local !== null) backupTo(rel, local)
       writeFileAtomic(file, decision.content)
     }
     recordPulledBase(entry)
@@ -13105,6 +13135,7 @@ async function cloudPullNow() {
       if (entry.deleted || !CLOUD_METADATA_FILES.includes(entry.relPath)) continue // metadata is never deleted by the app
       const applied = applyCloudMetadataRow(entry, { pending: isPendingUpsert(pending, entry.relPath), firstPull, backups: metaBackups })
       if (!applied) continue
+      if (applied.deferred) { pullAgain.set(entry.pathKey, entry.relPath); continue } // once the bases are rebuilt
       if (applied.merged) mergedMetadata++
       if (applied.push) metaToPush.add(entry.relPath)
       else reconciledPaths.push(entry.relPath)
@@ -18978,6 +19009,8 @@ async function githubMetadataToPush(token, sync, bases, rels = METADATA_FILES, p
       if (decision.action === 'write' && localSha === base) continue // only GitHub changed: a pull brings it
       const landed = withAgentTaskLock([m], () => {
         if (fs.readFileSync(file, 'utf-8') !== local) return false
+        // The local edit won a clash: GitHub's version stays recoverable.
+        if (decision.backupRemote) backups = backupMetadata(m.replace(/\.json$/, '.remote.json'), remote.content, backups)
         if (decision.action === 'write') {
           if (decision.backup) backups = backupMetadata(m, local, backups)
           writeFileAtomic(file, decision.content)
@@ -19036,7 +19069,8 @@ async function cmdPush() {
   }
   const bases = loadGithubBases(sync)
 
-  out(`  Pushing ${relPaths.length} files to ${sync.owner}/${sync.repo}...`)
+  const metadataHere = METADATA_FILES.filter(m => fs.existsSync(path.join(NOTES_DIR, m))).length
+  out(`  Pushing ${relPaths.length + metadataHere} files to ${sync.owner}/${sync.repo}...`)
   // Base of the three-way check (see "GitHub: conditional push"): files whose
   // GitHub copy changed since this machine last saw it are NOT overwritten —
   // their folder is merged file by file and the result uploaded (or, when it
@@ -19489,6 +19523,11 @@ async function cmdPull(opts = {}) {
       const decision = planGithubMetadataPull(m, localContent, remoteContent, {
         reconciled: prevBases[m] !== undefined, edited: both, base: blob && blob.kind === 'ok' ? blob.content : null,
       })
+      // The local edit won a clash (no base text): GitHub's version stays recoverable.
+      if (decision.backupRemote) {
+        metaBackupDir = backupMetadata(m.replace(/\.json$/, '.remote.json'), remoteContent, metaBackupDir)
+        metaBackedUp++
+      }
       if (decision.action === 'write') {
         if (decision.backup && localContent !== null) {
           metaBackupDir = backupMetadata(m, localContent, metaBackupDir)

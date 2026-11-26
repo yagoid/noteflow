@@ -202,30 +202,45 @@ const ownNoteWrites = new OwnNoteWrites()
 // one of them always reloads the windows' groups (groupsMetadataChanged).
 const ownRootWrites = new OwnNoteWrites()
 
-const ROOT_LOCK_ATTEMPTS = 40
-const ROOT_LOCK_RETRY_MS = 5
+// As long as the CLI waits for a lock (AGENT_LOCK_WAIT_MS); never blocking the main thread.
+const ROOT_LOCK_WAIT_MS = 10_000
+const ROOT_LOCK_RETRY_MS = 25
+// The last write of each root metadata file: the next one goes after it, in order.
+const rootMetadataWrites = new Map<string, Promise<void>>()
 
 /**
  * Writes a root metadata JSON of the app (groups.json, folders.json,
  * note-order.json): atomic (a pull, the CLI or a sync upload never reads half of
  * it), under the file's lock — the one the pulls of both backends and the CLI's
  * merges plan and write it under, so neither lands between their read and their
- * write — and remembered by content for the watcher. The lock is held for
- * milliseconds by the others; still busy after ~200 ms, the write goes ahead.
+ * write — and remembered by content for the watcher. Writes of one file go one
+ * after another. The lock is waited for without blocking (others hold it for
+ * milliseconds, a dead holder's is taken over at once); still busy after 10 s,
+ * the write goes ahead without it — the user's edit is worth more — and says so.
  */
-function writeRootMetadata(rel: string, content: string): void {
-  let lock = takeNoteLock(rel)
-  for (let i = 0; !lock && i < ROOT_LOCK_ATTEMPTS; i++) {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ROOT_LOCK_RETRY_MS)
-    lock = takeNoteLock(rel)
+function writeRootMetadata(rel: string, content: string): Promise<void> {
+  const write = async (): Promise<void> => {
+    const deadline = Date.now() + ROOT_LOCK_WAIT_MS
+    let lock = takeNoteLock(rel)
+    while (!lock && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, ROOT_LOCK_RETRY_MS))
+      lock = takeNoteLock(rel)
+    }
+    if (!lock) console.warn(`[Sync] ${rel}: its lock stayed busy for ${ROOT_LOCK_WAIT_MS / 1000} s — written without it`)
+    try {
+      ownRootWrites.recordFile(rel, content, Date.now())
+      writeFileAtomicSync(path.join(NOTES_DIR, rel), content)
+    } finally {
+      lock?.release()
+    }
   }
-  if (!lock) console.warn(`[Sync] ${rel}: its lock stayed busy — written without it`)
-  try {
-    ownRootWrites.recordFile(rel, content, Date.now())
-    writeFileAtomicSync(path.join(NOTES_DIR, rel), content)
-  } finally {
-    lock?.release()
-  }
+  const next = (rootMetadataWrites.get(rel) ?? Promise.resolve()).then(write)
+  const settled = next.catch(() => undefined)
+  rootMetadataWrites.set(rel, settled)
+  void settled.then(() => {
+    if (rootMetadataWrites.get(rel) === settled) rootMetadataWrites.delete(rel)
+  })
+  return next
 }
 /** How long the live catch-up waits after a save of the folder (the old internal-write window). */
 const OWN_WRITE_SETTLE_MS = 1500
@@ -6223,10 +6238,10 @@ ipcMain.handle('groups:get', () => {
   } catch { return [] }
 })
 
-function applyGroupsSet(groups: unknown[], senderId?: number, opts?: { durablePush?: boolean }): void | Promise<void> {
+async function applyGroupsSet(groups: unknown[], senderId?: number, opts?: { durablePush?: boolean }): Promise<void> {
   const content = JSON.stringify(groups, null, 2)
   // Our own write: the notes watcher tells its echo by content (writeRootMetadata).
-  writeRootMetadata('groups.json', content)
+  await writeRootMetadata('groups.json', content)
   // Broadcast to other windows so their groups reload immediately
   BrowserWindow.getAllWindows().forEach((win) => {
     if (win.webContents.id !== senderId) {
@@ -6238,7 +6253,7 @@ function applyGroupsSet(groups: unknown[], senderId?: number, opts?: { durablePu
   // remote copy before the debounced push fires.
   const sync = getActiveSyncProvider()
   if (opts?.durablePush) {
-    if (!sync.isConnected()) return Promise.resolve()
+    if (!sync.isConnected()) return
     return sync
       .pushPathsNow(NOTES_DIR, ['groups.json'])
       .then(() => undefined)
@@ -6247,9 +6262,7 @@ function applyGroupsSet(groups: unknown[], senderId?: number, opts?: { durablePu
   sync.schedulePush('groups.json', content)
 }
 
-ipcMain.handle('groups:set', (event, groups: unknown[]) => {
-  applyGroupsSet(groups, event.sender.id)
-})
+ipcMain.handle('groups:set', (event, groups: unknown[]) => applyGroupsSet(groups, event.sender.id))
 
 ipcMain.handle('folders:get', () => {
   try {
@@ -6257,9 +6270,9 @@ ipcMain.handle('folders:get', () => {
   } catch { return [] }
 })
 
-function applyFoldersSet(folders: unknown[], senderId?: number, opts?: { durablePush?: boolean }): void | Promise<void> {
+async function applyFoldersSet(folders: unknown[], senderId?: number, opts?: { durablePush?: boolean }): Promise<void> {
   const content = JSON.stringify(folders, null, 2)
-  writeRootMetadata('folders.json', content) // see applyGroupsSet
+  await writeRootMetadata('folders.json', content) // see applyGroupsSet
   // Broadcast to other windows so their folders reload immediately
   BrowserWindow.getAllWindows().forEach((win) => {
     if (win.webContents.id !== senderId) {
@@ -6269,7 +6282,7 @@ function applyFoldersSet(folders: unknown[], senderId?: number, opts?: { durable
   // Durable push for agentic chat tools — see applyGroupsSet / applyNoteWrite.
   const sync = getActiveSyncProvider()
   if (opts?.durablePush) {
-    if (!sync.isConnected()) return Promise.resolve()
+    if (!sync.isConnected()) return
     return sync
       .pushPathsNow(NOTES_DIR, ['folders.json'])
       .then(() => undefined)
@@ -6278,9 +6291,7 @@ function applyFoldersSet(folders: unknown[], senderId?: number, opts?: { durable
   sync.schedulePush('folders.json', content)
 }
 
-ipcMain.handle('folders:set', (event, folders: unknown[]) => {
-  applyFoldersSet(folders, event.sender.id)
-})
+ipcMain.handle('folders:set', (event, folders: unknown[]) => applyFoldersSet(folders, event.sender.id))
 
 ipcMain.handle('section-colors:get', () => {
   try {
@@ -6339,19 +6350,19 @@ ipcMain.handle('ui-settings:set', (event, patch: unknown) => {
 // Linked notes (external .md, this device only) never reach note-order.json: their place in
 // a context's manual order lives in the local registry and is merged back here (see
 // linkedNotesLogic.splitLinkedOrder / mergeLinkedOrder).
-function writeNoteOrderFile(order: unknown): string {
+async function writeNoteOrderFile(order: unknown): Promise<string> {
   const content = JSON.stringify(order, null, 2)
-  writeRootMetadata('note-order.json', content) // see applyGroupsSet
+  await writeRootMetadata('note-order.json', content) // see applyGroupsSet
   return content
 }
 
-ipcMain.handle('note-order:get', () => {
+ipcMain.handle('note-order:get', async () => {
   let synced: unknown = {}
   try { synced = JSON.parse(fs.readFileSync(NOTE_ORDER_FILE, 'utf-8')) } catch { /* none */ }
   // Linked ids an earlier build wrote to the synced file: moved to the local order, file cleaned.
   const cleaned = linkedNotes.adoptLinkedIdsFromSynced(synced)
   if (cleaned) {
-    try { getActiveSyncProvider().schedulePush('note-order.json', writeNoteOrderFile(cleaned)) } catch (err) {
+    try { getActiveSyncProvider().schedulePush('note-order.json', await writeNoteOrderFile(cleaned)) } catch (err) {
       console.error('[linked] failed to clean note-order.json:', String(err))
     }
     synced = cleaned
@@ -6359,9 +6370,9 @@ ipcMain.handle('note-order:get', () => {
   return linkedNotes.mergeNoteOrder(synced)
 })
 
-ipcMain.handle('note-order:set', (event, order: unknown) => {
+ipcMain.handle('note-order:set', async (event, order: unknown) => {
   const content = JSON.stringify(linkedNotes.splitNoteOrder(order), null, 2)
-  writeRootMetadata('note-order.json', content) // see applyGroupsSet
+  await writeRootMetadata('note-order.json', content) // see applyGroupsSet
   BrowserWindow.getAllWindows().forEach((win) => {
     if (win.webContents.id !== event.sender.id) {
       win.webContents.send('notes-updated')
