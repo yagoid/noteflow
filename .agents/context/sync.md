@@ -354,8 +354,9 @@ tiene **todo** lo que hay en disco (`nextGithubLastSync`/`writeGithubLastSync`).
   conserva y se vuelve a listar (§ "La edición gana al borrado"). **Copia de la carpeta entera**
   (`preserveConflictCopy`: escribe la remota encima y guarda la local como nota nueva, `Conflict: local
   changes kept as "…"`) solo donde no se fusiona: nota cifrada, `note.md` ilegible o ausente en un lado,
-  un fichero local ilegible o una fusión que lanza; la copia se sube al momento (también desde el pull,
-  P3). Paridad con la app: `tests/cli/githubMerge.test.ts` (también e2e contra un GitHub simulado).
+  un fichero local ilegible o una fusión que lanza; solo la crea este camino de `noteflow push`
+  (las escrituras de los comandos rehacen su cambio sobre GitHub, no copian), y la sube al momento. El `noteflow pull` de GitHub **nunca** crea copia: si una
+  carpeta no se puede fusionar, aplica la regla histórica por el `updated:` del `note.md`. Paridad con la app: `tests/cli/githubMerge.test.ts` (también e2e contra un GitHub simulado).
 - **`noteflow pull` decide fichero a fichero** (`planGithubPullDir`, puro; desde CLI 2.24.1): **`merge`**
   si algún fichero cambió en GitHub desde su base y no es ya ese blob aquí, o difiere en los dos lados sin
   base → `githubPullMergeDir` = la fusión de arriba sin subir nada (baja solo lo que no es idéntico aquí; un
@@ -554,8 +555,8 @@ para las líneas de tarea) y la copia de conflicto de GitHub para una sección b
   separados por líneas en blanco. Cada bloque de la base se busca en los dos lados (por su id 🤖, su
   texto o una edición clara de él) y entonces: **pertenencia** (añadido en un lado → se queda; borrado en
   uno → se va, salvo que el otro lo cambiara: la edición gana al borrado); **atributos** de un ítem
-  (sangría, viñeta, casilla, marcador y texto, cinco fusiones de tres vías: marcar una tarea y editarla en
-  el otro lado nunca chocan); **orden** a tres vías por cada par de bloques. Solo el mismo texto escrito
+  (sangría, viñeta, número de una lista numerada, casilla, marcador 🤖, fecha 📅, alarma ⏰, importancia 🔺 y
+  texto, cada uno una fusión de tres vías: marcar una tarea y editarla en el otro lado nunca chocan); **orden** a tres vías por cada par de bloques. Solo el mismo texto escrito
   distinto en los dos lados es conflicto, y entre marcas ⚠️ va **solo ese bloque**, con el id 🤖 en su
   primera versión.
 - **Garantías** (tests en `tests/sync/sectionMerge*.test.ts`): no se pierde texto de ningún lado (hay
@@ -629,9 +630,12 @@ conservada sigue listada.
    es la base de aquí, o tiene marca `revived`), la fusión la mantiene listada (`keepAliveSections`; en el
    fast-forward de GitHub, `dropsLiveSection` manda la carpeta a la fusión). Sin prueba, una sección sin
    cambios junto a un `note.md` que la quita es un borrado en camino y se borra.
-3. **Quien borra comprueba** (`dropsSectionBackThere`, app y CLI): antes de subir un `note.md` que deja
-   una sección que listaba el `note.md` de su base, mira si su fichero volvió a existir allí (una edición
-   le ganó al borrado ya confirmado). Entonces no sube (`stale` / `RemoteChangedError`): el pull trae la
+3. **Quien borra comprueba.** App (`dropsSectionBackThere`, GitHub y Cloud): antes de subir un `note.md`
+   que deja una sección que listaba el `note.md` de su base, mira si su fichero volvió a existir allí (una
+   edición le ganó al borrado ya confirmado). CLI: `takeToRemote` (`cameBack`/`anyBack`) mira solo los
+   borrados de su propia escritura — si uno vuelve a estar allí, se juzgan otra vez él y el `note.md` —, y al
+   rehacer el `note.md` sobre el remoto (`patchAnchor`) no deja de listar una sección que allí sigue viva
+   (`aliveThere`). Entonces no sube (`stale` / `RemoteChangedError`): el pull trae la
    sección y la vuelve a listar.
 4. **GitHub hace lo mismo que Cloud:** una sección borrada en GitHub y editada aquí ya no va a una copia;
    se conserva (`keep-local`) y se vuelve a listar. Una subida de la app de un fichero con base que GitHub

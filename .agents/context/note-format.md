@@ -506,8 +506,8 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     línea y se repara en la siguiente escritura de un comando `task` sobre esa nota
     (`reconcileAgentBlocks`); un marcador sin bloque crea el suyo.
   - **Huérfanos:** un bloque cuyo id ya no está en ninguna sección de la nota recibe `orphanedAt` la primera
-    vez que lo ve **una escritura del CLI sobre esa nota** (cualquiera: `writeNoteFolder` →
-    `maintainAgentFile`, y los comandos `task`) y se borra a los 7 días; si el id reaparece, se quita.
+    vez que lo ve **una escritura del CLI sobre esa nota** (cualquiera: `noteTransaction` → `landNoteTexts`
+    con `maintainedAgentText` → `maintainAgentBlocks`, y los comandos `task` con `reconcileAgentBlocks`) y se borra a los 7 días; si el id reaparece, se quita.
     "Estar en la nota" es **conservador** (`agentIdsIn`): basta con que el texto `🤖<id>:` aparezca en
     cualquier punto de cualquier sección — una línea sin casilla, una cita, dentro de un bloque de código —,
     aunque esa línea ya no se lea como tarea. Borrar un informe exige que el id haya desaparecido de verdad.

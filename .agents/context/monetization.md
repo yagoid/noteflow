@@ -1796,8 +1796,9 @@ files(user_id, path_key, path_ct, content_ct, key_ct, updated_at, deleted, seq,
       debajo de la de la fila: si el fichero tiene **upsert pendiente** (edición offline antes del primer
       pull de esta versión), o la carpeta tiene **ediciones no apuntadas** (`note.md` sin op pero con
       `updated` > `lastSync`: Cloud desactivado, CLI) → contenido desconocido (`UNKNOWN_BASE_HASH`) →
-      idéntico = adopt, distinto = **conflicto** (unión de dos vías de la sección en la nota — sin
-      contenido de base —, marcas si los dos lados tienen líneas propias; el `note.md` se fusiona) —
+      idéntico = adopt, distinto = **conflicto** (fusión de dos vías de la sección en la nota — sin
+      contenido de base —: lo que solo tiene un lado se queda sin marcas, y solo el mismo ítem escrito
+      distinto en los dos lados va entre marcas; el `note.md` se fusiona) —
       **nunca se pisa en silencio**; si no, el fichero local se toma como no
       cambiado desde el último sync (su propio hash; `''` si falta) → se aplica el cambio remoto.
     `basesBootstrapped = true` se escribe en el **mismo** `patchSettings` que avanza `pullSeq` (en todo

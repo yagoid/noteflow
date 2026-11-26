@@ -6053,7 +6053,7 @@ notas en la cura de Cloud) y la app y el CLI se pisaban las bases.
   2. Si algo se movió, lee los ficheros de la nota allí y **rehace el cambio** sobre esa versión
      (`planNoteWrite`): la operación de la tarea con sus precondiciones (`redoNoteWrite`), ítem a ítem para
      un texto (`patchNoteText`) y campo a campo para `note.md` (`anchorChange`); y la sube sobre ella, hasta
-     `WRITE_ATTEMPTS` (14) con una espera creciente y aleatoria (`writeRetryMs`, hasta 2 s) para que varios
+     `WRITE_ATTEMPTS` (14) con una espera creciente y aleatoria (`writeRetryMs`: hasta 2 s por el factor aleatorio de 0,5–1,5, es decir, hasta ~3 s) para que varios
      agentes sobre una nota se turnen. Una tarea cuyo id ya no está allí, o cuyo estado allí no deja hacer el
      comando, no se sube: el comando falla y deshace aquí lo suyo (`rejected`). Una nota cifrada allí no
      recibe nada en claro. Una nota borrada allí vuelve entera si aquí cambió (`restoreDeletedNote`); si aquí
@@ -6453,9 +6453,10 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
     no los sube el push — lo dice («left to another noteflow command…») y siguen pendientes. Antes los
     subía: el cambio del otro llegaba antes de que él lo juzgara y, si luego lo rechazaba (tarea cerrada
     entretanto), salía con error con su efecto ya arriba. Misma regla que `withPendingFiles`.
-  - **Copia de conflicto del pull de GitHub del CLI:** se sube al momento (sección primero, `note.md` al
-    final), como hacen el pull de Cloud y la app; antes se quedaba local hasta el siguiente `push` y un
-    comando con pull previo decía «Synced» con la copia solo aquí.
+  - **Copia de conflicto con GitHub en el CLI:** solo la crea `noteflow push` (`githubResolveConflictDir`; las escrituras de los
+    comandos rehacen su cambio sobre GitHub, no copian) cuando una carpeta no se puede fusionar, y la sube al momento (secciones primero, `note.md` al
+    final). El `noteflow pull` de GitHub nunca crea copia: lo que no puede fusionar lo decide por el
+    `updated:` del `note.md` (P3 hizo que el pull la subiera; desde `b8d681c` el pull ya no la crea).
   - **Nota borrada aquí mientras subía una edición** (`restoreDeletedNote`): si el disco ya no tiene la
     nota, no hay nada que reponer — se limpian sus pendientes y lo dice («deleted meanwhile, here and
     on …: nothing left to upload»); antes decía «uploaded again, whole» y «Synced» sin subir nada.

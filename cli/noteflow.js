@@ -9360,9 +9360,8 @@ async function githubResolveConflictDirNow(token, sync, dir, bases, { anchorBase
  * when it can't be merged — nothing was touched then. `remote`: relPath →
  * { content, sha } of GitHub's note files; `localFiles`: relPath → local
  * content (null = unreadable → not merged). Executes, like the app's
- * mergeGithubConflictDir: the conflict copy of the sections deleted on GitHub
- * but edited here (only those; throws → the caller's catch, nothing written),
- * local removes and writes (sections, then note.md), the remote blobs as the
+ * mergeGithubConflictDir (a section deleted on GitHub but edited here stays and
+ * is listed again — an edit beats a deletion, no copy): local removes and writes (sections, then note.md), the remote blobs as the
  * new bases, then the uploads of whatever ends different from GitHub
  * (sections first, note.md last — the anchor never lists a file GitHub lacks)
  * and the conditional delete of a remote file the merge dropped here.

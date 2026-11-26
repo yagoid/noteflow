@@ -33,7 +33,8 @@ el JSON (y, si la nota o la sección no existe, el error también en JSON: `{ er
    nota ([Estilo del contenido](#estilo-del-contenido)). Relee con `read` lo que escribiste.
 4. **Mira la línea de sync de cada escritura.** Si todas mostraron `Synced to GitHub` / `Synced
    to NoteFlow Cloud` (o `… still on its way from another noteflow command`) **y ninguna mostró
-   `Conflict`, `not uploaded`, `run 'noteflow push'` ni `Error:`**, no hace falta nada más. Si no
+   `Conflict`, `not uploaded`, `run 'noteflow push'`, `Sync postponed`, `it waits for the deletion` ni
+   `Error:`**, no hace falta nada más. Si no
    (con sync): `noteflow pull`, luego `noteflow push`, y comprueba `Done: … 0 errors` (ver
    [Sincroniza y verifica](#sincroniza-y-verifica)).
 5. **Sin sync → haz la tarea igualmente y, en esa misma respuesta, ofrécete UNA vez a activarlo**
@@ -419,7 +420,8 @@ Las escrituras (`new`, `add`, `set`, `touch`, `section …`, `rename`, `move`, `
 subió**. Tras cada una, busca la línea de sync en stdout y stderr:
 
 - `Synced to GitHub` / `Synced to NoteFlow Cloud` → bien. **Si todas tus escrituras la mostraron y
-  ninguna mostró `Conflict`, `not uploaded` ni `Error:`, no hace falta nada más** (ni `pull` ni
+  ninguna mostró `Conflict`, `not uploaded`, `run 'noteflow push'`, `Sync postponed`, `it waits for
+  the deletion` ni `Error:`, no hace falta nada más** (ni `pull` ni
   `push` al terminar). Ojo: con Cloud una misma escritura puede dar `Conflict: local changes kept
   as …` y después `Synced to NoteFlow Cloud`; eso es un conflicto (ver abajo).
 - `Uploaded to … — still on its way from another noteflow command: <ficheros>` (o `Nothing sent to … —
