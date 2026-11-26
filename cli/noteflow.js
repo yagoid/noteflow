@@ -6562,12 +6562,20 @@ function planGithubDirMerge(o) {
   }
 }
 
-/** Pure mirror of filesNeedingCatchUp: with a base, only files that differ from it; without, `dirGate`. */
-function filesNeedingCatchUp(files, bases, dirGate) {
+/**
+ * Pure mirror of filesNeedingCatchUp: with a base, only files that differ from
+ * it; without, `dirGate`. One kept over a deletion (tombstone base) only when
+ * `journaled` says nobody has its upload pending (a lost journal).
+ */
+function filesNeedingCatchUp(files, bases, dirGate, journaled) {
   const out = []
   for (const f of files) {
     const base = bases[f.relPath]
-    if (base && base.hash === TOMBSTONE_BASE_HASH) continue // what must go up over a deletion is pending already
+    if (base && base.hash === TOMBSTONE_BASE_HASH) {
+      if (!journaled || journaled(f.relPath)) continue // what must go up over a deletion is pending already
+      out.push(f.relPath)
+      continue
+    }
     if (base ? hashForBase(f.relPath, f.content) !== base.hash : dirGate) out.push(f.relPath)
   }
   return out
@@ -6874,6 +6882,14 @@ const DESKTOP_CLOUD_STATE = 'cloud-sync-state.json'
 function cloudFilesToUpload(relPaths) {
   const { pendingUpserts: pending, forceUpserts: forced } = getCliCloud()
   const always = rel => isPendingUpsert(pending, rel) && (isPendingUpsert(forced, rel) || !pendingIsItsBase(rel, readNoteTextAt(rel)))
+  // Kept over a deletion, its upload journaled by nobody (the app's journal or
+  // this one was lost): it goes up from here, or nothing would send it.
+  let appOps = null
+  const journaled = rel => {
+    if (isPendingUpsert(pending, rel)) return true
+    if (appOps === null) appOps = desktopPendingOps()
+    return isPlainObject(appOps[rel]) && appOps[rel].op === 'upsert'
+  }
   return relPaths.filter(rel => {
     if (!fs.existsSync(path.join(NOTES_DIR, rel))) return false
     if (always(rel)) return true
@@ -6881,7 +6897,7 @@ function cloudFilesToUpload(relPaths) {
     if (!base) return true
     let content
     try { content = fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8') } catch { return false }
-    return filesNeedingCatchUp([{ relPath: rel, content }], { [rel]: base }, true).length > 0
+    return filesNeedingCatchUp([{ relPath: rel, content }], { [rel]: base }, true, journaled).length > 0
   })
 }
 
@@ -9047,6 +9063,7 @@ async function upsertRemoteFile(token, owner, repo, relPath, content, bases = nu
     if (bases) {
       keepGithubText(sync, relPath, content)
       setGithubBase(sync, bases, relPath, local)
+      if (isAnchorPath(relPath)) settleRevivedByUpload(githubStore(sync), relPath.slice(0, relPath.indexOf('/')), content, local)
     }
     return 'identical'
   }
@@ -9079,6 +9096,7 @@ async function upsertRemoteFile(token, owner, repo, relPath, content, bases = nu
   if (bases) {
     keepGithubText(sync, relPath, content)
     setGithubBase(sync, bases, relPath, local, sha)
+    if (isAnchorPath(relPath)) settleRevivedByUpload(githubStore(sync), relPath.slice(0, relPath.indexOf('/')), content, local)
   }
   return 'written'
 }
@@ -10132,6 +10150,7 @@ function githubNoteRemote(sync, token, dirname) {
     record: (f, { rev, over }, snap) => {
       if (rev !== null && known.has(rev)) keepGithubText(sync, relOf(f), known.get(rev))
       moves.set(relOf(f), { from: [atOf(snap).bases[relOf(f)] ?? null, plainBase(snap, f) ?? null, over ?? null], to: rev })
+      if (f === NOTE_MD && rev !== null && known.has(rev)) settleRevivedByUpload(githubStore(sync), dirname, known.get(rev), rev)
     },
     save: () => {
       const done = moveGithubBases(sync, moves)
@@ -10290,6 +10309,7 @@ async function cloudNoteRemote(dirname) {
         from: [known ?? null, plainBase(snap, f) ?? null], over: over ?? 0,
         to: gone ? null : { seq: rev, hash: hashForBase(relOf(f), text) },
       })
+      if (f === NOTE_MD && !gone && account) settleRevivedByUpload(cloudStore(account.userId), dirname, text, rev)
     },
     save: () => {
       const done = moveCloudBases(moves)
@@ -11404,6 +11424,26 @@ function revivedChanges(o) {
   return { mark, clear }
 }
 
+/**
+ * The marks an own note.md that landed settles: the sections it lists whose mark
+ * was set over another base of it. Mirror of revivedSettledBy in cloudSyncLogic.ts.
+ */
+function revivedSettledBy(dir, anchorContent, anchorBase, revived) {
+  if (typeof anchorContent !== 'string' || /^encryption:/m.test(anchorContent)) return []
+  const prefix = `${dir}/`
+  const listed = listAnchorSectionFiles(anchorContent)
+  return Object.entries(revived)
+    .filter(([rel, m]) => rel.startsWith(prefix) && listed.includes(rel.slice(prefix.length)) && m.anchor !== anchorBase)
+    .map(([rel]) => rel)
+}
+
+/** An own note.md landed (its new base `anchorBase`): the revived marks it settles go. Best effort. */
+function settleRevivedByUpload(store, dir, anchorContent, anchorBase) {
+  if (anchorBase === null || anchorBase === undefined) return
+  const done = revivedSettledBy(dir, anchorContent, String(anchorBase), revivedMarksIn(store, dir))
+  if (done.length > 0) saveRevived(store, { mark: [], clear: done }, null)
+}
+
 /** The marks of BaseState.revived of a note folder in `store` (BaseState.revived). */
 function revivedMarksIn(store, dir) {
   const prefix = `${dir}/`
@@ -12110,6 +12150,7 @@ async function cloudPushFile(dek, noteKey, relPath, { force = false } = {}) {
   if (dir) {
     if (sent.seq !== null) storeCliBaseContent(relPath, content)
     setCliCloudBase(relPath, sent.seq === null ? null : { seq: sent.seq, hash: hashForBase(relPath, content) })
+    if (isAnchorPath(relPath) && sent.seq !== null) settleRevivedByUpload(cloudStore(getCliCloud().userId), noteDirOf(relPath), content, sent.seq)
   }
   return 'uploaded'
 }
@@ -21323,7 +21364,7 @@ if (require.main === module) {
     // Cloud three-way reconcile (mirrors of electron/cloudSyncLogic.ts) + the
     // Cloud engine entry points, driven by tests against an in-memory server.
     CLOUD_BASE_UPSERT_RPC, TOMBSTONE_BASE_HASH, UNKNOWN_BASE_HASH,
-    hashForBase, classifyBaseUpsert, planFileReconcile, mergeAnchors, planRefusedAnchorUpload, anchorOnlyStamps, baseStoreText, planThreeWayDir, filesNeedingCatchUp,
+    hashForBase, classifyBaseUpsert, planFileReconcile, mergeAnchors, planRefusedAnchorUpload, anchorOnlyStamps, baseStoreText, planThreeWayDir, filesNeedingCatchUp, revivedSettledBy,
     needsBasesBootstrap, synthesizeBootstrapBases, parseBootstrapPending, nextBootstrapPending, parseAnchorFm,
     ownEchoHashes, cmdTouch,
     cloudPullNow, syncPushNoteFiles, cmdCloudPush, bindCliCloudToAccount, cliCloudBasesSnapshot, CLOUD_BASES_PATH,

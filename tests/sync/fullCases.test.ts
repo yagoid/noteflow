@@ -325,6 +325,35 @@ const CASES: Record<string, Case> = {
       { t: 'sync', dev: 'A', dt: 20_000 }, { t: 'sync', dev: 'A', dt: 300_000 },
     ],
   },
+  // Third review of P2 (R3-1): B writes s2 back over A's deletion (revived mark); the
+  // phone deletes s2 again later. B's mark must be settled by its own note.md listing s2,
+  // or B keeps s2 alive against that later, legitimate deletion.
+  ...Object.fromEntries([3, 4, 'restart'].map((h): [string, Case] => [`revived-section-deleted-again-later-${h}`, {
+    why: 'GitHub: the revived mark of B was cleared only by a reconcile, never by its own note.md listing s2: a later deletion of s2 seen half way by B was undone',
+    devices: ['A', 'B', 'M'],
+    phone: 'old',
+    steps: [
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w1' }, dt: 500 },
+      { t: 'fire', dev: 'B', net: { faults: OFFLINE } },
+      { t: 'secDel', dev: 'A', via: 'app', note: 'plan', sec: 's2', dt: 500 }, { t: 'fire', dev: 'A' },
+      { t: 'sync', dev: 'B' }, { t: 'fire', dev: 'B' }, { t: 'sync', dev: 'B' },
+      { t: 'sync', dev: 'A' }, { t: 'sync', dev: 'M' }, { t: 'sync', dev: 'B' },
+      ...(h === 'restart' ? [{ t: 'restart', dev: 'B' } as Step] : []),
+      { t: 'secDel', dev: 'M', via: 'app', note: 'plan', sec: 's2' },
+      { t: 'sync', dev: 'M', net: { hold: h === 'restart' ? 3 : h, during: [{ t: 'sync', dev: 'B' }] } },
+    ],
+  }])),
+  // Third review of P2: B keeps its edit of s2 over A's deletion (tombstone base, upload
+  // journaled) and loses the app's sync state before that upload goes: the catch-up must send it.
+  ...Object.fromEntries([1, 8].map((h): [string, Case] => [`edit-kept-over-a-deletion-then-app-state-lost-${h}`, {
+    why: 'Cloud: s2 kept over the deletion, its upload journaled; the journal is lost and the catch-up skipped every file with a tombstone base: s2 listed, never uploaded',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w1' }, dt: 500 },
+      { t: 'secDel', dev: 'A', via: 'app', note: 'plan', sec: 's2', dt: 500 },
+      { t: 'fire', dev: 'A', net: { hold: h, during: [{ t: 'fire', dev: 'B' }, { t: 'sync', dev: 'B' }, { t: 'sync', dev: 'B' }, { t: 'lose', dev: 'B', who: 'app' }] } },
+    ],
+  }])),
   'section-deleted-then-note-deleted-by-the-cli-offline': {
     why: 'both (seed 68133): the app deletes a section, then the CLI of the same PC deletes the note without network; the app downloads the note again before the CLI resumes',
     devices: ['A', 'B'],
@@ -371,6 +400,8 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'section-deleted-then-note-deleted-by-the-cli-offline': { github: [], cloud: [] },
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((h) => [`edit-over-a-deletion-crossing-its-note-md-${h}`, { github: [], cloud: [] }])),
   'cli-deleted-note-edited-elsewhere': { github: [], cloud: [] },
+  ...Object.fromEntries([3, 4, 'restart'].map((h) => [`revived-section-deleted-again-later-${h}`, { github: [], cloud: [] }])),
+  ...Object.fromEntries([1, 8].map((h) => [`edit-kept-over-a-deletion-then-app-state-lost-${h}`, { github: [], cloud: [] }])),
 }
 
 const scenario = (c: Case, backend: Backend): Scenario => ({ backend, seed: 1, devices: c.devices, init: { s1: '', s2: '' }, notes: c.notes ?? [PLAN], steps: c.steps, ...(c.phone ? { phone: c.phone } : {}) })

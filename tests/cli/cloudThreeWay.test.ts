@@ -399,6 +399,11 @@ describe('catch-up and bootstrap parity', () => {
     for (const [rel, content] of Object.entries(baseFiles)) if (rel !== `${DIR}/c.md`) bases[rel] = { seq: 1, hash: hashForBase(rel, content) }
     for (const gate of [false, true]) expect(cli.filesNeedingCatchUp(files, bases, gate)).toEqual(filesNeedingCatchUp(files, bases, gate))
     expect(cli.filesNeedingCatchUp(files, bases, false)).toEqual([`${DIR}/a.md`])
+    const kept = { ...bases, [`${DIR}/b.md`]: { seq: 4, hash: TOMBSTONE_BASE_HASH } }
+    for (const journaled of [undefined, () => true, () => false]) {
+      expect(cli.filesNeedingCatchUp(files, kept, false, journaled)).toEqual(filesNeedingCatchUp(files, kept, false, journaled))
+    }
+    expect(cli.filesNeedingCatchUp(files, kept, false, () => false)).toEqual([`${DIR}/a.md`, `${DIR}/b.md`])
   })
 
   it('needsBasesBootstrap and planPullQuery(bootstrapBases)', () => {

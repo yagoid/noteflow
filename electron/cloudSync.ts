@@ -67,6 +67,7 @@ import {
   listAnchorSectionFiles,
   sectionDeletesAwaited,
   revivedChanges,
+  revivedSettledBy,
   ownSectionDeletions,
   extractUpdatedTimestamp,
   parseUpdatedTimestamp,
@@ -1486,6 +1487,13 @@ async function uploadFileRow(relPath: string, content: string, force = false): P
     if (outcome === 'stale' && !force && isAnchorPath(relPath) && !baseUpsertMissing) outcome = await settleStaleAnchor(relPath, content, gen, writtenOn)
     if (outcome === 'stale') notifyStaleUpload(gen)
     confirmed = outcome === 'uploaded'
+    if (confirmed && isAnchorPath(relPath)) {
+      // An own note.md landed: the revived marks it settles go (revivedSettledBy).
+      const dir = noteDirOf(relPath) as string
+      const landed = getCloudBase(getState(), relPath)
+      const done = landed ? revivedSettledBy(dir, content, String(landed.seq), revivedMarksUnder(dir)) : []
+      if (done.length > 0) saveBases((s) => done.map((rel) => clearRevived(s, rel)).some(Boolean))
+    }
     return outcome
   } finally {
     if (gen === stateGeneration) {
@@ -3871,6 +3879,14 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
 function flushPendingLocalChanges(notesDir: string, previousLastSync: string | undefined): void {
   const lastSyncMs = previousLastSync ? Date.parse(previousLastSync) : null
   const bases = getState().bases
+  // A file kept over a deletion goes up from here only if no journal (this
+  // app's, or the CLI's) still has its upload: the journal was lost.
+  let cliHas: Set<string> | null = null
+  const journaled = (rel: string): boolean => {
+    if (getState().ops[rel]?.op === 'upsert') return true
+    cliHas ??= cliCloudPending(account.getUserId() ?? null)
+    return cliHas.has(rel)
+  }
   for (const dir of listNoteDirs(notesDir)) {
     const dirPath = path.join(notesDir, dir)
     try {
@@ -3889,7 +3905,7 @@ function flushPendingLocalChanges(notesDir: string, previousLastSync: string | u
       // Files with a known base go up only when they differ from it: re-queuing
       // the whole folder used to upload untouched sections over newer remote
       // versions (filesNeedingCatchUp).
-      const queue = new Set(filesNeedingCatchUp(files, bases, dirGate))
+      const queue = new Set(filesNeedingCatchUp(files, bases, dirGate, journaled))
       for (const f of files) {
         if (queue.has(f.relPath)) schedulePushUnguarded(f.relPath, f.content)
       }

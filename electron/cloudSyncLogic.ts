@@ -236,6 +236,22 @@ export function revivedChanges(o: {
   return { mark, clear }
 }
 
+/**
+ * The marks of BaseState.revived an own upload of a note.md settles: the
+ * sections it lists whose mark was set over another base of that note.md
+ * (`anchorBase`: its new sha or seq). From then on a note.md that drops them
+ * goes up over an older base: refused, and its device merges the folder. Mirror:
+ * revivedSettledBy in cli/noteflow.js.
+ */
+export function revivedSettledBy(dir: string, anchorContent: string, anchorBase: string, revived: Readonly<Record<string, { anchor: string }>>): string[] {
+  if (/^encryption:/m.test(anchorContent)) return []
+  const prefix = `${dir}/`
+  const listed = listAnchorSectionFiles(anchorContent)
+  return Object.entries(revived)
+    .filter(([rel, m]) => rel.startsWith(prefix) && listed.includes(rel.slice(prefix.length)) && m.anchor !== anchorBase)
+    .map(([rel]) => rel)
+}
+
 function isPlainSectionFilename(name: string): boolean {
   return (
     name.endsWith('.md') &&
@@ -1898,20 +1914,27 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
  * when its content differs from that base (re-queuing a whole folder used to
  * clobber remote sections this device had not even touched); a file without
  * a base keeps the historical folder gate (`dirGate`: the anchor's `updated`
- * is newer than the previous lastSync, or there is none). Never a file whose
- * base is a remote tombstone (TOMBSTONE_BASE_HASH): what must go up over a
- * deletion is journaled when that is decided; a note nobody edited must not come
- * back just because it was still on this disk.
+ * is newer than the previous lastSync, or there is none). A file whose base is
+ * a remote tombstone (TOMBSTONE_BASE_HASH) was kept over a deletion, and its
+ * upload is journaled when that is decided: it goes from here only when
+ * `journaled` says that journal was lost (else the edit that beat the deletion
+ * would stay listed and never go up). Mirror: filesNeedingCatchUp in cli/noteflow.js.
  */
 export function filesNeedingCatchUp(
   files: ReadonlyArray<{ relPath: string; content: string }>,
   bases: Readonly<Record<string, CloudBase>>,
   dirGate: boolean,
+  journaled?: (relPath: string) => boolean,
 ): string[] {
   const out: string[] = []
   for (const f of files) {
     const base = bases[f.relPath]
-    if (base?.hash === TOMBSTONE_BASE_HASH) continue
+    // Kept over a deletion: its upload is journaled, unless that journal was lost.
+    if (base?.hash === TOMBSTONE_BASE_HASH) {
+      if (!journaled || journaled(f.relPath)) continue
+      out.push(f.relPath)
+      continue
+    }
     if (base ? hashForBase(f.relPath, f.content) !== base.hash : dirGate) out.push(f.relPath)
   }
   return out

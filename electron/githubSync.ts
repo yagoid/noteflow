@@ -72,6 +72,7 @@ import {
   listAnchorSectionFiles,
   sectionDeletesAwaited,
   revivedChanges,
+  revivedSettledBy,
   ownSectionDeletions,
   planConflictCopy,
   planRefusedAnchorUpload,
@@ -940,6 +941,8 @@ async function upsertRemoteFileNow(
   }
   if (holds) recordPushedBase(relPath, gitBlobSha(putting), putting)
   else noteOwnRemoteMutation(relPath) // the base stays: the pull still has to bring what changed there
+  // An own note.md landed: from now on one that drops a section it lists goes up over an older base.
+  if (isAnchorPath(relPath)) settleRevivedByUpload(relPath, putting, gitBlobSha(putting))
   if (conditional) rememberReplacedSha(relPath, sha ?? null)
   if (holds) writeSettledAnchor(opts.notesDir, relPath, content, putting)
   return 'written'
@@ -2501,6 +2504,13 @@ function revivedUnder(dir: string): Set<string> {
 function revivedMarksUnder(dir: string): Record<string, { anchor: string }> {
   const prefix = `${dir}/`
   return Object.fromEntries(Object.entries(baseView()?.store.read().revived ?? {}).filter(([rel]) => rel.startsWith(prefix)))
+}
+
+/** An own note.md landed on GitHub: the revived marks it settles go (revivedSettledBy). */
+function settleRevivedByUpload(anchorRel: string, content: string, sha: string): void {
+  const dir = anchorRel.slice(0, anchorRel.indexOf('/'))
+  const done = revivedSettledBy(dir, content, sha, revivedMarksUnder(dir))
+  if (done.length > 0) saveBases((s) => done.map((rel) => clearRevived(s, rel)).some(Boolean))
 }
 
 /** BaseState.revived after `dir` was reconciled (revivedChanges): `kept` written back over a deletion; `remoteAnchor` GitHub's note.md. */

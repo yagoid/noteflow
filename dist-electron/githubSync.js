@@ -703,6 +703,9 @@ async function upsertRemoteFileNow(token, owner, repo, relPath, content, opts = 
         recordPushedBase(relPath, (0, mirrorPlan_1.gitBlobSha)(putting), putting);
     else
         noteOwnRemoteMutation(relPath); // the base stays: the pull still has to bring what changed there
+    // An own note.md landed: from now on one that drops a section it lists goes up over an older base.
+    if ((0, cloudSyncLogic_1.isAnchorPath)(relPath))
+        settleRevivedByUpload(relPath, putting, (0, mirrorPlan_1.gitBlobSha)(putting));
     if (conditional)
         rememberReplacedSha(relPath, sha ?? null);
     if (holds)
@@ -2141,6 +2144,13 @@ function revivedUnder(dir) {
 function revivedMarksUnder(dir) {
     const prefix = `${dir}/`;
     return Object.fromEntries(Object.entries(baseView()?.store.read().revived ?? {}).filter(([rel]) => rel.startsWith(prefix)));
+}
+/** An own note.md landed on GitHub: the revived marks it settles go (revivedSettledBy). */
+function settleRevivedByUpload(anchorRel, content, sha) {
+    const dir = anchorRel.slice(0, anchorRel.indexOf('/'));
+    const done = (0, cloudSyncLogic_1.revivedSettledBy)(dir, content, sha, revivedMarksUnder(dir));
+    if (done.length > 0)
+        saveBases((s) => done.map((rel) => (0, baseStore_1.clearRevived)(s, rel)).some(Boolean));
 }
 /** BaseState.revived after `dir` was reconciled (revivedChanges): `kept` written back over a deletion; `remoteAnchor` GitHub's note.md. */
 function settleRevived(notesDir, dir, kept, remoteAnchor) {

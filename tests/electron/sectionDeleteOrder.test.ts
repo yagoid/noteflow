@@ -3,7 +3,8 @@
 // that a remote note.md drops stays listed only with proof that an edit beat the
 // deletion (keepAliveSections, through planThreeWayDir) — on both backends.
 import { describe, it, expect } from 'vitest'
-import { hashForBase, ownSectionDeletions, planThreeWayDir, revivedChanges, sectionDeletesAwaited } from '../../electron/cloudSyncLogic'
+import { createRequire } from 'node:module'
+import { hashForBase, ownSectionDeletions, planThreeWayDir, revivedChanges, revivedSettledBy, sectionDeletesAwaited } from '../../electron/cloudSyncLogic'
 import { cliDeletionStands } from '../../electron/diskBases'
 import { planGithubDirMerge } from '../../electron/githubMerge'
 import { gitBlobSha } from '../../electron/mirrorPlan'
@@ -23,6 +24,7 @@ function folder(updated: string, sections: Record<string, string>, extra?: Parti
   return Object.fromEntries(Object.entries(serializeNoteFolder(note, { preserveUpdated: true }).files).map(([f, c]) => [`${DIR}/${f}`, c]))
 }
 
+const cli = createRequire(import.meta.url)('../../cli/noteflow.js')
 const listed = (anchor: string) => [...anchor.matchAll(/file: (\S+)/g)].map((m) => m[1])
 
 describe('sectionDeletesAwaited: a note.md waits for the deletion of the sections it drops', () => {
@@ -118,6 +120,18 @@ describe('the proof an edit beat a deletion, kept by whoever wrote it back (Base
       revived: new Set([`${DIR}/s2.md`]),
     })
     expect(listed(p.writes.find((w) => w.relPath === ANCHOR)?.content ?? base[ANCHOR])).toContain('s2.md')
+  })
+
+  it('an own note.md that lands listing a revived section settles its mark — not the very note.md it was set over (revivedSettledBy)', () => {
+    const marks = { [`${DIR}/s2.md`]: { anchor: 'A1' }, [`${DIR}/s3.md`]: { anchor: 'A1' }, 'other-x/s2.md': { anchor: 'A1' } }
+    const lists = anchor(['s1', 's2'])
+    expect(revivedSettledBy(DIR, lists, 'A2', marks)).toEqual([`${DIR}/s2.md`])
+    expect(revivedSettledBy(DIR, lists, 'A1', marks)).toEqual([])
+    expect(revivedSettledBy(DIR, anchor(['s1']), 'A2', marks)).toEqual([])
+    expect(revivedSettledBy(DIR, 'encryption: x', 'A2', marks)).toEqual([])
+    for (const [content, at] of [[lists, 'A2'], [lists, 'A1'], [anchor(['s1', 's3']), 'A9']] as const) {
+      expect(cli.revivedSettledBy(DIR, content, at, marks)).toEqual(revivedSettledBy(DIR, content, at, marks))
+    }
   })
 
   it('whoever deleted a section does not settle its note.md as "only stamps" (ownSectionDeletions)', () => {
