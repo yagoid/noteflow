@@ -6266,6 +6266,32 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
       2.24.1 el pull decide fichero a fichero: cambió en GitHub desde su base); antes había que esperar a
       que el `note.md` remoto fuera más nuevo. Sus bloques, si sus tareas ya no existen, caducan como
       huérfanos en la máquina que lo tenga.
+  - **La línea y el bloque, una sola operación** (pasada de producción P3, 2026-11-26):
+    - Al subir una escritura (`planNoteWrite`), un bloque toma el estado de la línea de su tarea cuando
+      **solo el remoto** cambió esa línea desde la base (otra máquina la empezó o la cerró): un bloque de
+      aquí hecho desde una línea vieja no vota. Si la cambió este lado (el comando, o la app sin subir),
+      se queda el del bloque — la regla de tres vías de la línea. En las fusiones de carpeta
+      (`planThreeWayDir`) todo bloque acaba con el estado de su línea (`sync.md` § "`agent.md` en el sync").
+    - **Lo que ya subió entero no se deshace ni da error.** Un comando de tarea cuyo `note.md` choca y
+      que vuelve a juzgarse sobre lo que hay (`takeToRemote`: los ficheros ya subidos y cambiados después
+      se rehacen) puede quedar rechazado allí (la tarea ya se cerró, se descartó…). Si su línea **y** su
+      bloque ya estaban arriba enteros, el comando **se hizo**: lo que vino después es de otro, sobre su
+      versión. Ya no sale con error ni «Not saved»; solo sube su `note.md` (`doneWhole`).
+    - **Su propia línea no es «de otro».** Un claim sin sello en el `agent.md` remoto (su bloque aún no
+      ha subido) se toma por ajeno salvo en un fichero que **este** comando subió y otro escribió encima
+      (`w.upOnce`, `ownLineAt`): antes un `task start` en paralelo se rechazaba a sí mismo («already
+      running… (as it is on … now)») y dejaba la línea en `running` sin `startedAt` en el bloque.
+  - **`noteflow push` deja lo que otro comando está enviando** (`sayInFlightElsewhere`, GitHub y Cloud):
+    los ficheros que un comando vivo de este equipo tiene en camino (sus `.sending`, `filesBeingSent`)
+    no los sube el push — lo dice («left to another noteflow command…») y siguen pendientes. Antes los
+    subía: el cambio del otro llegaba antes de que él lo juzgara y, si luego lo rechazaba (tarea cerrada
+    entretanto), salía con error con su efecto ya arriba. Misma regla que `withPendingFiles`.
+  - **Copia de conflicto del pull de GitHub del CLI:** se sube al momento (sección primero, `note.md` al
+    final), como hacen el pull de Cloud y la app; antes se quedaba local hasta el siguiente `push` y un
+    comando con pull previo decía «Synced» con la copia solo aquí.
+  - **Nota borrada aquí mientras subía una edición** (`restoreDeletedNote`): si el disco ya no tiene la
+    nota, no hay nada que reponer — se limpian sus pendientes y lo dice («deleted meanwhile, here and
+    on …: nothing left to upload»); antes decía «uploaded again, whole» y «Synced» sin subir nada.
   - **Pull de GitHub** (`cmdPull`) y la vía histórica de `githubResolveConflictDir` (el remoto gana la
     carpeta): no borran un `agent.md` local que GitHub no tiene **salvo** que se hubiera borrado allí
     (`agentFileDeletedOnGithub`: tenía base y el local no ha cambiado desde ella).

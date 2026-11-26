@@ -600,14 +600,30 @@ sin `agent.md` se sincroniza exactamente igual que antes. Espejo de las reglas d
     (`schedulePushUnguarded`: sus ops se acaban de completar con las de la carpeta). En el pull normal no
     se sube desde ahí (ese camino también corre con GitHub como espejo de Cloud): lo sube su op pendiente
     o su siguiente escritura.
-  - *Fusión de un conflicto* (`planGithubDirMerge`): `agent.md` se fusiona línea a línea como una sección.
+  - *Fusión de un conflicto* (`planGithubDirMerge`): `agent.md` se fusiona **por bloques** (`mergeAgentDoc`,
+    `electron/sectionMerge.ts`: bloque a bloque por id y clave a clave, nunca con marcas ⚠️) — no línea a
+    línea como una sección (eso era antes de la fusión por ítems).
     **Borrado en GitHub y cambiado aquí** → se trata como nuevo aquí (se queda y vuelve a subir); la regla
     de una sección en ese caso (borrado + copia de conflicto solo de ese fichero) crearía una nota-copia
     sin secciones. Borrado en GitHub y sin tocar aquí → se borra. Borrado aquí y cambiado en GitHub → vuelve
     la versión remota.
   - *Camino histórico (no fusionable)*: `agent.md` no cuenta como candidato a copia de conflicto.
+- **El estado de un bloque es el de su línea, también al fusionar** (2026-11-26). La línea y el bloque se
+  fusionan cada uno por su lado (la sección con su base; `agent.md` con la suya, que a menudo no existe: un
+  bloque que un comando creó reflejando una línea vieja no tiene base), así que la fusión de `agent.md` podía
+  quedarse con el `state` de un bloque viejo mientras la línea decía otro. Ahora toda fusión de una carpeta
+  termina con `agentDocWithLineStates` (`electron/agentTasks.ts`, espejo en `src/lib/` y en el CLI): cada
+  bloque toma el estado de la **primera línea de tarea** que lleva su id en las secciones con las que acaba
+  la carpeta (la misma regla que `reconcileAgentBlocks` aplica al escribir); un bloque sin línea conserva el
+  suyo. Dónde: paso 3b de `planThreeWayDir` (pull de Cloud y fusión de GitHub, app y CLI) y la subida de una
+  escritura del CLI (`planNoteWrite`). Si eso cambia `agent.md`, se escribe y sube (no se da por asentado).
+- **Un `agent.md` sin base que difiere del remoto se fusiona, nunca se elige por fechas** (2026-11-26):
+  en `planThreeWayDir`, la regla histórica sin base (`planLegacySection`: el `updated` local más nuevo →
+  `keep`) dejaba el local en pie y su subida sin base pisaba la fila del servidor por la regla de fechas
+  (perdía el `startedAt`/`machine` de un claim de otra máquina). Para `agent.md`, `keep` sin base pasa a
+  `conflict`: los bloques de los dos (`mergeAgentDoc(null, …)`) y sube sobre el `seq` del remoto.
 - **Pull de Cloud:**
-  - Tres vías (`planThreeWayDir`): como una sección. Si su fusión por líneas **falla** (nota cifrada, error
+  - Tres vías (`planThreeWayDir`): `agent.md` con `mergeAgentDoc`, las secciones con `mergeSectionText`. Si su fusión **falla** (nota cifrada, error
     del merge) el planificador pide copia de `agent.md`; `reconcileDirThreeWay` la filtra
     (`userFacingSectionFiles`): **la versión local de `agent.md` se pisa con la del servidor, sin copia**
     (se acepta: el estado de cada tarea vive en su línea; lo que se pierde es el informe/progreso local no

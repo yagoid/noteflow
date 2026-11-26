@@ -1098,6 +1098,8 @@ describe('agent.md travels with the note (GitHub)', () => {
   }
   const local = (name: string) => path.join(notesDir, DIR, name)
   const agentDoc = (id: string, state: string) => serializeAgentDoc([{ id, meta: { title: 'Fix it', section: 'Tasks', state }, body: 'report' }])
+  // A report changed here (the state stays its line's: a merge ends with the line's state).
+  const reportHere = (id: string, state: string) => serializeAgentDoc([{ id, meta: { title: 'Fix it', section: 'Tasks', state }, body: 'report written here' }])
 
   function handle(method: string, endpoint: string, body: Record<string, unknown> | undefined): { status: number; json: unknown } {
     const p = new URL(endpoint, 'https://api.github.com').pathname
@@ -1240,11 +1242,11 @@ describe('agent.md travels with the note (GitHub)', () => {
     // Elsewhere: another line edited, and agent.md dropped from the folder.
     remoteSave(note('2099-02-01T00:00:00.000Z', `- [ ] Fix it ${ROBOT}k3f9a:running\n- [ ] Other (edited)`))
     // Here: the report changed and never went up.
-    fs.writeFileSync(local(AGENT_MD), agentDoc('k3f9a', 'waiting'))
+    fs.writeFileSync(local(AGENT_MD), reportHere('k3f9a', 'running'))
     await mod.cmdPush()
     expect(fs.readdirSync(notesDir).filter((d) => d !== DIR && fs.statSync(path.join(notesDir, d)).isDirectory())).toEqual([])
-    expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(agentDoc('k3f9a', 'waiting'))
-    expect(remote.get(`${DIR}/${AGENT_MD}`)).toBe(agentDoc('k3f9a', 'waiting'))
+    expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(reportHere('k3f9a', 'running'))
+    expect(remote.get(`${DIR}/${AGENT_MD}`)).toBe(reportHere('k3f9a', 'running'))
     expect(fs.readFileSync(local('st.md'), 'utf-8')).toContain('Other (edited)')
     expect(fs.readFileSync(local(NOTE_MD), 'utf-8')).not.toContain(AGENT_MD) // still not a section
   })
@@ -1323,9 +1325,9 @@ describe('agent.md travels with the note (GitHub)', () => {
   it('pull keeps an agent.md deleted on GitHub but changed here since — also when note.md did not move there', async () => {
     remoteSave(note(T1, `- [ ] Fix it ${ROBOT}k3f9a:running`), { [AGENT_MD]: agentDoc('k3f9a', 'running') })
     await mod.cmdPull()
-    fs.writeFileSync(local(AGENT_MD), agentDoc('k3f9a', 'waiting')) // a report written here, not uploaded
+    fs.writeFileSync(local(AGENT_MD), reportHere('k3f9a', 'running')) // a report written here, not uploaded
     remoteSave(note(T1, `- [ ] Fix it ${ROBOT}k3f9a:running`)) // dropped there, same `updated`
     await mod.cmdPull()
-    expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(agentDoc('k3f9a', 'waiting'))
+    expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(reportHere('k3f9a', 'running'))
   })
 })

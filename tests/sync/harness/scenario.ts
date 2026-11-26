@@ -460,6 +460,9 @@ class Runner {
   /** What the device of the step being run held when the step started. */
   private preView: View | null = null
 
+  /** A command parked at its held request while other steps ran: how long the disk log was then. */
+  private readonly heldAt = new WeakMap<CliRun, number>()
+
   private snapshotView(dev: Dev): View {
     const texts = new Map<string, string | null>()
     const anchors = new Map<string, AnchorData | null>()
@@ -551,7 +554,10 @@ class Runner {
         return this.during(step.net, run.proc, depth)
       })
     } else {
-      if (run.op.state === 'running') parked?.()
+      if (run.op.state === 'running') {
+        parked?.()
+        this.heldAt.set(run, this.sim.world.diskLog.length)
+      }
       await this.during(step.net, run.proc, depth)
     }
     if (run.op.state === 'running') await pc.cliResume(run)
@@ -576,7 +582,20 @@ class Runner {
     if (this.full && !run.proc.killed && this.busy.size === 0) {
       const pc = [...this.pcs.values()].find((p) => run.proc.id.startsWith(`${p.name}.`))
       const wrote = new Set(run.proc.noteWrites.map((w) => w.rel))
-      const left = (pc?.journals().cli ?? []).filter((j) => wrote.has(j.slice(j.indexOf(':') + 1)))
+      const remote = await this.sim.remoteFiles()
+      // An agent.md stays pending, by design, while this disk holds MORE than the remote that is not this
+      // command's (settledPending): bookkeeping the CLI never sends without its line (an orphan kept for its
+      // week, the block of a task the app queued and has not uploaded), or a block the app changed and has
+      // not uploaded yet. Not when the disk is what the remote has (nothing to send: a stale entry), nor
+      // when what this command wrote is not there (false-synced says so).
+      const withheld = (rel: string): boolean => {
+        if (!pc || !rel.endsWith('/agent.md')) return false
+        const disk = pc.readFile(rel)
+        const now = remote.get(rel) ?? null
+        const own = run.proc.noteWrites.filter((w) => w.rel === rel)
+        return disk !== null && disk !== now && own.every((w) => notThere(w.rel, w.before, w.after, now) === null)
+      }
+      const left = (pc?.journals().cli ?? []).filter((j) => wrote.has(j.slice(j.indexOf(':') + 1)) && !withheld(j.slice(j.indexOf(':') + 1)))
       if (left.length) this.violations.push({ inv: 'inv11', kind: 'pending-after-synced', detail: `noteflow ${run.args.slice(0, 3).join(' ')} — ${left.join(', ')}` })
     }
     if (missing.length) this.violations.push({ inv: 'inv10', kind: 'false-synced', detail: `noteflow ${run.args.slice(0, 3).join(' ')} — ${[...new Set(missing)].join(' | ')}` })
@@ -844,6 +863,12 @@ class Runner {
     const before = markerOf(lineIn(text, key) ?? '')?.state ?? null
     const rel = this.relOf(note, sec) as string
     const mark = this.sim.remoteMark()
+    const s0 = this.secOf(note, sec)
+    const taskOf = (t: string | undefined) => {
+      const l = t === undefined ? undefined : lineIn(t, key)
+      return l === undefined ? 'gone' : `${markerOf(l)?.id ?? ''}:${markerOf(l)?.state ?? ''}:${/^\s*[-*+] \[[xX]\]/.test(l)}`
+    }
+    const taskBefore = taskOf(s0?.ideal)
     const run = await this.cli(pc, args, step, depth)
     const e: Edit = { k: 'agent', key, state: TASK_STATE[step.cmd] }
     const ok = run.op.state === 'done' && run.exitCode === 0
@@ -856,13 +881,32 @@ class Runner {
     // A command that ended with an error by itself (no fault of the network, not killed) leaves nothing of it on the remote.
     const clean = !step.net?.faults && !step.net?.kill
     if (!ok && run.op.state === 'done' && clean && e.state !== null && e.state !== before) {
-      const there = (await this.sim.versionsSince(rel, mark)).slice(1).some((v) => lines(v ?? '').some((l) => keyOf(l) === key && l.includes(`${id}:${e.state}`)))
-      if (there || reads) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail: `noteflow ${args.slice(0, 3).join(' ')} exited ${run.exitCode} and its "${e.state}" is ${there ? 'on the remote' : 'on disk'}: ${run.proc.logs.join(' ').slice(0, 300)}` })
+      const has = (v: string | null) => lines(v ?? '').some((l) => keyOf(l) === key && l.includes(`${id}:${e.state}`))
+      const versions = await this.sim.versionsSince(rel, mark)
+      const there = versions.slice(1).some(has)
+      // On disk as the remote had it when the command started (its pull brought it — another
+      // device did that): not its effect, unless its block is not that one.
+      const blockOf = (agent: string | null) => {
+        const from = (agent ?? '').indexOf(`<!-- task:${id} -->`)
+        return from < 0 ? null : (agent as string).slice(from, (agent as string).indexOf(`<!-- /task:${id} -->`, from) + 1 || undefined)
+      }
+      const pulled = has(versions[0]) && blockOf(pc.readFile(`${dir}/agent.md`)) === blockOf((await this.sim.versionsSince(`${dir}/agent.md`, mark))[0])
+      if (there || (reads && !pulled)) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail: `noteflow ${args.slice(0, 3).join(' ')} exited ${run.exitCode} and its "${e.state}" is ${there ? 'on the remote' : 'on disk'}: ${run.proc.logs.join(' ').slice(0, 300)}` })
     }
     if (!ok && !reads) return this.skip(step, `command ${run.op.state} (exit ${run.exitCode})`, depth)
     if (step.cmd === 'start') this.started.set(note, (this.started.get(note) ?? new Set()).add(id))
     this.intent(step.dev, note, sec, key, 'agent', itemSeen(note, sec, key, 'agent', after, e))
     const s = this.secOf(note, sec) as SecState
+    // Held while other steps ran (one computer: they read the disk it had written), and not
+    // written again after them: it came BEFORE them. When one of them changed this task's
+    // state, that one is the last word (and the report it had is theirs to keep or drop).
+    const held = this.heldAt.get(run)
+    const wroteAfter = held !== undefined && this.sim.world.diskLog.slice(held).some((l) => l.startsWith(`${run.proc.id} `) && l.includes(`noteflow-notes/${dir}/`) && !l.endsWith('/note.md') && !l.endsWith('.tmp'))
+    const overtaken = held !== undefined && !wroteAfter && s === s0 && taskOf(s.ideal) !== taskBefore
+    if (overtaken) {
+      this.log.push(`${'    '.repeat(depth)}  (it landed before the steps that ran meanwhile, which changed the task: theirs is the last word)`)
+      return
+    }
     const next = applyEdit(s.ideal, e)
     // `report` on a running task changes nothing: fine. A task the ideal no longer has: not comparable.
     if (next !== null) s.ideal = next
@@ -1647,12 +1691,20 @@ function notThere(rel: string, before: string | null, after: string | null, remo
     const key = keyOf(l)
     const same = key ? there.filter((x) => keyOf(x) === key) : []
     if (!key || same.length === 0) return `line "${l}"`
-    const was = lines(before ?? '').find((x) => keyOf(x) === key)
+    // (Of two versions of the line — a ⚠️ block on this disk —, the one it changed.)
+    const bare = (x: string) => x.replace(/[ \t]\u{1F916}[a-z0-9]{5}:\S+/gu, '').trimEnd()
+    const twins = lines(before ?? '').filter((x) => keyOf(x) === key)
+    const was = twins.find((x) => bare(x) === bare(l)) ?? twins[0]
     if (was === undefined) continue
     const typed = words(l).filter((w) => !words(was).includes(w))
+    // The task of another version of this line written here (a ⚠️ block: the two versions of a merge).
+    const other = lines(after ?? '').filter((y) => y !== l && keyOf(y) === key).map(markerOf).find((m) => !!m)
     const ok = same.some((x) => typed.every((w) => words(x).includes(w)) && (box(l) === box(was) || box(x) === box(l)) &&
       // (A marker it put there may have moved on since: a later command of the task.)
-      ((markerOf(l)?.state ?? '') === (markerOf(was)?.state ?? '') || markerOf(x)?.state === markerOf(l)?.state || (!!markerOf(l) && markerOf(x)?.id === markerOf(l)?.id && markerOf(was)?.id !== markerOf(l)?.id)))
+      ((markerOf(l)?.state ?? '') === (markerOf(was)?.state ?? '') || markerOf(x)?.state === markerOf(l)?.state || (!!markerOf(l) && markerOf(x)?.id === markerOf(l)?.id && markerOf(was)?.id !== markerOf(l)?.id) ||
+        // (Its marker taken off one of two versions of the line, the task staying on the other: one id, one line. The
+        // remote, which has one version of the line, holds the task on it.)
+        (!markerOf(l) && !!other && markerOf(x)?.id === other.id && markerOf(x)?.state === other.state)))
     if (!ok) return `line "${l}" (there: "${same.join('" / "')}")`
   }
   return null

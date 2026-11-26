@@ -17,7 +17,7 @@ import yaml from 'js-yaml'
 import { createHash } from 'node:crypto'
 import { NOTE_MD, noteDirname, splitFrontmatter } from './noteFormat'
 import type { CloudBase } from './syncState'
-import { isAgentFilePath } from './agentTasks'
+import { AGENT_MD, agentDocWithLineStates, isAgentFilePath } from './agentTasks'
 import {
   DEFAULT_SECTION_CONFLICT_LABELS,
   mergeAgentDoc,
@@ -1621,6 +1621,8 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
     // No base here, and not a version this computer synced: a text nobody has sent
     // (agent.md: a report of the CLI) is merged, or beats the deletion — never replaced.
     if (action === 'apply' && base === undefined && local !== null && input.keepUnknown) action = row.content === null ? 'keep-local' : 'conflict'
+    // agent.md without a base that differs there: the blocks of both, never one over the other by dates.
+    if (action === 'keep' && base === undefined && isAgentFilePath(rel) && local !== null && row.content !== null && local !== row.content) action = 'conflict'
     if (whole && action !== 'outdated') action = local === row.content ? 'adopt' : 'apply'
     switch (action) {
       case 'outdated':
@@ -1754,6 +1756,10 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
     }
   }
 
+  // 3b. agent.md ends with the states of the task lines the folder ends with: a
+  // task's state is its line's, and the two files were merged each on its own.
+  if (!whole) agentStatesOfLines(plan, input, after, prefix, anchorRel)
+
   // 4. Conflict copy.
   if (whole) {
     // The remote folder wins wholesale: every pending upload under it is moot.
@@ -1766,6 +1772,29 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
     plan.copySections = conflicts.filter((rel) => !input.copiedUpserts.has(rel)).map(fileName)
   }
   return plan
+}
+
+/** Step 3b of planThreeWayDir: agent.md as it ends, with the states of the lines (agentDocWithLineStates); it goes up when that changes it. */
+function agentStatesOfLines(plan: ThreeWayDirPlan, input: ThreeWayDirInput, after: ReadonlyMap<string, string | null>, prefix: string, anchorRel: string): void {
+  const agentRel = `${prefix}${AGENT_MD}`
+  const written = (rel: string) => plan.writes.filter((w) => w.relPath === rel).pop()?.content
+  const finalOf = (rel: string): string | null => written(rel) ?? (after.has(rel) ? after.get(rel) ?? null : input.local[rel] ?? null)
+  const doc = finalOf(agentRel)
+  if (doc === null) return
+  const anchor = finalOf(anchorRel) ?? ''
+  const files = new Set<string>([...Object.keys(input.local), ...after.keys()].filter((rel) => rel.startsWith(prefix) && rel !== anchorRel && rel !== agentRel))
+  const listed = listAnchorSectionFiles(anchor).map((f) => `${prefix}${f}`)
+  const order = [...listed.filter((rel) => files.has(rel)), ...[...files].filter((rel) => !listed.includes(rel)).sort()]
+  const next = agentDocWithLineStates(doc, order.map(finalOf))
+  if (next === doc) return
+  plan.writes = plan.writes.filter((w) => w.relPath !== agentRel)
+  const at = plan.writes.findIndex((w) => w.relPath === anchorRel)
+  plan.writes.splice(at < 0 ? plan.writes.length : at, 0, { relPath: agentRel, content: next })
+  plan.settle = plan.settle.filter((rel) => rel !== agentRel)
+  if (!plan.upload.includes(agentRel)) {
+    const up = plan.upload.indexOf(anchorRel)
+    plan.upload.splice(up < 0 ? plan.upload.length : up, 0, agentRel)
+  }
 }
 
 /**

@@ -6245,6 +6245,8 @@ function planThreeWayDir(input) {
     // No base here, and not a version this computer synced: a text nobody has sent
     // (agent.md: a report of the CLI) is merged, or beats the deletion — never replaced.
     if (action === 'apply' && base === undefined && local !== null && input.keepUnknown) action = row.content === null ? 'keep-local' : 'conflict'
+    // agent.md without a base that differs there: the blocks of both, never one over the other by dates.
+    if (action === 'keep' && base === undefined && rel === `${dir}/${AGENT_MD}` && local !== null && row.content !== null && local !== row.content) action = 'conflict'
     if (whole && action !== 'outdated') action = local === row.content ? 'adopt' : 'apply'
     switch (action) {
       case 'outdated':
@@ -6365,6 +6367,10 @@ function planThreeWayDir(input) {
     }
   }
 
+  // 3b. agent.md ends with the states of the task lines the folder ends with: a
+  // task's state is its line's, and the two files were merged each on its own.
+  if (!whole) agentStatesOfLines(plan, input, after, prefix, anchorRel)
+
   // 4. Conflict copy.
   if (whole) {
     for (const rel of input.pendingUpserts) if (rel.startsWith(prefix) && !plan.settle.includes(rel)) plan.settle.push(rel)
@@ -6376,6 +6382,29 @@ function planThreeWayDir(input) {
     plan.copySections = conflicts.filter(rel => !input.copiedUpserts.has(rel)).map(fileName)
   }
   return plan
+}
+
+/** Mirror of step 3b of planThreeWayDir: agent.md as it ends, with the states of the lines (agentDocWithLineStates); it goes up when that changes it. */
+function agentStatesOfLines(plan, input, after, prefix, anchorRel) {
+  const agentRel = `${prefix}${AGENT_MD}`
+  const written = rel => { const w = plan.writes.filter(x => x.relPath === rel).pop(); return w ? w.content : undefined }
+  const finalOf = rel => { const w = written(rel); return w !== undefined ? w : after.has(rel) ? after.get(rel) ?? null : input.local[rel] ?? null }
+  const doc = finalOf(agentRel)
+  if (doc === null) return
+  const anchor = finalOf(anchorRel) ?? ''
+  const files = new Set([...Object.keys(input.local), ...after.keys()].filter(rel => rel.startsWith(prefix) && rel !== anchorRel && rel !== agentRel))
+  const listed = listAnchorSectionFiles(anchor).map(f => `${prefix}${f}`)
+  const order = [...listed.filter(rel => files.has(rel)), ...[...files].filter(rel => !listed.includes(rel)).sort()]
+  const next = agentDocWithLineStates(doc, order.map(finalOf))
+  if (next === doc) return
+  plan.writes = plan.writes.filter(w => w.relPath !== agentRel)
+  const at = plan.writes.findIndex(w => w.relPath === anchorRel)
+  plan.writes.splice(at < 0 ? plan.writes.length : at, 0, { relPath: agentRel, content: next })
+  plan.settle = plan.settle.filter(rel => rel !== agentRel)
+  if (!plan.upload.includes(agentRel)) {
+    const up = plan.upload.indexOf(anchorRel)
+    plan.upload.splice(up < 0 ? plan.upload.length : up, 0, agentRel)
+  }
 }
 
 /**
@@ -9222,6 +9251,16 @@ async function githubMergeConflictDir(token, sync, dir, bases, remote, firstRead
   }
 }
 
+/** Uploads the files of a conflict copy (a new folder; its note.md last) → whether all of them landed. */
+async function uploadGithubCopy(token, sync, copy, bases) {
+  let ok = true
+  for (const rel of uploadOrder(copy.relPaths.map(r => r.slice(copy.dir.length + 1))).map(f => `${copy.dir}/${f}`)) {
+    try { await upsertRemoteFile(token, sync.owner, sync.repo, rel, fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8'), bases) }
+    catch { ok = false }
+  }
+  return ok
+}
+
 /** Every '.md' of a local note folder: relPath → content (null = unreadable). */
 function readableNoteFiles(dir) {
   const files = {}
@@ -9339,7 +9378,12 @@ async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blob
   // `noteflow pull`: a remote file dropped here (deleted here, unchanged
   // there) keeps GitHub's sha as its base — `noteflow push` deletes it there
   // once the note.md that no longer lists it is up (githubPushLocalDeletions).
-  if (!upload) return { done: { merged: true, conflictTitle, copy, uploadFailed: false, unpushed: ups.length > 0 || dropped.length > 0 || copy !== null } }
+  // The conflict copy, a new folder, goes up at once all the same — as the Cloud pull and the
+  // app do: a command that pulled first must not say "Synced" with a copy of its own left here.
+  if (!upload) {
+    const copyFailed = copy ? !(await uploadGithubCopy(token, sync, copy, bases)) : false
+    return { done: { merged: true, conflictTitle, copy, uploadFailed: false, unpushed: ups.length > 0 || dropped.length > 0 || copyFailed } }
+  }
   // Deleted on GitHub below: only a real removal made here — a section the
   // note.md of the base listed and the merged one no longer does (the rule of
   // planGithubPushDeletions). A file no note.md listed is left there. agent.md
@@ -9719,6 +9763,25 @@ function unmarkBeingSent(write) {
   if (!write.sending) return
   try { fs.unlinkSync(write.sending) } catch { /* gone already */ }
   write.sending = null
+}
+
+/**
+ * `noteflow push`: takes out of `relPaths` (in place) the files another noteflow command of this
+ * computer is sending right now, and says so. They are its own to send: from here they would take
+ * its change up before its turn — over a judgement it has not made yet (a task closed meanwhile)
+ * and leaving it to report a failure of a change that is already there. They stay pending.
+ */
+function sayInFlightElsewhere(relPaths) {
+  const sending = new Map()
+  const theirs = relPaths.filter(rel => {
+    const dir = noteDirOf(rel)
+    if (!dir) return false
+    if (!sending.has(dir)) sending.set(dir, filesBeingSent(dir, {}))
+    return sending.get(dir).has(rel.slice(dir.length + 1))
+  })
+  if (theirs.length === 0) return
+  for (const rel of theirs) relPaths.splice(relPaths.indexOf(rel), 1)
+  out(`  ${theirs.length} file(s) left to another noteflow command that is sending them now: ${theirs.join(', ')}`)
 }
 
 /** The files of a note other commands (not `write`'s own) are sending right now — or, `unsent`, could not send a while ago. */
@@ -10367,7 +10430,7 @@ function holdsChange(w, f, there) {
  * one it read — or the task in the state and box it put it in. Not with the block of
  * somebody else's claim or end: a claim only with its own block.
  */
-function ownLineAt(w, { from, to }, text, there) {
+function ownLineAt(w, { from, to, file }, text, there) {
   const lines = text.split('\n').map(l => l.replace(/\r$/, '').replace(/^﻿/, ''))
   const was = parseAgentTaskLine(from), now = parseAgentTaskLine(to)
   const id = now && now.marker ? now.marker.id : null
@@ -10376,7 +10439,9 @@ function ownLineAt(w, { from, to }, text, there) {
     const stamp = doc => { const b = parseAgentDoc(doc || '').find(x => x.id === id); return b ? b.meta[claim ? 'startedAt' : 'finishedAt'] : undefined }
     const theirs = there.files[AGENT_MD] ? stamp(there.files[AGENT_MD].text) : undefined
     const mine = w.files[AGENT_MD] ? stamp(w.files[AGENT_MD].written) : undefined
-    if (theirs === undefined ? claim : theirs !== mine) return -1
+    // No stamp there: a claim is its own only in a file this command put up itself (written
+    // over since by another write, its block not up yet) — else somebody else's, block on its way.
+    if (theirs === undefined ? claim && !(w.upOnce && w.upOnce.has(file)) : theirs !== mine) return -1
   }
   if (lines.includes(to) && !lines.includes(from)) return lines.indexOf(to)
   if (id === null || !was || !was.marker || (was.marker.state === now.marker.state && was.checked === now.checked)) return -1
@@ -10471,6 +10536,35 @@ async function planNoteWrite(w, remote, there, landed, targets) {
   }
   // The task's line is in another section there: that is the file that changes.
   for (const f of Object.keys(redone || {})) if (!w.files[f] && !landed.has(f)) out[f] = { text: redone[f] }
+  // agent.md goes up with the state of a task line that only the remote side changed since the
+  // base (another device started or closed it): its blocks and the lines were merged each on its
+  // own, and a block here made from an older line is no vote. The same rule as the line's: a
+  // state changed here (this command, or the app, not sent yet) stays as the block has it.
+  if (out[AGENT_MD] && typeof out[AGENT_MD].text === 'string') {
+    const textOf = f => (out[f] ? out[f].text : landed.has(f) ? landed.get(f).text : at(f))
+    const anchor = (w.files[NOTE_MD] && w.files[NOTE_MD].written) || at(NOTE_MD) || ''
+    const names = new Set([...Object.keys(there.files), ...Object.keys(out), ...landed.keys()].filter(f => f !== NOTE_MD && f !== AGENT_MD))
+    const listed = listAnchorSectionFiles(anchor)
+    const order = [...listed.filter(f => names.has(f)), ...[...names].filter(f => !listed.includes(f)).sort()]
+    const statesOf = texts => {
+      const states = new Map()
+      for (const text of texts) for (const t of agentTaskLines(text || '')) if (t.marker && !states.has(t.marker.id)) states.set(t.marker.id, t.marker.state)
+      return states
+    }
+    const baseText = async f => {
+      try { const b = bases[f] || await remote.baseOf(w, f, at(f)); return b && b.known ? b.text : null } catch { return null }
+    }
+    const onRemote = statesOf(order.map(textOf))
+    const here = statesOf(order.map(f => (w.files[f] ? w.files[f].written : w.snap.texts[f])))
+    const base = statesOf(await Promise.all(order.map(baseText)))
+    const theirs = [...onRemote].filter(([id, s]) => base.has(id) && here.get(id) === base.get(id) && s !== base.get(id))
+    if (theirs.length > 0) {
+      const blocks = parseAgentDoc(out[AGENT_MD].text)
+      let changed = false
+      for (const [id, s] of theirs) for (const b of blocks) if (b.id === id && b.meta.state !== s) { b.meta.state = s; changed = true }
+      if (changed) out[AGENT_MD].text = serializeAgentDoc(blocks)
+    }
+  }
   if (todo.includes(NOTE_MD)) {
     const kept = f => (out[f] ? !out[f].undo && out[f].text !== null : landed.has(f) && landed.get(f).text !== null && !landed.get(f).undo)
     const keep = new Set([...Object.keys(out), ...landed.keys()].filter(f => f !== NOTE_MD && f !== AGENT_MD && kept(f)))
@@ -10628,7 +10722,7 @@ async function takeToRemote(w, remote) {
   if (left().every(f => failed.has(f)) && !(await anyBack())) return result()
   if (w.asIs) return result()
   // 2. Over what is there now.
-  let there = null, marked = false, unread = 0
+  let there = null, marked = false, unread = 0, doneWhole = false
   for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
     if (attempt > 0) await new Promise(r => setTimeout(r, writeRetryMs(attempt)))
     try {
@@ -10639,15 +10733,27 @@ async function takeToRemote(w, remote) {
       // another write (a command of this computer that raced with this one): the
       // operation is done again over it too — it lands after that one whole, never
       // half (its line one way, its block the other).
-      if (w.redo) {
+      const again = new Map()
+      if (w.redo && !doneWhole) {
         for (const [f, up] of [...landed]) {
           const cur = there.files[f]
           if (!up.exact || f === NOTE_MD || !cur || cur.text === undefined || cur.rev === up.rev) continue
+          again.set(f, up)
           landed.delete(f)
           targets.add(f)
+          if (!w.upOnce) w.upOnce = new Set()
+          w.upOnce.add(f) // (its own lines in it: ownLineAt)
         }
       }
-      const plan = await planNoteWrite(w, remote, there, landed, targets)
+      let plan = await planNoteWrite(w, remote, there, landed, targets)
+      // It can't be done again there, but everything it changed was up already, whole (its
+      // line and its block): it was done — the write that came after it is somebody else's,
+      // over its version. Neither done again nor taken back; only note.md is left to send.
+      if (plan.rejected && again.size > 0 && Object.keys(w.files).every(f => f === NOTE_MD || landed.has(f) || again.has(f))) {
+        for (const [f, up] of again) landed.set(f, up)
+        doneWhole = true
+        plan = await planNoteWrite(w, remote, there, landed, targets)
+      }
       if (plan.rejected) return result({ there, rejected: plan.rejected })
       marked = plan.conflicts > 0
       for (const f of [...targets]) if (!w.files[f] && !landed.has(f) && !plan.out[f]) { targets.delete(f); failed.delete(f) }
@@ -10999,6 +11105,16 @@ function settledPending(w, remote, files, landed) {
 
 /** The note was deleted on the remote: an edit beats it — the whole folder goes up again. Returns whether it did. */
 async function restoreDeletedNote(w, remote) {
+  // Deleted here too since this command wrote it (another command, the app): nothing to bring
+  // back, and nothing of it is left to send.
+  if (readNoteText(w.dirname, NOTE_MD) === null) {
+    let pending = []
+    try { const { at } = snapNote(w.dirname); pending = at ? at.pending : [] } catch { /* only its own files, then */ }
+    const files = new Set([...pending, ...Object.keys(w.files).map(f => `${w.dirname}/${f}`)])
+    remote.settle([...files].filter(rel => rel.startsWith(`${w.dirname}/`)), false)
+    out(`  The note was deleted meanwhile, here and on ${remote.label}: nothing left to upload`)
+    return true
+  }
   let whole
   try { whole = await remote.restore() } catch (e) {
     if (e instanceof CliExit) throw e
@@ -13428,6 +13544,7 @@ async function cmdCloudPush() {
   const sameMetadata = await cloudSameMetadata(dek, metadata)
   relPaths.push(...metadata.filter(m => !sameMetadata.has(m)))
   const unchanged = noteFiles.length + metadata.length - relPaths.length
+  sayInFlightElsewhere(relPaths)
   if (halfApplied.size) {
     out(`  Skipping ${halfApplied.size} note(s) whose remote changes are still pending here — run 'noteflow pull' first`)
   }
@@ -15247,6 +15364,30 @@ function agentIdsIn(sections) {
     for (const m of String(s.content || '').matchAll(/🤖([a-z0-9]{5}):/gu)) ids.add(m[1])
   }
   return ids
+}
+
+/**
+ * Pure mirror of agentDocWithLineStates (electron/agentTasks.ts): `doc` (an
+ * agent.md) with the `state` of each block set to the state on its task's LINE —
+ * the first task line that carries its id, in the order of `sections`. The line
+ * is the source of truth (reconcileAgentBlocks); a merge of a note's files ends
+ * with this, so that the two never disagree because each was merged on its own.
+ * A block without a line keeps its own. `doc` itself when nothing changes.
+ */
+function agentDocWithLineStates(doc, sections) {
+  const states = new Map()
+  for (const content of sections) {
+    for (const t of agentTaskLines(content || '')) if (t.marker && !states.has(t.marker.id)) states.set(t.marker.id, t.marker.state)
+  }
+  const blocks = parseAgentDoc(doc)
+  let changed = false
+  for (const b of blocks) {
+    const state = states.get(b.id)
+    if (state === undefined || b.meta.state === state) continue
+    b.meta.state = state
+    changed = true
+  }
+  return changed ? serializeAgentDoc(blocks) : doc
 }
 
 /** The blocks of a note folder's agent.md ([] when it has none). */
@@ -18778,6 +18919,7 @@ async function cmdPush() {
   }
   const bases = loadGithubBases(sync)
   relPaths.push(...await githubMetadataToPush(token, sync, bases))
+  sayInFlightElsewhere(relPaths)
 
   out(`  Pushing ${relPaths.length} files to ${sync.owner}/${sync.repo}...`)
   // Base of the three-way check (see "GitHub: conditional push"): files whose
@@ -21071,7 +21213,7 @@ if (require.main === module) {
     // Agent tasks (noteflow task …): the marker, the task lines and agent.md
     AGENT_MD, AGENT_TASK_STATES, AGENT_MARKER_RE, parseAgentTaskLine, agentTaskText, withAgentMarker,
     withAgentTaskChecked, agentTaskLines, agentTaskContinues, agentTaskChildren, agentDisplayState, parseAgentDoc, serializeAgentDoc,
-    maintainAgentBlocks, reconcileAgentBlocks, agentIdsIn, AGENT_DESKTOP_SESSION_RE, agentDesktopSession, parseAgentPercent, parseAgentUsage, serializeAgentUsage, agentClaudeCost, agentOpenaiCost, agentTaskIdsInCommand, measureClaudeUsage, measureCodexUsage, cmdTask, cmdRun, kanbanCheckedCardMove, agentInKanbanBoard, agentTaskMoreCount,
+    maintainAgentBlocks, reconcileAgentBlocks, agentIdsIn, agentDocWithLineStates, AGENT_DESKTOP_SESSION_RE, agentDesktopSession, parseAgentPercent, parseAgentUsage, serializeAgentUsage, agentClaudeCost, agentOpenaiCost, agentTaskIdsInCommand, measureClaudeUsage, measureCodexUsage, cmdTask, cmdRun, kanbanCheckedCardMove, agentInKanbanBoard, agentTaskMoreCount,
     // noteflow run: the prompt, the agent to launch and how (pure / filesystem only)
     AGENT_RUN_PRESETS, AGENT_RUN_MODEL_FLAGS, AGENT_MODEL_RE, AGENT_RUN_EFFORT_FLAGS, AGENT_EFFORT_LEVELS, AGENT_RUN_PROMPT_TEXT, buildRunPrompt,
     splitCommandTemplate, resolveRunAgent, withRunModel, withRunEffort, runWith,
