@@ -563,6 +563,18 @@ describe('a forced upload (a note kept over a tombstone) whose base was not save
     restart()
   }
 
+  it('flush failed: stays pending, not forced; a revert to the app’s version is not lost', async () => {
+    await flushFails()
+    // The store could not be written after the forced upload: the files stay pending, not forced — decided again next time.
+    expect(cliCloud().pendingUpserts.sort()).toEqual([ANCHOR, S1])
+    expect(cliCloud().forceUpserts).toBeUndefined()
+    writeLocal(S1, A)
+    await server.put(noteKey, S1, C, at(5))
+    await cli.cloudPullNow()
+    expect(readLocal(S1)).toContain('A')
+    expect(readLocal(S1)).toContain('C')
+  })
+
   for (const first of ['pull', 'push'] as const) {
     it(`flush failed: no loop — a ${first} next, then nothing left to upload`, async () => {
       await flushFails()

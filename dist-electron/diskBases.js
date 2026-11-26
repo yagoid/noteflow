@@ -29,16 +29,27 @@ const mirrorPlan_1 = require("./mirrorPlan");
 const cloudSyncLogic_1 = require("./cloudSyncLogic");
 const syncOrigin_1 = require("./syncOrigin");
 const baseStore_1 = require("./baseStore");
-/** The lock is held for milliseconds and a dead holder's is taken over at once: a longer wait is a computer under load. */
-const STORE_LOCK_WAIT_MS = 2000;
+/**
+ * How long the main process may wait for the lock of the store (held for
+ * milliseconds; a dead holder's is taken over at once). Busy after it: nothing is
+ * written, the caller keeps its changes and tries again a moment later.
+ */
+const STORE_LOCK_WAIT_MS = 60;
 const STORE_LOCK_RETRY_MS = 5;
 function pause(ms) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
+// Lock folders already there (made once per process: a lock is taken per note on every pull).
+const lockDirsMade = new Set();
 function nodeAgentLockEnv() {
     return {
         io: {
-            mkdirp: (dir) => { fs_1.default.mkdirSync(dir, { recursive: true }); },
+            mkdirp: (dir) => {
+                if (lockDirsMade.has(dir) && fs_1.default.existsSync(dir))
+                    return;
+                fs_1.default.mkdirSync(dir, { recursive: true });
+                lockDirsMade.add(dir);
+            },
             createExclusive: (file, text) => { fs_1.default.writeFileSync(file, text, { encoding: 'utf-8', flag: 'wx' }); },
             readText: (file) => fs_1.default.readFileSync(file, 'utf-8'),
             mtimeMs: (file) => fs_1.default.statSync(file).mtimeMs,
@@ -125,7 +136,24 @@ exports.baseStoreIo = {
             }
         }
     },
-    writeAtomic: settingsFile_1.writeFileAtomicSync,
+    writeAtomic: (file, text) => {
+        // A file not there yet (the text of a base, mostly: many in a first pull) has
+        // nothing to resolve nor to keep: written aside and put in place.
+        if (fs_1.default.existsSync(file))
+            return (0, settingsFile_1.writeFileAtomicSync)(file, text);
+        const tmp = path_1.default.join(path_1.default.dirname(file), `.${path_1.default.basename(file)}.${process.pid}.${(0, crypto_1.randomBytes)(4).toString('hex')}.tmp`);
+        try {
+            fs_1.default.writeFileSync(tmp, text, { encoding: 'utf-8', mode: 0o600, flag: 'wx' });
+            fs_1.default.renameSync(tmp, file);
+        }
+        catch (err) {
+            try {
+                fs_1.default.unlinkSync(tmp);
+            }
+            catch { /* never made */ }
+            throw err;
+        }
+    },
     signature: (file) => {
         try {
             const st = fs_1.default.statSync(file);
@@ -171,18 +199,30 @@ function syncBasesRoot() {
     return path_1.default.join(cliSettingsDir(), 'sync-bases');
 }
 const realDirs = new Map();
-/** The notes dir as the stores name it: the real one (links, drive letters and short names resolved). The CLI does the same. */
+/**
+ * The notes dir as the stores name it: the real one (links, drive letters and short
+ * names resolved) — of a dir not created yet, its nearest existing parent's, plus
+ * the rest as written, so that the name does not change once it exists. The CLI
+ * does the same.
+ */
 function storeNotesDir(notesDir) {
     const known = realDirs.get(notesDir);
     if (known)
         return known;
-    try {
-        const real = (0, syncOrigin_1.normalizeNotesDir)(fs_1.default.realpathSync.native(notesDir));
-        realDirs.set(notesDir, real);
-        return real;
-    }
-    catch {
-        return (0, syncOrigin_1.normalizeNotesDir)(notesDir); // not there (yet): not remembered
+    const full = (0, syncOrigin_1.normalizeNotesDir)(notesDir);
+    const rest = [];
+    for (let at = full;; at = path_1.default.dirname(at)) {
+        try {
+            const real = (0, syncOrigin_1.normalizeNotesDir)(path_1.default.join(fs_1.default.realpathSync.native(at), ...rest));
+            if (rest.length === 0)
+                realDirs.set(notesDir, real);
+            return real;
+        }
+        catch {
+            if (path_1.default.dirname(at) === at)
+                return full;
+            rest.unshift(path_1.default.basename(at));
+        }
     }
 }
 /**
@@ -271,7 +311,7 @@ function openAppBaseStore(o) {
         legacy: () => [legacySource(ownFile, o.ownSig(), isLocal, ofApp), legacySource(cliFile, '', isLocal, ofCli)],
         isLocal,
         ...(o.backend === 'cloud'
-            ? { legacyContentDirs: [path_1.default.join(o.userData, 'cloud-base-content'), path_1.default.join(cliSettingsDir(), 'cli-cloud-base-content')] }
+            ? { contentDirs: [path_1.default.join(o.userData, 'cloud-base-content'), path_1.default.join(cliSettingsDir(), 'cli-cloud-base-content')] }
             : {}),
     });
 }
@@ -313,8 +353,20 @@ class BaseView {
             out[rel] = this.ofBase(files[rel]);
         return out;
     }
-    pull(current) {
-        const state = this.store.read();
+    /**
+     * `maxAgeMs`: a reading this recent is good enough — never inside a note's lock.
+     * The store unreadable for a moment: what this view has.
+     */
+    pull(current, maxAgeMs = 0) {
+        let state;
+        try {
+            state = this.store.read(maxAgeMs);
+        }
+        catch (err) {
+            if (err instanceof baseStore_1.BaseStoreUnavailableError)
+                return current;
+            throw err;
+        }
         if (state === this.from)
             return current;
         const moves = this.from ? this.moves(current) : [];
@@ -322,7 +374,10 @@ class BaseView {
         (0, baseStore_1.applyBaseMoves)(next, moves);
         return this.taken(state, next.files);
     }
-    /** `also`: what else goes in the same write (the sent versions). Throws when it can't be saved (the edits stay here). */
+    /**
+     * `also`: what else goes in the same write (the sent versions). Throws when it can't
+     * be saved — BaseStoreBusyError without the lock (the edits stay here, for the next push).
+     */
     push(current, also) {
         const mine = this.from ? current : this.pull(current);
         const moves = this.moves(mine);

@@ -737,5 +737,84 @@ describe('own uploads through the real engine', () => {
       await cloud.pullNotes(notesDir)
       await clean(C(true))
     }, 15_000)
+
+    // The CLI of this computer uploads a save of the app before the app does. The
+    // CLI of now remembers what it sends (BaseState.sent) and moves the shared base:
+    // the next save of the app is not merged against its own text. An earlier CLI —
+    // or one killed between the upload and its record — leaves only the row: told
+    // apart from another device's change it can't be, so both lines are kept
+    // (a block), never one of them lost.
+    const V3 = `${HEAD}- [ ] Que la IA también pueda leer\n`
+    /** The CLI's upload of the section as it is on disk: `noteflow cloud push`, or the row alone (no record of it). */
+    async function cliUploads(how: 'cli' | 'unrecorded'): Promise<void> {
+      if (how === 'cli') {
+        await cli.cmdCloudPush()
+        return
+      }
+      const current = await serverRowOf(REL)
+      const noteKey = await unwrapKey(current.key_ct, env.dek!)
+      const row = await buildFileUpsertRow(env.dek!, noteKey, REL, disk(REL), T)
+      lastSeq++
+      rows.set(row.path_key, { ...row, seq: lastSeq })
+    }
+    /** Ends with `last` (cli) or with every line kept (unrecorded); either way the server holds what the disk holds. */
+    async function settled(how: 'cli' | 'unrecorded', last: string, lost: string[]): Promise<void> {
+      if (how === 'cli') {
+        await clean(last)
+        expect(journal()[REL]).toBeUndefined()
+        return
+      }
+      await runSyncCycles()
+      const text = disk(REL)
+      for (const line of [last, ...lost]) for (const l of line.split('\n').filter(Boolean)) expect(text).toContain(l.replace(/^- \[ \] /, ''))
+      expect(await serverContent(REL)).toBe(text)
+      expect(journal()[REL]).toBeUndefined()
+    }
+    async function booted(): Promise<void> {
+      await bootSynced()
+      await cli.cloudPullNow()
+      fakeClock()
+    }
+
+    for (const how of ['cli', 'unrecorded'] as const) {
+      for (const route of ['pull', 'push'] as const) {
+        it(`${how}: the CLI uploads a save before the app does; ${route}: the next save is not merged against it`, async () => {
+          await booted()
+          save(V1)
+          await cliUploads(how)
+          save(V2)
+          if (route === 'push') await vi.advanceTimersByTimeAsync(6000)
+          await cloud.pullNotes(notesDir)
+          if (how === 'cli') expect(disk(REL)).toBe(V2)
+          await settled(how, V2, [V1])
+        }, 15_000)
+      }
+
+      it(`${how}: the app's upload of B finds the CLI's row of the same B before C is saved`, async () => {
+        await booted()
+        save(V1)
+        await cliUploads(how)
+        await vi.advanceTimersByTimeAsync(6000) // B's timer fires
+        await until(() => !cloud.hasPendingRemoteMutations())
+        save(V2)
+        await cloud.pullNotes(notesDir)
+        if (how === 'cli') expect(disk(REL)).toBe(V2)
+        await settled(how, V2, [V1])
+      }, 15_000)
+
+      it(`${how}: …C goes up over that row, the CLI uploads C again (nothing new): still one version when D is saved`, async () => {
+        await booted()
+        save(V1)
+        await cliUploads(how)
+        save(V2)
+        await vi.advanceTimersByTimeAsync(6000)
+        await until(() => !cloud.hasPendingRemoteMutations())
+        await cliUploads(how)
+        save(V3)
+        await cloud.pullNotes(notesDir)
+        if (how === 'cli') expect(disk(REL)).toBe(V3)
+        await settled(how, V3, [])
+      }, 15_000)
+    }
   })
 })

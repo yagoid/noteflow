@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  BaseStoreBusyError, BaseStoreUnavailableError,
   addSent, applyBaseMoves, dropSent, emptyBaseState, importLegacy, openBaseStore, parseBaseState,
   type BaseState, type BaseStoreId, type FileBase,
 } from '../../electron/baseStore'
@@ -197,11 +198,98 @@ describe('several processes at once (F14)', () => {
       isLocal: () => false,
     })
     for (let i = 0; i < each; i++) {
-      mine.update((s) => applyBaseMoves(s, [[`app/f${i}.md`, { from: [null], to: gh(`y${i}`) }]]))
+      // (Busy: nothing written — the app tries again a moment later, as saveBases does.)
+      for (;;) {
+        try {
+          mine.update((s) => applyBaseMoves(s, [[`app/f${i}.md`, { from: [null], to: gh(`y${i}`) }]]))
+          break
+        } catch (e) {
+          if (!(e instanceof BaseStoreBusyError)) throw e
+          await new Promise((r) => setTimeout(r, 5))
+        }
+      }
       await new Promise((r) => setTimeout(r, 2))
     }
     expect(await Promise.all(runs)).toEqual(Array(workers).fill(0))
     const files = mine.read().files
     expect(Object.keys(files)).toHaveLength((workers + 1) * each)
   }, 60_000)
+})
+
+describe('never written without the lock', () => {
+  it('a process that can not have the lock writes nothing: what the holder moved stays (b1 → b2 kept)', () => {
+    const holder = storeOf()
+    holder.update((st) => applyBaseMoves(st, [['d/a.md', { from: [null], to: gh('a1') }], ['d/b.md', { from: [null], to: gh('b1') }]]))
+    const app = openBaseStore({ ...baseStoreIo, withLock: (_n, fn) => fn(false) }, {
+      root: path.join(tmp, 'config', 'noteflow', 'sync-bases'), id: { ...ID, notesDir }, legacy: () => [], isLocal: () => false,
+    })
+    expect(app.read().files['d/b.md']).toEqual(gh('b1')) // its reading, before the holder moves b
+    holder.update((h) => applyBaseMoves(h, [['d/b.md', { from: [gh('b1')], to: gh('b2') }]]))
+    expect(() => app.update((st) => applyBaseMoves(st, [['d/a.md', { from: [gh('a1')], to: gh('a2') }]]))).toThrow(BaseStoreBusyError)
+    expect(storeOf().read().files).toEqual({ 'd/a.md': gh('a1'), 'd/b.md': gh('b2') })
+  })
+
+  it('the lock held by another live process: busy at once (no long wait), nothing written; free again, saved', async () => {
+    const store = openBaseStore(baseStoreIo, {
+      root: path.join(tmp, 'config', 'noteflow', 'sync-bases'), id: { ...ID, notesDir }, legacy: () => [], isLocal: () => false,
+    })
+    store.update((st) => applyBaseMoves(st, [['d/a.md', { from: [null], to: gh('a1') }]]))
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'ignore' })
+    try {
+      const lockDir = path.join(tmp, 'config', 'noteflow', 'agent-locks')
+      const lock = path.join(lockDir, `${encodeURIComponent(`:sync-bases-${store.key}`)}.lock`)
+      fs.mkdirSync(lockDir, { recursive: true })
+      fs.writeFileSync(lock, JSON.stringify({ pid: child.pid, host: os.hostname(), at: new Date().toISOString(), token: 'other' }))
+      const t = Date.now()
+      expect(() => store.update((st) => applyBaseMoves(st, [['d/a.md', { from: [gh('a1')], to: gh('a2') }]]))).toThrow(BaseStoreBusyError)
+      expect(Date.now() - t).toBeLessThan(1000)
+      expect(JSON.parse(fs.readFileSync(path.join(tmp, 'config', 'noteflow', 'sync-bases', store.key, 'state.json'), 'utf-8')).files['d/a.md']).toEqual(gh('a1'))
+      fs.rmSync(lock)
+      store.update((st) => applyBaseMoves(st, [['d/a.md', { from: [gh('a1')], to: gh('a2') }]]))
+      expect(storeOf().read().files['d/a.md']).toEqual(gh('a2'))
+    } finally {
+      child.kill()
+    }
+  }, 30_000)
+})
+
+describe('a state file that can not be read for a moment is not a corrupt one', () => {
+  it('EBUSY: the reading of before is used, nothing is written, nothing kept aside, the copy not restored', () => {
+    const store = storeOf()
+    store.update((st) => applyBaseMoves(st, [['d/a.md', { from: [null], to: gh('v1') }]]))
+    store.update((st) => applyBaseMoves(st, [['d/a.md', { from: [gh('v1')], to: gh('v2') }]]))
+    let busy = 2
+    const flaky = openBaseStore({
+      ...baseStoreIo,
+      readText: (f) => {
+        if (f.endsWith('state.json') && busy-- > 0) throw Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' })
+        return baseStoreIo.readText(f)
+      },
+    }, { root: path.join(tmp, 'config', 'noteflow', 'sync-bases'), id: { ...ID, notesDir }, legacy: () => [], isLocal: () => false })
+    expect(() => flaky.read()).toThrow(BaseStoreUnavailableError)
+    expect(() => flaky.update((st) => applyBaseMoves(st, [['d/b.md', { from: [null], to: gh('b1') }]]))).toThrow(BaseStoreUnavailableError)
+    const dir = path.join(tmp, 'config', 'noteflow', 'sync-bases', store.key)
+    expect(fs.readdirSync(dir).some((f) => f.includes('corrupt'))).toBe(false)
+    flaky.update((st) => applyBaseMoves(st, [['d/b.md', { from: [null], to: gh('b1') }]]))
+    expect(storeOf().read()).toMatchObject({ files: { 'd/a.md': gh('v2'), 'd/b.md': gh('b1') } })
+    expect(storeOf().read().restored).toBeUndefined()
+  })
+})
+
+describe('a copy of the bases this version wrote (the store lost)', () => {
+  it('only what the disk is exactly: a copy may be behind the store it came from', () => {
+    const s = state({})
+    importLegacy(s, [{ id: 'cli', sig: '', entries: { 'd/a.md': gh('same'), 'd/b.md': gh('old') }, keep: false, trusted: false }],
+      (_rel, base) => 'sha' in base && base.sha === 'same')
+    expect(s.files).toEqual({ 'd/a.md': gh('same') })
+  })
+})
+
+describe('the name of a notes dir that does not exist yet', () => {
+  it('is the one it gets once created', () => {
+    const later = path.join(tmp, 'Later', 'Notes')
+    const before = storeNotesDir(later)
+    fs.mkdirSync(later, { recursive: true })
+    expect(storeNotesDir(later)).toBe(before)
+  })
 })

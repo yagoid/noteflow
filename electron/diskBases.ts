@@ -12,6 +12,7 @@ import { gitBlobSha } from './mirrorPlan'
 import { hashForBase } from './cloudSyncLogic'
 import { normalizeNotesDir, sameNotesDir } from './syncOrigin'
 import {
+  BaseStoreUnavailableError,
   applyBaseMoves,
   forgetStoresOfDir,
   openBaseStore,
@@ -25,18 +26,29 @@ import {
   type LegacySource,
 } from './baseStore'
 
-/** The lock is held for milliseconds and a dead holder's is taken over at once: a longer wait is a computer under load. */
-const STORE_LOCK_WAIT_MS = 2000
+/**
+ * How long the main process may wait for the lock of the store (held for
+ * milliseconds; a dead holder's is taken over at once). Busy after it: nothing is
+ * written, the caller keeps its changes and tries again a moment later.
+ */
+const STORE_LOCK_WAIT_MS = 60
 const STORE_LOCK_RETRY_MS = 5
 
 function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
+// Lock folders already there (made once per process: a lock is taken per note on every pull).
+const lockDirsMade = new Set<string>()
+
 export function nodeAgentLockEnv(): AgentLockEnv {
   return {
     io: {
-      mkdirp: (dir) => { fs.mkdirSync(dir, { recursive: true }) },
+      mkdirp: (dir) => {
+        if (lockDirsMade.has(dir) && fs.existsSync(dir)) return
+        fs.mkdirSync(dir, { recursive: true })
+        lockDirsMade.add(dir)
+      },
       createExclusive: (file, text) => { fs.writeFileSync(file, text, { encoding: 'utf-8', flag: 'wx' }) },
       readText: (file) => fs.readFileSync(file, 'utf-8'),
       mtimeMs: (file) => fs.statSync(file).mtimeMs,
@@ -115,7 +127,21 @@ export const baseStoreIo: BaseStoreIo = {
       }
     }
   },
-  writeAtomic: writeFileAtomicSync,
+  writeAtomic: (file, text) => {
+    // A file not there yet (the text of a base, mostly: many in a first pull) has
+    // nothing to resolve nor to keep: written aside and put in place.
+    if (fs.existsSync(file)) return writeFileAtomicSync(file, text)
+    const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`)
+    try {
+      fs.writeFileSync(tmp, text, { encoding: 'utf-8', mode: 0o600, flag: 'wx' })
+      fs.renameSync(tmp, file)
+    } catch (err) {
+      try {
+        fs.unlinkSync(tmp)
+      } catch { /* never made */ }
+      throw err
+    }
+  },
   signature: (file) => {
     try {
       const st = fs.statSync(file)
@@ -162,16 +188,26 @@ export function syncBasesRoot(): string {
 
 const realDirs = new Map<string, string>()
 
-/** The notes dir as the stores name it: the real one (links, drive letters and short names resolved). The CLI does the same. */
+/**
+ * The notes dir as the stores name it: the real one (links, drive letters and short
+ * names resolved) — of a dir not created yet, its nearest existing parent's, plus
+ * the rest as written, so that the name does not change once it exists. The CLI
+ * does the same.
+ */
 export function storeNotesDir(notesDir: string): string {
   const known = realDirs.get(notesDir)
   if (known) return known
-  try {
-    const real = normalizeNotesDir(fs.realpathSync.native(notesDir))
-    realDirs.set(notesDir, real)
-    return real
-  } catch {
-    return normalizeNotesDir(notesDir) // not there (yet): not remembered
+  const full = normalizeNotesDir(notesDir)
+  const rest: string[] = []
+  for (let at = full; ; at = path.dirname(at)) {
+    try {
+      const real = normalizeNotesDir(path.join(fs.realpathSync.native(at), ...rest))
+      if (rest.length === 0) realDirs.set(notesDir, real)
+      return real
+    } catch {
+      if (path.dirname(at) === at) return full
+      rest.unshift(path.basename(at))
+    }
   }
 }
 
@@ -273,7 +309,7 @@ export function openAppBaseStore(o: AppStoreOptions): BaseStore {
     legacy: () => [legacySource(ownFile, o.ownSig(), isLocal, ofApp), legacySource(cliFile, '', isLocal, ofCli)],
     isLocal,
     ...(o.backend === 'cloud'
-      ? { legacyContentDirs: [path.join(o.userData, 'cloud-base-content'), path.join(cliSettingsDir(), 'cli-cloud-base-content')] }
+      ? { contentDirs: [path.join(o.userData, 'cloud-base-content'), path.join(cliSettingsDir(), 'cli-cloud-base-content')] }
       : {}),
   })
 }
@@ -317,8 +353,18 @@ export class BaseView<T> {
     return out
   }
 
-  pull(current: Record<string, T>): Record<string, T> {
-    const state = this.store.read()
+  /**
+   * `maxAgeMs`: a reading this recent is good enough — never inside a note's lock.
+   * The store unreadable for a moment: what this view has.
+   */
+  pull(current: Record<string, T>, maxAgeMs = 0): Record<string, T> {
+    let state: BaseState
+    try {
+      state = this.store.read(maxAgeMs)
+    } catch (err) {
+      if (err instanceof BaseStoreUnavailableError) return current
+      throw err
+    }
     if (state === this.from) return current
     const moves = this.from ? this.moves(current) : []
     const next: BaseState = { ...state, files: { ...state.files }, sent: {} }
@@ -326,7 +372,10 @@ export class BaseView<T> {
     return this.taken(state, next.files)
   }
 
-  /** `also`: what else goes in the same write (the sent versions). Throws when it can't be saved (the edits stay here). */
+  /**
+   * `also`: what else goes in the same write (the sent versions). Throws when it can't
+   * be saved — BaseStoreBusyError without the lock (the edits stay here, for the next push).
+   */
   push(current: Record<string, T>, also?: (state: BaseState) => boolean): Record<string, T> {
     const mine = this.from ? current : this.pull(current)
     const moves = this.moves(mine)

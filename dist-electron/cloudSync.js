@@ -314,8 +314,22 @@ function getState() {
     }
     const bases = baseView();
     if (bases)
-        syncState.bases = bases.pull(syncState.bases);
+        syncState.bases = bases.pull(syncState.bases, RECENT_READ_MS);
     return syncState;
+}
+/** A reading of the store this recent is good enough outside a note's lock (another process' move only waits a moment). */
+const RECENT_READ_MS = 50;
+const PULL_YIELD_EVERY = 25;
+function yieldToEvents() {
+    return new Promise((resolve) => setImmediate(resolve));
+}
+/** getState with the bases as they are now: at the start of every section under a note's lock (I3). */
+function lockedState() {
+    const state = getState();
+    const bases = baseView();
+    if (bases)
+        state.bases = bases.pull(state.bases);
+    return state;
 }
 // The bases (SyncState.bases) are the shared store's of this notes dir and account
 // (baseStore.ts): read again whenever another process moved one. The state file
@@ -351,10 +365,20 @@ function saveBases(also) {
         return true;
     }
     catch (err) {
-        console.error('[CloudSync] failed to save the shared bases:', String(err));
+        // The lock busy: nothing written, tried again in a moment (see githubSync's saveBases).
+        if (err instanceof baseStore_1.BaseStoreBusyError) {
+            basesRetry ?? (basesRetry = setTimeout(() => {
+                basesRetry = null;
+                saveBases();
+            }, BASES_RETRY_MS));
+        }
+        else
+            console.error('[CloudSync] failed to save the shared bases:', String(err));
         return false;
     }
 }
+const BASES_RETRY_MS = 300;
+let basesRetry = null;
 /** Another account, or the notes replaced: no base of this dir means anything any more. Throws. */
 function resetBases(userId) {
     view = null;
@@ -1183,7 +1207,7 @@ async function uploadFileRow(relPath, content, force = false) {
         // (a pull, another process) makes this upload stale, it does not go up over it.
         // A disk that went on since the content was taken (a newer save, a merge, the
         // CLI) has another version to send.
-        const writtenOn = (0, syncState_1.getCloudBase)(getState(), relPath);
+        const writtenOn = (0, syncState_1.getCloudBase)(lockedState(), relPath);
         if (!force && !diskHolds(relPath, content))
             return 'superseded';
         let outcome = await uploadFileRowNow(relPath, content, force, gen, writtenOn?.seq ?? null, {
@@ -2543,7 +2567,7 @@ async function reconcileDirThreeWay(notesDir, dir, group, anchor, dek, gen, sink
 }
 /** The synchronous half of reconcileDirThreeWay: what is on disk now, its bases, the plan and its writes. */
 function applyRowsThreeWay(notesDir, dir, rows, bootstrap) {
-    const state = getState();
+    const state = lockedState();
     const localDirPath = path_1.default.join(notesDir, dir);
     const prefix = `${dir}/`;
     const pendingUpserts = new Set();
@@ -2795,6 +2819,7 @@ async function pullNotesNow(notesDir) {
     // One-time bases bootstrap (a device that synced with a build without
     // bases): everything is re-read and every local folder reconciled
     // three-way with synthesized bases — see needsBasesBootstrap.
+    lockedState(); // the bases as they are now (and what an earlier version left)
     const bootstrap = (0, cloudSyncLogic_1.needsBasesBootstrap)(s, { basesLost: basesLost(s, notesDir) });
     const bootstrapCtx = bootstrap
         ? {
@@ -2850,7 +2875,11 @@ async function pullNotesNow(notesDir) {
             }
         }
         const { dirs, rootFiles } = (0, cloudSyncLogic_1.groupEntriesByDir)(entries);
+        let folders = 0;
         for (const [dir, group] of dirs) {
+            // The pull runs in the main process: the window and its IPC get their turn now and then.
+            if (++folders % PULL_YIELD_EVERY === 0)
+                await yieldToEvents();
             // Rows fetched for this folder outside the batch (its anchor, listed
             // sections) — retried together with the group if the folder fails.
             const fetchedForDir = [];
@@ -2919,6 +2948,8 @@ async function pullNotesNow(notesDir) {
                     // Nothing journaled, but some file is not what the server knew (or
                     // nothing says it was): an edit made outside the app's view. It beats
                     // the deletion: the folder goes up again, whole, on top of its tombstones.
+                    const dirBases = () => JSON.stringify(Object.entries(getState().bases).filter(([rel]) => rel.startsWith(`${dir}/`)));
+                    const decidedOn = JSON.stringify(readLocalNoteFiles(localDirPath, dir)) + dirBases();
                     const dirState = (0, cloudSyncLogic_1.tombstonedDirState)(getState().bases, readLocalNoteFiles(localDirPath, dir));
                     if (crossed.length > 0 || (tombstoneAction === 'none' && dirState !== 'at-base')) {
                         if (await adoptTombstoneBases(notesDir, dir, group, dek, gen, fetchedForDir))
@@ -2936,20 +2967,24 @@ async function pullNotesNow(notesDir) {
                     }
                     // Deleted there and nothing of it is only here — whatever the dates say
                     // (a clock ahead) — or a version the server already rejected ('lost').
-                    if (tombstoneAction === 'lost') {
-                        // The known-lost version still holds an edit the server never
-                        // took: keep it as a conflict copy before deleting (nothing of
-                        // the folder survives on the server → every path compares as
-                        // deleted). A failed copy throws → the folder is NOT deleted.
-                        noteConflictCopy(preserveConflictCopy(notesDir, dir, {}));
-                    }
+                    // Under the note's lock, on what was decided on: another process of this
+                    // computer that wrote it since keeps it (I3) — the next pull decides again.
                     const lock = (0, diskBases_1.takeNoteLock)(dir);
-                    if (!lock) {
+                    lockedState();
+                    if (!lock || JSON.stringify(readLocalNoteFiles(localDirPath, dir)) + dirBases() !== decidedOn) {
+                        lock?.release();
                         for (const e of group)
                             pullAgain.set(e.pathKey, e.relPath);
                         continue;
                     }
                     try {
+                        if (tombstoneAction === 'lost') {
+                            // The known-lost version still holds an edit the server never
+                            // took: keep it as a conflict copy before deleting (nothing of
+                            // the folder survives on the server → every path compares as
+                            // deleted). A failed copy throws → the folder is NOT deleted.
+                            noteConflictCopy(preserveConflictCopy(notesDir, dir, {}));
+                        }
                         fs_1.default.rmSync(localDirPath, { recursive: true, force: true });
                         deleted++;
                         filesDown++;
@@ -3036,7 +3071,10 @@ async function pullNotesNow(notesDir) {
                     errors.push(...fetched.errors.map((e) => `${dir}: ${e}`));
                     // Written here during the request (the CLI of this computer, a save): decided
                     // on what is no longer there — nothing is written, the next pull decides again.
-                    const lock = (0, diskBases_1.takeNoteLock)(dir);
+                    // (A folder new here needs no lock: nothing of another process is in it, and
+                    // one that appears meanwhile fails the check below. A first pull of thousands.)
+                    const lock = localRead === null ? { release: () => { } } : (0, diskBases_1.takeNoteLock)(dir);
+                    lockedState();
                     const changedHere = () => {
                         const now = fs_1.default.existsSync(localAnchorPath) ? JSON.stringify(readLocalNoteFiles(localDirPath, dir)) : null;
                         return now !== localRead || ((0, syncState_1.getCloudBase)(getState(), `${dir}/${noteFormat_1.NOTE_MD}`)?.seq ?? -1) > (anchorSeq ?? Infinity);
@@ -3139,6 +3177,7 @@ async function pullNotesNow(notesDir) {
                     // about to be overwritten (identical content = this device's own
                     // upload coming back → no copy). Throws → retry set, nothing written.
                     const lock = (0, diskBases_1.takeNoteLock)(dir);
+                    lockedState();
                     if (!lock) {
                         for (const e of group)
                             pullAgain.set(e.pathKey, e.relPath);

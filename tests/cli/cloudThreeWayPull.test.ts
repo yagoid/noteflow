@@ -228,7 +228,7 @@ const markers = (local: string, remote: string) => {
 }
 const untimed = (s: string | null | undefined) => (s ?? '').replace(/\(\d{4}-\d\d-\d\d \d\d:\d\d\)/g, '(T)')
 /** Where the texts of the bases are kept (the shared store of the account). */
-const contentDir = () => path.join(cli.SYNC_BASES_DIR, cli.cloudStore(readSettings().cliCloud.userId).key, 'content')
+const contentDir = () => cli.CLOUD_BASE_CONTENT_DIR
 const blobNames = () => (fs.existsSync(contentDir()) ? fs.readdirSync(contentDir()).sort() : [])
 const otherDirs = () => fs.readdirSync(notesDir).filter((d) => d !== DIR && fs.statSync(path.join(notesDir, d)).isDirectory())
 

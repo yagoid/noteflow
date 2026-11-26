@@ -2,8 +2,7 @@
 // versions on the same computer — their real files, taken from git: the app 2.3.0
 // (v2.3.0), the CLI 2.25.1 (39348e6^) and 2.26.0 (a3d1c58^). The upgrade imports
 // their state files; an earlier version still finds its own (a copy of the bases
-// is kept there), and what it does in between is imported again. Skipped where
-// git can't give those files.
+// is kept there), and what it does in between is imported again.
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -16,23 +15,21 @@ const OLD = path.join(__dirname, '.old-versions') // inside the repo: the old en
 const OLD_APP = path.join(OLD, 'app-2.3.0', 'electron')
 const OLD_CLI = { '2.25.1': path.join(OLD, 'cli-2.25.1.js'), '2.26.0': path.join(OLD, 'cli-2.26.0.js') }
 
-function extract(): boolean {
-  try {
+function extract(): void {
+  {
     fs.mkdirSync(path.join(OLD, 'app-2.3.0'), { recursive: true })
     const tar = path.join(OLD, 'app.tar')
     fs.writeFileSync(tar, execFileSync('git', ['archive', '--format=tar', 'v2.3.0', 'electron'], { cwd: ROOT, maxBuffer: 256 * 1024 * 1024 }))
-    execFileSync('tar', ['-xf', tar, '-C', path.join(OLD, 'app-2.3.0')])
+    // (A relative name, from its folder: Git's tar reads 'C:' as a remote host.)
+    execFileSync('tar', ['-xf', 'app.tar', '-C', 'app-2.3.0'], { cwd: OLD })
     const show = (spec: string) => execFileSync('git', ['show', spec], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 })
     fs.writeFileSync(OLD_CLI['2.25.1'], show('39348e6^:cli/noteflow.js'))
     fs.writeFileSync(OLD_CLI['2.26.0'], show('a3d1c58^:cli/noteflow.js'))
-    return fs.existsSync(path.join(OLD_APP, 'githubSync.ts'))
-  } catch {
-    return false
+    if (!fs.existsSync(path.join(OLD_APP, 'githubSync.ts'))) throw new Error('the app 2.3.0 could not be extracted')
   }
 }
 
-let ready = false
-beforeAll(() => { ready = extract() }, 180_000)
+beforeAll(() => extract(), 180_000) // fails (never passes empty) when the old files can't be had
 afterAll(() => fs.rmSync(OLD, { recursive: true, force: true, maxRetries: 3 }))
 
 const DIR = 'plan-abc12345'
@@ -82,7 +79,6 @@ describe.each(['github', 'cloud'] as Backend[])('%s', (backend) => {
   }
 
   it('upgrade from the app 2.3.0 and the CLI 2.25.1: their bases are taken, nothing collides', async () => {
-    if (!ready) return
     const { a, b } = await boot(OLD_APP, OLD_CLI['2.25.1'])
     await phone(b, 'item k1', 'item k1 phone')
     await a.pull() // the old app brings it; its old CLI has not seen it
@@ -98,7 +94,6 @@ describe.each(['github', 'cloud'] as Backend[])('%s', (backend) => {
   })
 
   it.each(['2.25.1', '2.26.0'] as const)('the CLI %s next to this app: what it uploads becomes the base here too', async (version) => {
-    if (!ready) return
     const { a, b } = await boot()
     await a.cli(['add', 'old cli line', '--title', 'Plan', '--section', 'Tasks'], {}, OLD_CLI[version])
     edit(a, 'item k2', 'item k2 mine') // on top of what it uploaded, before the app's next pull
@@ -111,7 +106,6 @@ describe.each(['github', 'cloud'] as Backend[])('%s', (backend) => {
   })
 
   it('back to the app 2.3.0 for a while, and up again: nothing lost, nothing doubled', async () => {
-    if (!ready) return
     const { a, b } = await boot()
     edit(a, 'item k1', 'item k1 new')
     await settle(a, b)

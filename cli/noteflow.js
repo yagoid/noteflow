@@ -440,10 +440,12 @@ function dropSent(state, rel, hash, stamp) {
 }
 function importLegacy(state, sources, isLocal) {
     const found = new Map();
-    for (const { id, sig, entries, keep } of sources) {
+    for (const { id, sig, entries, keep, trusted = true } of sources) {
         const seen = state.legacy[id]?.entries;
         for (const [rel, base] of Object.entries(entries ?? {})) {
             if (seen && sameFileBase(seen[rel], base))
+                continue;
+            if (!trusted && !isLocal(rel, base))
                 continue;
             const list = found.get(rel) ?? [];
             if (!list.some((b) => sameFileBase(b, base)))
@@ -473,18 +475,41 @@ function importLegacy(state, sources, isLocal) {
             delete state.files[rel];
     }
 }
+class BaseStoreBusyError extends Error {
+    constructor() {
+        super('the shared base state is busy');
+        this.name = 'BaseStoreBusyError';
+    }
+}
+class BaseStoreUnavailableError extends Error {
+    constructor(detail) {
+        super(`the shared base state can't be read now (${detail})`);
+        this.name = 'BaseStoreUnavailableError';
+    }
+}
+const LEGACY_CHECK_MS = 2000;
 function openBaseStore(io, opts) {
     const { id } = opts;
     const join = (...parts) => parts.join(io.sep);
     const key = io.sha256(baseStoreKeyText(id, io.caseInsensitive)).slice(0, 32);
     const dir = join(opts.root, key);
     const file = join(dir, 'state.json');
-    const contentDir = join(dir, 'content');
+    const contentDir = opts.contentDirs?.[0] ?? join(dir, 'content');
     const lockName = `:sync-bases-${key}`;
     let cached = null;
     let legacyOk = null;
+    let legacyAt = -Infinity;
     let lastBak = 0;
-    const text = (f) => {
+    let contentDirMade = false;
+    const textOf = (f) => {
+        try {
+            return io.readText(f);
+        }
+        catch (e) {
+            throw new BaseStoreUnavailableError(String(e));
+        }
+    };
+    const maybeText = (f) => {
         try {
             return io.readText(f);
         }
@@ -494,26 +519,30 @@ function openBaseStore(io, opts) {
     };
     const load = () => {
         const sig = io.signature(file);
-        if (cached && sig !== '' && cached.sig === sig)
-            return { state: cached.state, missing: false, unusable: false, copy: false };
-        const main = sig === '' ? null : parseBaseState(text(file), id);
+        if (cached && sig !== '' && cached.sig === sig) {
+            cached.at = io.now();
+            return { state: cached.state, missing: false, corrupt: false, copy: false };
+        }
+        const raw = sig === '' ? null : textOf(file);
+        const main = parseBaseState(raw, id);
         if (main) {
-            cached = { sig, state: main };
-            return { state: main, missing: false, unusable: false, copy: false };
+            cached = { sig, state: main, at: io.now() };
+            return { state: main, missing: false, corrupt: false, copy: false };
         }
         cached = null;
-        const copy = parseBaseState(text(`${file}.bak`), id);
+        const corrupt = raw !== null;
+        const copy = parseBaseState(maybeText(`${file}.bak`), id);
         if (!copy)
-            return { state: emptyBaseState(id), missing: true, unusable: sig !== '', copy: false };
+            return { state: emptyBaseState(id), missing: true, corrupt, copy: false };
         io.warn('[sync] the shared base state is missing or unreadable: using its copy');
         copy.restored = true;
-        return { state: copy, missing: false, unusable: sig !== '', copy: true };
+        return { state: copy, missing: false, corrupt, copy: true };
     };
-    const save = (state, unusable, fresh = false) => {
+    const save = (state, corrupt, fresh = false) => {
         io.mkdirp(dir);
         const json = JSON.stringify(state);
         const now = io.now();
-        if (unusable) {
+        if (corrupt) {
             try {
                 io.rename(file, `${file}.corrupt-${now}`);
             }
@@ -522,7 +551,7 @@ function openBaseStore(io, opts) {
         if (fresh)
             io.writeAtomic(`${file}.bak`, json);
         io.writeAtomic(file, json);
-        cached = { sig: io.signature(file), state };
+        cached = { sig: io.signature(file), state, at: now };
         if (!fresh && now >= lastBak && now - lastBak < BAK_INTERVAL_MS)
             return;
         lastBak = now;
@@ -540,7 +569,7 @@ function openBaseStore(io, opts) {
         for (const name of io.list(opts.root)) {
             if (name === key)
                 continue;
-            const raw = text(join(opts.root, name, 'state.json'));
+            const raw = maybeText(join(opts.root, name, 'state.json'));
             const other = parseBaseState(raw, { ...id, repoId: undefined });
             if (!other || other.repoId !== id.repoId)
                 continue;
@@ -565,6 +594,7 @@ function openBaseStore(io, opts) {
             take.push({
                 id: s.id, sig: got.shared ? '' : s.sig, keep: !got.shared,
                 entries: got.shared && !loaded.missing ? null : got.entries,
+                trusted: !got.shared,
             });
         }
         const from = loaded.missing ? renamed() : null;
@@ -574,27 +604,42 @@ function openBaseStore(io, opts) {
         importLegacy(state, take, opts.isLocal);
         return state;
     };
-    const read = () => {
-        const loaded = load();
+    const read = (maxAgeMs = 0) => {
+        const now = io.now();
+        if (cached && maxAgeMs > 0 && now >= cached.at && now - cached.at <= maxAgeMs)
+            return cached.state;
+        let loaded;
+        try {
+            loaded = load();
+        }
+        catch (e) {
+            if (cached)
+                return cached.state;
+            throw e;
+        }
+        if (maxAgeMs > 0 && !loaded.copy && !loaded.missing && legacyOk !== null && now >= legacyAt && now - legacyAt < LEGACY_CHECK_MS)
+            return loaded.state;
+        legacyAt = now;
         const sources = opts.legacy();
         const sigs = JSON.stringify(sources.map((s) => [s.id, s.sig]));
         if (!loaded.copy && legacyOk === sigs)
             return loaded.state;
-        if (!loaded.missing && !loaded.copy) {
-            if (imported(loaded, sources) === null) {
-                legacyOk = sigs;
-                return loaded.state;
-            }
+        if (!loaded.missing && !loaded.copy && imported(loaded, sources) === null) {
+            legacyOk = sigs;
+            return loaded.state;
         }
-        return io.withLock(lockName, () => {
-            const again = load();
+        return io.withLock(lockName, (held) => {
+            const again = held ? load() : loaded;
             const next = imported(again, sources) ?? (again.copy ? cloneState(again.state) : null);
             if (next === null) {
-                legacyOk = sigs;
+                if (held)
+                    legacyOk = sigs;
                 return again.state;
             }
+            if (!held)
+                return next;
             try {
-                save(next, again.unusable);
+                save(next, again.corrupt);
                 legacyOk = sigs;
             }
             catch (e) {
@@ -605,20 +650,18 @@ function openBaseStore(io, opts) {
     };
     const update = (change) => {
         read();
-        for (let tries = 0;; tries++) {
-            const done = io.withLock(lockName, (held) => {
-                const loaded = load();
-                const state = cloneState(loaded.state);
-                if (!change(state))
-                    return loaded.state;
-                save(state, loaded.unusable);
-                return held || tries >= 3 ? state : null;
-            });
-            if (done)
-                return done;
-            cached = null;
-        }
+        return io.withLock(lockName, (held) => {
+            if (!held)
+                throw new BaseStoreBusyError();
+            const loaded = load();
+            const state = cloneState(loaded.state);
+            if (!change(state))
+                return loaded.state;
+            save(state, loaded.corrupt);
+            return state;
+        });
     };
+    const textDirs = () => [contentDir, ...(opts.contentDirs?.slice(1) ?? [])];
     return {
         key,
         id,
@@ -629,31 +672,33 @@ function openBaseStore(io, opts) {
             for (const s of opts.legacy())
                 if (s.sig !== '')
                     state.legacy[s.id] = { sig: s.sig };
-            io.withLock(lockName, () => {
+            io.withLock(lockName, (held) => {
+                if (!held)
+                    throw new BaseStoreBusyError();
                 save(state, false, true);
-                io.remove(contentDir);
+                if (!opts.contentDirs) {
+                    io.remove(contentDir);
+                    contentDirMade = false;
+                }
             });
             legacyOk = null;
         },
         putContent: (content) => {
             const target = join(contentDir, id.backend === 'github' ? io.gitBlobSha(content) : io.sha256(content));
             try {
-                if (io.signature(target) !== '')
+                if (io.signature(target) !== '') {
                     io.touch(target);
-                else {
-                    io.mkdirp(contentDir);
+                    return;
+                }
+                try {
+                    if (!contentDirMade)
+                        io.mkdirp(contentDir);
+                    contentDirMade = true;
                     io.writeAtomic(target, content);
                 }
-            }
-            catch { }
-            const legacy = opts.legacyContentDirs?.[0];
-            if (!legacy || id.backend !== 'cloud')
-                return;
-            try {
-                const copy = join(legacy, io.sha256(content));
-                if (io.signature(copy) === '') {
-                    io.mkdirp(legacy);
-                    io.writeAtomic(copy, content);
+                catch {
+                    io.mkdirp(contentDir);
+                    io.writeAtomic(target, content);
                 }
             }
             catch { }
@@ -661,33 +706,29 @@ function openBaseStore(io, opts) {
         getContent: (hash) => {
             if (!CONTENT_NAME_RE.test(hash))
                 return null;
-            for (const where of [contentDir, ...(opts.legacyContentDirs ?? [])]) {
-                const content = text(join(where, hash));
+            for (const where of textDirs()) {
+                const content = maybeText(join(where, hash));
                 if (content !== null && (id.backend === 'github' ? io.gitBlobSha(content) : io.sha256(content)) === hash)
                     return content;
             }
             return null;
         },
-        hasContent: (hash) => CONTENT_NAME_RE.test(hash) && io.signature(join(contentDir, hash)) !== '',
+        hasContent: (hash) => CONTENT_NAME_RE.test(hash) && textDirs().some((where) => io.signature(join(where, hash)) !== ''),
         pruneContent: (keep) => {
             if (keep.size === 0)
                 return 0;
             const now = io.now();
             let removed = 0;
-            const legacy = id.backend === 'cloud' ? opts.legacyContentDirs?.[0] : undefined;
-            for (const where of legacy ? [contentDir, legacy] : [contentDir]) {
-                for (const name of io.list(where)) {
-                    if (keep.has(name))
+            for (const name of io.list(contentDir)) {
+                if (keep.has(name))
+                    continue;
+                try {
+                    if (now - io.mtimeMs(join(contentDir, name)) < CONTENT_GRACE_MS)
                         continue;
-                    try {
-                        if (now - io.mtimeMs(join(where, name)) < CONTENT_GRACE_MS)
-                            continue;
-                        io.remove(join(where, name));
-                        if (where === contentDir)
-                            removed++;
-                    }
-                    catch { }
+                    io.remove(join(contentDir, name));
+                    removed++;
                 }
+                catch { }
             }
             return removed;
         },
@@ -761,9 +802,20 @@ const baseStoreIo = {
   sep: path.sep,
 }
 
-/** The notes dir as the stores name it: the real one (links, drive letters and short names resolved). The app does the same. */
+/**
+ * The notes dir as the stores name it: the real one (links, drive letters and short
+ * names resolved) — of a dir not created yet, its nearest existing parent's plus the
+ * rest as written. The app does the same (storeNotesDir in electron/diskBases.ts).
+ */
 function storeNotesDir() {
-  try { return normalizeNotesDir(fs.realpathSync.native(NOTES_DIR)) } catch { return normalizeNotesDir(NOTES_DIR) }
+  const full = normalizeNotesDir(NOTES_DIR)
+  const rest = []
+  for (let at = full; ; at = path.dirname(at)) {
+    try { return normalizeNotesDir(path.join(fs.realpathSync.native(at), ...rest)) } catch {
+      if (path.dirname(at) === at) return full
+      rest.unshift(path.basename(at))
+    }
+  }
 }
 
 function shaBases(v) {
@@ -878,7 +930,7 @@ function cloudStore(userId) {
       return sources
     },
     isLocal,
-    legacyContentDirs: [CLOUD_BASE_CONTENT_DIR, ...(app ? [path.join(app.dir, 'cloud-base-content')] : [])],
+    contentDirs: [CLOUD_BASE_CONTENT_DIR, ...(app ? [path.join(app.dir, 'cloud-base-content')] : [])],
   })
   baseStores.set(name, store)
   return store
@@ -6699,6 +6751,7 @@ function clearCliCloudBases() {
   if (account) { try { cloudStore(account.userId).reset() } catch { forgetBaseStores('cloud') } }
   removeStateFile(CLOUD_BASES_PATH)
   ownStateSigs.delete(CLOUD_BASES_PATH)
+  try { fs.rmSync(CLOUD_BASE_CONTENT_DIR, { recursive: true, force: true }) } catch { /* unreferenced now: pruned later */ }
 }
 
 // ── Cloud: base contents ──────────────────────────────────────────────────────

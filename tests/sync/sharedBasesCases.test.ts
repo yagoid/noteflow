@@ -3,6 +3,8 @@
 // where a computer collided with itself (F6, F7) or forgot what it had sent (F11),
 // and two pulls of the app at once (F15). Each one failed before the store.
 import { describe, it, expect, afterEach } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { Sim, type Backend, type Pc } from './harness/sim'
 import { ROBOT } from './harness/doc'
 import type { DiskNote } from '../../electron/noteFormat'
@@ -174,4 +176,53 @@ describe('F15: two pulls of the app at once (the conflict one and the manual one
     expect(text).toContain('item k1 r2')
     expect(text).toContain('item k4 mine')
   })
+})
+
+describe('the bases read from the copy of the store (its file unusable) authorize no local deletion', () => {
+  it('github: a note deleted there is kept here and goes up again', async () => {
+    const { a } = await boot('github', false)
+    for (const f of ['note.md', 's1.md', 's2.md']) sim.gh.remove(`${DIR}/${f}`)
+    const root = path.join(a.userData, 'sync-bases')
+    for (const key of fs.readdirSync(root)) {
+      expect(fs.existsSync(path.join(root, key, 'state.json.bak'))).toBe(true)
+      fs.writeFileSync(path.join(root, key, 'state.json'), '{"version":1,"fil')
+    }
+    a.killApp()
+    await a.startApp()
+    await settle(a)
+    expect(a.readFile(`${DIR}/s1.md`)).toBe(S1)
+    expect(await remote()).toBe(S1)
+  })
+})
+
+describe('Cloud: a note deleted there is removed here only as it was when that was decided (I3)', () => {
+  it('a report the CLI writes in the folder at any moment of the pull survives', async () => {
+    let checked = 0
+    for (let step = 1; step <= 40; step++) {
+      const { a, b } = await boot('cloud')
+      // B deletes the note (its tombstones go up).
+      const files = Object.fromEntries(['note.md', 's1.md', 's2.md'].map((f) => [`${DIR}/${f}`, b.readFile(`${DIR}/${f}`) as string]))
+      fs.rmSync(path.join(b.notesDir, DIR), { recursive: true, force: true })
+      await sim.world.exec(b.appProc, () => b.app.scheduleDeleteDir(DIR, files))
+      sim.world.advance(5000)
+      const report = path.join(a.notesDir, DIR, 'agent.md')
+      const lockFile = path.join(a.userData, 'agent-locks', `${encodeURIComponent(DIR)}.lock`)
+      let wrote = false
+      const op = await a.pull({ diskHooks: { [step]: () => {
+        // As the CLI does: only with the note's lock free (it waits for it otherwise).
+        if (!fs.existsSync(path.join(a.notesDir, DIR)) || fs.existsSync(lockFile)) return
+        fs.writeFileSync(report, 'the agent wrote this' + String.fromCharCode(10))
+        wrote = true
+      } } })
+      if (op && op.state === 'running') await sim.world.resume(op)
+      if (wrote) {
+        checked++
+        // Kept here, or the deletion waits for the next pull: never removed with the folder unread.
+        expect(fs.existsSync(report), `hook at disk step ${step}`).toBe(true)
+      }
+      sim.dispose()
+      if (!wrote && step > 3) break
+    }
+    expect(checked).toBeGreaterThan(0)
+  }, 300_000)
 })
