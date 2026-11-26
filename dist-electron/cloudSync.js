@@ -2867,6 +2867,8 @@ async function pullNotesNow(notesDir) {
         : null;
     // Rows this pull read but the next one must read again (path_key → relPath).
     const pullAgain = new Map();
+    // Root metadata rows deferred while the store is rebuilt, with how many pulls so far.
+    const deferredRows = new Map();
     const bootstrapFailed = new Set();
     const bootstrapDone = new Set();
     const noteConflictCopy = (copy) => {
@@ -3341,11 +3343,13 @@ async function pullNotesNow(notesDir) {
                         own,
                         // Read from the store's copy: a base without its text can't tell an edit here (I5).
                         restored: baseView()?.store.read().restored === true,
+                        deferrals: prevRetry[entry.pathKey]?.attempts ?? 0,
                     });
                     if (decision.action === 'skip')
                         continue;
                     if (decision.action === 'defer') {
-                        pullAgain.set(entry.pathKey, rel); // once the bases are rebuilt
+                        // Once the bases are rebuilt — at most METADATA_DEFER_PULLS pulls (its attempts in the retry set).
+                        deferredRows.set(entry.pathKey, { relPath: rel, attempts: (prevRetry[entry.pathKey]?.attempts ?? 0) + 1 });
                         continue;
                     }
                     onDisk = localContent;
@@ -3356,9 +3360,13 @@ async function pullNotesNow(notesDir) {
                         fs_1.default.writeFileSync(path_1.default.join(backupDir, name), text, 'utf-8');
                         backedUp++;
                     };
-                    // The local edit won a clash: what the other device wrote stays recoverable.
-                    if ('backupRemote' in decision && decision.backupRemote)
+                    // The local edit won a clash (or no base text to merge with): what the other device wrote stays recoverable.
+                    if ('backupRemote' in decision && decision.backupRemote) {
                         backupTo(remoteBackupName(rel), entry.content);
+                        if (decision.action === 'write' && !decision.backup && localContent !== null)
+                            backupTo(rel, localContent);
+                        console.warn(`[CloudSync] ${rel}: no base to merge with — both versions kept in ${backupDir}`);
+                    }
                     if (decision.action === 'write') {
                         if (decision.backup && localContent !== null)
                             backupTo(rel, localContent);
@@ -3393,8 +3401,10 @@ async function pullNotesNow(notesDir) {
         // A root metadata JSON another process changed here (the CLI without network,
         // an editor) goes up like a live catch-up: what differs from its base, over
         // that base; one the server does not have at all, as a new file.
+        const deferred = new Set([...deferredRows.values()].map((r) => r.relPath));
         for (const rel of cloudSyncLogic_1.CLOUD_METADATA_FILENAMES) {
-            if (pushTimers.has(rel) || (0, syncState_1.hasPendingUpsert)(state, rel))
+            // (Deferred: whether it differs from its base because of an edit here can't be told yet.)
+            if (pushTimers.has(rel) || (0, syncState_1.hasPendingUpsert)(state, rel) || deferred.has(rel))
                 continue;
             let content;
             try {
@@ -3418,7 +3428,7 @@ async function pullNotesNow(notesDir) {
         // Rows asked for while this pull ran (requestRows) were not in its batch.
         const requested = Object.entries((0, cloudSyncLogic_1.parsePullRetry)((cloudSettings ?? s).pullRetry)).filter(([k]) => !prevRetry[k]);
         const again = [...pullAgain].map(([k, relPath]) => [k, { relPath, attempts: 0 }]);
-        const pullRetry = { ...Object.fromEntries(requested), ...Object.fromEntries(again), ...(0, cloudSyncLogic_1.nextPullRetry)(prevRetry, failures) };
+        const pullRetry = { ...Object.fromEntries(requested), ...Object.fromEntries(again), ...Object.fromEntries(deferredRows), ...(0, cloudSyncLogic_1.nextPullRetry)(prevRetry, failures) };
         const dropped = (0, cloudSyncLogic_1.countDroppedRetries)(failures, pullRetry);
         if (dropped > 0)
             console.warn(`[CloudSync] gave up retrying ${dropped} remote row(s) after repeated failures`);

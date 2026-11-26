@@ -11599,6 +11599,19 @@ function readableMetadata(relPath, content) {
  * read never replaces a local file that can. `push` = what stays on disk differs
  * from the remote.
  */
+/** Mirror of reordered (electron/githubMetadata.ts): `{ id }` entries both hold, in another order? */
+function reorderedMetadata(local, remote) {
+  const ids = (text) => {
+    try {
+      const v = JSON.parse(text)
+      return Array.isArray(v) ? v.map(x => (x ? x.id : undefined)).filter(id => typeof id === 'string') : []
+    } catch { return [] }
+  }
+  const [l, r] = [ids(local), ids(remote)]
+  const common = l.filter(id => r.includes(id))
+  return common.join('\u0000') !== r.filter(id => common.includes(id)).join('\u0000')
+}
+
 /** Mirror of canonical (electron/githubMetadata.ts): map keys sorted, `{ id }` entries by id. */
 function canonicalMetadata(text) {
   const norm = (v) => {
@@ -11625,7 +11638,8 @@ function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
       const merged = known ? mergeMetadata(opts.base, localContent, remoteContent) : mergeMetadata(empty, remoteContent, localContent)
       if (merged !== null) {
         // A clash the local edit won (backupRemote: the remote version is kept in the backups too).
-        const clash = !known && canonicalMetadata(mergeMetadata(empty, localContent, remoteContent)) !== canonicalMetadata(merged)
+        const clash = !known && (canonicalMetadata(mergeMetadata(empty, localContent, remoteContent)) !== canonicalMetadata(merged) ||
+          reorderedMetadata(localContent, remoteContent))
         const keepRemote = clash ? { backupRemote: true } : {}
         return merged === localContent
           ? { action: 'keep', push: true, ...keepRemote }
@@ -11651,6 +11665,9 @@ function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
  * rule, or united, the local edit winning, when an upload of it is pending).
  * After anything but `skip` and `defer` the row is the base.
  */
+/** Mirror of METADATA_DEFER_PULLS (electron/githubMetadata.ts). */
+const METADATA_DEFER_PULLS = 3
+
 function planCloudMetadataRow(relPath, localContent, row, opts) {
   const { base } = opts
   const write = { action: 'write', content: row.content, backup: false, merged: false, push: false }
@@ -11661,8 +11678,8 @@ function planCloudMetadataRow(relPath, localContent, row, opts) {
   if (!base) return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited: true, base: null })
   const edited = localContent !== null && hashForBase(relPath, localContent) !== base.hash
   if (edited && !readableMetadata(relPath, opts.baseContent) && !opts.pending) {
-    if (opts.restored) return { action: 'defer' }
-    return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false })
+    if (opts.restored && (opts.deferrals || 0) < METADATA_DEFER_PULLS) return { action: 'defer' }
+    return { ...planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false }), backupRemote: true }
   }
   return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited, base: opts.baseContent })
 }
@@ -12665,7 +12682,7 @@ async function cloudUnbasedMetadataKeys(dek) {
  * row, to go up over it), or null: the row is not newer than the base. Throws
  * when the lock stays busy or the disk can't be written.
  */
-function applyCloudMetadataRow(entry, { pending, firstPull, backups }) {
+function applyCloudMetadataRow(entry, { pending, firstPull, backups, deferrals = 0 }) {
   const rel = entry.relPath
   return withAgentTaskLock([rel], () => {
     refreshCliCloudBases() // as another process may have moved it
@@ -12681,6 +12698,7 @@ function applyCloudMetadataRow(entry, { pending, firstPull, backups }) {
       base, baseContent: base ? readCliBaseContent(base.hash) : null, pending: metadataPendingForPull(pending, firstPull), own,
       // Read from the store's copy: a base without its text can't tell an edit here (I5).
       restored: Boolean(owner) && cloudStore(owner).read().restored === true,
+      deferrals,
     })
     if (decision.action === 'skip') return null
     if (decision.action === 'defer') return { deferred: true, push: false, merged: false }
@@ -12690,8 +12708,12 @@ function applyCloudMetadataRow(entry, { pending, firstPull, backups }) {
       fs.writeFileSync(path.join(backups.dir, name), text, 'utf-8')
       backups.count++
     }
-    // The local edit won a clash: what the other device wrote stays recoverable.
-    if (decision.backupRemote) backupTo(rel.replace(/\.json$/, '.remote.json'), entry.content)
+    // The local edit won a clash (or no base text to merge with): what the other device wrote stays recoverable.
+    if (decision.backupRemote) {
+      backupTo(rel.replace(/\.json$/, '.remote.json'), entry.content)
+      if (decision.action === 'write' && !decision.backup && local !== null) backupTo(rel, local)
+      console.error(`  Note: ${rel} — no base to merge with; both versions kept in ${backups.dir}`)
+    }
     if (decision.action === 'write') {
       if (decision.backup && local !== null) backupTo(rel, local)
       writeFileAtomic(file, decision.content)
@@ -13128,14 +13150,17 @@ async function cloudPullNow() {
   // up below, once the cursor has moved.
   const firstPull = !c.lastSync
   const metaBackups = { dir: null, count: 0 }
+  const deferredRows = new Map() // path_key → { relPath, attempts }: root metadata deferred (applyCloudMetadataRow)
   let mergedMetadata = 0
   const metaToPush = new Set()
   for (const entry of rootFiles) {
     try {
       if (entry.deleted || !CLOUD_METADATA_FILES.includes(entry.relPath)) continue // metadata is never deleted by the app
-      const applied = applyCloudMetadataRow(entry, { pending: isPendingUpsert(pending, entry.relPath), firstPull, backups: metaBackups })
+      const deferrals = (prevRetry[entry.pathKey] || {}).attempts || 0
+      const applied = applyCloudMetadataRow(entry, { pending: isPendingUpsert(pending, entry.relPath), firstPull, backups: metaBackups, deferrals })
       if (!applied) continue
-      if (applied.deferred) { pullAgain.set(entry.pathKey, entry.relPath); continue } // once the bases are rebuilt
+      // Once the bases are rebuilt — at most METADATA_DEFER_PULLS pulls (its attempts in the retry set).
+      if (applied.deferred) { deferredRows.set(entry.pathKey, { relPath: entry.relPath, attempts: deferrals + 1 }); continue }
       if (applied.merged) mergedMetadata++
       if (applied.push) metaToPush.add(entry.relPath)
       else reconciledPaths.push(entry.relPath)
@@ -13146,7 +13171,9 @@ async function cloudPullNow() {
   }
   // What differs from its base (a command that could not upload it, an editor),
   // or what the server does not have at all, goes up too.
-  for (const rel of cloudMetadataToSend(absentRoot)) metaToPush.add(rel)
+  // (Not a deferred one: whether it differs from its base because of an edit here can't be told yet.)
+  const deferredRels = new Set([...deferredRows.values()].map(r => r.relPath))
+  for (const rel of cloudMetadataToSend(absentRoot)) if (!deferredRels.has(rel)) metaToPush.add(rel)
 
   // Max seq of the MAIN fetch; rows that failed to apply/decrypt stay alive in
   // pullRetry (same write), unsafe-path rows are permanent. The legacy
@@ -13170,6 +13197,7 @@ async function cloudPullNow() {
   const pullRetry = nextPullRetry(prevRetry, failures)
   const dropped = countDroppedRetries(failures, pullRetry)
   for (const [key, relPath] of pullAgain) pullRetry[key] = { relPath, attempts: 0 }
+  for (const [key, row] of deferredRows) pullRetry[key] = row
   // Rows another process asked for while this pull ran were not in its batch.
   for (const [key, entry] of Object.entries(parsePullRetry(getCliCloud().pullRetry))) if (!prevRetry[key] && !pullRetry[key]) pullRetry[key] = entry
   if (dropped) out(`  Gave up retrying ${dropped} remote change(s) after repeated failures`)
@@ -21336,7 +21364,7 @@ if (require.main === module) {
     nextPendingUpserts, pendingUnderDir, isPendingUpsert, dropReconciledPending,
     classifyConditionalUpsert, parsePullRetry, mergeRetryRows, nextPullRetry, countDroppedRetries,
     PULL_RETRY_MAX_DECRYPT_ATTEMPTS, PULL_RETRY_MAX_APPLY_ATTEMPTS, PULL_RETRY_CHUNK, CLOUD_CONDITIONAL_UPSERT_RPC,
-    mergeMetadata, readableMetadata, onlyLastSyncMoved, mergeMetadataById, planMetadataPull, planGithubMetadataPull, planCloudMetadataRow, dirsPendingRetry,
+    mergeMetadata, readableMetadata, onlyLastSyncMoved, mergeMetadataById, planMetadataPull, planGithubMetadataPull, planCloudMetadataRow, METADATA_DEFER_PULLS, dirsPendingRetry,
     planConflictCopy, buildConflictCopy, anchorTitle, conflictCopyTitle, metadataPendingForPull,
     normalizeOtpCode, planCloudLogin, decodeGithubToken, resolveGithubToken, getToken,
     loginFlagsError, checkPendingGithubLogin, resolveFinishRepo, desktopSettingsCandidates, desktopAppInfo,

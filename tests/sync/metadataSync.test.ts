@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Sim, type Backend, type Pc } from './harness/sim'
 import { mergeMetadata } from '../../electron/metadataMerge'
-import { planGithubMetadataPull, readableMetadata } from '../../electron/githubMetadata'
+import { METADATA_DEFER_PULLS, planGithubMetadataPull, readableMetadata } from '../../electron/githubMetadata'
 import { LAST_SYNC_SAVE_MS, onlyLastSyncMoved } from '../../electron/settingsFile'
 
 const require = createRequire(import.meta.url)
@@ -437,6 +437,55 @@ describe('NoteFlow Cloud: root metadata edited on both devices (as on GitHub)', 
     const copies = fs.readdirSync(dir).map((d) => path.join(dir, d, 'groups.remote.json')).filter((f) => fs.existsSync(f))
     expect(copies.map((f) => JSON.parse(fs.readFileSync(f, 'utf-8')))).toContainEqual(theirs)
   })
+
+  // 3rd review, 1: a store read from its copy that is never rebuilt (a note folder keeps
+  // failing) must not defer groups.json for ever: METADATA_DEFER_PULLS pulls, then the
+  // no-base rule with both versions backed up.
+  for (const who of ['app', 'cli'] as const) {
+    it(`${who}: a base without its text in a restored store is deferred ${METADATA_DEFER_PULLS} pulls at most, then united with both versions backed up`, async () => {
+      const t = await start('cloud', 2, true)
+      const [A, B] = t.pcs
+      t.edit(B, 'groups.json', [{ id: 'a', name: 'A' }, { id: 'y', name: 'Y' }])
+      await t.settle()
+      if (who === 'cli') {
+        A.killApp()
+        await A.cli(['pull'])
+      }
+      // The disk moved on from the base (a change here nobody journaled), and the base's text is gone.
+      fs.writeFileSync(path.join(A.notesDir, 'groups.json'), json([{ id: 'a', name: 'A' }, { id: 'y', name: 'Y' }, { id: 'n', name: 'New here' }]))
+      const stores = path.join(A.userData, 'sync-bases')
+      const restore = () => {
+        for (const key of fs.readdirSync(stores)) {
+          const file = path.join(stores, key, 'state.json')
+          if (!fs.existsSync(file)) continue
+          const st = JSON.parse(fs.readFileSync(file, 'utf-8'))
+          if (st.backend !== 'cloud') continue
+          const base = st.files['groups.json']
+          if (base) for (const dir of [path.join(stores, key, 'content'), path.join(A.userData, 'cloud-base-content'), path.join(A.userData, 'cli-cloud-base-content')]) fs.rmSync(path.join(dir, base.hash), { force: true })
+          st.restored = true
+          fs.writeFileSync(file, JSON.stringify(st))
+        }
+      }
+      t.edit(B, 'groups.json', [{ id: 'a', name: 'A there' }, { id: 'y', name: 'Y' }])
+      await B.runAppTimers(6000)
+      const pull = async () => {
+        restore() // never rebuilt
+        t.s.world.advance(1000)
+        if (who === 'app') await A.pull()
+        else await A.cli(['pull'])
+      }
+      for (let i = 0; i < METADATA_DEFER_PULLS; i++) {
+        await pull()
+        expect(names(A.readFile('groups.json')), `pull ${i + 1}`).toEqual(['A', 'New here', 'Y'])
+      }
+      await pull()
+      expect(names(A.readFile('groups.json'))).toEqual(['A there', 'New here', 'Y'])
+      const dir = path.join(A.userData, 'cloud-metadata-backups')
+      const copies = fs.readdirSync(dir).flatMap((d) => fs.readdirSync(path.join(dir, d)).map((f) => `${f}:${names(fs.readFileSync(path.join(dir, d, f), 'utf-8'))}`))
+      expect(copies).toContain('groups.remote.json:A there,Y')
+      expect(copies).toContain('groups.json:A,New here,Y')
+    })
+  }
 
   it('an account without groups.json and two devices connecting at once, each with its own: both kept (review P1, 4)', async () => {
     const s = new Sim('cloud', 5)

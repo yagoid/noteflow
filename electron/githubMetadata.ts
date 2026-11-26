@@ -30,6 +30,25 @@ export type GithubMetadataPullDecision =
   | { action: 'keep'; push: boolean; backupRemote?: true }
   | { action: 'write'; content: string; backup: boolean; merged: boolean; push: boolean; backupRemote?: true }
 
+/**
+ * Do both texts hold `{ id }` entries in common in another order? Their place is
+ * the array's when they carry no `order` field (templates.json, snippets.json):
+ * a union keeps one side's order, so a reorder of the other is lost unless it is copied.
+ */
+function reordered(local: string, remote: string): boolean {
+  const ids = (text: string): string[] => {
+    try {
+      const v: unknown = JSON.parse(text)
+      return Array.isArray(v) ? v.map((x) => (x as { id?: unknown } | null)?.id).filter((id): id is string => typeof id === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  const [l, r] = [ids(local), ids(remote)]
+  const common = l.filter((id) => r.includes(id))
+  return common.join('\u0000') !== r.filter((id) => common.includes(id)).join('\u0000')
+}
+
 /** A JSON value with its map keys sorted and its `{ id }` entries by id: two texts that say the same compare equal. */
 function canonical(text: string | null): string {
   const norm = (v: unknown): unknown => {
@@ -99,7 +118,8 @@ export function planGithubMetadataPull(
         : mergeMetadata(empty, remoteContent, localContent as string)
       if (merged !== null) {
         // A clash the local edit won: the union the other way round says something else.
-        const clash = !known && canonical(mergeMetadata(empty, localContent as string, remoteContent)) !== canonical(merged)
+        const clash = !known && (canonical(mergeMetadata(empty, localContent as string, remoteContent)) !== canonical(merged) ||
+          reordered(localContent as string, remoteContent))
         const keepRemote = clash ? { backupRemote: true as const } : {}
         return merged === localContent
           ? { action: 'keep', push: true, ...keepRemote }
@@ -117,6 +137,9 @@ export function planGithubMetadataPull(
   }
   return { ...decision, push: decision.content !== remoteContent }
 }
+
+/** Pulls a root metadata JSON is deferred at most while the store, read from its copy, is rebuilt (then: the no-base rule). */
+export const METADATA_DEFER_PULLS = 3
 
 export type CloudMetadataRowDecision = { action: 'skip' } | { action: 'defer' } | { action: 'adopt'; push: boolean } | GithubMetadataPullDecision
 
@@ -146,7 +169,15 @@ export function planCloudMetadataRow(
   relPath: string,
   localContent: string | null,
   row: { seq: number | null; content: string },
-  opts: { base: { seq: number; hash: string } | null; baseContent: string | null; pending: boolean; own: boolean; restored?: boolean },
+  opts: {
+    base: { seq: number; hash: string } | null
+    baseContent: string | null
+    pending: boolean
+    own: boolean
+    restored?: boolean
+    /** How many pulls this row was already deferred (its attempts in the pull retry set). */
+    deferrals?: number
+  },
 ): CloudMetadataRowDecision {
   const { base } = opts
   const write = { action: 'write' as const, content: row.content, backup: false, merged: false, push: false }
@@ -157,9 +188,11 @@ export function planCloudMetadataRow(
   if (!base) return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited: true, base: null })
   const edited = localContent !== null && hashForBase(relPath, localContent) !== base.hash
   if (edited && !readableMetadata(relPath, opts.baseContent) && !opts.pending) {
-    // Edited here, or only older than the disk? Without its text it can't be told.
-    if (opts.restored) return { action: 'defer' }
-    return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false })
+    // Edited here, or only older than the disk? Without its text it can't be told:
+    // deferred a few pulls while the store is rebuilt, then the no-base rule —
+    // with both versions in the backups.
+    if (opts.restored && (opts.deferrals ?? 0) < METADATA_DEFER_PULLS) return { action: 'defer' }
+    return { ...planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false }), backupRemote: true }
   }
   return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited, base: opts.baseContent })
 }

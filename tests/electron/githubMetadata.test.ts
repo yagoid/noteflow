@@ -6,7 +6,7 @@
 // result is uploaded. Plus parity with the CLI's mirror (cli/noteflow.js).
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'node:module'
-import { planCloudMetadataRow, planGithubMetadataPull } from '../../electron/githubMetadata'
+import { METADATA_DEFER_PULLS, planCloudMetadataRow, planGithubMetadataPull } from '../../electron/githubMetadata'
 import { hashForBase } from '../../electron/cloudSyncLogic'
 
 const require = createRequire(import.meta.url)
@@ -174,13 +174,45 @@ describe('planCloudMetadataRow (NoteFlow Cloud: the same rules, from the base of
     expect(planCloudMetadataRow('groups.json', disk, row(there, 9), { base: old, baseContent: null, pending: false, own: false, restored: true })).toEqual({ action: 'defer' })
     // Not restored and the text gone: the no-base rule (union, the remote winning a clash), never the local edit.
     expect(planCloudMetadataRow('groups.json', disk, row(there, 9), { base: old, baseContent: null, pending: false, own: false }))
-      .toEqual(planGithubMetadataPull('groups.json', disk, there, { reconciled: false }))
+      .toEqual({ ...planGithubMetadataPull('groups.json', disk, there, { reconciled: false }), backupRemote: true })
     // An upload really pending here: the local edit wins the clash, the remote backed up.
     expect(planCloudMetadataRow('groups.json', disk, row(there, 9), { base: old, baseContent: null, pending: true, own: false, restored: true }))
       .toMatchObject({ push: true, backupRemote: true })
     // Not edited here (the disk is the base): the remote, as always.
     expect(planCloudMetadataRow('groups.json', bOld, row(there, 9), { base: old, baseContent: null, pending: false, own: false, restored: true }))
       .toMatchObject({ action: 'write', content: there, push: false })
+  })
+
+  // 3rd review, 1: never deferred for ever.
+  it(`deferred at most ${METADATA_DEFER_PULLS} pulls; then the no-base rule, both versions backed up`, () => {
+    expect(METADATA_DEFER_PULLS).toBe(3)
+    expect(cli.METADATA_DEFER_PULLS).toBe(METADATA_DEFER_PULLS)
+    const bOld = json([{ id: 'a', name: 'A' }, { id: 'y', name: 'Y' }])
+    const disk = json([{ id: 'a', name: 'A' }, { id: 'y', name: 'Y' }, { id: 'n', name: 'N' }])
+    const there = json([{ id: 'a', name: 'A there' }, { id: 'y', name: 'Y' }])
+    const o = { base: { seq: 3, hash: hashForBase('groups.json', bOld) }, baseContent: null, pending: false, own: false, restored: true }
+    for (let d = 0; d < METADATA_DEFER_PULLS; d++) expect(planCloudMetadataRow('groups.json', disk, row(there, 9), { ...o, deferrals: d })).toEqual({ action: 'defer' })
+    const after = planCloudMetadataRow('groups.json', disk, row(there, 9), { ...o, deferrals: METADATA_DEFER_PULLS })
+    expect(after).toEqual({ ...planGithubMetadataPull('groups.json', disk, there, { reconciled: false }), backupRemote: true })
+    expect(after.action === 'write' && JSON.parse(after.content).map((g: { name: string }) => g.name)).toEqual(['A there', 'Y', 'N'])
+  })
+
+  // 3rd review, 2: entries with no `order` field (templates, snippets) have their place in the array:
+  // a reorder there that the local edit's order wins over is a clash too — copied.
+  it('a remote reorder lost to the local order is backed up (templates.json, snippets.json)', () => {
+    const pending = { base: null, baseContent: null, pending: true, own: false }
+    const local = json([{ id: 't1', name: 'Uno local' }, { id: 't2', name: 'Dos' }])
+    const reorderedThere = json([{ id: 't2', name: 'Dos' }, { id: 't1', name: 'Uno' }])
+    for (const f of ['templates.json', 'snippets.json']) {
+      const d = planCloudMetadataRow(f, local, row(reorderedThere), pending)
+      expect(d).toMatchObject({ backupRemote: true })
+      expect(cli.planCloudMetadataRow(f, local, row(reorderedThere), pending)).toEqual(d)
+    }
+    // Only a reorder, nothing else: still copied (the local order wins).
+    expect(planCloudMetadataRow('templates.json', json([{ id: 't1' }, { id: 't2' }]), row(json([{ id: 't2' }, { id: 't1' }])), pending)).toMatchObject({ backupRemote: true })
+    // Same order, only additions: nothing of the remote is lost, no copy.
+    const added = planCloudMetadataRow('templates.json', json([{ id: 't1' }, { id: 't2' }]), row(json([{ id: 't1' }, { id: 't2' }, { id: 't3' }])), pending)
+    expect('backupRemote' in added).toBe(false)
   })
 
   it('same decision in the CLI', () => {
@@ -190,7 +222,7 @@ describe('planCloudMetadataRow (NoteFlow Cloud: the same rules, from the base of
       for (const local of locals) {
         for (const content of [REMOTE_GROUPS, BASE, '[]', '{}', json([{ id: 'work', name: 'There' }]), json({ a: ['x', 'y', 'z'], c: '#0f0' })]) {
           for (const seq of [3, 5, 7, null]) {
-            for (const o of [opts, { ...opts, baseContent: null }, { ...opts, baseContent: null, restored: true }, { ...opts, restored: true }, { ...opts, baseContent: null, pending: true },
+            for (const o of [opts, { ...opts, baseContent: null }, { ...opts, baseContent: null, restored: true }, { ...opts, baseContent: null, restored: true, deferrals: METADATA_DEFER_PULLS }, { ...opts, restored: true }, { ...opts, baseContent: null, pending: true },
               { ...opts, base: null, baseContent: null }, { ...opts, base: null, baseContent: null, pending: true }, { ...opts, own: true }]) {
               expect(cli.planCloudMetadataRow(f, local, { seq, content }, o)).toEqual(planCloudMetadataRow(f, local, { seq, content }, o))
             }

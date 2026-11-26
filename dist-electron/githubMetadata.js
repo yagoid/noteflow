@@ -19,11 +19,31 @@
 // when it differs from the remote — Cloud's first-sync catch-up does that, the
 // GitHub catch-up (flushPendingLocalChanges) only looks at note folders.
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.METADATA_DEFER_PULLS = void 0;
 exports.readableMetadata = readableMetadata;
 exports.planGithubMetadataPull = planGithubMetadataPull;
 exports.planCloudMetadataRow = planCloudMetadataRow;
 const cloudSyncLogic_1 = require("./cloudSyncLogic");
 const metadataMerge_1 = require("./metadataMerge");
+/**
+ * Do both texts hold `{ id }` entries in common in another order? Their place is
+ * the array's when they carry no `order` field (templates.json, snippets.json):
+ * a union keeps one side's order, so a reorder of the other is lost unless it is copied.
+ */
+function reordered(local, remote) {
+    const ids = (text) => {
+        try {
+            const v = JSON.parse(text);
+            return Array.isArray(v) ? v.map((x) => x?.id).filter((id) => typeof id === 'string') : [];
+        }
+        catch {
+            return [];
+        }
+    };
+    const [l, r] = [ids(local), ids(remote)];
+    const common = l.filter((id) => r.includes(id));
+    return common.join('\u0000') !== r.filter((id) => common.includes(id)).join('\u0000');
+}
 /** A JSON value with its map keys sorted and its `{ id }` entries by id: two texts that say the same compare equal. */
 function canonical(text) {
     const norm = (v) => {
@@ -91,7 +111,8 @@ function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
                 : (0, metadataMerge_1.mergeMetadata)(empty, remoteContent, localContent);
             if (merged !== null) {
                 // A clash the local edit won: the union the other way round says something else.
-                const clash = !known && canonical((0, metadataMerge_1.mergeMetadata)(empty, localContent, remoteContent)) !== canonical(merged);
+                const clash = !known && (canonical((0, metadataMerge_1.mergeMetadata)(empty, localContent, remoteContent)) !== canonical(merged) ||
+                    reordered(localContent, remoteContent));
                 const keepRemote = clash ? { backupRemote: true } : {};
                 return merged === localContent
                     ? { action: 'keep', push: true, ...keepRemote }
@@ -109,6 +130,8 @@ function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
     }
     return { ...decision, push: decision.content !== remoteContent };
 }
+/** Pulls a root metadata JSON is deferred at most while the store, read from its copy, is rebuilt (then: the no-base rule). */
+exports.METADATA_DEFER_PULLS = 3;
 /**
  * NoteFlow Cloud: what the pull (or a command of the CLI) does with the row of a
  * root metadata file, against the file's base (the shared base store:
@@ -146,10 +169,12 @@ function planCloudMetadataRow(relPath, localContent, row, opts) {
         return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited: true, base: null });
     const edited = localContent !== null && (0, cloudSyncLogic_1.hashForBase)(relPath, localContent) !== base.hash;
     if (edited && !readableMetadata(relPath, opts.baseContent) && !opts.pending) {
-        // Edited here, or only older than the disk? Without its text it can't be told.
-        if (opts.restored)
+        // Edited here, or only older than the disk? Without its text it can't be told:
+        // deferred a few pulls while the store is rebuilt, then the no-base rule —
+        // with both versions in the backups.
+        if (opts.restored && (opts.deferrals ?? 0) < exports.METADATA_DEFER_PULLS)
             return { action: 'defer' };
-        return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false });
+        return { ...planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false }), backupRemote: true };
     }
     return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited, base: opts.baseContent });
 }
