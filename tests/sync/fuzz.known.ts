@@ -11,3 +11,16 @@ export const KNOWN: Record<number, { github: string[]; cloud: string[] }> = {
   13: { github: [], cloud: [] },
   15: { github: ['falseConflict/copy-by-phone-model', 'inv1/lost-line'], cloud: ['falseConflict/markers-by-phone-model'] },
 }
+
+// Full scenarios (harness/full.ts): '<phone> <seed>' → the same. 'none': no phone; 'new': the phone with
+// the new engine (harness/mobileNew.ts). 61184: a row another device added to a table is lost on GitHub once the
+// CLI of the other computer has written that section (inferred: the app and the CLI of that computer merge from
+// different bases — stage 7).
+export const KNOWN_FULL: Record<string, { github: string[]; cloud: string[] }> = {
+  'none 61000': { github: [], cloud: [] },
+  'none 61001': { github: [], cloud: [] },
+  'none 61002': { github: [], cloud: [] },
+  'none 61184': { github: ['inv1/lost-line', 'inv1/lost-text'], cloud: [] },
+  'new 61003': { github: [], cloud: [] },
+  'new 61005': { github: [], cloud: [] },
+}

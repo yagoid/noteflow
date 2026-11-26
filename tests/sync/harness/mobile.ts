@@ -18,8 +18,9 @@
 //
 // Simplifications (they make the model MORE benign than the phone, never less):
 // a pull first lets the armed pushes fire (as if the 5 s debounce had elapsed);
-// note.md conflicts take the remote anchor (no section is ever added here);
-// no deletions, no encrypted notes, no editor-side merge3.
+// note.md conflicts on GitHub take the remote anchor; no encrypted notes, no editor-side
+// merge3. Deletions: conditional on GitHub (a change there wins), unconditional
+// tombstones on Cloud.
 //
 // The Cloud section merge is the line merge the desktop had before
 // electron/sectionMerge.ts (lib/legacyLineMerge.ts): the phone's copy was measured
@@ -28,10 +29,28 @@
 import { NetFault, type ArmOptions, type NetResponse, type Op, type Proc, type World } from './world'
 import { OWNER, REPO, gitBlobSha } from './github'
 import type { Backend, Sim } from './sim'
-import { buildFileUpsertRow, decryptFileRow, hashForBase } from '../../../electron/cloudSyncLogic'
+import { buildFileUpsertRow, decryptFileRow, hashForBase, mergeAnchors } from '../../../electron/cloudSyncLogic'
 import { legacyLineMerge } from '../lib/legacyLineMerge'
 import { unwrapKey, generateNoteKey, derivePathKeyHmac } from '../../../electron/cloudCrypto'
 import type { CloudRow } from './cloud'
+
+/** What a scenario needs of a phone (Mobile here: today's; MobileNew: with the new engine). */
+export interface Phone {
+  readonly proc: Proc
+  readonly files: Map<string, string>
+  conflictCopies: number
+  setSkew(ms: number): void
+  restart(): void
+  readFile(rel: string): string | null
+  save(dir: string, sections: Record<string, string>): boolean
+  write(dir: string, files: Record<string, string>, deletes?: string[]): void
+  removeNote(dir: string): void
+  pending(): boolean
+  journalText(): string
+  firePushes(arm?: ArmOptions, dueOnly?: boolean): Promise<Op>
+  hasDuePushes(): boolean
+  sync(arm?: ArmOptions): Promise<Op>
+}
 
 type MergeFn = (base: string | null, local: string, remote: string, labels: { local: string; remote: string; end: string }) => { content: string; conflicts: number }
 
@@ -51,7 +70,7 @@ const enc = (rel: string) => rel.split('/').map(encodeURIComponent).join('/')
 const dirOf = (rel: string) => rel.split('/')[0]
 const anchorless = (rel: string, content: string) => (rel.endsWith('/note.md') ? content.replace(/^updated:.*$/m, '') : content)
 
-export class Mobile {
+export class Mobile implements Phone {
   readonly proc: Proc
   readonly world: World
   readonly backend: Backend
@@ -66,6 +85,9 @@ export class Mobile {
   /** Requests whose answer never came (memory only). */
   private doubtful = new Map<string, Array<{ id: string; base: string | number | undefined }>>()
   pullDue = false
+  /** Journaled remote deletions, and the notes deleted whole. */
+  private deletes = new Set<string>()
+  private goneDirs = new Set<string>()
   conflictCopies = 0
   conflictMerges = 0
   private readonly merge: MergeFn
@@ -106,8 +128,38 @@ export class Mobile {
     return true
   }
 
+  /** Any note write: whole files, and files that go. */
+  write(dir: string, files: Record<string, string>, deletes: string[] = []): void {
+    for (const f of deletes) {
+      const rel = `${dir}/${f}`
+      if (!this.files.delete(rel)) continue
+      this.journal.delete(rel)
+      this.deletes.add(rel)
+    }
+    for (const [f, content] of Object.entries(files).sort(([a], [b]) => Number(b === 'note.md') - Number(a === 'note.md'))) {
+      const rel = `${dir}/${f}`
+      this.files.set(rel, content)
+      this.deletes.delete(rel)
+      this.journal.set(rel, { content, stale: false, armed: true, armedAt: this.world.now })
+    }
+  }
+
+  removeNote(dir: string): void {
+    for (const rel of [...this.files.keys()]) {
+      if (dirOf(rel) !== dir) continue
+      this.files.delete(rel)
+      this.journal.delete(rel)
+      this.deletes.add(rel)
+    }
+    this.goneDirs.add(dir)
+  }
+
   pending(): boolean {
-    return this.journal.size > 0 || this.pullDue
+    return this.journal.size > 0 || this.pullDue || this.deletes.size > 0
+  }
+
+  journalText(): string {
+    return [...this.journal.keys(), ...[...this.deletes].map((rel) => `delete ${rel}`)].join(', ')
   }
 
   private run(fn: () => Promise<void>, arm: ArmOptions): Promise<Op> {
@@ -133,6 +185,7 @@ export class Mobile {
   sync(arm: ArmOptions = {}): Promise<Op> {
     return this.run(async () => {
       await this.pushAll((op) => op.armed)
+      await this.pushDeletes()
       if (this.backend === 'github') {
         await this.pushAll((op) => !op.stale)
         await this.pullGithub()
@@ -157,6 +210,48 @@ export class Mobile {
         if (!(e instanceof NetFault)) throw e
       }
     }
+  }
+
+  private async pushDeletes(): Promise<void> {
+    for (const dir of new Set([...this.deletes].map(dirOf))) {
+      const rels = [...this.deletes].filter((rel) => dirOf(rel) === dir)
+      try {
+        if (this.backend === 'cloud') {
+          for (const rel of rels) {
+            const key = await this.world.track(() => derivePathKeyHmac(this.sim.cloud.dek, rel))
+            const res = await this.req('PATCH', `/rest/v1/files?path_key=eq.${key}`, { deleted: true, content_ct: '', updated_at: new Date(this.world.now + this.proc.skewMs).toISOString() })
+            if (res.status >= 300) continue
+            this.deletes.delete(rel)
+            this.bases.delete(rel)
+          }
+          continue
+        }
+        let changed = false
+        const shas = new Map<string, string>()
+        for (const rel of rels) {
+          const got = await this.req('GET', `${BASE}/contents/${enc(rel)}`)
+          if (got.status >= 500) throw new NetFault('cut')
+          const sha = got.status === 200 ? (got.json as { sha: string }).sha : null
+          if (sha === null) continue
+          shas.set(rel, sha)
+          if (this.shas.get(rel) !== undefined && this.shas.get(rel) !== sha) changed = true
+        }
+        for (const rel of rels) {
+          const sha = shas.get(rel)
+          if (!changed && sha !== undefined) {
+            const res = await this.req('DELETE', `${BASE}/contents/${enc(rel)}`, { message: 'mobile', sha })
+            if (res.status === 409) changed = true
+            else if (res.status !== 200 && res.status !== 404) continue
+          }
+          this.deletes.delete(rel)
+          this.shas.delete(rel)
+        }
+        if (changed) this.pullDue = true // the remote edit wins: the pull brings it back
+      } catch (e) {
+        if (!(e instanceof NetFault)) throw e
+      }
+    }
+    for (const dir of [...this.goneDirs]) if (![...this.deletes].some((rel) => dirOf(rel) === dir)) this.goneDirs.delete(dir)
   }
 
   // ── GitHub ──────────────────────────────────────────────────────────────────
@@ -211,7 +306,24 @@ export class Mobile {
     const tree = (res.json as { tree: Array<{ path: string; sha: string }> }).tree.filter((e) => e.path.includes('/') && e.path.endsWith('.md'))
     const dirs = new Map<string, Array<{ path: string; sha: string }>>()
     for (const e of tree) dirs.set(dirOf(e.path), [...(dirs.get(dirOf(e.path)) ?? []), e])
+    // Notes gone there: they go here too, unless something of them was changed here.
+    for (const dir of new Set([...this.files.keys()].map(dirOf))) {
+      if (dirs.has(dir)) continue
+      const rels = [...this.files.keys()].filter((rel) => dirOf(rel) === dir)
+      if (rels.some((rel) => this.journal.has(rel) || this.shas.get(rel) !== gitBlobSha(this.files.get(rel) as string))) {
+        for (const rel of rels) {
+          this.shas.delete(rel)
+          this.journal.set(rel, { content: this.files.get(rel) as string, stale: false, armed: false })
+        }
+        continue
+      }
+      for (const rel of rels) {
+        this.files.delete(rel)
+        this.shas.delete(rel)
+      }
+    }
     for (const [dir, entries] of dirs) {
+      if (this.goneDirs.has(dir)) continue
       const staleOp = [...this.journal].some(([rel, op]) => dirOf(rel) === dir && op.stale)
       if (!staleOp && entries.every((e) => this.shas.get(e.path) === e.sha)) continue
       const remote = new Map<string, string>()
@@ -237,7 +349,7 @@ export class Mobile {
       } else if (changed.length > 0 && localRels.length > 0) {
         // Local changes on files the remote did not move: they stay and go up with their own push.
         for (const [rel, content] of remote) {
-          if (changed.includes(rel)) continue
+          if (changed.includes(rel) || this.deletes.has(rel)) continue
           this.files.set(rel, content)
           this.shas.set(rel, gitBlobSha(content))
         }
@@ -245,6 +357,8 @@ export class Mobile {
       }
       for (const rel of localRels) if (!remote.has(rel)) this.files.delete(rel)
       for (const [rel, content] of remote) {
+        if (this.deletes.has(rel) && !conflict) continue
+        this.deletes.delete(rel)
         this.files.set(rel, content)
         this.shas.set(rel, gitBlobSha(content))
       }
@@ -311,16 +425,42 @@ export class Mobile {
     if (this.journal.get(rel) === op) this.journal.delete(rel)
   }
 
+  /** A deletion made elsewhere: applied, unless the file (any of the note, for a note.md) has a change of its own. */
+  private async pullTombstone(row: CloudRow): Promise<void> {
+    const { dek } = this.sim.cloud
+    const { relPath: rel } = await this.world.track(() => decryptFileRow(dek, row))
+    if (!rel.includes('/') || (this.bases.get(rel)?.seq ?? 0) >= row.seq) return
+    this.deletes.delete(rel)
+    const anchor = rel.endsWith('/note.md')
+    const mine = anchor ? [...this.files.keys()].filter((r) => dirOf(r) === dirOf(rel)) : this.files.has(rel) ? [rel] : []
+    const keep = mine.some((r) => this.journal.has(r) || this.bases.get(r)?.content !== this.files.get(r))
+    if (!keep) {
+      for (const r of mine) {
+        this.files.delete(r)
+        this.bases.delete(r)
+      }
+      return
+    }
+    for (const r of mine) {
+      if (r === rel) this.bases.set(r, { seq: row.seq, content: '' })
+      this.journal.set(r, { content: this.files.get(r) as string, stale: false, armed: false })
+    }
+  }
+
   private async pullCloud(): Promise<void> {
     const res = await this.req('GET', `/rest/v1/files?select=*&order=seq.asc&seq=gt.${this.pullSeq}&limit=1000`)
     if (res.status !== 200) return
     const rows = res.json as CloudRow[]
     const { dek } = this.sim.cloud
     for (const row of rows) {
-      if (row.deleted) continue
+      if (row.deleted) {
+        await this.pullTombstone(row)
+        continue
+      }
       const { relPath: rel, content: remote } = await this.world.track(() => decryptFileRow(dek, row))
       if (!rel.includes('/')) continue
       if (!this.sim.noteKeys.has(dirOf(rel))) this.sim.noteKeys.set(dirOf(rel), await this.world.track(() => unwrapKey(row.key_ct, dek)))
+      if (this.deletes.has(rel)) continue // its own deletion (unconditional) is on its way
       const base = this.bases.get(rel)
       const local = this.files.get(rel)
       const op = this.journal.get(rel)
@@ -346,9 +486,17 @@ export class Mobile {
         continue
       }
       if (rel.endsWith('/note.md')) {
-        this.files.set(rel, remote)
+        // mergeAnchors as the phone has it: the remote's fields and the sections only this device lists.
+        const merged = mergeAnchors({
+          local, remote, baseHash: base ? hashForBase(rel, base.content) : 'unknown', baseContent: null,
+          sectionFilesOnDisk: new Set([...this.files.keys()].filter((r) => dirOf(r) === dirOf(rel) && r !== rel).map((r) => r.slice(rel.indexOf('/') + 1))),
+          knownSectionFiles: new Set([...this.bases.keys()].filter((r) => dirOf(r) === dirOf(rel) && r !== rel).map((r) => r.slice(rel.indexOf('/') + 1))),
+          folderKeepsLocalChanges: false, keptLocalSectionFiles: new Set(), nowIso: new Date(this.world.now + this.proc.skewMs).toISOString(),
+        })
+        this.files.set(rel, merged.content)
         this.bases.set(rel, { seq: row.seq, content: remote })
-        this.journal.delete(rel)
+        if (merged.content === remote) this.journal.delete(rel)
+        else this.journal.set(rel, { content: merged.content, stale: false, armed: false })
         continue
       }
       const stamp = new Date(this.world.now + this.proc.skewMs).toISOString().slice(0, 16).replace('T', ' ')

@@ -24,7 +24,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { World, NetFault, ProcessKilled, type ArmOptions, type Op, type Proc } from './world'
 import { FakeGithub, OWNER, REPO } from './github'
-import { FakeCloud } from './cloud'
+import { FakeCloud, type CloudRow } from './cloud'
 import { serializeNoteFolder, type DiskNote } from '../../../electron/noteFormat'
 import { buildFileUpsertRow, decryptFileRow } from '../../../electron/cloudSyncLogic'
 import { generateDek, generateNoteKey } from '../../../electron/cloudCrypto'
@@ -33,8 +33,10 @@ import { defaultNotesDir } from '../../../electron/syncOrigin'
 const require = createRequire(import.meta.url)
 
 /** The engines under test. SYNC_HARNESS_ELECTRON / SYNC_HARNESS_CLI point them at another checkout. */
-export const ELECTRON_DIR = process.env.SYNC_HARNESS_ELECTRON || path.resolve(__dirname, '../../../electron')
-export const CLI_PATH = process.env.SYNC_HARNESS_CLI || path.resolve(__dirname, '../../../cli/noteflow.js')
+// Resolved: with forward slashes on Windows the key of require.cache would not match and every command after the first
+// would run the module of the first one (another notes dir, another settings dir).
+export const ELECTRON_DIR = path.resolve(process.env.SYNC_HARNESS_ELECTRON || path.join(__dirname, '../../../electron'))
+export const CLI_PATH = path.resolve(process.env.SYNC_HARNESS_CLI || path.join(__dirname, '../../../cli/noteflow.js'))
 
 export type Backend = 'github' | 'cloud'
 const USER_ID = 'user-1'
@@ -93,6 +95,47 @@ export class Sim {
       if (f.relPath.includes('/')) out.set(f.relPath, f.content)
     }
     return out
+  }
+
+  /** A root metadata file (groups.json…) as the remote holds it (null = absent). */
+  async remoteRoot(name: string): Promise<string | null> {
+    if (this.backend === 'github') return this.gh.files.get(name) ?? null
+    for (const row of this.cloud.rows.values()) {
+      if (row.deleted) continue
+      const f = await decryptFileRow(this.cloud.dek, row)
+      if (f.relPath === name) return f.content
+    }
+    return null
+  }
+
+  /** How many versions the remote has taken: a mark for versionsSince. */
+  remoteMark(): number {
+    return this.backend === 'github' ? this.gh.commits.length : this.cloud.history.length
+  }
+
+  /** Every version of `rel` the remote has held since `mark` (the one it held then included; null = absent). */
+  async versionsSince(rel: string, mark: number): Promise<Array<string | null>> {
+    if (this.backend === 'github') return this.gh.commits.slice(Math.max(0, mark - 1)).map((c) => c.files.get(rel) ?? null)
+    let before: string | null = null
+    const out: Array<string | null> = []
+    const { dek, history } = this.cloud
+    for (let i = 0; i < history.length; i++) {
+      const row = history[i]
+      if ((await this.cloudPath(row)) !== rel) continue
+      const text = row.deleted ? null : (await decryptFileRow(dek, row)).content
+      if (i < mark) before = text
+      else out.push(text)
+    }
+    return [before, ...out]
+  }
+
+  private readonly cloudPaths = new Map<string, string>()
+  private async cloudPath(row: CloudRow): Promise<string> {
+    const known = this.cloudPaths.get(row.path_key)
+    if (known !== undefined) return known
+    const rel = (await decryptFileRow(this.cloud.dek, { ...row, content_ct: '' })).relPath
+    this.cloudPaths.set(row.path_key, rel)
+    return rel
   }
 
   /** Number of writes the remote has taken so far. */
@@ -274,6 +317,90 @@ export class Pc {
     return true
   }
 
+  /**
+   * A note write of any kind (applyNoteWrite): `files` (note.md first), then the
+   * files in `deletes` go — their remote deletion starts right away (no debounce)
+   * and is what the returned op waits for. Without deletions it is synchronous (null).
+   */
+  async write(dir: string, files: Record<string, string>, deletes: string[] = [], arm: ArmOptions = {}): Promise<Op | null> {
+    if (!this.app) return null
+    const { world } = this.sim
+    const doWrite = (): Promise<unknown>[] => {
+      fs.mkdirSync(path.join(this.notesDir, dir), { recursive: true })
+      const writes = Object.entries(files).sort(([a], [b]) => Number(b === 'note.md') - Number(a === 'note.md'))
+      for (const [f, content] of writes) fs.writeFileSync(path.join(this.notesDir, dir, f), content, 'utf-8')
+      const contents: Record<string, string> = {}
+      const gone = deletes.filter((f) => fs.existsSync(path.join(this.notesDir, dir, f)))
+      for (const f of gone) {
+        contents[`${dir}/${f}`] = fs.readFileSync(path.join(this.notesDir, dir, f), 'utf-8')
+        fs.unlinkSync(path.join(this.notesDir, dir, f))
+      }
+      const work = gone.map((f) => Promise.resolve(this.app.scheduleDelete(`${dir}/${f}`, { [`${dir}/${f}`]: contents[`${dir}/${f}`] })).catch(() => {}))
+      for (const [f, content] of writes) this.app.schedulePush(`${dir}/${f}`, content)
+      return work
+    }
+    if (deletes.length === 0) {
+      world.nested(this.appProc, () => void doWrite())
+      return null
+    }
+    world.arm(this.appProc, arm)
+    return world.exec(this.appProc, async () => {
+      await Promise.all(doWrite())
+    })
+  }
+
+  /** The note is deleted in the app (applyNoteDelete). */
+  async removeNote(dir: string, arm: ArmOptions = {}): Promise<Op | null> {
+    if (!this.app) return null
+    const { world } = this.sim
+    world.arm(this.appProc, arm)
+    return world.exec(this.appProc, async () => {
+      const contents: Record<string, string> = {}
+      for (const f of fs.readdirSync(path.join(this.notesDir, dir))) {
+        if (f.endsWith('.md')) contents[`${dir}/${f}`] = fs.readFileSync(path.join(this.notesDir, dir, f), 'utf-8')
+      }
+      fs.rmSync(path.join(this.notesDir, dir), { recursive: true, force: true })
+      await Promise.resolve(this.app.scheduleDeleteDir(dir, contents)).catch(() => {})
+    })
+  }
+
+  /** A root metadata file saved by the app (groups.json: applyGroupsSet). Synchronous. */
+  writeRoot(file: string, content: string): boolean {
+    if (!this.app) return false
+    this.sim.world.nested(this.appProc, () => {
+      fs.writeFileSync(path.join(this.notesDir, file), content, 'utf-8')
+      this.app.schedulePush(file, content)
+    })
+    return true
+  }
+
+  /** The sync state of the app / the CLI is gone (a cleaned profile, a damaged disk): the file and its copy. */
+  loseState(who: 'app' | 'cli'): void {
+    const file = this.sim.backend === 'github' ? { app: 'sync-state.json', cli: 'cli-github-state.json' }[who] : { app: 'cloud-sync-state.json', cli: 'cli-cloud-state.json' }[who]
+    for (const f of [file, `${file}.bak`]) fs.rmSync(path.join(this.userData, f), { force: true })
+    // Cloud keeps the content of its bases apart: gone with them.
+    if (this.sim.backend === 'cloud') fs.rmSync(path.join(this.userData, who === 'app' ? 'cloud-base-content' : 'cli-cloud-base-content'), { recursive: true, force: true })
+  }
+
+  /** What the app / the CLI still hold as "not sent" in their state files. */
+  journals(): { app: string[]; cli: string[] } {
+    const read = (file: string): Record<string, unknown> => {
+      try {
+        return JSON.parse(fs.readFileSync(path.join(this.userData, file), 'utf-8')) as Record<string, unknown>
+      } catch {
+        return {}
+      }
+    }
+    const names = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v) : [])
+    const github = this.sim.backend === 'github'
+    const app = names(read(github ? 'sync-state.json' : 'cloud-sync-state.json').ops)
+    const cli = github ? read('cli-github-state.json') : ((read('settings.json').cliCloud ?? {}) as Record<string, unknown>)
+    return {
+      app,
+      cli: ['pendingUpserts', 'forceUpserts', 'heldUpserts', 'pendingDeletes', 'pendingDirDeletes'].flatMap((k) => names(cli[k]).map((n) => `${k}:${n}`)),
+    }
+  }
+
   /** Lets `ms` pass for the app: its debounced pushes (5 s) and any other timer due fire. */
   async runAppTimers(ms: number, arm: ArmOptions = {}): Promise<void> {
     if (!this.app) return
@@ -332,7 +459,8 @@ export class Pc {
     world.arm(proc, arm)
     const run: CliRun = { proc, args, op: null as unknown as Op, exitCode: 0 }
     run.op = await world.exec(proc, async () => {
-      delete require.cache[CLI_PATH]
+      delete require.cache[require.resolve(CLI_PATH)]
+      if (require.cache[require.resolve(CLI_PATH)]) throw new Error('the CLI module is still cached')
       const mod = require(CLI_PATH) as { main: () => Promise<void> }
       const argv = process.argv
       process.argv = [argv[0], CLI_PATH, ...args]
@@ -356,7 +484,8 @@ export class Pc {
   async call(fn: (cli: Engine) => Promise<unknown>): Promise<void> {
     const proc = this.sim.world.newProc('cli', `${this.name}.cli${++this.cliSeq}`, this.env, this.notesDir, this.skewMs)
     const op = await this.sim.world.exec(proc, () => {
-      delete require.cache[CLI_PATH]
+      delete require.cache[require.resolve(CLI_PATH)]
+      if (require.cache[require.resolve(CLI_PATH)]) throw new Error('the CLI module is still cached')
       return fn(require(CLI_PATH) as Engine)
     })
     this.sim.world.exited(proc)

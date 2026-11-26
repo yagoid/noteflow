@@ -93,6 +93,8 @@ export interface Proc {
   /** Runs synchronously right BEFORE disk step k (another proc's action on the same disk). */
   diskHooks: Map<number, () => void>
   logs: string[]
+  /** Every write of a note file (`<dir>/<file>.md`) by a CLI command: what was there, and what it left (null = absent). */
+  noteWrites: Array<{ rel: string; before: string | null; after: string | null }>
 }
 
 export interface Op<T = unknown> {
@@ -158,7 +160,7 @@ export class World {
   newProc(kind: Proc['kind'], name: string, env: Record<string, string>, cwd: string, skewMs = 0): Proc {
     return {
       id: `${name}#${++this.procSeq}`, kind, env, cwd, skewMs, killed: false, net: 0, fsSteps: 0,
-      holdReq: new Set(), holdRes: new Set(), faults: new Map(), killAtStep: null, diskHooks: new Map(), logs: [],
+      holdReq: new Set(), holdRes: new Set(), faults: new Map(), killAtStep: null, diskHooks: new Map(), logs: [], noteWrites: [],
     }
   }
 
@@ -554,7 +556,15 @@ export class World {
       this.kill(proc)
       throw new ProcessKilled()
     }
-    this.diskLog.push(`${proc.id} ${name} ${path.relative(this.root, target).replace(/\\/g, '/')}`)
+    const rel = path.relative(this.root, target).replace(/\\/g, '/')
+    // (Removing what is not there writes nothing.)
+    if ((name === 'unlinkSync' || name === 'rmSync' || name === 'rmdirSync') && !fs.existsSync(target)) return
+    this.diskLog.push(`${proc.id} ${name} ${rel}`)
+    const note = proc.kind === 'cli' ? /noteflow-notes\/([^/]+\/[^/]+\.md)$/.exec(rel) : null
+    if (note) {
+      const after = name === 'renameSync' ? readText(String(args[0])) : name === 'writeFileSync' ? String(args[1]) : null
+      proc.noteWrites.push({ rel: note[1], before: readText(target), after })
+    }
   }
 
   private httpsRequest(opts: { method: string; path: string; headers?: Record<string, string> }, cb: (res: unknown) => void): unknown {
@@ -629,6 +639,14 @@ function shortPath(p: string): string {
   const q = p.indexOf('?')
   const base = decodeURIComponent(q < 0 ? p : p.slice(0, q)).replace(/^\/repos\/[^/]+\/[^/]+/, '')
   return base.length > 70 ? `${base.slice(0, 67)}…` : base
+}
+
+function readText(file: string): string | null {
+  try {
+    return fs.readFileSync(file, 'utf-8')
+  } catch {
+    return null
+  }
 }
 
 function safeString(x: unknown): string {

@@ -34,6 +34,8 @@ export interface CloudRow {
 export class FakeCloud {
   rows = new Map<string, CloudRow>()
   seq = 0
+  /** Every version a row has held, oldest first. */
+  history: CloudRow[] = []
   /** Every write that reached the table: `<kind> <path_key> seq <n>`. */
   mutations: string[] = []
 
@@ -42,6 +44,7 @@ export class FakeCloud {
   private write(row: Omit<CloudRow, 'seq'>, kind: string): number {
     const seq = ++this.seq
     this.rows.set(row.path_key, { ...row, seq })
+    this.history.push({ ...row, seq })
     this.mutations.push(`${kind} ${row.path_key.slice(0, 8)} seq ${seq}`)
     return seq
   }
