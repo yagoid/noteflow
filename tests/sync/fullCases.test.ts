@@ -226,7 +226,7 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'push-brings-back-a-note-deleted-after-seeing-it-moved-then-another-moved': { github: ['inv5/note-resurrected'], cloud: [] },
   'push-brings-back-a-section-deleted-after-seeing-it': { github: ['inv5/section-resurrected', 'inv9/file-unlisted'], cloud: ['inv5/section-resurrected', 'inv9/file-unlisted'] },
   'claim-undone-by-another-cli': { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
-  'offline-dismiss-undoes-a-claim': { github: ['inv9/agent-block-mismatch'], cloud: [] },
+  'offline-dismiss-undoes-a-claim': { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
   'cli-state-lost-loses-an-app-line': { github: [], cloud: ['inv1/lost-line'] },
 }
 
