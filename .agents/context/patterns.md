@@ -6278,10 +6278,13 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
       deshacer la línea ya pisada (caso fijo `ask-half-up-then-finished-elsewhere`).
     - **La identidad de un claim es su bloque: su token y su máquina** (`claimIdOf`), nunca los bytes de la
       línea ni el `startedAt` solo (dos máquinas pueden dar el mismo, o una ir con el reloj adelantado).
-      Cada claim graba en su bloque `claim: <token aleatorio>` (`claimStamp`, decidido **una vez por
-      comando**: rehacer el claim sobre la versión del remoto no cambia ni el token ni el `startedAt`); un
-      bloque de un CLI anterior, sin token, se identifica por `startedAt` + `machine`. `ownLineAt`,
-      `ownClaimThere` y `unclaimRunBatch` exigen esa identidad. (Una primera versión, `upOnce`, aceptaba la
+      Cada claim graba en su bloque `claim: <aleatorio>.<comprobación>` (`agentClaimToken`; lo aleatorio,
+      `claimStamp`, decidido **una vez por comando**: rehacer el claim sobre la versión del remoto no cambia
+      ni el token ni el `startedAt`). La comprobación ata el token a su `startedAt` y su `machine`: un cliente
+      que no conoce la clave y vuelve a reclamar la tarea los reescribe y deja el token, que ya no casa, y el
+      bloque se identifica entonces como uno de cliente anterior, por `startedAt` + `machine`, igual que un
+      bloque sin token (`agentClaimId`, `electron/sectionMerge.ts`, generado en el CLI; formato en
+      `note-format.md`). `ownLineAt`, `ownClaimThere` y `unclaimRunBatch` exigen esa identidad. (Una primera versión, `upOnce`, aceptaba la
       línea por sus bytes: otra máquina que la hubiera empezado igual pasaba por ella; la segunda, el
       `startedAt` solo: con un reloj 10 min adelantado, dos agentes en una tarea.)
     - **Un claim se juzga sobre el remoto tal como está** (`claimRefusedThere`, en `planNoteWrite`), no solo
@@ -6290,8 +6293,21 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
       y lo pisaba. Si allí hay un claim vivo de otro (línea `running`/`waiting` con un bloque que no es el que
       el comando leyó) — o el bloque de un claim **en camino** (`claimInFlight`: su bloque subió, su línea aún
       no; `lastSignal` de hace menos de `CLAIM_IN_FLIGHT_MS`, 2 min) — se rechaza («already running on …»).
-      El claim que el comando leyó (un `--force`, uno sin señal) no cuenta: tomarlo era su intención. La
-      misma comprobación de «en camino» la hace `claimAgentTasks` sobre el disco.
+      El claim que el comando leyó (un `--force`, uno sin señal) no cuenta: tomarlo era su intención.
+      También se rechaza si allí la línea está viva y no lo estaba cuando el comando la leyó, sin el bloque de
+      este claim: otro la empezó entretanto — quizá un CLI anterior, que sube la línea antes que el bloque.
+      La misma comprobación de «en camino» la hace `claimAgentTasks` sobre el disco. «En camino» es un
+      bloque `running`/`waiting` sin `finishedAt` posterior a su `startedAt`, con señal de hace menos de
+      2 min. (No `queued`: también lo es una tarea que el usuario devolvió a la cola, y otra máquina puede
+      empezarla ya. Por eso en Cloud, cuyo pull da al bloque el estado de su línea, un claim en camino no se
+      retiene tras un pull: su línea se juzga al llegar y su máquina ve entonces de quién es la tarea.) Una
+      señal más de `CLAIM_CLOCK_SLACK_MS` (5 min) por delante del reloj local no cuenta (un reloj una hora
+      adelantado retendría la tarea una hora; si ese claim sigue en marcha, su línea se juzga allí cuando
+      llegue).
+    - **Una línea viva sin claim en su bloque** (sin `startedAt`: un CLI anterior subió su línea y su bloque
+      se cortó, con su agente trabajando) **no se da por abandonada** mientras su sección se editó hace menos
+      de `staleMinutes`: esa fecha hace de señal (`claimAgentTasks`). Antes no tenía señal y cualquiera la
+      podía empezar al momento: dos agentes.
     - **Dos claims del mismo id fusionados: gana uno entero** (`mergeAgentDoc`, `CLAIM_KEYS`): si los dos lados
       cambiaron el claim desde la base, las claves del claim (`startedAt`, `machine`, `cwd`, `claim`, `agent`,
       `model`, `effort`, `run`, `desktopSession`, `gitBranch`, `gitStartHead`) salen todas del mismo lado — el
@@ -6310,17 +6326,21 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
         donde allí) y, si su bloque llegó, `unclaimRunBatch` lo devuelve también allí. Si allí la tarea ya no
         está (borrada o cerrada entretanto) lo dice así («is no longer on …»).
       - `unknown` — no se pudo leer el remoto (sin red, respuestas perdidas): no se puede saber si llegó.
-        Se deshace aquí **ya** (guardado como pendiente, subiría más tarde como un cambio cualquiera y se
-        fusionaría con el claim que otra máquina hiciera entretanto, con su agente trabajando) y se apunta
-        en `<carpeta>.<token>.claim` junto a los locks (`keepUnconfirmedClaim`). Ese deshacer, al subir como
-        cambio normal, puede quedarse a medias — la línea cuya respuesta se perdió aún tiene la base vieja: la
-        línea sigue `running` allí y el bloque vuelve —, así que el siguiente `pull` (o `push`, que entonces
-        también hace un pull) de este equipo, con la nota sin pendientes, lo **termina**
-        (`retireUnconfirmedClaims`): una escritura de la tarea juzgada sobre el remoto, que solo devuelve una
-        tarea `running` con **este** claim o con el de nadie (sin `startedAt`: lo que deja el deshacer a
-        medias), nunca la de otro. Peor caso, si este equipo no vuelve a sincronizar: la tarea queda `running`
-        con su bloque y sin agente, y otra máquina la puede empezar en cuanto pasa `staleMinutes` sin señal
-        (o con `--force`).
+        Se deshace aquí **ya**, sin dejar nada de él por subir (`takeBackUnknownClaim`): cada fichero suyo
+        cuya base no es la versión que envió vuelve a como estaba (lo que otros cambiaron entretanto se
+        queda) y deja de estar pendiente; uno cuya base **es** su versión llegó, respuesta incluida, y se
+        queda, con la identidad del claim dentro. Un `agent.md` que creó el claim se queda sin los bloques del
+        claim (vacío si no tenía otros): borrado aquí, el pull de GitHub no lo volvería a traer (un fichero sin
+        base que falta aquí se toma por no sincronizado nunca) y lo que llegó no se retiraría. (Pendiente, subiría más tarde como un cambio cualquiera:
+        se fusionaría con el claim que otra máquina hiciera entretanto — con su agente trabajando — o subiría
+        a medias, la línea cuya respuesta se perdió sin moverse y el bloque sí: una tarea `running` sin el
+        claim de nadie.) Se apunta en `<carpeta>.<token>.claim` junto a los locks (`keepUnconfirmedClaim`), y
+        el siguiente `pull` (o `push`, que entonces también hace un pull) de este equipo, con la nota sin
+        pendientes, trae lo que llegó y lo **termina** (`retireUnconfirmedClaims`): una escritura de la tarea
+        juzgada sobre el remoto que solo devuelve una tarea con **este** claim (su token) — nunca una `running`
+        sin bloque, que puede ser el claim de un CLI anterior (línea primero) con su agente trabajando. Peor
+        caso, si este equipo no vuelve a sincronizar: la tarea queda `running` con su bloque y sin agente, y
+        otra máquina la puede empezar en cuanto pasa `staleMinutes` sin señal (o con `--force`).
       - Escrituras que **deshacen** un claim (`unclaimRunBatch`, `takesBack`): si sobre el remoto no hay
         nada que deshacer, queda lo de allí — nunca su propio «deshacer», que volvería a poner el claim aquí.
       Sin sync configurado (o nota local), el claim es local y vale. **Cambio de comportamiento** (revisión de
@@ -6330,7 +6350,11 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
     - **Un `agent.md` sin base en Cloud solo sube donde no hay ninguno** (`cloudPushFile` del CLI y
       `uploadFileRow` de la app: `baseSeq` 0 en vez de `null`). Con `null` el servidor aplica la regla de
       fechas de la 0011 y un `agent.md` de aquí más reciente pisaba entero el de allí — con el claim de otra
-      máquina dentro —; así queda `stale` y el pull lo fusiona bloque a bloque.
+      máquina dentro —; así queda `stale` y el pull lo fusiona bloque a bloque. Si lo que hay es una
+      **lápida** (la última tarea de la nota se descartó), sube encima de ella, sobre su `seq`
+      (`settleAgentOverTombstone` en la app; lo mismo en `cloudPushFile`), y el plan de tres vías
+      (`keep-local` sobre una lápida) le da esa `seq` como base aunque no tuviera ninguna: si no, la subida
+      con 0 se rechazaba en cada pull, porque un pull sin nada nuevo de esa nota nunca le daba base.
     - Al subir una escritura (`planNoteWrite`), un bloque toma el estado de la línea de su tarea cuando
       **solo el remoto** cambió esa línea desde la base (otra máquina la empezó o la cerró): un bloque de
       aquí hecho desde una línea vieja no vota. Si la cambió este lado (el comando, o la app sin subir),

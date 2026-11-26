@@ -633,10 +633,14 @@ sin `agent.md` se sincroniza exactamente igual que antes. Espejo de las reglas d
   `conflict`: los bloques de los dos (`mergeAgentDoc(null, …)`) y sube sobre el `seq` del remoto. Y en la
   **subida** (Cloud, app y CLI: `uploadFileRow` / `cloudPushFile`) un `agent.md` sin base va con
   `baseSeq` 0 («que no haya ninguno»), no con `null` (regla de fechas): si allí ya hay uno, sale `stale` y el
-  pull lo fusiona bloque a bloque (revisión 2 de P3).
+  pull lo fusiona bloque a bloque (revisión 2 de P3). Si lo que hay es una **lápida** (se descartaron todas
+  las tareas de la nota), sube encima, sobre su `seq` (`settleAgentOverTombstone`; en el CLI,
+  `cloudPushFile`), y `planThreeWayDir` da a un fichero local que gana a una lápida (`keep-local`) la `seq`
+  de la lápida como base **aunque no tuviera base** (revisión 3 de P3: antes se quedaba sin base y la
+  subida con 0 se rechazaba para siempre).
 - **Dos claims de una tarea en una fusión: gana uno entero** (`mergeAgentDoc`, revisión 2 de P3): si los dos
-  lados cambiaron el claim del bloque desde la base (su identidad: token `claim` + `machine`, o `startedAt`
-  + `machine` en bloques sin token), las claves del claim (`CLAIM_KEYS`: `startedAt`, `machine`, `cwd`,
+  lados cambiaron el claim del bloque desde la base (su identidad, `agentClaimId`: token `claim` + `machine`,
+  o `startedAt` + `machine` en bloques sin token o con un token que ya no casa con ellos), las claves del claim (`CLAIM_KEYS`: `startedAt`, `machine`, `cwd`,
   `claim`, `agent`, `model`, `effort`, `run`, `desktopSession`, `gitBranch`, `gitStartHead`) salen todas del
   que empezó más tarde (a igualdad, el token mayor) — igual en la app, el CLI y cualquier orden de los lados.
   La máquina que pierde lo ve al confirmar su claim leyendo el remoto (`patterns.md` § CLI) y no trabaja.

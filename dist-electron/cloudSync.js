@@ -1235,6 +1235,8 @@ async function uploadFileRow(relPath, content, force = false) {
         });
         if (outcome === 'stale' && !force && (0, cloudSyncLogic_1.isAnchorPath)(relPath) && !baseUpsertMissing)
             outcome = await settleStaleAnchor(relPath, content, gen, writtenOn);
+        if (outcome === 'stale' && !force && baseSeq === 0 && !baseUpsertMissing)
+            outcome = await settleAgentOverTombstone(relPath, content, gen);
         if (outcome === 'stale')
             notifyStaleUpload(gen);
         confirmed = outcome === 'uploaded';
@@ -1264,6 +1266,26 @@ function diskHolds(relPath, content) {
     catch {
         return false;
     }
+}
+/**
+ * An agent.md without a base went up over "no row" (seq 0) and was refused: there is a
+ * row. A tombstone (the note's last task dismissed there) holds nobody's blocks: it goes up
+ * on top of it (its seq), and that seq is its base. A live row stays 'stale': the pull
+ * merges the two block by block. (Without this, a pull that has nothing new of the note
+ * never gives it a base, and it would be refused for ever.)
+ */
+async function settleAgentOverTombstone(relPath, content, gen) {
+    let row;
+    try {
+        row = (await fetchRemoteRows(requireDek(), [relPath])).entries[0];
+    }
+    catch {
+        return 'stale'; // it can't be told now: the pull will
+    }
+    assertGeneration(gen);
+    if (!row || !row.deleted || row.seq === null || (0, syncState_1.getCloudBase)(getState(), relPath) !== undefined)
+        return 'stale';
+    return uploadFileRowNow(relPath, content, false, gen, row.seq);
 }
 const ANCHOR_SETTLE_ATTEMPTS = 3;
 /**

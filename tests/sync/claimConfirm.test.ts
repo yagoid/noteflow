@@ -10,6 +10,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { Sim, type Backend, type Pc } from './harness/sim'
 import { ROBOT } from './harness/doc'
 import type { DiskNote } from '../../electron/noteFormat'
+import { writeMutant } from './lib/cliMutants'
 
 const DIR = 'plan-abc12345'
 const T0 = '2026-11-20T10:00:00.000Z'
@@ -115,4 +116,54 @@ describe.each(['github', 'cloud'] as Backend[])('%s: a claim is confirmed by wha
     expect(t.lines).toEqual([`- [ ] item k4 ${ROBOT}bbbbb:running`])
     expect(t.machine).toBe('sim-B')
   }, 60_000)
+})
+
+// Third review of P3: T2 (an older CLI puts its line up before its block) and T3 (a clock far ahead).
+describe.each(['github', 'cloud'] as Backend[])('%s: claims of others are left alone', (backend) => {
+  it('T2: a running line with nobody\'s block (an older CLI, its block cut) is not taken back by a claim this computer could not confirm, nor started by another', async () => {
+    // The older CLI: its line goes up before its block (the mutant of the block-first order).
+    const lineFirst = writeMutant('lineBeforeBlock')
+    let shown = 0
+    for (const k of backend === 'github' ? [10, 11, 12, 13] : [8, 9, 10, 11]) {
+      sim?.dispose()
+      sim = new Sim(backend, 7)
+      await sim.seedNote(DIR, noteOf())
+      const [a, b, c] = [sim.newPc('A'), sim.newPc('B'), sim.newPc('C')]
+      for (const pc of [a, b, c]) await pc.cli(['pull'])
+      sim.world.advance(60_000)
+      // A: its claim goes up and nothing can be read after it — kept as one to finish later.
+      await a.cli(['task', 'start', 'bbbbb', '--no-pull'], { faults: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [4 + i, 'cut'])) as never })
+      sim.world.advance(10 * 60_000)
+      // B: line first, its agent.md cut.
+      await b.cli(['task', 'start', 'bbbbb'], { faults: { [k]: 'cut', [k + 1]: 'cut', [k + 2]: 'cut' } as never }, lineFirst)
+      const mid = await there()
+      if (!(mid.lines[0]?.endsWith(':running') && !mid.startedAt)) continue
+      shown++
+      await a.cli(['pull'])
+      const after = await there()
+      expect(after.lines, a.cliLogs.join(' | ')).toEqual([`- [ ] item k4 ${ROBOT}bbbbb:running`])
+      const rc = await c.cli(['task', 'start', 'bbbbb'])
+      expect(rc.exitCode, said(c)).toBe(1)
+      expect(said(c)).not.toContain('TASK bbbbb')
+    }
+    expect(shown, 'no request of B left its line up without its block').toBeGreaterThan(0)
+  }, 120_000)
+
+  it('T3: the block of a claim whose line never came, made with a clock an hour ahead, holds the task no longer than one made on time', async () => {
+    for (const skew of [0, 3600_000]) {
+      sim?.dispose()
+      sim = new Sim(backend, 7)
+      await sim.seedNote(DIR, noteOf())
+      const a = sim.newPc('A'); await a.cli(['pull'])
+      const b = sim.newPc('B'); await b.cli(['pull'])
+      if (skew) a.setSkew(skew)
+      await a.cli(['task', 'start', 'bbbbb', '--no-pull'], { faults: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [(backend === 'github' ? 5 : 7) + i, 'cut'])) as never })
+      const t = await there()
+      expect(t.lines).toEqual([LINE])
+      expect(t.machine).toBe('sim-A')
+      sim.world.advance(5 * 60_000)
+      const rb = await b.cli(['task', 'start', 'bbbbb'])
+      expect(rb.exitCode, said(b)).toBe(0)
+    }
+  }, 120_000)
 })

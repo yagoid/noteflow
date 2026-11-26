@@ -16,12 +16,6 @@ export const MUTANTS: Record<string, { what: string; from: string; to: string }>
     from: `  block.body = report${NL}  delete block.meta.run${NL}  return onFinish`,
     to: `  block.body = '(lost)'${NL}  delete block.meta.run${NL}  return onFinish`,
   },
-  // A claim whose redo is refused counts as done once it was up (a user put the task back, another machine took it).
-  claimDoneWhole: {
-    what: 'a claim refused there counts as done once it was up',
-    from: "if (plan.rejected && !claimFirst && again.size > 0 && Object.keys(w.files).every(",
-    to: "if (plan.rejected && again.size > 0 && Object.keys(w.files).every(",
-  },
   // A claim's line goes up before its block (no identity there while its block is on its way).
   lineBeforeBlock: {
     what: "a claim's line goes up before its block",
@@ -43,8 +37,8 @@ export const MUTANTS: Record<string, { what: string; from: string; to: string }>
   // A claim told by its startedAt alone (no token, no machine): two claims at the same time are one.
   claimByStartedAt: {
     what: 'a claim is told by its startedAt alone',
-    from: "  return `${block.meta.claim || block.meta.startedAt}@${block.meta.machine || ''}`",
-    to: '  return `${block.meta.startedAt}`',
+    from: '  return (block && agentClaimId(k => block.meta[k])) || undefined',
+    to: '  return (block && block.meta.startedAt) || undefined',
   },
 }
 

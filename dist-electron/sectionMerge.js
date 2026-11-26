@@ -26,6 +26,8 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AGENT_DOC_KEYS = exports.DEFAULT_SECTION_CONFLICT_LABELS = void 0;
 exports.mergeSectionText = mergeSectionText;
+exports.agentClaimToken = agentClaimToken;
+exports.agentClaimId = agentClaimId;
 exports.mergeAgentDoc = mergeAgentDoc;
 /** Fallback when the caller passes no labels (tests, before main injects them): device-neutral. */
 exports.DEFAULT_SECTION_CONFLICT_LABELS = {
@@ -3865,8 +3867,42 @@ const signalOf = (b) => b.meta.get('lastSignal') ?? '';
 const CLAIM_KEYS = new Set([
     'startedAt', 'machine', 'cwd', 'claim', 'agent', 'model', 'effort', 'run', 'desktopSession', 'gitBranch', 'gitStartHead',
 ]);
-/** Who claimed a task (the CLI's claimIdOf): its claim token — before tokens its startedAt — and its machine. */
-const claimOf = (t) => (t.meta.get('startedAt') ? `${t.meta.get('claim') || t.meta.get('startedAt')}@${t.meta.get('machine') ?? ''}` : '');
+/** FNV-1a of a text, 8 hex digits: the check of a claim token. */
+function claimCheck(text) {
+    let h = 0x811c9dc5;
+    for (const ch of text) {
+        h ^= ch.codePointAt(0);
+        h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+}
+/**
+ * The `claim` token of an agent-task claim: a random part and a check of it with the claim's
+ * `startedAt` and `machine`. A client that does not know the key (an older CLI, the phone) and
+ * claims the task again rewrites those two and keeps the key: the check no longer fits, and the
+ * token is not taken for this claim's (agentClaimId).
+ */
+function agentClaimToken(random, startedAt, machine) {
+    return `${random}.${claimCheck(`${random}|${startedAt}|${machine}`)}`;
+}
+/**
+ * Who claimed a task, from the keys of its block (`get`): its token and its machine. A token whose
+ * check does not fit its startedAt and machine is another claim's, left behind: the block is told
+ * then as one of an older client, by its startedAt and machine (as a block with no token).
+ * '' = nobody's (no startedAt). The same in the app, the CLI (claimIdOf) and the merge.
+ */
+function agentClaimId(get) {
+    const startedAt = get('startedAt');
+    if (!startedAt)
+        return '';
+    const machine = get('machine') ?? '';
+    const token = get('claim') ?? '';
+    const dot = token.lastIndexOf('.');
+    const fits = token !== '' && (dot < 0 || claimCheck(`${token.slice(0, dot)}|${startedAt}|${machine}`) === token.slice(dot + 1));
+    return `${fits ? token : startedAt}@${machine}`;
+}
+/** Who claimed a task (agentClaimId). */
+const claimOf = (t) => agentClaimId((k) => t.meta.get(k));
 /** Of two claims, the one that stands: the later start, then the larger token — the same on every device. */
 const claimRank = (t) => `${t.meta.get('startedAt') ?? ''}\u0000${t.meta.get('claim') ?? ''}\u0000${t.meta.get('machine') ?? ''}`;
 function mergeTask(b, x, y) {

@@ -2,7 +2,6 @@
 // CLI (lib/cliMutants.ts): a scenario must notice — the oracle, or the case itself. The
 // same scenarios with the real CLI are in fullCases.test.ts (no violation there).
 //   - lostReport: the report of a finish that another step overtook is still watched;
-//   - claimDoneWhole: a claim refused there once it was up does not set its agent to work;
 //   - lineBeforeBlock: a task's new state never goes up on its line without its block;
 //   - unconfirmedClaim: a claim is confirmed by what the remote has (claimStateThere), or sets no agent to work;
 //   - claimByStartedAt: a claim is told by its token and machine, not by its startedAt alone;
@@ -12,7 +11,9 @@
 // second review no scenario here tells apart — every one of them is also caught by the confirmation
 // read — are fixed by unit tests: a claim judged on the remote as it is (claimRefusedThere,
 // tests/cli/claimIdentity.test.ts) and two claims merged as one of them whole (mergeAgentDoc,
-// tests/electron/mergeAgentDoc.test.ts).)
+// tests/electron/mergeAgentDoc.test.ts). And `doneWhole` not for a claim (!claimFirst): a claim
+// done whole there is still confirmed by reading the remote, by its identity — no scenario tells the two
+// apart any more, so it is no mutant here.)
 import { describe, it, expect, afterEach } from 'vitest'
 import { runScenario, signatures, type Scenario } from './harness/scenario'
 import { ROBOT } from './harness/doc'
@@ -81,7 +82,6 @@ const askHalfUp = (backend: Backend): Scenario => ({
 const CAUGHT: Array<[mutant: string, name: string, scenario: Scenario, signature: string]> = [
   ['lostReport', 'finish held, the app puts the task back (GitHub)', requeuedWhileFinishing('github', 6), 'inv1/lost-report'],
   ['lostReport', 'finish held, the app puts the task back (Cloud)', requeuedWhileFinishing('cloud', 8), 'inv1/lost-report'],
-  ['claimDoneWhole', 'two machines start one task at once (GitHub)', sameTime(11), 'inv10/claim-undone'],
   ['lineBeforeBlock', 'a start that takes its own line for another one (GitHub)', ownLine(), 'inv10/failed-but-applied'],
   ['unconfirmedClaim', 'a claim without network (GitHub)', offlineClaim('github'), 'inv10/two-agents'],
   ['unconfirmedClaim', 'a claim without network (Cloud)', offlineClaim('cloud'), 'inv10/two-agents'],

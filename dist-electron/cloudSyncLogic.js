@@ -1309,10 +1309,12 @@ function planThreeWayDir(input) {
                 // tombstone newer than the local version would reject an updated_at
                 // (0011) upload — the legacy rule and the fallback of a server without
                 // 0014 — so that one is FORCED, as before; otherwise it goes up on top
-                // of the tombstone's seq (its new base, with the tombstone's empty hash).
+                // of the tombstone's seq (its new base, with the tombstone's empty hash) — also without a base of
+                // its own: the tombstone is the row there, and an upload over "no row" (an agent.md without a base
+                // goes up with seq 0) would be refused on every pull.
                 const tombstoneNewer = shouldApplyRemoteSection(row.updatedAtMs, localUpdatedMs);
                 keptLocal.add(fileName(rel));
-                if (base !== undefined && row.seq !== null)
+                if (row.seq !== null)
                     plan.bases[rel] = { seq: row.seq, hash: exports.TOMBSTONE_BASE_HASH };
                 if (tombstoneNewer || base !== undefined || input.staleUpserts.has(rel))
                     plan.upload.push(rel);

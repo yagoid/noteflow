@@ -412,7 +412,22 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     tarea de un tercero), `progress` (una línea, se
     sobrescribe; su porcentaje, `percent`, va aparte: abajo), `question`, `failReason`, `gitBranch`, `gitStartHead`, `gitEndHead`, `gitCommits`,
     `gitFilesChanged`, `orphanedAt`. Timestamps ISO. Las claves vacías no se escriben; las desconocidas se
-    conservan (detrás de las conocidas).
+    conservan (detrás de las conocidas). Fuera de esa lista (detrás, en el mismo sitio en todas las
+    versiones) van `run`, `model`, `effort` y `claim` (abajo), además de `percent`, `usage` y
+    `desktopSession`.
+  - **`claim`** (CLI 2.27.0, pasada de producción P3): el token del claim que tiene la tarea —
+    `<8 hex aleatorios>.<8 hex de comprobación>`, la comprobación un FNV-1a de `aleatorio|startedAt|machine`
+    (`agentClaimToken`, `electron/sectionMerge.ts`, generado en el CLI). Lo graba cada `task start`/`run`
+    que reclama (un token nuevo por comando, el mismo si el comando se rehace sobre el remoto). Es la
+    **identidad del claim** junto con `machine` (`agentClaimId`; en el CLI, `claimIdOf`): con ella el CLI
+    confirma su claim leyendo el remoto, reconoce su línea y su bloque, y la fusión de `agent.md` decide
+    qué claim queda entero cuando dos chocan (`patterns.md` § CLI, `sync.md` § `agent.md`). Un cliente que
+    no conoce la clave (un CLI anterior, el móvil) la **conserva** al reescribir el bloque, también si
+    reclama la tarea otra vez: entonces cambia `startedAt`/`machine` y la comprobación deja de casar, y el
+    bloque se identifica como el de un cliente antiguo, por `startedAt` + `machine` (igual que un bloque sin
+    token). Un token sin comprobación (`f643696`, sin publicar: 12 hex) se toma tal cual. **Fuera de
+    `AGENT_META_KEYS`**, como `run`. Los clientes que escriban `agent.md` (el móvil, cuando lo haga) tienen
+    que portar la regla de `mergeAgentDoc` «de dos claims, uno entero».
   - **`run`** (CLI v2.18.0): el token aleatorio (16 hex) del `noteflow run` que empezó la tarea; solo está
     mientras la tarea sigue `running`/`waiting` dentro de ese run (lo borran `finish`, `fail`, el cierre del
     run y cualquier `start` ajeno). Sirve para que el `task start` que el agente repita dentro de su run

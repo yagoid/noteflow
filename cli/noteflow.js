@@ -2571,7 +2571,7 @@ function sectionConflictLabels(templates, device, now) {
 }
 
 // <generated electron/sectionMerge.ts — edit that file and run: node scripts/gen-cli-section-merge.cjs>
-const { mergeSectionText, mergeAgentDoc, DEFAULT_SECTION_CONFLICT_LABELS } = (() => {
+const { mergeSectionText, mergeAgentDoc, DEFAULT_SECTION_CONFLICT_LABELS, agentClaimToken, agentClaimId } = (() => {
 const DEFAULT_SECTION_CONFLICT_LABELS = {
     local: '⚠️ Sync conflict — version from the merging device:',
     remote: '⚠️ Sync conflict — version already synced:',
@@ -6041,7 +6041,28 @@ const signalOf = (b) => b.meta.get('lastSignal') ?? '';
 const CLAIM_KEYS = new Set([
     'startedAt', 'machine', 'cwd', 'claim', 'agent', 'model', 'effort', 'run', 'desktopSession', 'gitBranch', 'gitStartHead',
 ]);
-const claimOf = (t) => (t.meta.get('startedAt') ? `${t.meta.get('claim') || t.meta.get('startedAt')}@${t.meta.get('machine') ?? ''}` : '');
+function claimCheck(text) {
+    let h = 0x811c9dc5;
+    for (const ch of text) {
+        h ^= ch.codePointAt(0);
+        h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+}
+function agentClaimToken(random, startedAt, machine) {
+    return `${random}.${claimCheck(`${random}|${startedAt}|${machine}`)}`;
+}
+function agentClaimId(get) {
+    const startedAt = get('startedAt');
+    if (!startedAt)
+        return '';
+    const machine = get('machine') ?? '';
+    const token = get('claim') ?? '';
+    const dot = token.lastIndexOf('.');
+    const fits = token !== '' && (dot < 0 || claimCheck(`${token.slice(0, dot)}|${startedAt}|${machine}`) === token.slice(dot + 1));
+    return `${fits ? token : startedAt}@${machine}`;
+}
+const claimOf = (t) => agentClaimId((k) => t.meta.get(k));
 const claimRank = (t) => `${t.meta.get('startedAt') ?? ''}\u0000${t.meta.get('claim') ?? ''}\u0000${t.meta.get('machine') ?? ''}`;
 function mergeTask(b, x, y) {
     const meta = new Map();
@@ -6135,7 +6156,7 @@ function mergeAgentDoc(base, local, remote) {
         return { content: z, conflicts: 0 };
     return { content: writeTaskDoc(doc.blocks, doc.loose), conflicts: 0 };
 }
-return { mergeSectionText, mergeAgentDoc, DEFAULT_SECTION_CONFLICT_LABELS };
+return { mergeSectionText, mergeAgentDoc, DEFAULT_SECTION_CONFLICT_LABELS, agentClaimToken, agentClaimId };
 })()
 // </generated>
 
@@ -6292,7 +6313,8 @@ function planThreeWayDir(input) {
       case 'keep-local': {
         const tombstoneNewer = shouldApplyRemoteSection(row.updatedAtMs, localUpdatedMs)
         keptLocal.add(fileName(rel))
-        if (base !== undefined && row.seq !== null) plan.bases[rel] = { seq: row.seq, hash: TOMBSTONE_BASE_HASH }
+        // (Also without a base of its own: the tombstone is the row there — see cloudSyncLogic.ts.)
+        if (row.seq !== null) plan.bases[rel] = { seq: row.seq, hash: TOMBSTONE_BASE_HASH }
         if (tombstoneNewer || base !== undefined || input.staleUpserts.has(rel)) plan.upload.push(rel)
         if (tombstoneNewer) plan.force.push(rel)
         break
@@ -10481,10 +10503,9 @@ function ownClaimThere(w, there) {
   })
 }
 
-/** Pure: who claimed a task, by its block: its claim token and machine (before tokens: its startedAt and machine). */
+/** Pure: who claimed a task, by its block (agentClaimId: its token and machine; a token that is not its own, or none: its startedAt and machine). undefined = nobody's. */
 function claimIdOf(block) {
-  if (!block || !block.meta.startedAt) return undefined
-  return `${block.meta.claim || block.meta.startedAt}@${block.meta.machine || ''}`
+  return (block && agentClaimId(k => block.meta[k])) || undefined
 }
 
 /** The ids a write claims (its lines that go to running from another state). */
@@ -10513,10 +10534,24 @@ function foreignClaim(id, sections, agentDoc, mine, known, nowMs = Date.now()) {
   return lineLive || claimInFlight(block.meta, nowMs) ? block : null
 }
 
-/** Pure: is a block (its `meta`) the one of a claim whose line is still on its way (CLAIM_IN_FLIGHT_MS)? */
+/** How far ahead of this clock a time of another device is still taken as it says (its clock off a little). */
+const CLAIM_CLOCK_SLACK_MS = 5 * 60_000
+
+/**
+ * Pure: is a block (its `meta`) the one of a claim whose line is still on its way (CLAIM_IN_FLIGHT_MS)?
+ * A claim not ended since it began (no later finishedAt), from less than that ago, its block running or
+ * waiting. (Not queued: that is also a running task the user put back in the queue meanwhile, which
+ * another device may start at once — so on NoteFlow Cloud, whose pull gives a block the state of its
+ * line, a claim on its way is not held there after a pull: its line is judged when it comes, and its
+ * machine sees then whose the task is.) A time further ahead than CLAIM_CLOCK_SLACK_MS says nothing of when
+ * (a clock an hour ahead would hold the task an hour): not "just now" — if that claim is going on, its
+ * line is judged there when it comes, against whoever took the task meanwhile.
+ */
 function claimInFlight(meta, nowMs) {
+  if (!meta.startedAt || (meta.finishedAt && meta.finishedAt >= meta.startedAt)) return false
+  if (!AGENT_LIVE_STATES.includes(meta.state)) return false
   const signal = Date.parse(meta.lastSignal || meta.startedAt || '')
-  return Boolean(meta.startedAt) && AGENT_LIVE_STATES.includes(meta.state) && Number.isFinite(signal) && nowMs - signal < CLAIM_IN_FLIGHT_MS
+  return Number.isFinite(signal) && nowMs - signal < CLAIM_IN_FLIGHT_MS && signal - nowMs <= CLAIM_CLOCK_SLACK_MS
 }
 
 /** Does this write claim a task (one of its lines goes to running from another state), with its block? */
@@ -10530,7 +10565,7 @@ function isClaimWrite(w) {
  * computer may have moved the base to a version with somebody else's claim): a task another claim
  * holds there — or is putting up right now — is not taken over. Returns the refusal, or null.
  */
-function claimRefusedThere(w, there, label) {
+function claimRefusedThere(w, there, label, baseTexts = []) {
   if (!isClaimWrite(w)) return null
   const doc = there.files[AGENT_MD] && typeof there.files[AGENT_MD].text === 'string' ? there.files[AGENT_MD].text : ''
   const sections = Object.entries(there.files).filter(([f, x]) => f !== NOTE_MD && f !== AGENT_MD && typeof x.text === 'string').map(([, x]) => x.text)
@@ -10539,6 +10574,17 @@ function claimRefusedThere(w, there, label) {
     const known = claimIdOf(parseAgentDoc(w.files[AGENT_MD].before || '').find(b => b.id === id))
     const block = foreignClaim(id, sections, doc, mine, known)
     if (block) return `Task ${id} is already ${block.meta.state}${block.meta.machine ? ` on ${block.meta.machine}` : ''}${block.meta.startedAt ? ` since ${block.meta.startedAt}` : ''} (as it is on ${label} now)`
+    // Live there, and neither when this command read it nor in the last version synced from here, with
+    // no block of this claim: started meanwhile — by an older CLI, maybe, whose line goes up before its block.
+    const lineIn = texts => texts.map(text => agentTaskLines(text || '').find(t => t.marker && t.marker.id === id)).find(Boolean)
+    const read = (w.lines || []).map(e => parseAgentTaskLine(e.from)).find(t => t && t.marker && t.marker.id === id)
+    const now = lineIn(sections)
+    const synced = lineIn(baseTexts)
+    const live = t => Boolean(t) && AGENT_LIVE_STATES.includes(t.marker.state)
+    const blockThere = parseAgentDoc(doc).find(b => b.id === id)
+    if (read && !live(read) && !live(synced) && live(now) && claimIdOf(blockThere) !== mine) {
+      return `Task ${id} is already ${now.marker.state} (started meanwhile on another device, as it is on ${label} now)`
+    }
   }
   return null
 }
@@ -10590,7 +10636,7 @@ async function planNoteWrite(w, remote, there, landed, targets) {
     if (w.redo) return { rejected: `The note was encrypted on ${remote.label}` }
     return { out: Object.fromEntries(todo.map(f => [f, { error: new Error(`the note was encrypted on ${remote.label} — run 'noteflow pull'`) }])), conflicts: 0 }
   }
-  const taken = claimRefusedThere(w, there, remote.label)
+  const taken = claimRefusedThere(w, there, remote.label, Object.entries(bases).filter(([f, b]) => f !== NOTE_MD && f !== AGENT_MD && b && b.known).map(([, b]) => b.text))
   if (taken && !ownClaimThere(w, there)) return { rejected: taken }
   if (w.redo && bodies.length > 0 && !ownClaimThere(w, there)) {
     if (bodies.every(f => w.files[f] && holdsChange(w, f, there))) redone = Object.fromEntries(bodies.map(f => [f, at(f)]))
@@ -11148,6 +11194,7 @@ async function sendNoteWrite(w, unsent) {
     if (e instanceof CliExit) throw e
     fail(`${cloud ? 'Cloud sync failed' : 'Sync failed'}: ${e.message} — run 'noteflow push' to retry`)
     if (w.claim && w.claim.tried) w.claim = await claimStateThere(w, remote)
+    if (w.claim && w.claim.state === 'unknown') takeBackUnknownClaim(w, remote)
     return {}
   }
   if (!res.rejected) sayDone(w)
@@ -11203,6 +11250,10 @@ async function sendNoteWrite(w, unsent) {
     return { rejected: `${res.rejected} — ${res.sent > 0 ? 'what was left to upload' : 'nothing was uploaded, and what this command had changed here'} was taken back`, there }
   }
   if (back) return {} // (syncAgentClaim says why)
+  if (w.claim && w.claim.state === 'unknown') {
+    takeBackUnknownClaim(w, remote)
+    return {}
+  }
 
   if (res.marked) out(`  Merged with conflicts: "${anchorTitle(readNoteText(dirname, NOTE_MD) || '')}" — both versions kept, look for the ⚠️ markers`)
   const uploads = []
@@ -11249,6 +11300,50 @@ async function claimStateThere(w, remote) {
     return { state: 'absent', there, gone }
   }
   return { state: 'unknown' }
+}
+
+/**
+ * A claim whose upload ended without the remote telling whether it got there
+ * (claimStateThere 'unknown'), taken back here so that nothing of it is left to
+ * go up as an ordinary change: every file of it whose base is not the version it
+ * sent goes back to what it was (what others changed meanwhile stays), and stops
+ * being pending. A file whose base IS its version got there, answer and all: it
+ * stays, the claim's identity in it — the next pull brings the rest of what got
+ * there, and retireUnconfirmedClaims takes it all back, there too (by that identity).
+ * Taken back as an ordinary change instead, it could go up half — a line whose
+ * answer was lost keeps its old base, so it stays running there while its block
+ * goes back: a task running with nobody's claim, which nobody may take back
+ * (an older CLI puts its line up before its block).
+ */
+function takeBackUnknownClaim(w, remote) {
+  const back = []
+  try {
+    withAgentTaskLock([w.dirname], () => {
+      const here = snapNote(w.dirname)
+      for (const [f, file] of Object.entries(w.files)) {
+        if (f === NOTE_MD || file.whole || file.written === null) continue // (note.md: only its `updated` stamps)
+        if (remote.isBase(here, f, file.written)) continue
+        const now = here.texts[f] ?? null
+        // An agent.md the claim made: without the blocks of this claim (the line makes them again) — empty,
+        // if they were all it had. Not deleted: a pull of GitHub would not bring it back from there (a file
+        // with no base missing here is taken for one never synced), and what of the claim got there would
+        // never be taken back.
+        const mineIn = b => claimedIds(w).includes(b.id) && claimIdOf(b) === claimIdOf(parseAgentDoc(file.written).find(x => x.id === b.id))
+        const was = file.before !== null ? undoNoteText(f, file, now)
+          : f === AGENT_MD && typeof now === 'string' ? serializeAgentDoc(parseAgentDoc(now).filter(b => !mineIn(b))) : now
+        const target = path.join(NOTES_DIR, w.dirname, f)
+        if (was !== now) {
+          if (was === null) { try { fs.unlinkSync(target) } catch { /* gone already */ } }
+          else writeFileAtomic(target, was)
+        }
+        if (was === null ? !remote.knows(here, f) : remote.isBase(here, f, was)) back.push(f)
+      }
+    }, { optional: true })
+  } catch (e) {
+    if (e instanceof CliExit) throw e
+  }
+  // (Back to what is synced: nothing of it is left to send.)
+  if (back.length > 0) remote.settle(back.map(f => `${w.dirname}/${f}`), false)
 }
 
 /** How many times claimStateThere tries to read the remote. */
@@ -12203,8 +12298,13 @@ async function cloudPushFile(dek, noteKey, relPath, { force = false } = {}) {
     // An upload of its own whose answer never came looks the same.
     let row = null
     try { row = await cloudReadRow(dek, relPath) } catch { /* still stale */ }
-    if (!row || row.content !== content) return 'stale'
-    sent = { outcome: 'uploaded', seq: row.seq }
+    // An agent.md without a base over a tombstone (the note's last task dismissed there): nobody's
+    // blocks — it goes up on top of it (the app's settleAgentOverTombstone). A live row: the pull merges.
+    if (row && row.deleted && baseSeq === 0 && isSeq(row.seq) && !force) {
+      sent = await cloudSendFile(dek, noteKey, relPath, content, { baseSeq: row.seq, anchorContent, held: true })
+      if (sent.outcome === 'stale') return 'stale'
+    } else if (!row || row.content !== content) return 'stale'
+    else sent = { outcome: 'uploaded', seq: row.seq }
   }
   // The new base: the seq the server gave this content (none: plain upsert, 0011 → forgotten).
   if (dir) {
@@ -12224,13 +12324,13 @@ function forgetCloudSent(relPath, version) {
   try { if (owner) cloudStore(owner).update(state => dropSent(state, relPath, version.hash, version.stamp)) } catch { /* see above */ }
 }
 
-/** The row of a path right now: { seq, content (null = a tombstone, unreadable) }, or null (no row). Throws. */
+/** The row of a path right now: { seq, content (null = a tombstone, unreadable), deleted }, or null (no row). Throws. */
 async function cloudReadRow(dek, relPath) {
   const row = (await cloudFetchRowsByPathKeys([await derivePathKeyHmac(dek, relPath)]))[0]
   if (!row) return null
   let content = null
   if (!row.deleted) { try { content = (await decryptFileRow(dek, row)).content } catch { /* not ours to read */ } }
-  return { seq: parseRowSeq(row.seq), content }
+  return { seq: parseRowSeq(row.seq), content, deleted: Boolean(row.deleted) }
 }
 
 /**
@@ -16039,9 +16139,10 @@ async function syncAgentClaim(pushes, claim, snapshot) {
     else if (state === 'absent') err(`Not started: the claim of ${ids} could not be put on ${where}, so nobody else can see it — taken back. Run the same command again once it can be reached`)
     else err(`Not started: ${where} could not be read to tell whether the claim of ${ids} got there — taken back here, do not work on it. If it did get there, the next 'noteflow pull' or 'noteflow push' takes it back there too`)
     for (const rest of pushes.slice(i + 1)) unmarkBeingSent(rest)
-    // A claim that is not there (or may be) is taken back here too — and there, should it be
-    // there after all, by retireUnconfirmedClaims —; one somebody else's claim beat is theirs, untouched.
-    const others = snapshot.filter(s => state !== 'taken' || s.dirname !== w.dirname)
+    // A claim that is not there is taken back here too; one that may be there was taken back here
+    // already (takeBackUnknownClaim) — and there, should it be there after all, by
+    // retireUnconfirmedClaims —; one somebody else's claim beat is theirs, untouched.
+    const others = snapshot.filter(s => (state !== 'taken' && state !== 'unknown') || s.dirname !== w.dirname)
     if (state === 'unknown') keepUnconfirmedClaim(w, claim, snapshot.filter(s => s.dirname === w.dirname))
     if (others.length > 0 && !claim.reprinted) {
       out(`  The claim was taken back: ${others.map(s => s.id).join(', ')} as before`)
@@ -16052,16 +16153,14 @@ async function syncAgentClaim(pushes, claim, snapshot) {
 }
 
 // A claim whose upload ended without the remote telling whether it got there
-// (claimStateThere 'unknown'). It is taken back here at once — kept here, pending,
-// it would go up later as an ordinary change and be merged with a claim another
-// machine has made since, which its agent is working on. But that undoing, going
-// up as an ordinary change, may go up half: a line whose answer was lost still has
-// its old base, so it stays running there while its block goes back. So the next
-// pull or push of this computer that leaves the note with nothing pending finishes
-// it (retireUnconfirmedClaims), as a write of the task: judged on the remote, where
-// it only takes back a task running as this very claim — or running with nobody's
-// claim, what such a half undoing leaves. '<note folder>.<token>.claim' next to the
-// locks: { at, dirname, first, claim, snapshot }.
+// (claimStateThere 'unknown'). It is taken back here at once, leaving nothing of it
+// to go up as an ordinary change (takeBackUnknownClaim) — kept here, pending, it
+// would go up later and be merged with a claim another machine has made since,
+// which its agent is working on. What of it did get there is taken back there by
+// the next pull or push of this computer that leaves the note with nothing pending
+// (retireUnconfirmedClaims), as a write of the task judged on the remote: only a
+// task that is this very claim's (claimIdOf). '<note folder>.<token>.claim' next to
+// the locks: { at, dirname, first, claim, snapshot }.
 const UNCONFIRMED_CLAIM_MAX_MS = 7 * 24 * 3600_000
 
 function keepUnconfirmedClaim(w, claim, snapshot) {
@@ -16071,17 +16170,17 @@ function keepUnconfirmedClaim(w, claim, snapshot) {
     fs.mkdirSync(AGENT_LOCK_DIR, { recursive: true })
     writeFileAtomic(file, JSON.stringify({ at: new Date().toISOString(), dirname: w.dirname, first: claim.first.id, claim: claimIdOf(claim.block), snapshot }))
   } catch (e) {
-    err(`  Could not keep the claim of ${claim.ids.join(', ')} to take it back there later (${e.message}): if it is running there, 'noteflow task release ${claim.first.id}' frees it`)
+    err(`  Could not keep the claim of ${claim.ids.join(', ')} to take it back there later (${e.message}): if it is running there, 'noteflow task fail ${claim.first.id} "not started"' frees it`)
   }
 }
 
 /**
  * After a pull (a push pulls too while there are any): the claims kept by
  * keepUnconfirmedClaim whose note it left with nothing pending (and could bring:
- * `synced(dirname)`) are finished — the task, here running as that very claim (claimIdOf) or with
- * nobody's claim (no startedAt: the half of an undoing), back as it was, and that
- * goes up like any task write: judged there the same way. One that is somebody
- * else's by now, or not running, is left alone; the record goes either way.
+ * `synced(dirname)`) are finished — the task, here running as that very claim
+ * (claimIdOf), back as it was, and that goes up like any task write: judged there
+ * the same way. One that is somebody else's by now, or nobody's, or not running,
+ * is left alone; the record goes either way.
  */
 async function retireUnconfirmedClaims(synced = () => true) {
   let names = []
@@ -17306,15 +17405,19 @@ function claimAgentTasks(ctx, ids, opts) {
     // says to run it) is not somebody else's claim — and not a new start
     // either: see below. Environment variables alone never open this door.
     t.ownRun = Boolean(session.token) && !opts.run && meta.run === session.token && AGENT_LIVE_STATES.includes(t.state)
+    // A live line with no claim in its block: an older CLI puts its line up before its block, and
+    // its block may not have come (cut) while its agent works. The last edit of its section stands
+    // for its signal: never taken for an abandoned one before staleMinutes from it.
+    const signal = meta.lastSignal || (meta.startedAt ? undefined : (t.sec && t.sec.updated) || t.note.updated)
     if (AGENT_LIVE_STATES.includes(t.state) && !opts.force && !(t === first && t.ownRun) &&
-        agentDisplayState(t.state, meta.lastSignal, settings.staleMinutes, now) !== AGENT_NO_SIGNAL) {
+        agentDisplayState(t.state, signal, settings.staleMinutes, now) !== AGENT_NO_SIGNAL) {
       const who = [meta.machine && `on ${meta.machine}`, meta.agent && `by ${meta.agent}`].filter(Boolean).join(' ')
       err(`Task ${t.id} is already ${t.state}${who ? ` ${who}` : ''}${meta.startedAt ? ` since ${meta.startedAt}` : ''}`
-        + ` (last signal ${meta.lastSignal}) — nothing was changed. Pass --force to take it over`)
+        + ` (last signal ${signal}) — nothing was changed. Pass --force to take it over`)
       exit(1)
     }
     // A claim on its way: its block came first (takeToRemote), its line is still to come.
-    if (!AGENT_LIVE_STATES.includes(t.state) && !opts.force && claimInFlight(meta, now) && meta.claim !== stamp.claim) {
+    if (!AGENT_LIVE_STATES.includes(t.state) && !opts.force && claimInFlight(meta, now) && !String(meta.claim || '').startsWith(`${stamp.claim}.`)) {
       err(`Task ${t.id} is being started${meta.machine ? ` on ${meta.machine}` : ''} right now (since ${meta.startedAt}) — nothing was changed. Pass --force to take it over`)
       exit(1)
     }
@@ -17350,7 +17453,8 @@ function claimAgentTasks(ctx, ids, opts) {
   }
   const cwd = process.cwd()
   // `claim`: this claim's own token — what says whose a running task is (claimIdOf), never the bytes of its line.
-  Object.assign(block.meta, { startedAt: nowIso, lastSignal: nowIso, machine: os.hostname(), cwd, claim: stamp.claim }, opts.gitStart || agentGitStart(cwd))
+  const machine = os.hostname()
+  Object.assign(block.meta, { startedAt: nowIso, lastSignal: nowIso, machine, cwd, claim: agentClaimToken(stamp.claim, nowIso, machine) }, opts.gitStart || agentGitStart(cwd))
   // A task of a run's batch (the wrapper's first one, or a following one the
   // agent starts itself) carries the run's token and its agent.
   const inRun = Boolean(session.token) && session.ids.includes(first.id)
@@ -17375,7 +17479,7 @@ function claimAgentTasks(ctx, ids, opts) {
 
 /** When a claim is made and its own token (claimIdOf): decided once per command. */
 function claimStamp() {
-  return { at: Date.now(), claim: randomBytes(6).toString('hex') }
+  return { at: Date.now(), claim: randomBytes(4).toString('hex') }
 }
 
 const AGENT_REPORT_USAGE = 'Usage: noteflow task report <id> "<what you are doing>" [--percent <0-100>]'
@@ -18538,10 +18642,9 @@ function unclaimRunBatch(snapshot, claim) {
       if (!t) continue
       // Still as the claim left it: the first one with this very claim's block (claimIdOf) and its
       // line running — or back as it was (only the block of the claim got there) —, the others queued.
-      // (Retiring an unconfirmed claim, also running with nobody's claim — no startedAt —: what a
-      // half undoing of it leaves. Never a claim of anybody's, not even the one the task had before.)
-      const nobodys = claim.retire && t.state === 'running' && claimIdOf(t.block) === undefined
-      const untouched = s.id === claim.first.id ? nobodys || (claimIdOf(t.block) === identity && (t.state === 'running' || t.state === s.state)) : t.state === 'queued'
+      // Never a task running with nobody's block: an older CLI puts its line up before its block,
+      // and that may be its claim, with its agent at work.
+      const untouched = s.id === claim.first.id ? claimIdOf(t.block) === identity && (t.state === 'running' || t.state === s.state) : t.state === 'queued'
       if (!untouched) continue
       const block = setAgentTaskState(ctx, t, s.state)
       if (s.block) {
@@ -21516,7 +21619,7 @@ if (require.main === module) {
     // Agent tasks (noteflow task …): the marker, the task lines and agent.md
     AGENT_MD, AGENT_TASK_STATES, AGENT_MARKER_RE, parseAgentTaskLine, agentTaskText, withAgentMarker,
     withAgentTaskChecked, agentTaskLines, agentTaskContinues, agentTaskChildren, agentDisplayState, parseAgentDoc, serializeAgentDoc,
-    claimIdOf, claimRefusedThere, claimInFlight, CLAIM_IN_FLIGHT_MS,
+    claimIdOf, claimRefusedThere, claimInFlight, CLAIM_IN_FLIGHT_MS, CLAIM_CLOCK_SLACK_MS, agentClaimToken,
     maintainAgentBlocks, reconcileAgentBlocks, agentIdsIn, agentDocWithLineStates, AGENT_DESKTOP_SESSION_RE, agentDesktopSession, parseAgentPercent, parseAgentUsage, serializeAgentUsage, agentClaudeCost, agentOpenaiCost, agentTaskIdsInCommand, measureClaudeUsage, measureCodexUsage, cmdTask, cmdRun, kanbanCheckedCardMove, agentInKanbanBoard, agentTaskMoreCount,
     // noteflow run: the prompt, the agent to launch and how (pure / filesystem only)
     AGENT_RUN_PRESETS, AGENT_RUN_MODEL_FLAGS, AGENT_MODEL_RE, AGENT_RUN_EFFORT_FLAGS, AGENT_EFFORT_LEVELS, AGENT_RUN_PROMPT_TEXT, buildRunPrompt,
