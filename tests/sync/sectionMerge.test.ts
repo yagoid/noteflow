@@ -165,9 +165,22 @@ describe('section merge — cost', () => {
     l.push(l.splice(500, 1)[0])
     const r = lines.map((x, i) => (i % 89 === 11 ? `${x} touched` : x))
     r.splice(1200, 0, T('new there'))
+    // Against a reference measured in the same moment (a sort, ~50 ms on a calm machine, where this merge takes
+    // ~80): a machine busy with other work slows both. The limit never drops below the 300 ms of a calm run.
+    const reference = () => {
+      let fastest = Infinity
+      for (let i = 0; i < 5; i++) {
+        const t0 = performance.now()
+        Array.from({ length: 200_000 }, (_, k) => `x${(k * 7919) % 200_000}`).sort()
+        fastest = Math.min(fastest, performance.now() - t0)
+      }
+      return fastest
+    }
+    const before = reference()
     const { best, m } = time(base, l.join('\n'), r.join('\n'))
+    const ref = Math.min(before, reference())
     expect(m.conflicts).toBe(0)
-    expect(best).toBeLessThan(300)
+    expect(best, `merge ${best.toFixed(0)} ms, reference ${ref.toFixed(0)} ms`).toBeLessThan(Math.max(300, 6 * ref))
   })
 
   it('3000 lines, all of them changed on both sides', () => {

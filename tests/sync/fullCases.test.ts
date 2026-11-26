@@ -113,6 +113,27 @@ const CASES: Record<string, Case> = {
     devices: ['A', 'B'],
     steps: [...before, { t: 'fire', dev: 'A' }, { t: 'sync', dev: 'B', dt: 30_000 }, { t: 'noteDel', dev: 'B', via: 'app', note: 'plan', dt: 60_000 }, { t: 'cli', dev: 'A', cmd: 'push' }],
   }])),
+  // The oracle itself: a later change of the deleter does not make it have seen an earlier one of another device
+  // (a true conflict: the note may stay), and lines moved later do not hide a move it did see.
+  'deleter-wrote-the-same-line-without-seeing-it': {
+    why: '',
+    devices: ['A', 'B'],
+    steps: [type('A', 's2', 'k14', 'w1'), { t: 'fire', dev: 'A' }, type('B', 's2', 'k14', 'w2'), { t: 'noteDel', dev: 'B', via: 'app', note: 'plan' }],
+  },
+  'deleter-unqueued-a-task-started-elsewhere': {
+    why: '',
+    devices: ['A', 'B'],
+    steps: [{ t: 'task', dev: 'A', cmd: 'start', id: 'bbbbb', note: 'plan', sec: 's1' }, { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's1', e: { k: 'check', key: 'k13' } }, { t: 'noteDel', dev: 'B', via: 'app', note: 'plan' }],
+  },
+  'push-brings-back-a-note-deleted-after-seeing-it-moved-then-another-moved': {
+    why: 'GitHub: the same, when the deleter had seen the move of A and then moved another line itself',
+    devices: ['A', 'B'],
+    steps: [
+      appEdit('s1', { k: 'move', key: 'k13', to: 'up' }), { t: 'fire', dev: 'A' }, { t: 'sync', dev: 'B', dt: 30_000 },
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's1', e: { k: 'move', key: 'k11', to: 'end' } }, { t: 'fire', dev: 'B' },
+      { t: 'noteDel', dev: 'B', via: 'app', note: 'plan', dt: 60_000 }, { t: 'cli', dev: 'A', cmd: 'push' },
+    ],
+  },
   'push-brings-back-a-section-deleted-after-seeing-it': {
     why: 'both: B deletes a section after pulling the two changes of a task of A; `noteflow push` of A puts the file back, unlisted',
     devices: ['A', 'B'],
@@ -202,6 +223,7 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'one-pc-queue-then-check': { github: ['content/lost-change'], cloud: ['content/lost-change'] },
   'push-brings-back-a-note-deleted-after-seeing-it': { github: ['inv5/note-resurrected'], cloud: [] },
   ...Object.fromEntries(Object.keys(DOMINATED).map((name) => [`push-brings-back-a-note-deleted-after-seeing-it-${name}`, { github: ['inv5/note-resurrected'], cloud: [] }])),
+  'push-brings-back-a-note-deleted-after-seeing-it-moved-then-another-moved': { github: ['inv5/note-resurrected'], cloud: [] },
   'push-brings-back-a-section-deleted-after-seeing-it': { github: ['inv5/section-resurrected', 'inv9/file-unlisted'], cloud: ['inv5/section-resurrected', 'inv9/file-unlisted'] },
   'claim-undone-by-another-cli': { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
   'offline-dismiss-undoes-a-claim': { github: ['inv9/agent-block-mismatch'], cloud: [] },

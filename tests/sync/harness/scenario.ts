@@ -148,8 +148,13 @@ interface Intent {
   /** null: about the section itself. */
   key: string | null
   attr: Attr
-  /** Does a device's view show what this wrote? (Absent: never assumed seen.) */
-  seen?: (v: View) => boolean
+  /**
+   * Does a device's view show what this wrote? (Absent: never assumed seen.) `moved`: lines moved after it,
+   * left out when a place is compared.
+   */
+  seen?: (v: View, moved?: ReadonlySet<string>) => boolean
+  /** Earlier intents of other origins on the same item and attribute its device did NOT show when it wrote. */
+  blind?: Set<number>
   /** A deletion / an encryption: the intents of other origins, before it, its device did NOT show. */
   unseen?: number[]
 }
@@ -163,9 +168,9 @@ interface View {
 const lineIn = (text: string | null, key: string): string | undefined => (text === null ? undefined : lines(text).find((l) => keyOf(l) === key))
 const keysOf = (text: string): string[] => lines(text).map(keyOf).filter((k): k is string => !!k)
 /** Same place relative to the lines both texts hold (what is gone or new around it does not count). */
-const samePlace = (a: string, b: string, key: string): boolean => {
+const samePlace = (a: string, b: string, key: string, moved: ReadonlySet<string> = new Set()): boolean => {
   const [ka, kb] = [keysOf(a), keysOf(b)]
-  const both = new Set(ka.filter((k) => kb.includes(k)))
+  const both = new Set(ka.filter((k) => kb.includes(k) && !moved.has(k)))
   const before = (ks: string[]) => ks.slice(0, ks.indexOf(key)).filter((k) => both.has(k)).join()
   return before(ka) === before(kb)
 }
@@ -175,9 +180,9 @@ const sameMarker = (a: string | undefined, b: string | undefined) =>
 const sectionIds = (a: AnchorData | null) => JSON.stringify((a?.sections ?? []).map((x) => x.id))
 
 /** Did a view show what an edit of one item wrote (`after`: the device's text right after it)? */
-function itemSeen(note: string, sec: Sec, key: string, attr: Attr, after: string, e: Edit): (v: View) => boolean {
+function itemSeen(note: string, sec: Sec, key: string, attr: Attr, after: string, e: Edit): (v: View, moved?: ReadonlySet<string>) => boolean {
   const want = lineIn(after, key)
-  return (v) => {
+  return (v, moved) => {
     const text = v.text(note, sec)
     if (text === null) return false
     const have = lineIn(text, key)
@@ -187,7 +192,7 @@ function itemSeen(note: string, sec: Sec, key: string, attr: Attr, after: string
       case 'text': return have !== undefined && e.k === 'text' && new RegExp(`\\b${e.word}\\b`).test(have)
       case 'box': return have !== undefined && want !== undefined && ticked(have) === ticked(want)
       case 'agent': return have !== undefined && sameMarker(have, want)
-      case 'pos': return have !== undefined && samePlace(text, after, key)
+      case 'pos': return have !== undefined && samePlace(text, after, key, moved)
       case 'block': return !hasMarkers(text)
       default: return false
     }
@@ -411,10 +416,54 @@ class Runner {
     this.log.push(`${'    '.repeat(depth)}  (skipped: ${why}) ${formatStep(step)}`)
   }
 
-  private intent(origin: Dev, note: string, sec: Sec | null, key: string | null, attr: Attr, seen?: (v: View) => boolean): Intent {
+  private intent(origin: Dev, note: string, sec: Sec | null, key: string | null, attr: Attr, seen?: (v: View, moved?: ReadonlySet<string>) => boolean): Intent {
     const i: Intent = { origin, note, sec, key, attr, ...(seen ? { seen } : {}) }
+    // What its device had in front before it wrote (the step's snapshot): the earlier changes of others it did not show
+    // are not dominated by this one. (Without a snapshot: none is.)
+    const at = this.intents.length
+    const pre = this.preView
+    i.blind = new Set(this.intents.map((k, n) => [k, n] as const)
+      .filter(([k]) => k.origin !== origin && k.note === note && k.sec === sec && k.key === key && k.attr === attr)
+      .filter(([, n]) => !pre || !this.shows(pre, n, at))
+      .map(([, n]) => n))
     this.intents.push(i)
     return i
+  }
+
+  /**
+   * Does `v` show intent `n`: itself, or a later one (before `upto`) on the same item and attribute whose device had
+   * it in front (the last change dominates — a task started then finished, a box ticked then unticked). Not for text,
+   * which only adds: a later word says nothing of an earlier one. A place is compared without the lines moved later.
+   */
+  private shows(v: View, n: number, upto: number): boolean {
+    const i = this.intents[n]
+    const moved = (from: number) => new Set(this.intents.slice(from + 1).filter((j) => j.attr === 'pos' && j.note === i.note && j.sec === i.sec && j.key !== null).map((j) => j.key as string))
+    const direct = (k: Intent, at: number) => {
+      try {
+        return k.seen?.(v, k.attr === 'pos' ? new Set([...moved(at)].filter((x) => x !== k.key)) : undefined) ?? false
+      } catch {
+        return false
+      }
+    }
+    if (direct(i, n)) return true
+    if (i.attr === 'text') return false
+    for (let m = n + 1; m < upto; m++) {
+      const k = this.intents[m]
+      if (k.note !== i.note || k.sec !== i.sec || k.key !== i.key || k.attr !== i.attr || k.blind?.has(n)) continue
+      if (direct(k, m)) return true
+    }
+    return false
+  }
+
+  /** What the device of the step being run held when the step started. */
+  private preView: View | null = null
+
+  private snapshotView(dev: Dev): View {
+    const texts = new Map<string, string | null>()
+    const anchors = new Map<string, AnchorData | null>()
+    for (const n of this.notes.values()) anchors.set(n.key, this.anchorOf(dev, n.key)?.data ?? null)
+    for (const s of this.secs.values()) texts.set(`${s.note}/${s.sec}`, this.read(dev, s.note, s.sec))
+    return { text: (note, sec) => texts.get(`${note}/${sec}`) ?? null, anchor: (note) => anchors.get(note) ?? null }
   }
 
   /** A device's view, read live (call it when the device acts). */
@@ -422,25 +471,13 @@ class Runner {
     return { text: (note, sec) => this.read(dev, note, sec), anchor: (note) => this.anchorOf(dev, note)?.data ?? null }
   }
 
-  /**
-   * The intents of other origins under a note (or one of its sections) this device does not show now. The
-   * last one dominates: an intent is shown when the view shows it OR any later intent (of anybody) on the same
-   * item and attribute — a task started and then finished, a box ticked and then unticked.
-   */
+  /** The intents of other origins under a note (or one of its sections) this device does not show now (see shows). */
   private unseenUnder(dev: Dev, note: string, sec: Sec | null): number[] {
     const v = this.viewOf(dev)
-    const shows = (i: Intent) => {
-      try {
-        return i.seen?.(v) ?? false
-      } catch {
-        return false
-      }
-    }
     const out: number[] = []
     this.intents.forEach((i, n) => {
       if (i.origin === dev || i.note !== note || (sec !== null && i.sec !== sec)) return
-      const same = this.intents.slice(n).filter((j) => j.note === i.note && j.sec === i.sec && j.key === i.key && j.attr === i.attr)
-      if (!same.some(shows)) out.push(n)
+      if (!this.shows(v, n, this.intents.length)) out.push(n)
     })
     return out
   }
@@ -548,10 +585,20 @@ class Runner {
   }
 
   private async step(step: Step, depth: number): Promise<void> {
+    const outer = this.preView
+    try {
+      await this.stepIn(step, depth)
+    } finally {
+      this.preView = outer
+    }
+  }
+
+  private async stepIn(step: Step, depth: number): Promise<void> {
     const { world } = this.sim
     // `fire` IS the passing of the debounce (6 s) for one device: nothing may fire it before, without its network plan.
     if (step.t !== 'fire') world.advance(step.dt ?? 2000)
     await this.fireDue(step.t === 'fire' ? step.dev : undefined)
+    this.preView = this.full ? this.snapshotView(step.dev) : null
     const pad = '    '.repeat(depth)
     const before = this.skipped
     const mark = this.log.length
