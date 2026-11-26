@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { ROBOT } from './harness/doc'
+import { ROBOT, type Edit } from './harness/doc'
 import { runScenario, signatures, type Dev, type NoteInit, type Scenario, type Step } from './harness/scenario'
 import type { Backend } from './harness/sim'
 
@@ -21,6 +21,29 @@ const PLAN: NoteInit = {
 }
 const OTHER: NoteInit = { key: 'otra', dir: 'otra-def67890', title: 'Otra', sections: [{ id: 'o1', name: 'Texto', content: 'nota k30' }] }
 const type = (dev: Dev, sec: string, key: string, word: string, dt = 2000): Step => ({ t: 'edit', dev, via: 'app', note: 'plan', sec, e: { k: 'text', key, word }, dt })
+
+/** What A does before B (which pulls it all) deletes the note: each item or field changed twice. */
+const appEdit = (sec: string, e: Edit): Step => ({ t: 'edit', dev: 'A', via: 'app', note: 'plan', sec, e })
+const DOMINATED: Record<string, Step[]> = {
+  'task-started-and-finished': [
+    { t: 'task', dev: 'A', cmd: 'start', id: 'bbbbb', note: 'plan', sec: 's1' },
+    { t: 'task', dev: 'A', cmd: 'finish', id: 'bbbbb', note: 'plan', sec: 's1', token: 'r1' },
+  ],
+  'box-ticked-and-unticked': [appEdit('s1', { k: 'check', key: 'k11' }), appEdit('s1', { k: 'uncheck', key: 'k11' })],
+  'moved-then-line-above-deleted': [appEdit('s1', { k: 'move', key: 'k13', to: 'up' }), appEdit('s1', { k: 'delete', key: 'k11' })],
+  'section-renamed-twice': [
+    { t: 'rename', dev: 'A', via: 'app', note: 'plan', sec: 's2', name: 'Uno' },
+    { t: 'rename', dev: 'A', via: 'app', note: 'plan', sec: 's2', name: 'Dos' },
+  ],
+  'title-changed-twice': [
+    { t: 'noteMeta', dev: 'A', via: 'app', note: 'plan', field: 'title', value: 'Uno' },
+    { t: 'noteMeta', dev: 'A', via: 'app', note: 'plan', field: 'title', value: 'Dos' },
+  ],
+  'sections-reordered-twice': [
+    { t: 'secOrder', dev: 'A', note: 'plan', sec: 's3', to: 'first' },
+    { t: 'secOrder', dev: 'A', note: 'plan', sec: 's2', to: 'first' },
+  ],
+}
 
 interface Case {
   /** Why it fails, in a line. */
@@ -84,6 +107,20 @@ const CASES: Record<string, Case> = {
     why: 'GitHub: the same, when the device that deleted the note had pulled the last edit first (a deletion that saw everything)',
     devices: ['A', 'B'],
     steps: [type('A', 's2', 'k14', 'w1'), { t: 'fire', dev: 'A' }, { t: 'sync', dev: 'B', dt: 30_000 }, { t: 'noteDel', dev: 'B', via: 'app', note: 'plan', dt: 60_000 }, { t: 'cli', dev: 'A', cmd: 'push' }],
+  },
+  ...Object.fromEntries(Object.entries(DOMINATED).map(([name, before]): [string, Case] => [`push-brings-back-a-note-deleted-after-seeing-it-${name}`, {
+    why: 'GitHub: the same, when what the deleter saw had changed more than once (the oracle must take the last change as seen)',
+    devices: ['A', 'B'],
+    steps: [...before, { t: 'fire', dev: 'A' }, { t: 'sync', dev: 'B', dt: 30_000 }, { t: 'noteDel', dev: 'B', via: 'app', note: 'plan', dt: 60_000 }, { t: 'cli', dev: 'A', cmd: 'push' }],
+  }])),
+  'push-brings-back-a-section-deleted-after-seeing-it': {
+    why: 'both: B deletes a section after pulling the two changes of a task of A; `noteflow push` of A puts the file back, unlisted',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'task', dev: 'A', cmd: 'start', id: 'bbbbb', note: 'plan', sec: 's1' },
+      { t: 'task', dev: 'A', cmd: 'finish', id: 'bbbbb', note: 'plan', sec: 's1', token: 'r1' },
+      { t: 'sync', dev: 'B', dt: 30_000 }, { t: 'secDel', dev: 'B', via: 'app', note: 'plan', sec: 's1', dt: 60_000 }, { t: 'cli', dev: 'A', cmd: 'push' },
+    ],
   },
   'remote-folder-over-an-unsent-cli-edit': {
     why: 'GitHub: a section deleted there and changed here sends the app down the old path (remote folder + copy of what it journaled): the CLI edit of another section, not sent, is lost',
@@ -164,6 +201,8 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'one-pc-pull-while-typing': { github: ['inv4/duplicated-line'], cloud: ['inv4/duplicated-line'] },
   'one-pc-queue-then-check': { github: ['content/lost-change'], cloud: ['content/lost-change'] },
   'push-brings-back-a-note-deleted-after-seeing-it': { github: ['inv5/note-resurrected'], cloud: [] },
+  ...Object.fromEntries(Object.keys(DOMINATED).map((name) => [`push-brings-back-a-note-deleted-after-seeing-it-${name}`, { github: ['inv5/note-resurrected'], cloud: [] }])),
+  'push-brings-back-a-section-deleted-after-seeing-it': { github: ['inv5/section-resurrected', 'inv9/file-unlisted'], cloud: ['inv5/section-resurrected', 'inv9/file-unlisted'] },
   'claim-undone-by-another-cli': { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
   'offline-dismiss-undoes-a-claim': { github: ['inv9/agent-block-mismatch'], cloud: [] },
   'cli-state-lost-loses-an-app-line': { github: [], cloud: ['inv1/lost-line'] },

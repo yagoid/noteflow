@@ -161,10 +161,13 @@ interface View {
 }
 
 const lineIn = (text: string | null, key: string): string | undefined => (text === null ? undefined : lines(text).find((l) => keyOf(l) === key))
-const prevKey = (text: string, key: string): string | null => {
-  const keys = lines(text).map(keyOf).filter((k): k is string => !!k)
-  const i = keys.indexOf(key)
-  return i <= 0 ? null : keys[i - 1]
+const keysOf = (text: string): string[] => lines(text).map(keyOf).filter((k): k is string => !!k)
+/** Same place relative to the lines both texts hold (what is gone or new around it does not count). */
+const samePlace = (a: string, b: string, key: string): boolean => {
+  const [ka, kb] = [keysOf(a), keysOf(b)]
+  const both = new Set(ka.filter((k) => kb.includes(k)))
+  const before = (ks: string[]) => ks.slice(0, ks.indexOf(key)).filter((k) => both.has(k)).join()
+  return before(ka) === before(kb)
 }
 const ticked = (line: string) => /^\s*[-*+] \[[xX]\]/.test(line)
 const sameMarker = (a: string | undefined, b: string | undefined) =>
@@ -184,7 +187,7 @@ function itemSeen(note: string, sec: Sec, key: string, attr: Attr, after: string
       case 'text': return have !== undefined && e.k === 'text' && new RegExp(`\\b${e.word}\\b`).test(have)
       case 'box': return have !== undefined && want !== undefined && ticked(have) === ticked(want)
       case 'agent': return have !== undefined && sameMarker(have, want)
-      case 'pos': return have !== undefined && prevKey(text, key) === prevKey(after, key)
+      case 'pos': return have !== undefined && samePlace(text, after, key)
       case 'block': return !hasMarkers(text)
       default: return false
     }
@@ -257,7 +260,9 @@ class Runner {
   private expectedKeys = new Set<string>()
   private excusedKeys = new Set<string>()
   /** Notes with changes not uploaded on a device that then lost its sync state → that device. */
-  private lostNotes = new Map<string, Set<Dev>>()
+  private lostNotes = new Map<string, { devs: Set<Dev>; since: number }>()
+  /** Device → number of intents when it last synced (its view is at least that recent). */
+  private lastSync = new Map<Dev, number>()
   /** Tasks a `task start` claimed: note → ids. */
   private started = new Map<string, Set<string>>()
   private readonly full: boolean
@@ -417,19 +422,25 @@ class Runner {
     return { text: (note, sec) => this.read(dev, note, sec), anchor: (note) => this.anchorOf(dev, note)?.data ?? null }
   }
 
-  /** The intents of other origins under a note (or one of its sections) this device does not show now. */
+  /**
+   * The intents of other origins under a note (or one of its sections) this device does not show now. The
+   * last one dominates: an intent is shown when the view shows it OR any later intent (of anybody) on the same
+   * item and attribute — a task started and then finished, a box ticked and then unticked.
+   */
   private unseenUnder(dev: Dev, note: string, sec: Sec | null): number[] {
     const v = this.viewOf(dev)
+    const shows = (i: Intent) => {
+      try {
+        return i.seen?.(v) ?? false
+      } catch {
+        return false
+      }
+    }
     const out: number[] = []
     this.intents.forEach((i, n) => {
       if (i.origin === dev || i.note !== note || (sec !== null && i.sec !== sec)) return
-      let seen = false
-      try {
-        seen = i.seen?.(v) ?? false
-      } catch {
-        seen = false
-      }
-      if (!seen) out.push(n)
+      const same = this.intents.slice(n).filter((j) => j.note === i.note && j.sec === i.sec && j.key === i.key && j.attr === i.attr)
+      if (!same.some(shows)) out.push(n)
     })
     return out
   }
@@ -480,7 +491,15 @@ class Runner {
   /** `parked`: the command is waiting at a held request, before anything else happens. */
   private async cli(pc: Pc, args: string[], step: Step, depth: number, parked?: () => void): Promise<CliRun> {
     const mark = this.sim.remoteMark()
+    // The notes a command names by folder are on this disk when it starts (the CLI does not read an encrypted one).
+    const named = args.filter((a) => [...this.notes.values()].some((n) => n.dir === a) && readAnchor(pc.readFile(`${a}/note.md`)) !== null && !readAnchor(pc.readFile(`${a}/note.md`))?.encryption)
     const run = await pc.cli(args, this.arm(step.net))
+    const said = () => run.proc.logs.join(' ')
+    const lostEnv = () => /Not connected/.test(said()) || named.some((d) => said().includes(`No note found: "${d}"`))
+    const checkEnv = () => {
+      // A connected computer whose command does not see its connection or its notes: the harness ran another one.
+      if (lostEnv()) this.violations.push({ inv: 'harness', kind: 'cli-environment', detail: `noteflow ${args.slice(0, 3).join(' ')}: ${said().slice(0, 200)}` })
+    }
     if (run.op.state === 'running' && this.sim.world.parked(run.proc).length === 0) {
       this.violations.push({ inv: 'harness', kind: 'cli-hung', detail: `noteflow ${args.join(' ')} never finished` })
       return run
@@ -489,6 +508,7 @@ class Runner {
     await this.during(step.net, run.proc, depth)
     if (run.op.state === 'running') await pc.cliResume(run)
     if (run.op.state === 'running') this.violations.push({ inv: 'harness', kind: 'cli-hung', detail: `noteflow ${args.join(' ')} never finished` })
+    checkEnv()
     const synced = run.proc.logs.some((l) => /^\s*Synced to /m.test(l))
     if (synced && run.op.state === 'done' && run.exitCode === 0 && args[0] !== 'pull' && args[0] !== 'push') await this.checkSynced(run, mark)
     return run
@@ -612,6 +632,7 @@ class Runner {
       case 'cli': {
         const pc = this.pc(step.dev)
         if (!pc) return this.skip(step, 'no such device', depth)
+        if (step.cmd === 'pull') this.lastSync.set(step.dev, this.intents.length)
         await this.cli(pc, step.cmd === 'touch' ? ['touch', this.noteRef(step.note)] : [step.cmd], step, depth)
         if (step.cmd === 'touch' && this.full) this.intent(step.dev, step.note ?? 'plan', null, null, 'pos', () => true)
         break
@@ -675,6 +696,7 @@ class Runner {
         if (!pc || !pc.appRunning || this.busy.has(pc.appProc)) return this.skip(step, 'app closed or busy', depth)
         const proc = pc.appProc
         let op: Op | null = null
+        if (step.t === 'sync') this.lastSync.set(step.dev, this.intents.length)
         if (step.t === 'sync') op = await pc.tick(this.arm(step.net))
         else await pc.runAppTimers(6000, this.arm(step.net))
         await this.during(step.net, proc, depth)
@@ -691,13 +713,18 @@ class Runner {
         const pc = this.pc(step.dev)
         if (!pc || this.busy.has(pc.appProc)) return this.skip(step, 'app busy', depth)
         if (pc.appRunning) pc.killApp()
+        this.lastSync.set(step.dev, this.intents.length)
         await pc.startApp()
         break
       }
       case 'lose': {
         const pc = this.pc(step.dev)
         if (!pc || (step.who === 'app' && this.busy.has(pc.appProc))) return this.skip(step, 'app busy', depth)
-        for (const n of await this.unsentNotes(pc)) this.lostNotes.set(n, (this.lostNotes.get(n) ?? new Set()).add(step.dev))
+        for (const n of await this.unsentNotes(pc)) {
+          const was = this.lostNotes.get(n)
+          const since = Math.min(was?.since ?? Infinity, this.lastSync.get(step.dev) ?? 0)
+          this.lostNotes.set(n, { devs: (was?.devs ?? new Set<Dev>()).add(step.dev), since })
+        }
         if (step.who === 'app' && pc.appRunning) pc.killApp()
         pc.loseState(step.who)
         if (step.who === 'app') await pc.startApp()
@@ -1177,7 +1204,7 @@ class Runner {
       if (i.attr === 'cipher' && others.some((x) => x.sec !== null || x.attr === 'cipher' || x.attr === 'exist' || x.attr === 'order' || x.attr === 'pos')) badNotes.add(i.note)
     })
     // A device that lost its bases merges what it had not uploaded without them: only where others were active too.
-    for (const [n, devs] of this.lostNotes) if (this.intents.some((i) => i.note === n && !devs.has(i.origin))) badNotes.add(n)
+    for (const [n, { devs, since }] of this.lostNotes) if (this.intents.some((i, at) => at >= since && i.note === n && !devs.has(i.origin))) badNotes.add(n)
     for (const scope of this.unsure) (scope.includes('/') ? badSecs : badNotes).add(scope)
     for (const s of this.secs.values()) if (s.broken) badSecs.add(`${s.note}/${s.sec}`)
     const encrypted = new Set(this.intents.filter((i) => i.attr === 'cipher').map((i) => i.note))

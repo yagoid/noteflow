@@ -33,8 +33,10 @@ import { defaultNotesDir } from '../../../electron/syncOrigin'
 const require = createRequire(import.meta.url)
 
 /** The engines under test. SYNC_HARNESS_ELECTRON / SYNC_HARNESS_CLI point them at another checkout. */
-export const ELECTRON_DIR = process.env.SYNC_HARNESS_ELECTRON || path.resolve(__dirname, '../../../electron')
-export const CLI_PATH = process.env.SYNC_HARNESS_CLI || path.resolve(__dirname, '../../../cli/noteflow.js')
+// Resolved: with forward slashes on Windows the key of require.cache would not match and every command after the first
+// would run the module of the first one (another notes dir, another settings dir).
+export const ELECTRON_DIR = path.resolve(process.env.SYNC_HARNESS_ELECTRON || path.join(__dirname, '../../../electron'))
+export const CLI_PATH = path.resolve(process.env.SYNC_HARNESS_CLI || path.join(__dirname, '../../../cli/noteflow.js'))
 
 export type Backend = 'github' | 'cloud'
 const USER_ID = 'user-1'
@@ -457,7 +459,8 @@ export class Pc {
     world.arm(proc, arm)
     const run: CliRun = { proc, args, op: null as unknown as Op, exitCode: 0 }
     run.op = await world.exec(proc, async () => {
-      delete require.cache[CLI_PATH]
+      delete require.cache[require.resolve(CLI_PATH)]
+      if (require.cache[require.resolve(CLI_PATH)]) throw new Error('the CLI module is still cached')
       const mod = require(CLI_PATH) as { main: () => Promise<void> }
       const argv = process.argv
       process.argv = [argv[0], CLI_PATH, ...args]
@@ -481,7 +484,8 @@ export class Pc {
   async call(fn: (cli: Engine) => Promise<unknown>): Promise<void> {
     const proc = this.sim.world.newProc('cli', `${this.name}.cli${++this.cliSeq}`, this.env, this.notesDir, this.skewMs)
     const op = await this.sim.world.exec(proc, () => {
-      delete require.cache[CLI_PATH]
+      delete require.cache[require.resolve(CLI_PATH)]
+      if (require.cache[require.resolve(CLI_PATH)]) throw new Error('the CLI module is still cached')
       return fn(require(CLI_PATH) as Engine)
     })
     this.sim.world.exited(proc)
