@@ -262,14 +262,14 @@ describe('CLI GitHub push of a note changed there since the last pull', () => {
     expect(readLocal(`${DIR}/s1.md`)).toBe('MILK\nflour\neggs')
   })
 
-  it('no remote delete while the merged note.md could not be uploaded (GitHub would still list the section)', async () => {
+  it('the section deletion goes first; a merged note.md that could not be uploaded goes up with the next push', async () => {
     pcSave(note(T_PC, { s1: 'MILK\nflour\neggs', s2: 'call mum' }))
     cliSave(note(T_CLI, { s1: 'milk\nflour\neggs' })) // s2 removed here
     gh.failPuts.add(ANCHOR)
     await cli.cmdPush()
-    expect(gh.files.get(`${DIR}/s2.md`)).toBe('call mum') // GitHub's note.md still lists it
-    expect(logs.some((l) => l.includes("could not be uploaded yet — run 'noteflow push'"))).toBe(true)
-    // The retry merges again and, once the anchor lands, deletes it.
+    expect(gh.files.has(`${DIR}/s2.md`)).toBe(false) // deleted first, conditioned to its base
+    expect(logs.some((l) => /note.md not uploaded to GitHub|could not be uploaded yet/.test(l))).toBe(true)
+    // The retry uploads the note.md that no longer lists it.
     gh.failPuts.clear()
     await cli.cmdPush()
     expect(gh.files.has(`${DIR}/s2.md`)).toBe(false)
@@ -413,9 +413,10 @@ describe('noteflow pull: file by file against the bases', () => {
     cliSave(note(T_CLI, { s1: 'milk\nflour\neggs' })) // s2 deleted here
     gh.put(`${DIR}/s2.md`, 'call dad') // …and changed on the PC meanwhile
     logs = []
-    await cli.cmdPush() // note.md goes up; s2.md is not deleted there
+    await cli.cmdPush() // the deletion goes first: refused, s2.md stays there — and comes back here, listed
     expect(gh.files.get(`${DIR}/s2.md`)).toBe('call dad')
-    expect(logs.some((l) => l.includes(`${DIR}/s2.md not deleted on GitHub: it changed there since your last pull`))).toBe(true)
+    expect(logs.some((l) => /Section .* not deleted: it changed on GitHub since your last pull/.test(l))).toBe(true)
+    expect(gh.files.get(ANCHOR)).toContain('s2.md')
     await cli.cmdPull()
     expect(readLocal(`${DIR}/s2.md`)).toBe('call dad')
   })

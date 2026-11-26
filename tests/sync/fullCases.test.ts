@@ -55,6 +55,8 @@ interface Case {
   devices: Dev[]
   steps: Step[]
   notes?: NoteInit[]
+  /** Which phone M is (default: today's). */
+  phone?: 'old' | 'new'
 }
 
 const CASES: Record<string, Case> = {
@@ -270,6 +272,46 @@ const CASES: Record<string, Case> = {
     devices: ['A', 'B'],
     steps: [{ t: 'noteDel', dev: 'A', via: 'cli', note: 'plan', net: { faults: { 3: 'cut', 4: 'cut' } } }],
   },
+  // Review of P2: a deletion that uploads note.md BEFORE deleting the file (today's phone,
+  // `noteflow push`, earlier apps) seen half way: the unchanged section must not be kept.
+  ...Object.fromEntries([2, 3, 4].map((h): [string, Case] => [`old-phone-section-delete-seen-half-way-${h}`, {
+    why: 'both: the phone of today deletes a section (note.md first, the file after); another device that syncs in between kept the unchanged section listed: listed without its file once the file goes',
+    devices: ['A', 'B', 'M'],
+    phone: 'old',
+    steps: [{ t: 'secDel', dev: 'M', via: 'app', note: 'plan', sec: 's2' }, { t: 'sync', dev: 'M', net: { hold: h, during: [{ t: 'sync', dev: 'B' }] } }],
+  }])),
+  ...Object.fromEntries([1, 4, 6].map((h): [string, Case] => [`push-after-an-offline-section-delete-${h}`, {
+    why: 'both: `section delete` without network, then `noteflow push`: Cloud uploaded the note.md without the section and never deleted it; GitHub uploaded note.md first',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'secDel', dev: 'A', via: 'cli', note: 'plan', sec: 's2', net: { faults: OFFLINE } },
+      { t: 'cli', dev: 'A', cmd: 'push', net: { hold: h, during: [{ t: 'sync', dev: 'B' }] } },
+    ],
+  }])),
+  'section-delete-refused-then-note-deleted': {
+    why: 'Cloud: a refused section deletion stays stale; the note is then deleted there and nothing ever completes it (seed 68109)',
+    devices: ['A', 'B'],
+    steps: [
+      type('B', 's2', 'k14', 'w1'), { t: 'fire', dev: 'B', dt: 6000 },
+      { t: 'secDel', dev: 'A', via: 'app', note: 'plan', sec: 's2' }, { t: 'noteDel', dev: 'B', via: 'app', note: 'plan', dt: 1000 },
+    ],
+  },
+  'note-put-back-while-deleted-with-an-unsent-edit': {
+    why: 'Cloud: the deleter had an edit of s2 not up yet; another device puts note.md back half way: s2 was not put back (its text looked up by the disk hash)',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'edit', dev: 'A', via: 'app', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w1' }, dt: 500 },
+      { t: 'noteDel', dev: 'A', via: 'app', note: 'plan', dt: 500, net: { hold: 3, during: [{ t: 'cli', dev: 'B', cmd: 'touch', note: 'plan', dt: 500 }] } },
+    ],
+  },
+  'section-deleted-then-note-deleted-by-the-cli-offline': {
+    why: 'both (seed 68133): the app deletes a section, then the CLI of the same PC deletes the note without network; the app downloads the note again before the CLI resumes',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'secDel', dev: 'B', via: 'app', note: 'plan', sec: 's2' },
+      { t: 'noteDel', dev: 'B', via: 'cli', note: 'plan', dt: 500, net: { faults: OFFLINE } },
+    ],
+  },
 }
 
 /** `<case> <backend>` → the signatures today. */
@@ -300,10 +342,15 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'note-put-back-while-it-is-deleted': { github: [], cloud: [] },
   'note-put-back-by-a-cli-edit-while-it-is-deleted': { github: [], cloud: [] },
   'encrypted-while-a-section-is-edited': { github: [], cloud: [] },
-  'cli-note-delete-cut': { github: ['inv5/note-resurrected'], cloud: [] },
+  'cli-note-delete-cut': { github: [], cloud: [] },
+  ...Object.fromEntries([2, 3, 4].map((h) => [`old-phone-section-delete-seen-half-way-${h}`, { github: [], cloud: [] }])),
+  ...Object.fromEntries([1, 4, 6].map((h) => [`push-after-an-offline-section-delete-${h}`, { github: [], cloud: [] }])),
+  'section-delete-refused-then-note-deleted': { github: [], cloud: [] },
+  'note-put-back-while-deleted-with-an-unsent-edit': { github: [], cloud: [] },
+  'section-deleted-then-note-deleted-by-the-cli-offline': { github: [], cloud: [] },
 }
 
-const scenario = (c: Case, backend: Backend): Scenario => ({ backend, seed: 1, devices: c.devices, init: { s1: '', s2: '' }, notes: c.notes ?? [PLAN], steps: c.steps })
+const scenario = (c: Case, backend: Backend): Scenario => ({ backend, seed: 1, devices: c.devices, init: { s1: '', s2: '' }, notes: c.notes ?? [PLAN], steps: c.steps, ...(c.phone ? { phone: c.phone } : {}) })
 
 describe('production failures found by the full generator', () => {
   for (const [name, c] of Object.entries(CASES)) {

@@ -6134,10 +6134,12 @@ function anchorLooksEncrypted(content) {
 
 /**
  * Pure mirror of keepAliveSections (electron/cloudSyncLogic.ts): a section on
- * disk, listed here, that the remote note.md no longer lists while its file is
- * alive there — an edit beat its deletion — stays listed (added to `kept`).
+ * disk, listed here, that the remote note.md no longer lists while there is
+ * proof an edit beat its deletion (its row there is not this disk's base, or is
+ * newer than that note.md) stays listed (added to `kept`). An unchanged one is
+ * a deletion on its way: applied.
  */
-function keepAliveSections(input, prefix, localAnchor, remoteAnchor, onDisk, listedLocally, kept) {
+function keepAliveSections(input, prefix, localAnchor, remoteAnchor, onDisk, listedLocally, kept, anchorSeq) {
   if (anchorLooksEncrypted(localAnchor) || anchorLooksEncrypted(remoteAnchor)) return
   const remoteListed = listAnchorSectionFiles(remoteAnchor)
   if (remoteListed.length === 0) return // unreadable: not guessed
@@ -6146,7 +6148,9 @@ function keepAliveSections(input, prefix, localAnchor, remoteAnchor, onDisk, lis
     if (!onDisk.has(file) || remoteListed.includes(file) || file === AGENT_MD) continue
     const row = input.remote.find(r => r.relPath === rel)
     const base = input.bases[rel]
-    if (row ? row.content !== null : base !== undefined && base.hash !== TOMBSTONE_BASE_HASH) kept.add(file)
+    if (!row || row.content === null || base === undefined) continue
+    const edited = hashForBase(rel, row.content) !== base.hash
+    if (edited || (row.seq !== null && anchorSeq !== null && row.seq > anchorSeq)) kept.add(file)
   }
 }
 
@@ -6358,7 +6362,7 @@ function planThreeWayDir(input) {
       }
       const known = new Set()
       for (const rel of Object.keys(input.bases)) if (rel !== anchorRel && rel.startsWith(prefix)) known.add(fileName(rel))
-      keepAliveSections(input, prefix, localAnchor, remote, onDisk, listedLocally, keptLocal)
+      keepAliveSections(input, prefix, localAnchor, remote, onDisk, listedLocally, keptLocal, anchorRow.seq)
       final = mergeAnchors({
         local: localAnchor,
         remote,
@@ -6503,11 +6507,12 @@ function planGithubDirMerge(o) {
   for (const w of plan.writes) final[w.relPath] = w.content
 
   // A section the local note.md lists whose file stays here must stay listed
-  // (e.g. deleted on GitHub, edited here and re-created there by this
-  // machine's own unconditional PUT before the anchor's merge: "unchanged",
-  // and GitHub's anchor does not list it). Unlisted, the next write deletes it.
+  // (e.g. deleted on GitHub and edited here: the edit beats the deletion). Not
+  // one unchanged on both sides GitHub's note.md no longer lists: a deletion on
+  // its way (note.md uploaded before the file is deleted) — it goes with it.
+  const unchanged = new Set(files.filter(f => f.base !== undefined && f.localSha === f.base && f.remote && f.remote.sha === f.base).map(f => f.path))
   let writes = plan.writes
-  const onDisk = new Set(Object.keys(final).filter(rel => rel !== anchorRel).map(rel => rel.slice(prefix.length)))
+  const onDisk = new Set(Object.keys(final).filter(rel => rel !== anchorRel && !unchanged.has(rel)).map(rel => rel.slice(prefix.length)))
   if (onDisk.size > 0) {
     const relisted = relistAnchorSections(final[anchorRel], anchor.local, onDisk, o.nowIso)
     if (relisted === null) return null // unreadable / encrypted: the conflict copy instead
@@ -9392,8 +9397,20 @@ async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blob
 
   let uploadFailed = false
   let anchorFailed = false
+  // A remote file the merge left deleted here (a local deletion over an
+  // unchanged remote file) goes FIRST, conditioned to its base; the merged
+  // note.md that no longer lists it only once it is gone. One not deleted
+  // (changed there meanwhile, or no network): the note.md waits — it keeps its
+  // pre-merge base, so the next push finds it changed on GitHub again and
+  // merges once more (the edit beats the deletion).
+  for (const rel of dropped) {
+    try {
+      if ((await removeRemoteFile(token, sync.owner, sync.repo, rel, `delete: ${rel}`, bases)) === 'conflict') { uploadFailed = true; anchorFailed = true }
+    } catch { uploadFailed = true; anchorFailed = true }
+  }
   ups.sort(([a], [b]) => (a === anchorRel ? 1 : b === anchorRel ? -1 : 0))
   for (const [rel, content] of ups) {
+    if (rel === anchorRel && anchorFailed) continue
     try {
       // 'conflict' = GitHub moved again meanwhile: the next push merges again.
       if (['conflict', 'noteGone', 'goneThere'].includes(await upsertRemoteFile(token, sync.owner, sync.repo, rel, content, bases))) {
@@ -9405,20 +9422,7 @@ async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blob
       if (rel === anchorRel) anchorFailed = true
     }
   }
-  // A remote file the merge left deleted here (a local deletion over an
-  // unchanged remote file) — only once the merged note.md landed: GitHub's
-  // note.md still lists it otherwise. Skipped: the anchor keeps its pre-merge
-  // base, so the next push finds it changed on GitHub again and re-merges
-  // (deleting it then) instead of a plain PUT that would leave it there.
-  if (anchorFailed) {
-    if (dropped.length > 0 && prevAnchorBase !== undefined) setGithubBase(sync, bases, anchorRel, prevAnchorBase)
-  } else {
-    for (const rel of dropped) {
-      try {
-        if ((await removeRemoteFile(token, sync.owner, sync.repo, rel, `delete: ${rel}`, bases)) === 'conflict') uploadFailed = true
-      } catch { uploadFailed = true }
-    }
-  }
+  if (anchorFailed && dropped.length > 0 && prevAnchorBase !== undefined) setGithubBase(sync, bases, anchorRel, prevAnchorBase)
   return { done: { merged: true, conflictTitle, copy: null, uploadFailed } }
 }
 
@@ -10609,6 +10613,9 @@ async function takeToRemote(w, remote) {
   const fail = (f, e) => { if (e.subscription || e instanceof CliExit) throw e; failed.set(f, e) }
   const left = () => uploadOrder([...targets]).filter(f => !landed.has(f))
   const removal = f => Boolean(w.files[f]) && w.files[f].written === null && f !== AGENT_MD && f !== NOTE_MD
+  /** A section deletion that could not be done: the note.md that no longer lists it waits (the deletion first). */
+  const anchorWaits = f => f === NOTE_MD && [...failed.keys()].some(x => x !== NOTE_MD && removal(x))
+  const waitError = () => new Error('it waits for the deletion of a section that could not be done')
   const result = extra => ({
     landed, failed, sent, saved, moved: left().filter(f => !failed.has(f)), ...extra,
     held: new Map(left().filter(f => !w.files[f] && planned.has(f) && planned.get(f).text !== null).map(f => [f, planned.get(f)])),
@@ -10645,6 +10652,7 @@ async function takeToRemote(w, remote) {
     const file = w.files[f]
     if (file.pending && !file.whole) break
     let res
+    if (anchorWaits(f)) { failed.set(f, waitError()); continue }
     try { res = await remote.direct(f, file) } catch (e) { fail(f, e); continue }
     if (!res) break
     if (res.sent) sent++
@@ -10701,6 +10709,7 @@ async function takeToRemote(w, remote) {
         const refused = w.files[f] ? remote.refusal(f, w.files[f], cur.rev) : null
         if (next.error || refused) { failed.set(f, next.error || new Error(refused)); continue }
         if (next.text === input) { landed.set(f, { ...next, rev: cur.rev, over: cur.rev, input }); continue }
+        if (anchorWaits(f)) { failed.set(f, waitError()); continue }
         let res
         try { res = next.text === null ? await remote.remove(f, cur.rev) : await remote.put(f, next.text, cur.rev) } catch (e) { fail(f, e); continue }
         if (res !== 'moved') { sent++; landed.set(f, { ...next, rev: res.rev, over: cur.rev, input }); continue }
@@ -10781,7 +10790,7 @@ function settledAnchor(w, base, disk, up, sections) {
   const merged = mergeAnchors({
     local, remote: up.text, baseHash: base.hash, baseContent: base.known ? base.text : undefined,
     sectionFilesOnDisk: sections.onDisk, knownSectionFiles: sections.known, folderKeepsLocalChanges: sections.changed.size > 0,
-    keptLocalSectionFiles: sections.changed, nowIso: new Date().toISOString(),
+    keptLocalSectionFiles: sections.changed, restoredRemoteSectionFiles: sections.back, nowIso: new Date().toISOString(),
   })
   return merged.source === 'whole' ? undefined : merged.content
 }
@@ -10829,8 +10838,11 @@ async function settleNoteWrite(w, remote, there, landed) {
       }
       const names = Object.keys(disk).filter(f => f !== NOTE_MD && f !== AGENT_MD && !goneThere(f))
       const changed = names.filter(f => (settled.has(f) ? disk[f] !== settled.get(f)[0].text : !remote.synced(here, f, disk[f])))
+      // Sections this write deleted whose deletion was refused there (changed since): back
+      // here, and listed as the uploaded note.md lists them.
+      const back = [...landed].filter(([f, up]) => f !== AGENT_MD && w.files[f] && w.files[f].written === null && up.text !== null && disk[f] !== undefined).map(([f]) => f)
       const next = settledAnchor(w, bases[NOTE_MD], disk[NOTE_MD], anchor, {
-        onDisk: new Set(names), changed: new Set(changed),
+        onDisk: new Set(names), changed: new Set(changed), back: new Set(back),
         known: new Set([...new Set([...names, ...Object.keys(there.files)])].filter(f => remote.knows(here, f))),
       })
       if (next !== undefined) {
@@ -11086,6 +11098,41 @@ async function pushUnconditionally(w, sync, token) {
  * The given files of a note, as they are on disk, to the active sync backend (see
  * syncNoteWrite). `asIs`: only over the version they come from, never merged.
  */
+/**
+ * Note folders with a section deleted here whose deletion the remote has not
+ * confirmed (sectionDeletesAwaited: a base, gone from the disk, not listed).
+ * `noteflow push` sends them as a write of the note (pushNoteFoldersAsWrites):
+ * the deletion first, conditioned to its base, note.md after — never the
+ * note.md that drops it alone.
+ */
+function foldersAwaitingDeletes(dirs) {
+  const out = new Set()
+  for (const dir of dirs) {
+    try {
+      const anchor = readNoteText(dir, NOTE_MD)
+      const at = anchor === null ? null : readNoteBases(dir)
+      if (at && sectionDeletesAwaited(dir, anchor, Object.keys(at.bases), rel => fs.existsSync(path.join(NOTES_DIR, rel))).length > 0) out.add(dir)
+    } catch { /* bases unreadable now: the folder goes as before */ }
+  }
+  return out
+}
+
+/** `noteflow push` of the folders of foldersAwaitingDeletes, each as a write. Returns how many were left pending. */
+async function pushNoteFoldersAsWrites(dirs) {
+  let left = 0
+  for (const dir of dirs) {
+    out(`  ${dir}/: deleting what was deleted here first`)
+    await syncPushNoteFiles(dir, Object.keys(readNoteTexts(dir)))
+    try {
+      const at = readNoteBases(dir)
+      const anchor = readNoteText(dir, NOTE_MD)
+      if (anchor !== null && at && (at.pending.length > 0 ||
+          sectionDeletesAwaited(dir, anchor, Object.keys(at.bases), rel => fs.existsSync(path.join(NOTES_DIR, rel))).length > 0)) left++
+    } catch { left++ }
+  }
+  return left
+}
+
 async function syncPushNoteFiles(dirname, files, { asIs = false } = {}) {
   let write
   try { write = wholeNoteWrite(dirname, files) } catch (e) {
@@ -12752,6 +12799,8 @@ async function cloudPullNow() {
       const localAnchorPath = path.join(localDirPath, NOTE_MD)
       const localAnchorContent = readNoteText(dir, NOTE_MD)
       const localExists = localAnchorContent !== null
+      // Deleted here by `noteflow delete`, not on the server yet: not brought back (drainCloudDirDeletes resumes it).
+      if (!localExists && !fs.existsSync(localDirPath) && isPlainObject(getCliCloud().pendingDirDeletes) && getCliCloud().pendingDirDeletes[dir]) continue
       const localTexts = JSON.stringify(readNoteTexts(dir))
       // Writes to the folder, under its lock: only while it is what the decision was made on.
       const landIfUnchanged = write => withAgentTaskLock([dir], () => {
@@ -13494,9 +13543,12 @@ async function cmdCloudPush() {
   // Folders whose remote version failed to apply here may be half-written:
   // pushing them would send old sections with the new anchor's timestamp.
   const halfApplied = dirsPendingRetry(getCliCloud().pullRetry)
+  // A folder with a section deletion still to do goes as a write: the deletion
+  // first, conditioned, its note.md after (never that note.md alone).
+  const viaWrite = foldersAwaitingDeletes(listSyncedNoteDirs().filter(dir => !halfApplied.has(dir)))
   const noteFiles = []
   for (const dir of listSyncedNoteDirs()) {
-    if (halfApplied.has(dir)) continue
+    if (halfApplied.has(dir) || viaWrite.has(dir)) continue
     for (const f of fs.readdirSync(path.join(NOTES_DIR, dir))) {
       if (f.endsWith('.md')) noteFiles.push(`${dir}/${f}`)
     }
@@ -13542,6 +13594,10 @@ async function cmdCloudPush() {
     }
   }
   savePending()
+  if (viaWrite.size > 0) {
+    out('')
+    errors += await pushNoteFoldersAsWrites(viaWrite)
+  }
   patchCliCloud({ lastSync: new Date().toISOString() })
   out(`\n  Done: ${pushed} pushed, ${errors} errors`)
   if (stale.length) out(`  ${stale.length} file(s) ${STALE_UPLOAD_HINT}`)
@@ -13552,8 +13608,10 @@ async function cmdCloudPull() {
   if (!cloudActive()) { err('Not connected to NoteFlow Cloud. Run: noteflow cloud login'); exit(1) }
   requireCloudOrigin()
   out('  Pulling from NoteFlow Cloud...')
+  // A note deletion an earlier `delete` could not finish goes on first: the pull must not bring that note back.
+  const undeleted = await drainCloudDirDeletes()
   const { pulled, deleted, errors, uploaded } = await cloudPullNow()
-  out(`  Done: ${pulled} pulled, ${deleted} deleted, ${errors} errors`)
+  out(`  Done: ${pulled} pulled, ${deleted} deleted, ${errors + undeleted} errors`)
   await drainCloudPending()
   // The pull re-uploads the pending local edits it merged: say so, or a
   // "0 pulled" after a rejected upload looks like the edit never went up.
@@ -18873,9 +18931,12 @@ async function cmdPush() {
   // this runs must end up with `updated` > lastSync, never below it.
   const startedAt = new Date().toISOString()
 
-  // Every file of every note folder + root metadata + the format marker
+  // Every file of every note folder + root metadata + the format marker — but
+  // the folders with a section deletion still to do go as writes (below).
+  const viaWrite = githubConditionalActive() ? foldersAwaitingDeletes(listSyncedNoteDirs()) : new Set()
   const relPaths = []
   for (const dir of listSyncedNoteDirs()) {
+    if (viaWrite.has(dir)) continue
     for (const f of fs.readdirSync(path.join(NOTES_DIR, dir))) {
       if (f.endsWith('.md')) relPaths.push(`${dir}/${f}`)
     }
@@ -18920,11 +18981,19 @@ async function cmdPush() {
     }
   }
   try { await upsertRemoteFile(token, sync.owner, sync.repo, FORMAT_MARKER, `${FORMAT_VERSION}\n`) } catch { /* ignore */ }
+  if (viaWrite.size > 0) {
+    saveGithubBases(sync, bases) // (what went up above, before the writes read the bases)
+    errors += await pushNoteFoldersAsWrites(viaWrite)
+    const now = loadGithubBases(sync) // (and theirs, for what follows)
+    for (const rel of Object.keys(bases)) if (!(rel in now)) delete bases[rel]
+    Object.assign(bases, now)
+    githubBasesAsRead.set(bases, { ...now })
+  }
   // Sections deleted here since the last sync (a merged pull leaves them so
   // when GitHub had not changed them): deleted there too, conditionally — not
   // in a folder resolved below (its merge does it) nor in one whose upload
   // failed (GitHub's note.md may still list them).
-  const deletions = await githubPushLocalDeletions(token, sync, bases, basesBefore, new Set([...conflictDirs, ...failedDirs]))
+  const deletions = await githubPushLocalDeletions(token, sync, bases, basesBefore, new Set([...conflictDirs, ...failedDirs, ...viaWrite]))
   const retried = await drainGithubDeletes(token, sync, new Set([...conflictDirs, ...failedDirs]))
   pushed += deletions.deleted + retried.deleted
   errors += deletions.failed + retried.failed
@@ -19167,6 +19236,11 @@ async function cmdPull(opts = {}) {
   const startedAt = new Date().toISOString() // before reading the disk — see cmdPush
   out(`  Pulling from ${sync.owner}/${sync.repo}...${force ? ' (--force)' : ''}`)
 
+  // A note deletion an earlier `delete` could not finish goes on first: the pull
+  // must not bring that note back (a folder still pending is skipped below).
+  if (githubConditionalActive() && Object.keys(readGithubState(sync).pendingDirDeletes).length > 0) await drainGithubDeletes(token, sync, new Set())
+  const deleting = readGithubState(sync).pendingDirDeletes
+
   // The bases, read before GitHub is: what it lists may be older than what another
   // process of this computer (the app, another command) uploads or brings meanwhile.
   const prevBases = loadGithubBases(sync)
@@ -19237,6 +19311,7 @@ async function cmdPull(opts = {}) {
   let pulled = 0, skipped = 0
   for (const [dir, files] of remoteDirs) {
     if (!files.includes(NOTE_MD)) continue
+    if (deleting[dir] && !fs.existsSync(path.join(NOTES_DIR, dir))) continue
     try {
       const localDirPath = path.join(NOTES_DIR, dir)
       const localAnchorPath = path.join(localDirPath, NOTE_MD)

@@ -14,6 +14,7 @@ exports.cloudBases = cloudBases;
 exports.openAppBaseStore = openAppBaseStore;
 exports.forgetAppStores = forgetAppStores;
 exports.cliCloudPending = cliCloudPending;
+exports.cliPendingDirDeletes = cliPendingDirDeletes;
 exports.cliSending = cliSending;
 // The app's side of the base store (baseStore.ts): the disk, the locks of the
 // CLI's settings dir, and the copy of the bases each sync engine works with
@@ -415,6 +416,33 @@ function cliCloudPending(userId) {
         if (!c || !userId || c.userId !== userId || !Array.isArray(c.pendingUpserts))
             return new Set();
         return new Set(c.pendingUpserts.filter((rel) => typeof rel === 'string'));
+    }
+    catch {
+        return new Set();
+    }
+}
+/**
+ * The note folders `noteflow delete` removed from this disk and has not deleted
+ * on the remote yet (its `pendingDirDeletes`, written BEFORE the folder goes):
+ * settings.json's cliCloud for this account, or cli-github-state.json for this
+ * repo and notes dir. The app does not download them again — it would undo that
+ * deletion before the CLI resumes it ('noteflow push' / 'pull'). Best effort:
+ * unreadable → none.
+ */
+function cliPendingDirDeletes(remote) {
+    const keys = (v) => new Set(v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v) : []);
+    try {
+        if (remote.backend === 'cloud') {
+            const data = JSON.parse(fs_1.default.readFileSync(path_1.default.join(cliSettingsDir(), 'settings.json'), 'utf-8'));
+            const c = data?.cliCloud;
+            return c && remote.userId && c.userId === remote.userId ? keys(c.pendingDirDeletes) : new Set();
+        }
+        const data = JSON.parse(fs_1.default.readFileSync(path_1.default.join(cliSettingsDir(), 'cli-github-state.json'), 'utf-8'));
+        if (data?.owner !== remote.owner || data.repo !== remote.repo)
+            return new Set();
+        if (typeof data.notesDir === 'string' && storeNotesDir(data.notesDir) !== storeNotesDir(remote.notesDir))
+            return new Set();
+        return keys(data.pendingDirDeletes);
     }
     catch {
         return new Set();

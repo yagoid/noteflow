@@ -1170,14 +1170,15 @@ function planLegacySection(row, local, pending, localUpdatedMs) {
  */
 /**
  * A section on disk here, listed here, that the remote note.md no longer lists
- * while its file is alive there (not deleted): its deletion did not happen —
- * an edit beat it (refused to whoever deleted it, or written over its deletion
- * after). It stays listed (added to `kept`). A note.md that drops a section
- * only goes up once that file is deleted (sectionDeletesAwaited), so this is
- * never a deletion still on its way. Alive = its row in this batch holds
- * content, or, with no row, its base here is not a deletion.
+ * while there is PROOF that an edit beat its deletion: its row in this batch
+ * holds content that is not this device's base (written there after this
+ * device last synced it), or is newer than the note.md that drops it. It
+ * stays listed (added to `kept`). An unchanged section next to a note.md that
+ * drops it is a deletion on its way — a client that uploads note.md before
+ * deleting the file (today's phone, `noteflow push`, earlier apps): it is
+ * applied, never kept.
  */
-function keepAliveSections(input, prefix, localAnchor, remoteAnchor, onDisk, listedLocally, kept) {
+function keepAliveSections(input, prefix, localAnchor, remoteAnchor, onDisk, listedLocally, kept, anchorSeq) {
     if (anchorLooksEncrypted(localAnchor) || anchorLooksEncrypted(remoteAnchor))
         return;
     const remoteListed = listAnchorSectionFiles(remoteAnchor);
@@ -1189,7 +1190,10 @@ function keepAliveSections(input, prefix, localAnchor, remoteAnchor, onDisk, lis
             continue;
         const row = input.remote.find((r) => r.relPath === rel);
         const base = input.bases[rel];
-        if (row ? row.content !== null : base !== undefined && base.hash !== exports.TOMBSTONE_BASE_HASH)
+        if (!row || row.content === null || base === undefined)
+            continue;
+        const edited = hashForBase(rel, row.content) !== base.hash;
+        if (edited || (row.seq !== null && anchorSeq !== null && row.seq > anchorSeq))
             kept.add(file);
     }
 }
@@ -1446,7 +1450,7 @@ function planThreeWayDir(input) {
             for (const rel of Object.keys(input.bases))
                 if (rel !== anchorRel && rel.startsWith(prefix))
                     known.add(fileName(rel));
-            keepAliveSections(input, prefix, localAnchor, remote, onDisk, listedLocally, keptLocal);
+            keepAliveSections(input, prefix, localAnchor, remote, onDisk, listedLocally, keptLocal, anchorRow.seq);
             final = mergeAnchors({
                 local: localAnchor,
                 remote,

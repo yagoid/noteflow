@@ -4,7 +4,7 @@ import path from 'path'
 import https from 'https'
 import { onlyLastSyncMoved, readSettingsFile, writeSettingsFile } from './settingsFile'
 import { readStateFile, writeStateFile } from './syncStateFile'
-import { BaseView, baseStoreIo, cliSending, forgetAppStores, openAppBaseStore, shaBases, withNoteLockNow } from './diskBases'
+import { BaseView, baseStoreIo, cliPendingDirDeletes, cliSending, forgetAppStores, openAppBaseStore, shaBases, withNoteLockNow } from './diskBases'
 import { BaseStoreBusyError, addSent, dropSent, type BaseState, type GithubFileBase } from './baseStore'
 import {
   NOTE_MD,
@@ -821,6 +821,7 @@ async function upsertRemoteFileNow(
   }
   if (superseded()) return 'superseded'
   if (conditional && opts.notesDir && isAnchorPath(relPath) && anchorAwaitsSectionDeletes(opts.notesDir, relPath, content)) return 'held'
+  if (conditional && opts.notesDir && isAnchorPath(relPath) && (await dropsSectionBackThere(token, owner, repo, relPath, content))) throw new RemoteChangedError(relPath)
 
   let sha: string | undefined
   let remoteText: string | null = null
@@ -940,6 +941,35 @@ async function upsertRemoteFileNow(
   if (conditional) rememberReplacedSha(relPath, sha ?? null)
   if (holds) writeSettledAnchor(opts.notesDir, relPath, content, putting)
   return 'written'
+}
+
+/**
+ * Does this note.md drop (from the version this disk comes from) a section
+ * whose file is on GitHub again — its deletion, confirmed here before, was
+ * beaten by an edit written over it since? Then it does not go up: held back,
+ * the pull brings that file and lists it again. The note.md of this disk was
+ * decided before that edit. (A section this disk deletes is gone from GitHub
+ * by now: anchorAwaitsSectionDeletes made sure.) Throws when it can't be told.
+ */
+async function dropsSectionBackThere(token: string, owner: string, repo: string, anchorRel: string, content: string): Promise<boolean> {
+  const sha = getCachedSha(getState(), anchorRel)
+  if (sha === undefined || /^encryption:/m.test(content)) return false
+  const listed = listAnchorSectionFiles(content)
+  if (listed.length === 0) return false
+  const base = await readBase(token, owner, repo, sha)
+  if (base.kind !== 'ok' || /^encryption:/m.test(base.content)) return false
+  const dir = anchorRel.slice(0, anchorRel.indexOf('/'))
+  for (const f of listAnchorSectionFiles(base.content)) {
+    const rel = `${dir}/${f}`
+    if (listed.includes(f) || isAgentFilePath(rel) || getCachedSha(getState(), rel) !== undefined) continue
+    try {
+      await githubRequest(token, 'GET', `/repos/${owner}/${repo}/contents/${encodeRemotePath(rel)}`)
+      return true
+    } catch (err) {
+      if (!(err instanceof GitHubApiError && err.status === 404)) throw err
+    }
+  }
+  return false
 }
 
 /**
@@ -2432,7 +2462,12 @@ async function resolveRemoteDirConflict(
   return res ? res.value : deferred
 }
 
-/** Does GitHub's note.md of `dir` leave out a section the local one lists, whose file is on this disk and still on GitHub? */
+/**
+ * Does GitHub's note.md of `dir` leave out a section the local one lists, whose
+ * file is on this disk and on GitHub in a version that is not its base here
+ * (edited there since: proof that an edit beat the deletion)? An unchanged one
+ * is a deletion on its way (note.md first, the file after): not this case.
+ */
 function dropsLiveSection(notesDir: string, dir: string, remote: ReadonlyMap<string, { content: string; sha: string }>): boolean {
   const remoteAnchor = remote.get(`${dir}/${NOTE_MD}`)?.content
   let localAnchor: string
@@ -2444,8 +2479,14 @@ function dropsLiveSection(notesDir: string, dir: string, remote: ReadonlyMap<str
   if (remoteAnchor === undefined || /^encryption:/m.test(remoteAnchor) || /^encryption:/m.test(localAnchor)) return false
   const listedThere = listAnchorSectionFiles(remoteAnchor)
   if (listedThere.length === 0) return false // unreadable: not guessed
-  return listAnchorSectionFiles(localAnchor).some((f) =>
-    !listedThere.includes(f) && !isAgentFilePath(`${dir}/${f}`) && remote.has(`${dir}/${f}`) && fs.existsSync(path.join(notesDir, dir, f)))
+  const state = getState()
+  return listAnchorSectionFiles(localAnchor).some((f) => {
+    const rel = `${dir}/${f}`
+    const there = remote.get(rel)
+    const base = getCachedSha(state, rel)
+    return !listedThere.includes(f) && !isAgentFilePath(rel) && there !== undefined && base !== undefined && there.sha !== base &&
+      fs.existsSync(path.join(notesDir, dir, f))
+  })
 }
 
 /** The synchronous half of resolveRemoteDirConflict. */
@@ -3027,6 +3068,8 @@ async function pullNotesNow(notesDir: string): Promise<{
     // resolution: note.md's `updated:` decides, and a newer remote wins
     // WHOLESALE (all its section files mirrored, stale local sections removed).
     const sent = sentVersions() // (read once: a version sent since only waits for the next pull)
+    // Folders `noteflow delete` removed here and has not deleted on GitHub yet: not brought back.
+    const cliDeleting = cliPendingDirDeletes({ backend: 'github', owner: s.owner, repo: s.repo, notesDir })
     let folders = 0
     for (const [dir, allRemoteFilesInDir] of remoteNoteDirs) {
       // The pull runs in the main process: the window and its IPC get their turn now and then.
@@ -3036,6 +3079,7 @@ async function pullNotesNow(notesDir: string): Promise<{
         // locally but the remote delete hasn't landed — pulling it would
         // resurrect the note.
         if (shouldPullSkipDir(state, dir)) continue
+        if (cliDeleting.has(dir) && !fs.existsSync(path.join(notesDir, dir))) continue
 
         const anchorRel = `${dir}/${NOTE_MD}`
         const anchorTreeSha = treeShaByPath.get(anchorRel)

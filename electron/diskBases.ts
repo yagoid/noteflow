@@ -418,6 +418,37 @@ export function cliCloudPending(userId: string | null): Set<string> {
   }
 }
 
+/**
+ * The note folders `noteflow delete` removed from this disk and has not deleted
+ * on the remote yet (its `pendingDirDeletes`, written BEFORE the folder goes):
+ * settings.json's cliCloud for this account, or cli-github-state.json for this
+ * repo and notes dir. The app does not download them again — it would undo that
+ * deletion before the CLI resumes it ('noteflow push' / 'pull'). Best effort:
+ * unreadable → none.
+ */
+export function cliPendingDirDeletes(
+  remote: { backend: 'cloud'; userId: string | null } | { backend: 'github'; owner: string; repo: string; notesDir: string },
+): Set<string> {
+  const keys = (v: unknown): Set<string> => new Set(v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v) : [])
+  try {
+    if (remote.backend === 'cloud') {
+      const data = JSON.parse(fs.readFileSync(path.join(cliSettingsDir(), 'settings.json'), 'utf-8')) as {
+        cliCloud?: { userId?: unknown; pendingDirDeletes?: unknown } | null
+      }
+      const c = data?.cliCloud
+      return c && remote.userId && c.userId === remote.userId ? keys(c.pendingDirDeletes) : new Set()
+    }
+    const data = JSON.parse(fs.readFileSync(path.join(cliSettingsDir(), 'cli-github-state.json'), 'utf-8')) as {
+      owner?: unknown; repo?: unknown; notesDir?: unknown; pendingDirDeletes?: unknown
+    }
+    if (data?.owner !== remote.owner || data.repo !== remote.repo) return new Set()
+    if (typeof data.notesDir === 'string' && storeNotesDir(data.notesDir) !== storeNotesDir(remote.notesDir)) return new Set()
+    return keys(data.pendingDirDeletes)
+  } catch {
+    return new Set()
+  }
+}
+
 /** What the CLI gave up sending is not waited for longer than this (SENDING_STALE_MS in cli/noteflow.js). */
 const CLI_SENDING_STALE_MS = 5 * 60_000
 
