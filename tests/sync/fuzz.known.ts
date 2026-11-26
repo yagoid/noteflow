@@ -13,14 +13,14 @@ export const KNOWN: Record<number, { github: string[]; cloud: string[] }> = {
 }
 
 // Full scenarios (harness/full.ts): '<phone> <seed>' → the same. 'none': no phone; 'new': the phone with
-// the new engine (harness/mobileNew.ts). 60214: the app's pull of a folder whose section was deleted on
-// GitHub while it had a change of its own writes the remote folder over an edit the CLI of this computer
-// had not uploaded yet (one base per process: stage 7).
+// the new engine (harness/mobileNew.ts). 61184: a row another device added to a table is lost on GitHub once the
+// CLI of the other computer has written that section (inferred: the app and the CLI of that computer merge from
+// different bases — stage 7).
 export const KNOWN_FULL: Record<string, { github: string[]; cloud: string[] }> = {
-  'none 60000': { github: [], cloud: [] },
-  'none 60001': { github: [], cloud: [] },
-  'none 60002': { github: [], cloud: [] },
-  'none 60214': { github: ['inv1/lost-text'], cloud: [] },
-  'new 60006': { github: [], cloud: [] },
-  'new 60094': { github: [], cloud: [] },
+  'none 61000': { github: [], cloud: [] },
+  'none 61001': { github: [], cloud: [] },
+  'none 61002': { github: [], cloud: [] },
+  'none 61184': { github: ['inv1/lost-line', 'inv1/lost-text'], cloud: [] },
+  'new 61003': { github: [], cloud: [] },
+  'new 61005': { github: [], cloud: [] },
 }

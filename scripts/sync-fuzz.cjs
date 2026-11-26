@@ -2,7 +2,8 @@
 //   node scripts/sync-fuzz.cjs [--seeds 10000] [--from 1] [--jobs 8] [--backends github,cloud] [--shrink 1] [--gen full|classic] [--phone old|new|none] [--strict] [--out <dir>]
 // --phone: today's phone, one with the new engine, or none (default: old and new mixed). The strict criterion is none and new.
 // One report per slice in <out> (default <tmp>/noteflow-sync-harness/<from>-<seeds>) plus summary.json with the totals.
-// Exit code 1 when a slice could not run, or with --strict when anything was violated.
+// Exit code 1 when a slice could not run, or with --strict when anything was violated or GitHub and Cloud ended
+// differently where they are compared (inv7, counted apart in summary.json: parity).
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -92,5 +93,5 @@ Promise.all(Array.from({ length: jobs }, worker)).then(() => {
   fs.writeFileSync(path.join(out, 'summary.json'), `${JSON.stringify(sum, null, 2)}\n`)
   console.log(JSON.stringify(sum, null, 2))
   const violations = Object.values(sum.failed).reduce((a, b) => a + b, 0)
-  process.exit(broken.length || (strict && violations) ? 1 : 0)
+  process.exit(broken.length || (strict && (violations || sum.parity.diverged.length)) ? 1 : 0)
 })

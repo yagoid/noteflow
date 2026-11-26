@@ -80,6 +80,11 @@ const CASES: Record<string, Case> = {
     devices: ['A', 'B'],
     steps: [{ t: 'noteDel', dev: 'B', via: 'app', note: 'plan' }, { t: 'cli', dev: 'A', cmd: 'push' }],
   },
+  'push-brings-back-a-note-deleted-after-seeing-it': {
+    why: 'GitHub: the same, when the device that deleted the note had pulled the last edit first (a deletion that saw everything)',
+    devices: ['A', 'B'],
+    steps: [type('A', 's2', 'k14', 'w1'), { t: 'fire', dev: 'A' }, { t: 'sync', dev: 'B', dt: 30_000 }, { t: 'noteDel', dev: 'B', via: 'app', note: 'plan', dt: 60_000 }, { t: 'cli', dev: 'A', cmd: 'push' }],
+  },
   'remote-folder-over-an-unsent-cli-edit': {
     why: 'GitHub: a section deleted there and changed here sends the app down the old path (remote folder + copy of what it journaled): the CLI edit of another section, not sent, is lost',
     devices: ['A', 'B'],
@@ -113,6 +118,35 @@ const CASES: Record<string, Case> = {
     devices: ['A'],
     steps: [{ t: 'queue', dev: 'A', via: 'cli', note: 'plan', sec: 's1', key: 'k11', id: '' }, { t: 'edit', dev: 'A', via: 'app', note: 'plan', sec: 's1', e: { k: 'check', key: 'k11' } }],
   },
+  'claim-undone-by-another-cli': {
+    why: 'both: a task in review is started on A while the CLI of B hands another one over from its older copy; B writes the old state into the block, and the merge of agent.md keeps it: the line says running, the block says review',
+    devices: ['A', 'B'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: `- [ ] item k15 ${ROBOT}aaaae:review\n- [ ] item k16` }] }],
+    steps: [{ t: 'task', dev: 'A', cmd: 'start', id: '@k15', note: 'plan', sec: 's1' }, { t: 'queue', dev: 'B', via: 'cli', note: 'plan', sec: 's1', key: 'k16', id: '' }],
+  },
+  'offline-dismiss-undoes-a-claim': {
+    why: 'GitHub: a `task dismiss` without network on A, then B starts another task of the note; when A uploads its agent.md, the claim of B goes back to the old state (block failed, line running)',
+    devices: ['A', 'B'],
+    notes: [{ key: 'otra', dir: 'otra-def67890', title: 'Otra', sections: [{ id: 'o1', name: 'Lista', content: `- [x] item k28 ${ROBOT}ccccb:done\n- [ ] item k29 ${ROBOT}ccccc:failed` }] }],
+    steps: [
+      { t: 'task', dev: 'A', cmd: 'dismiss', id: '@k28', note: 'otra', sec: 'o1', net: { faults: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 'cut' as const])) } },
+      { t: 'task', dev: 'B', cmd: 'start', id: '@k29', note: 'otra', sec: 'o1' },
+    ],
+  },
+  'cli-state-lost-loses-an-app-line': {
+    why: 'Cloud: the CLI of B lost its sync state; the app of B adds a line; the next command of the CLI (without bases) writes the remote over it',
+    devices: ['A', 'B'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [
+      { id: 's1', name: 'Tasks', content: '- [ ] regar las plantas 📅2026-12-01' },
+      { id: 's4', name: 'Agents', content: `- [ ] item k18 ${ROBOT}bbbba:running\n- [ ] item k19\n- [ ] item k20` },
+    ] }],
+    steps: [
+      { t: 'edit', dev: 'A', via: 'cli', note: 'plan', sec: 's1', e: { k: 'check', key: '📅2026-12-01' }, dt: 500 },
+      { t: 'lose', dev: 'B', who: 'cli', dt: 6000 },
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's1', e: { k: 'add', key: 'k22', after: null, task: true }, dt: 500 },
+      { t: 'task', dev: 'B', cmd: 'report', id: '@k18', note: 'plan', sec: 's4', token: 'r3', dt: 20_000 },
+    ],
+  },
 }
 
 /** `<case> <backend>` → the signatures today. */
@@ -126,9 +160,13 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'push-brings-a-deleted-note-back': { github: ['inv5/note-resurrected'], cloud: [] },
   'remote-folder-over-an-unsent-cli-edit': { github: ['content/lost-change', 'inv1/lost-text'], cloud: [] },
   'cli-section-delete-lost-answer': { github: [], cloud: ['inv2/diverged', 'inv5/section-resurrected', 'inv9/file-unlisted'] },
-  'app-state-lost-after-a-rejection': { github: [], cloud: ['inv1/lost-text'] },
+  'app-state-lost-after-a-rejection': { github: [], cloud: ['content/lost-change', 'inv1/lost-text'] },
   'one-pc-pull-while-typing': { github: ['inv4/duplicated-line'], cloud: ['inv4/duplicated-line'] },
   'one-pc-queue-then-check': { github: ['content/lost-change'], cloud: ['content/lost-change'] },
+  'push-brings-back-a-note-deleted-after-seeing-it': { github: ['inv5/note-resurrected'], cloud: [] },
+  'claim-undone-by-another-cli': { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
+  'offline-dismiss-undoes-a-claim': { github: ['inv9/agent-block-mismatch'], cloud: [] },
+  'cli-state-lost-loses-an-app-line': { github: [], cloud: ['inv1/lost-line'] },
 }
 
 const scenario = (c: Case, backend: Backend): Scenario => ({ backend, seed: 1, devices: c.devices, init: { s1: '', s2: '' }, notes: c.notes ?? [PLAN], steps: c.steps })

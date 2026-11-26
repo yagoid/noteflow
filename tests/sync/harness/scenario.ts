@@ -148,6 +148,47 @@ interface Intent {
   /** null: about the section itself. */
   key: string | null
   attr: Attr
+  /** Does a device's view show what this wrote? (Absent: never assumed seen.) */
+  seen?: (v: View) => boolean
+  /** A deletion / an encryption: the intents of other origins, before it, its device did NOT show. */
+  unseen?: number[]
+}
+
+/** What a device holds, read when it acts. */
+interface View {
+  text(note: string, sec: Sec): string | null
+  anchor(note: string): AnchorData | null
+}
+
+const lineIn = (text: string | null, key: string): string | undefined => (text === null ? undefined : lines(text).find((l) => keyOf(l) === key))
+const prevKey = (text: string, key: string): string | null => {
+  const keys = lines(text).map(keyOf).filter((k): k is string => !!k)
+  const i = keys.indexOf(key)
+  return i <= 0 ? null : keys[i - 1]
+}
+const ticked = (line: string) => /^\s*[-*+] \[[xX]\]/.test(line)
+const sameMarker = (a: string | undefined, b: string | undefined) =>
+  JSON.stringify(a === undefined ? null : markerOf(a)) === JSON.stringify(b === undefined ? null : markerOf(b))
+const sectionIds = (a: AnchorData | null) => JSON.stringify((a?.sections ?? []).map((x) => x.id))
+
+/** Did a view show what an edit of one item wrote (`after`: the device's text right after it)? */
+function itemSeen(note: string, sec: Sec, key: string, attr: Attr, after: string, e: Edit): (v: View) => boolean {
+  const want = lineIn(after, key)
+  return (v) => {
+    const text = v.text(note, sec)
+    if (text === null) return false
+    const have = lineIn(text, key)
+    switch (attr) {
+      case 'exist': return have === undefined
+      case 'new': return have !== undefined
+      case 'text': return have !== undefined && e.k === 'text' && new RegExp(`\\b${e.word}\\b`).test(have)
+      case 'box': return have !== undefined && want !== undefined && ticked(have) === ticked(want)
+      case 'agent': return have !== undefined && sameMarker(have, want)
+      case 'pos': return have !== undefined && prevKey(text, key) === prevKey(after, key)
+      case 'block': return !hasMarkers(text)
+      default: return false
+    }
+  }
 }
 
 interface NoteState {
@@ -212,6 +253,13 @@ class Runner {
   private reports = new Map<string, { note: string; sec: Sec; key: string }>()
   private diffDetail: string[] = []
   private soft: string[] = []
+  /** Full: every key that ever was in a note, and those somebody deleted having it in front. */
+  private expectedKeys = new Set<string>()
+  private excusedKeys = new Set<string>()
+  /** Notes with changes not uploaded on a device that then lost its sync state → that device. */
+  private lostNotes = new Map<string, Set<Dev>>()
+  /** Tasks a `task start` claimed: note → ids. */
+  private started = new Map<string, Set<string>>()
   private readonly full: boolean
 
   constructor(private sim: Sim, private sc: Scenario) {
@@ -219,6 +267,7 @@ class Runner {
     for (const n of initialNotes(sc)) {
       this.notes.set(n.key, { key: n.key, dir: n.dir, alive: true, order: n.sections.map((s) => s.id), fields: { title: n.title, archived: false, favorited: false, group: '' } })
       for (const s of n.sections) this.secs.set(`${n.key}/${s.id}`, { note: n.key, sec: s.id, id: s.id, name: s.name, alive: true, ideal: s.content, broken: false })
+      for (const s of n.sections) for (const k of keysIn(s.content)) this.expectedKeys.add(k)
     }
     if (this.full) for (const g of INITIAL_GROUPS) this.groups.set(g.id, { name: g.name, alive: true, origins: new Map() })
   }
@@ -357,8 +406,36 @@ class Runner {
     this.log.push(`${'    '.repeat(depth)}  (skipped: ${why}) ${formatStep(step)}`)
   }
 
-  private intent(origin: Dev, note: string, sec: Sec | null, key: string | null, attr: Attr): void {
-    this.intents.push({ origin, note, sec, key, attr })
+  private intent(origin: Dev, note: string, sec: Sec | null, key: string | null, attr: Attr, seen?: (v: View) => boolean): Intent {
+    const i: Intent = { origin, note, sec, key, attr, ...(seen ? { seen } : {}) }
+    this.intents.push(i)
+    return i
+  }
+
+  /** A device's view, read live (call it when the device acts). */
+  private viewOf(dev: Dev): View {
+    return { text: (note, sec) => this.read(dev, note, sec), anchor: (note) => this.anchorOf(dev, note)?.data ?? null }
+  }
+
+  /** The intents of other origins under a note (or one of its sections) this device does not show now. */
+  private unseenUnder(dev: Dev, note: string, sec: Sec | null): number[] {
+    const v = this.viewOf(dev)
+    const out: number[] = []
+    this.intents.forEach((i, n) => {
+      if (i.origin === dev || i.note !== note || (sec !== null && i.sec !== sec)) return
+      let seen = false
+      try {
+        seen = i.seen?.(v) ?? false
+      } catch {
+        seen = false
+      }
+      if (!seen) out.push(n)
+    })
+    return out
+  }
+
+  private excuseKeys(text: string | null): void {
+    for (const k of keysIn(text ?? '')) this.excusedKeys.add(k)
   }
 
   /** Words of `text` its deleter could see: their loss is not one. */
@@ -367,10 +444,16 @@ class Runner {
   }
 
   private record(dev: Dev, note: string, sec: Sec, text: string, e: Edit): void {
-    for (const a of attrsOf(text, e) ?? []) this.intent(dev, note, sec, a.key, a.attr)
+    const after = applyEdit(text, e) ?? text
+    for (const a of attrsOf(text, e) ?? []) this.intent(dev, note, sec, a.key, a.attr, itemSeen(note, sec, a.key, a.attr, after, e))
     if (e.k === 'text') this.words.set(e.word, { note, sec, key: e.key })
-    if (e.k === 'delete') this.excuse(lines(text).filter((l) => keyOf(l) === e.key).join('\n'))
-    if (e.k === 'resolve') this.excuse(text)
+    if (e.k === 'add') this.expectedKeys.add(e.key)
+    if (e.k === 'delete') {
+      this.excuse(lines(text).filter((l) => keyOf(l) === e.key).join('\n'))
+      this.excusedKeys.add(e.key)
+    }
+    // Settling a block drops its second version only: what that one said is what goes.
+    if (e.k === 'resolve') this.excuse((scanBlocks(text).halves[0]?.[1] ?? []).join('\n'))
     const s = this.secOf(note, sec) as SecState
     // What it did on the device: an item that already was the last one there did not move.
     const stayed = e.k === 'checkMove' && keyOf(lines(text).pop() ?? '') === e.key
@@ -530,7 +613,7 @@ class Runner {
         const pc = this.pc(step.dev)
         if (!pc) return this.skip(step, 'no such device', depth)
         await this.cli(pc, step.cmd === 'touch' ? ['touch', this.noteRef(step.note)] : [step.cmd], step, depth)
-        if (step.cmd === 'touch' && this.full) this.intent(step.dev, step.note ?? 'plan', null, null, 'pos')
+        if (step.cmd === 'touch' && this.full) this.intent(step.dev, step.note ?? 'plan', null, null, 'pos', () => true)
         break
       }
       case 'rename': {
@@ -560,7 +643,7 @@ class Runner {
           }
         }
         if (!done) return this.skip(step, 'could not rename', depth)
-        this.intent(step.dev, note, step.sec, null, 'name')
+        this.intent(step.dev, note, step.sec, null, 'name', (v) => v.anchor(note)?.sections?.find((x) => x.id === s.id)?.name === step.name)
         s.name = step.name
         break
       }
@@ -614,6 +697,7 @@ class Runner {
       case 'lose': {
         const pc = this.pc(step.dev)
         if (!pc || (step.who === 'app' && this.busy.has(pc.appProc))) return this.skip(step, 'app busy', depth)
+        for (const n of await this.unsentNotes(pc)) this.lostNotes.set(n, (this.lostNotes.get(n) ?? new Set()).add(step.dev))
         if (step.who === 'app' && pc.appRunning) pc.killApp()
         pc.loseState(step.who)
         if (step.who === 'app') await pc.startApp()
@@ -632,6 +716,23 @@ class Runner {
       this.kinds[kind] = (this.kinds[kind] ?? 0) + 1
       this.log.splice(mark, 0, `${pad}${formatStep(step, false)}`)
     }
+  }
+
+  /** Notes with a file on this computer's disk that no version of the remote ever held: changes not uploaded. */
+  private async unsentNotes(pc: Pc): Promise<string[]> {
+    const out: string[] = []
+    const disk = pc.diskFiles()
+    for (const n of this.notes.values()) {
+      if (!n.dir) continue
+      for (const [rel, content] of disk) {
+        if (!rel.startsWith(`${n.dir}/`)) continue
+        if (!(await this.sim.versionsSince(rel, 0)).includes(content)) {
+          out.push(n.key)
+          break
+        }
+      }
+    }
+    return out
   }
 
   private async taskStep(step: Step & { t: 'task' }, depth: number): Promise<void> {
@@ -653,14 +754,27 @@ class Runner {
     if (step.cmd === 'ask') args.push('una duda')
     if (step.cmd === 'fail') args.push('un motivo')
     if (step.cmd === 'finish') args.push('--summary', `hecho${step.token ? ` ${step.token}` : ''}`)
+    const before = markerOf(lineIn(text, key) ?? '')?.state ?? null
+    const rel = this.relOf(note, sec) as string
+    const mark = this.sim.remoteMark()
     const run = await this.cli(pc, args, step, depth)
     const e: Edit = { k: 'agent', key, state: TASK_STATE[step.cmd] }
     const ok = run.op.state === 'done' && run.exitCode === 0
     const after = this.read(step.dev, note, sec) ?? ''
     const line = lines(after).find((l) => keyOf(l) === key) ?? ''
-    const reads = e.state === null ? !line.includes(`${id}:`) : line.includes(`${id}:${e.state}`)
+    const blockState = (agent: string | null) => new RegExp(`<!-- task:${id} -->\\n(?:[^\\n]*\\n)*?state: (\\w+)`).exec(agent ?? '')?.[1] ?? null
+    const dir = this.notes.get(note)?.dir as string
+    // Its effect is there when the line says so AND its block in agent.md agrees.
+    const reads = e.state === null ? !line.includes(`${id}:`) : line.includes(`${id}:${e.state}`) && blockState(pc.readFile(`${dir}/agent.md`)) === e.state
+    // A command that ended with an error by itself (no fault of the network, not killed) leaves nothing of it on the remote.
+    const clean = !step.net?.faults && !step.net?.kill
+    if (!ok && run.op.state === 'done' && clean && e.state !== null && e.state !== before) {
+      const there = (await this.sim.versionsSince(rel, mark)).slice(1).some((v) => lines(v ?? '').some((l) => keyOf(l) === key && l.includes(`${id}:${e.state}`)))
+      if (there || reads) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail: `noteflow ${args.slice(0, 3).join(' ')} exited ${run.exitCode} and its "${e.state}" is ${there ? 'on the remote' : 'on disk'}: ${run.proc.logs.join(' ').slice(0, 300)}` })
+    }
     if (!ok && !reads) return this.skip(step, `command ${run.op.state} (exit ${run.exitCode})`, depth)
-    this.intent(step.dev, note, sec, key, 'agent')
+    if (step.cmd === 'start') this.started.set(note, (this.started.get(note) ?? new Set()).add(id))
+    this.intent(step.dev, note, sec, key, 'agent', itemSeen(note, sec, key, 'agent', after, e))
     const s = this.secOf(note, sec) as SecState
     const next = applyEdit(s.ideal, e)
     // `report` on a running task changes nothing: fine. A task the ideal no longer has: not comparable.
@@ -684,7 +798,8 @@ class Runner {
       const bind = (id: string, content: string) => {
         this.secs.set(`${step.note}/${step.sec}`, { note: step.note, sec: step.sec, id, name: step.name, alive: true, ideal: content, broken: false })
         note.order.push(step.sec)
-        this.intent(step.dev, step.note, step.sec, null, 'new')
+        for (const k of keysIn(content)) this.expectedKeys.add(k)
+        this.intent(step.dev, step.note, step.sec, null, 'new', (v) => !!v.anchor(step.note)?.sections?.some((x) => x.id === id))
       }
       if (step.via === 'cli' && pc) {
         const run = await this.cli(pc, ['section', 'add', a.dir, step.name], step, depth)
@@ -715,16 +830,19 @@ class Runner {
           list.splice(j, 0, ...list.splice(i, 1))
         }),
       }, [], step, depth)
-      this.intent(step.dev, step.note, null, null, 'order')
+      const order = sectionIds(this.anchorOf(step.dev, step.note)?.data ?? null)
+      this.intent(step.dev, step.note, null, null, 'order', (v) => sectionIds(v.anchor(step.note)) === order)
       note.order = note.order.filter((x) => x !== step.sec)
       note.order.splice(step.to === 'first' ? 0 : note.order.length, 0, step.sec)
       return true
     }
     if (a.data.sections.length <= 1) return no('the last section of the note')
     const seen = this.read(step.dev, step.note, step.sec)
+    const unseen = this.unseenUnder(step.dev, step.note, step.sec)
     const gone = () => {
       this.excuse(seen)
-      this.intent(step.dev, step.note, step.sec, null, 'exist')
+      this.excuseKeys(seen)
+      this.intent(step.dev, step.note, step.sec, null, 'exist', (v) => !v.anchor(step.note)?.sections?.some((x) => x.id === s.id)).unseen = unseen
       s.alive = false
       note.order = note.order.filter((x) => x !== step.sec)
       for (const [token, r] of this.reports) if (r.note === step.note && r.sec === step.sec) this.reports.delete(token)
@@ -756,7 +874,8 @@ class Runner {
       const bind = (dir: string, id: string, name: string, content: string) => {
         this.notes.set(step.note, { key: step.note, dir, alive: true, order: ['n'], fields: { title: step.title, archived: false, favorited: false, group: '' } })
         this.secs.set(`${step.note}/n`, { note: step.note, sec: 'n', id, name, alive: true, ideal: content, broken: false })
-        this.intent(step.dev, step.note, null, null, 'new')
+        for (const k of keysIn(content)) this.expectedKeys.add(k)
+        this.intent(step.dev, step.note, null, null, 'new', (v) => v.anchor(step.note) !== null)
       }
       if (step.via === 'cli' && pc) {
         const run = await this.cli(pc, ['new', step.title], step, depth)
@@ -787,7 +906,12 @@ class Runner {
       }
       if (read() === step.value) return no('nothing to change')
       const set = () => {
-        this.intent(step.dev, step.note, null, null, step.field)
+        const want = step.value
+        const field = step.field
+        this.intent(step.dev, step.note, null, null, field, (v) => {
+          const d = v.anchor(step.note)
+          return d !== null && (field === 'title' ? d.title : field === 'group' ? d.group ?? '' : d[field] === true) === want
+        })
         ;(note.fields as Record<string, string | boolean>)[step.field] = step.value
       }
       if (step.via === 'cli' && pc) {
@@ -806,20 +930,25 @@ class Runner {
     }
     if (a.data.encryption) return no('encrypted')
     const held = [...this.secs.values()].filter((s) => s.note === step.note).map((s) => ({ s, text: this.read(step.dev, step.note, s.sec) }))
+    const unseen = this.unseenUnder(step.dev, step.note, null)
     if (step.t === 'encrypt') {
       if (!this.canSave(step.dev, true)) return no('device busy')
       const sections = (a.data.sections ?? []).map((s) => ({ id: s.id, name: s.name, content: this.readRel(step.dev, `${a.dir}/${fileOf(s)}`) ?? '' }))
       const files = { 'note.md': encryptedAnchor(a.text, sections, this.nowIso(step.dev)) }
       const gone = [...sections.map((s) => `${s.id}.md`), ...(this.readRel(step.dev, `${a.dir}/agent.md`) !== null ? ['agent.md'] : [])]
-      this.intent(step.dev, step.note, null, null, 'cipher')
+      this.intent(step.dev, step.note, null, null, 'cipher', (v) => !!v.anchor(step.note)?.encryption).unseen = unseen
       for (const [token, r] of this.reports) if (r.note === step.note) this.reports.delete(token)
       await this.write(step.dev, a.dir, files, gone, step, depth)
       return true
     }
     const gone = () => {
-      for (const h of held) this.excuse(h.text)
+      for (const h of held) {
+        this.excuse(h.text)
+        this.excuseKeys(h.text)
+      }
       this.excuse(cipherText(a.text))
-      this.intent(step.dev, step.note, null, null, 'exist')
+      this.excuseKeys(cipherText(a.text))
+      this.intent(step.dev, step.note, null, null, 'exist', (v) => v.anchor(step.note) === null).unseen = unseen
       note.alive = false
       for (const [token, r] of this.reports) if (r.note === step.note) this.reports.delete(token)
     }
@@ -1019,29 +1148,36 @@ class Runner {
     const badSecs = new Set<string>()
     const badFields = new Set<string>()
     let sameItem = false
+    const contested = new Set<string>()
     for (const list of items.values()) {
       if (origins(list).size < 2) continue
       const { note, sec, key } = list[0]
       const clash = [...new Set(list.map((i) => i.attr))].filter((attr) => several(list, attr))
       if (key !== null) {
         sameItem = true
+        if (clash.length) contested.add(`${note}/${sec as Sec}/${key}`)
         if (list.some((i) => i.attr === 'exist') || clash.length) badSecs.add(`${note}/${sec as Sec}`)
       } else if (sec !== null) {
         if (clash.length) badSecs.add(`${note}/${sec}`)
       } else for (const attr of clash) if (attr !== 'pos') badFields.add(`${note}/${attr}`)
     }
-    // A deletion (or an encryption) against anything another origin did under it.
-    for (const i of this.intents) {
-      if (i.key !== null) continue
+    // A deletion (or an encryption) against what another origin did under it and its device did not show:
+    // before it and not on its disk, or after it.
+    this.intents.forEach((i, at) => {
+      if (i.key !== null || (i.attr !== 'exist' && i.attr !== 'cipher')) return
       const under = scopes.get(i.sec === null ? i.note : `${i.note}/${i.sec}`) ?? []
-      const others = under.filter((x) => x.origin !== i.origin)
+      const others = under.filter((x) => {
+        const n = this.intents.indexOf(x)
+        return x.origin !== i.origin && (n > at || !i.unseen || i.unseen.includes(n))
+      })
       if (i.attr === 'exist' && others.length) {
         if (i.sec === null) badNotes.add(i.note)
         else badSecs.add(`${i.note}/${i.sec}`)
       }
       if (i.attr === 'cipher' && others.some((x) => x.sec !== null || x.attr === 'cipher' || x.attr === 'exist' || x.attr === 'order' || x.attr === 'pos')) badNotes.add(i.note)
-    }
-    if (this.stateLost) for (const n of this.notes.keys()) badNotes.add(n)
+    })
+    // A device that lost its bases merges what it had not uploaded without them: only where others were active too.
+    for (const [n, devs] of this.lostNotes) if (this.intents.some((i) => i.note === n && !devs.has(i.origin))) badNotes.add(n)
     for (const scope of this.unsure) (scope.includes('/') ? badSecs : badNotes).add(scope)
     for (const s of this.secs.values()) if (s.broken) badSecs.add(`${s.note}/${s.sec}`)
     const encrypted = new Set(this.intents.filter((i) => i.attr === 'cipher').map((i) => i.note))
@@ -1053,6 +1189,7 @@ class Runner {
           : this.intents.some((i) => i.attr === 'pos' && i.key !== null) ? 'other-items-with-move' : 'other-items'
     return {
       compatible, cause, encrypted,
+      item: (note, sec, key) => contested.has(`${note}/${sec}/${key}`),
       note: (key) => !badNotes.has(key),
       sec: (note, sec) => (this.full ? !badNotes.has(note) && !badSecs.has(`${note}/${sec}`) : compatible),
       field: (note, attr) => !badNotes.has(note) && !badFields.has(`${note}/${attr}`),
@@ -1078,13 +1215,20 @@ class Runner {
     const { compatible } = oracle
     const copies = this.copies(remote)
     const all = [...remote].map(([rel, text]) => (rel.endsWith('/note.md') ? `${text}\n${cipherText(text)}` : text)).join('\n')
+    // (agent.md repeats the text of its tasks: it does not keep a lost line alive.)
+    const notesText = [...remote].filter(([rel]) => !rel.endsWith('/agent.md')).map(([rel, text]) => (rel.endsWith('/note.md') ? cipherText(text) : text)).join('\n')
     const phone = this.sc.phone === 'new' ? 'phone-new' : 'phone-model'
 
     // inv1: every word a user typed is somewhere (unless it was deleted on purpose by who had it in front).
     const deleted = new Set(this.intents.filter((i) => i.attr === 'exist' && i.key !== null).map((i) => `${i.note}/${i.sec as Sec}/${i.key as string}`))
     const gone = (w: string, at: { note: string; sec: Sec; key: string }) => (this.full ? this.excused.has(w) : deleted.has(`${at.note}/${at.sec}/${at.key}`))
-    const lost = [...this.words].filter(([word, at]) => !gone(word, at) && !new RegExp(`\\b${word}\\b`).test(all)).map(([w, at]) => `${w} (on ${at.key})`)
+    const lost = [...this.words].filter(([word, at]) => !gone(word, at) && !new RegExp(`\\b${word}\\b`).test(this.full ? notesText : all)).map(([w, at]) => `${w} (on ${at.key})`)
     if (lost.length) this.push('inv1', 'lost-text', lost.join(', '))
+    // Full: every line nobody deleted on purpose is somewhere — in its place, in a ⚠️ block, in a copy — whatever the oracle can tell.
+    if (this.full) {
+      const missing = [...this.expectedKeys].filter((k) => !this.excusedKeys.has(k) && !(k.startsWith('📅') ? notesText.includes(k) : new RegExp(`\\b${k}\\b`).test(notesText)))
+      if (missing.length) this.push('inv1', 'lost-line', `anywhere: ${missing.join(', ')}`)
+    }
 
     let markers = 0
     for (const note of this.notes.values()) {
@@ -1109,7 +1253,8 @@ class Runner {
         // Two texts of one line two devices really wrote differently, both kept without marks: what the merge
         // does when it cannot tell (an item with no id, also moved). Counted apart, not a failure.
         const versions = (k: string) => scan.outside.filter((l) => keyOf(l) === k).map((l) => l.trim())
-        const unmarked = this.full && !oracle.sec(s.note, s.sec) ? dups.filter((k) => versions(k).length > 1 && new Set(versions(k)).size === versions(k).length && !versions(k).some((l) => markerOf(l))) : []
+        // Only for an item two origins really wrote (the same attribute): anything else twice is a duplicate.
+        const unmarked = this.full ? dups.filter((k) => oracle.item(s.note, s.sec, k) && versions(k).length > 1 && new Set(versions(k)).size === versions(k).length && !versions(k).some((l) => markerOf(l))) : []
         if (unmarked.length) this.soft.push(`${name}: ${unmarked.join(', ')}`)
         const bad = dups.filter((k) => !unmarked.includes(k))
         if (bad.length) this.push('inv4', 'duplicated-line', `${name}: ${bad.join(', ')}`)
@@ -1119,6 +1264,10 @@ class Runner {
         const both = keysIn(scan.outside.join('\n')).filter((k) => inBlocks.has(k))
         if (both.length) this.push('inv4', 'duplicated-line', `${name}: ${both.join(', ')} outside and inside a block`)
         if (this.full) {
+          // A block wraps only what was really written twice: an item no two origins wrote, the same in both halves, is a neighbour it swallowed.
+          // (Not a row of a table: a table is wrapped whole, as no marker may go inside one.)
+          const swallowed = scan.halves.flatMap(([a, b]) => keysIn(a.join('\n')).filter((k) => !oracle.item(s.note, s.sec, k) && !isRow(a.find((l) => keyOf(l) === k) ?? '') && a.find((l) => keyOf(l) === k)?.trim() === b.find((l) => keyOf(l) === k)?.trim()))
+          if (swallowed.length) this.push('falseConflict', `block-swallows-item-${this.markersBy(text, phone).replace('markers-by-', '')}`, `${name}: ${[...new Set(swallowed)].join(', ')}`)
           // (Inside a ⚠️ block, a table both sides changed is whole twice.)
           if (text.trim() !== '' && (scan.blocks === 0 || oracle.sec(s.note, s.sec))) this.checkTable(name, s.ideal, scan.outside)
           if (oracle.sec(s.note, s.sec) && note.alive && s.alive && !oracle.encrypted.has(s.note)) {
@@ -1204,6 +1353,37 @@ class Runner {
 
   /** Full scenarios: what exists — notes, sections, their fields, the reports of the agents. */
   private checkStructure(remote: Map<string, string>, oracle: Oracle, all: string): void {
+    // Whatever the oracle can tell: a note and a section nobody deleted are still somewhere (theirs, or a copy).
+    const anchors = [...remote].filter(([rel]) => rel.endsWith('/note.md')).map(([rel, text]) => ({ dir: rel.split('/')[0], data: readAnchor(text), cipher: cipherText(text) }))
+    for (const n of this.notes.values()) {
+      if (!n.dir || !n.alive) continue
+      const titles = [n.fields.title, initialNotes(this.sc).find((x) => x.key === n.key)?.title].filter(Boolean) as string[]
+      const there = anchors.find((a) => a.dir === n.dir) ?? anchors.find((a) => a.dir !== n.dir && titles.some((t) => String(a.data?.title ?? '').startsWith(t)))
+      if (!there) {
+        this.push('inv1', 'lost-note', `${n.key} (anywhere)`)
+        continue
+      }
+      for (const s of this.secs.values()) {
+        if (s.note !== n.key || !s.alive || !s.id) continue
+        const held = anchors.some((a) => a.cipher.includes(`"id":"${s.id}"`) || (a.data?.sections ?? []).some((x) => (a.dir === n.dir ? x.id === s.id : x.id === s.id || x.name === s.name) && remote.has(`${a.dir}/${fileOf(x)}`)))
+        if (!held) this.push('inv1', 'lost-section', `${n.key}/${s.sec} (${s.name}, anywhere)`)
+      }
+    }
+    // A task a `task start` claimed that is running / waiting has the block of a start: who, where, since when.
+    for (const [key, ids] of this.started) {
+      const n = this.notes.get(key)
+      if (!n?.dir || !n.alive) continue
+      const agent = remote.get(`${n.dir}/agent.md`) ?? ''
+      const text = [...remote].filter(([rel]) => rel.startsWith(`${n.dir}/`) && !rel.endsWith('/agent.md') && !rel.endsWith('/note.md')).map(([, t]) => t).join('\n')
+      for (const id of ids) {
+        const state = new RegExp(`\u{1F916}${id}:(\\w+)`, 'u').exec(text)?.[1]
+        if (state !== 'running' && state !== 'waiting') continue
+        const block = new RegExp(`<!-- task:${id} -->\\n([\\s\\S]*?)\\n---`).exec(agent)?.[1] ?? ''
+        if (!/^startedAt: /m.test(block) || !/^machine: /m.test(block) || !new RegExp(`^state: ${state}$`, 'm').test(block)) {
+          this.push('inv9', 'agent-block-mismatch', `${key} ${id}: line ${state}, block ${JSON.stringify(block.split('\n').filter((l) => /^(state|startedAt|machine):/.test(l)))}`)
+        }
+      }
+    }
     for (const n of this.notes.values()) {
       if (!n.dir) continue
       const text = remote.get(`${n.dir}/note.md`)
@@ -1336,6 +1516,8 @@ interface Oracle {
   cause: string
   /** Notes somebody encrypted. */
   encrypted: Set<string>
+  /** Did two origins write the same attribute of this item? */
+  item(note: string, sec: Sec, key: string): boolean
   /** Can the final state of this be told? */
   note(key: string): boolean
   sec(note: string, sec: Sec): boolean

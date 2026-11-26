@@ -14,6 +14,7 @@ import { generateFull } from './full'
 import type { Backend } from './sim'
 import type { Decision } from './world'
 
+
 const AGENT_IDS = ['aaaaa', 'bbbbb', 'ccccc', 'ddddd', 'eeeee', 'fffff', 'ggggg', 'hhhhh']
 const DTS: ReadonlyArray<readonly [number, number]> = [[500, 2], [2000, 4], [6000, 3], [20_000, 2], [300_000, 1]]
 
@@ -349,7 +350,16 @@ export interface CampaignResult {
   minimal: Minimal[]
 }
 
-const plain = (sc: Omit<Scenario, 'backend'>) => !sc.devices.includes('M') && sc.steps.every((s) => !s.net)
+/**
+ * inv7: may GitHub and Cloud be asked for the same final text? Not with today's phone (it works differently
+ * on each, by design), nor with faults of single requests (the n-th request is not the same thing on both).
+ * No network at all (offline) is; and a held request only changes the order, which compatible scenarios do
+ * not depend on.
+ */
+const offlinePlan = (faults: Record<number, Decision>) => Object.keys(faults).length >= 10 && Object.values(faults).every((d) => d === 'cut')
+const netComparable = (s: Step): boolean => !s.net || ((!s.net.faults || offlinePlan(s.net.faults)) && !s.net.kill && (s.net.during ?? []).every(netComparable))
+const comparable = (sc: Omit<Scenario, 'backend'>) => (!sc.devices.includes('M') || sc.phone === 'new') && sc.steps.every(netComparable)
+const held = (sc: Omit<Scenario, 'backend'>) => JSON.stringify(sc.steps).includes('"hold"')
 
 export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
   const res: CampaignResult = { sequences: 0, failures: {}, causes: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [] }, unmarked: {}, kinds: {}, minimal: [] }
@@ -390,9 +400,9 @@ export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
         }
       }
     }
-    if (opts.parity !== false && finals.github && finals.cloud && plain(gen)) {
+    if (opts.parity !== false && finals.github && finals.cloud && comparable(gen)) {
       const clean = (o: Outcome) => !o.violations.some((v) => v.inv === 'harness')
-      if (clean(finals.github) && clean(finals.cloud)) {
+      if (clean(finals.github) && clean(finals.cloud) && (!held(gen) || (finals.github.compatible && finals.cloud.compatible))) {
         res.parity.compared++
         if (finals.github.finalText !== finals.cloud.finalText) res.parity.diverged.push(seed)
       }

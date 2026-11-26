@@ -376,6 +376,8 @@ export class Pc {
   loseState(who: 'app' | 'cli'): void {
     const file = this.sim.backend === 'github' ? { app: 'sync-state.json', cli: 'cli-github-state.json' }[who] : { app: 'cloud-sync-state.json', cli: 'cli-cloud-state.json' }[who]
     for (const f of [file, `${file}.bak`]) fs.rmSync(path.join(this.userData, f), { force: true })
+    // Cloud keeps the content of its bases apart: gone with them.
+    if (this.sim.backend === 'cloud') fs.rmSync(path.join(this.userData, who === 'app' ? 'cloud-base-content' : 'cli-cloud-base-content'), { recursive: true, force: true })
   }
 
   /** What the app / the CLI still hold as "not sent" in their state files. */

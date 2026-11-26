@@ -191,6 +191,19 @@ export function generateFull(seed: number, opts: FullOptions = {}): Omit<Scenari
     return null
   }
 
+  /**
+   * A deletion of what others wrote in a compatible scenario: everybody's pending saves go out and the
+   * deleter syncs first, so that it (most likely) deletes what it has seen. The runner judges what it saw.
+   */
+  const prep: Step[] = []
+  const syncFirst = (dev: Dev): boolean => {
+    if (!rng.chance(0.6)) return false
+    for (const d of devices) if (d !== dev) prep.push({ t: 'fire', dev: d, dt: 6000 }, { t: 'sync', dev: d, dt: 500 })
+    prep.push({ t: 'sync', dev, dt: 500 })
+    if (dev !== 'M') prep.push({ t: 'cli', dev, cmd: 'pull', dt: 500 })
+    return true
+  }
+
   const genStruct = (dev: Dev): Step | null => {
     const kind = rng.weighted([['secAdd', 22], ['secDel', 16], ['rename', 18], ['secOrder', 10], ['noteAdd', 8], ['noteDel', 8], ['noteMeta', 26], ['encrypt', 2]] as const)
     const n = nextName
@@ -215,7 +228,7 @@ export function generateFull(seed: number, opts: FullOptions = {}): Omit<Scenari
     if (kind === 'noteDel') {
       // 'plan' is where most steps are: it goes only now and then.
       if (liveNotes().length < 2 && rng.chance(0.7)) return null
-      if (compatibleOnly && others(note, dev)) return null
+      if (compatibleOnly && others(note, dev) && !syncFirst(dev)) return null
       g.alive = false
       take([note], 'exist', dev)
       return { t: 'noteDel', dev, via: via(dev), note, dt: dt() }
@@ -253,7 +266,7 @@ export function generateFull(seed: number, opts: FullOptions = {}): Omit<Scenari
       return { t: 'secOrder', dev, note, sec: s.sec, to: rng.pick(['first', 'last'] as const), dt: dt() }
     }
     if (kind === 'secDel') {
-      if (list.length < 2 || (compatibleOnly && others(scope, dev))) return null
+      if (list.length < 2 || (compatibleOnly && others(scope, dev) && !syncFirst(dev))) return null
       s.alive = false
       take([scope, note], 'exist', dev)
       return { t: 'secDel', dev, via: via(dev), note, sec: s.sec, dt: dt() }
@@ -355,6 +368,7 @@ export function generateFull(seed: number, opts: FullOptions = {}): Omit<Scenari
   const talks = (s: Step) => s.t === 'task' || s.t === 'cli' || s.t === 'sync' || s.t === 'fire' || s.t === 'secDel' || s.t === 'noteDel' || ('via' in s && s.via === 'cli')
   const steps: Step[] = []
   const add = (step: Step | null) => {
+    steps.push(...prep.splice(0))
     if (!step) return
     const net = talks(step) && !('dev' in step && step.dev === 'M' && step.t !== 'sync' && step.t !== 'fire') ? netPlan(step) : undefined
     steps.push(net ? { ...step, net } : step)

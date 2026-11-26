@@ -15,7 +15,7 @@
 //   $env:SYNC_FUZZ_PHONE = 'none'     # old | new | none: today's phone, one with the new engine, no phone
 //                                     # (default: old and new, half and half by seed). 'none' and 'new' are the strict criterion:
 //                                     # signatures ending in phone-model say what TODAY's phone does.
-//   $env:SYNC_FUZZ_STRICT = 1         # fail the test when anything is violated (phase 2: must be 0)
+//   $env:SYNC_FUZZ_STRICT = 1         # fail the test when anything is violated or GitHub ≠ Cloud (inv7) (phase 2: must be 0)
 //   npx vitest run tests/sync/fuzz.test.ts
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -92,6 +92,7 @@ describe('sync fuzz — long (SYNC_FUZZ_SEQUENCES)', () => {
     const { minimal: _m, ...summary } = res
     void _m
     fs.writeFileSync(out.replace(/\.txt$/, '') + '.json', JSON.stringify({ first: FIRST, n: N, gen: GEN, ...summary }))
-    if (process.env.SYNC_FUZZ_STRICT) expect(Object.values(res.failed).reduce((a, b) => a + b, 0), text).toBe(0)
+    // Strict: no violation, and GitHub = Cloud where they are compared (inv7).
+    if (process.env.SYNC_FUZZ_STRICT) expect(Object.values(res.failed).reduce((a, b) => a + b, 0) + res.parity.diverged.length, text).toBe(0)
   }, 24 * 3600_000)
 })

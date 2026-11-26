@@ -91,12 +91,26 @@ class Remote {
 
 let remote: Remote | null = null
 let root = ''
-afterEach(() => {
+/** Every `noteflow` process a test started that has not ended. */
+const alive = new Set<ChildProcess>()
+afterEach(async () => {
+  // A test that failed half way leaves commands running: they end before their files go.
+  await Promise.all([...alive].map((child) => new Promise<void>((resolve) => {
+    child.once('close', () => resolve())
+    child.kill('SIGKILL')
+  })))
   remote?.close()
   remote = null
   if (root) fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   root = ''
 })
+
+/** All of them, to the end, even when one fails; then the first failure. */
+async function settled(work: Array<Promise<unknown>>): Promise<void> {
+  const res = await Promise.allSettled(work)
+  const bad = res.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+  if (bad) throw bad.reason
+}
 
 async function start(backend: Backend) {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'noteflow-procs-')))
@@ -122,23 +136,31 @@ async function start(backend: Backend) {
   for (const [f, content] of Object.entries(files)) await r.put(`${DIR}/${f}`, content)
 
   const launch = (args: string[], name = 'cli'): { child: ChildProcess; done: Promise<{ code: number | null; out: string }> } => {
+    // Nothing of a run, nor a passphrase, comes from the environment of whoever runs the tests.
+    const inherited = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('NOTEFLOW_')))
     const child = spawn(process.execPath, ['-r', PRELOAD, CLI, ...args], {
       cwd: root,
       env: {
-        ...process.env, APPDATA: appData, XDG_CONFIG_HOME: appData, HOME: home, USERPROFILE: home, NOTEFLOW_NOTES_DIR: notes,
+        ...inherited, APPDATA: appData, XDG_CONFIG_HOME: appData, HOME: home, USERPROFILE: home, NOTEFLOW_NOTES_DIR: notes,
         NOTEFLOW_NO_APP_CHECK: '1', NF_TEST_REMOTE_PORT: String(r.port), NF_TEST_WHO: name,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    alive.add(child)
+    child.once('close', () => alive.delete(child))
     let out = ''
     child.stdout?.on('data', (d) => { out += d })
     child.stderr?.on('data', (d) => { out += d })
     return { child, done: new Promise((resolve) => child.on('close', (code) => resolve({ code, out }))) }
   }
   const said: string[] = []
-  const cli = async (...args: string[]) => {
+  const run = async (...args: string[]) => {
     const res = await launch(args).done
-    said.push(`$ noteflow ${args.join(' ')}\n${res.out}`)
+    said.push(`$ noteflow ${args.join(' ')}  [exit ${res.code}]\n${res.out}`)
+    return res
+  }
+  const cli = async (...args: string[]) => {
+    const res = await run(...args)
     expect(res.code, `noteflow ${args.join(' ')}\n${res.out}`).toBe(0)
     return res.out
   }
@@ -149,7 +171,7 @@ async function start(backend: Backend) {
     const own = (backend === 'github' ? state : state.cliCloud) as { pendingUpserts?: string[] }
     return own.pendingUpserts ?? []
   }
-  return { r, cli, launch, read, pending, said }
+  return { r, cli, run, launch, read, pending, said }
 }
 
 /** Nothing lost, nothing twice, no marks; the disk is the remote. */
@@ -188,7 +210,7 @@ describe.each(['github', 'cloud'] as Backend[])('real processes of the CLI at on
       const s1 = (await t.r.files()).get(`${DIR}/s1.md`) as string
       await t.r.put(`${DIR}/s1.md`, `${s1}\n- [ ] item k15`)
     }
-    await Promise.all([...IDS.map(agent), writer('x'), writer('y'), elsewhere()])
+    await settled([...IDS.map(agent), writer('x'), writer('y'), elsewhere()])
     await t.cli('pull')
     await t.cli('push')
     await check(t, { review: IDS, added: ['- [ ] item k15', ...['x', 'y'].flatMap((n) => [0, 1, 2, 3].map((i) => `nota ${n}${i}`))] })
@@ -204,10 +226,40 @@ describe.each(['github', 'cloud'] as Backend[])('real processes of the CLI at on
     victim.child.kill('SIGKILL')
     await victim.done
     for (const id of IDS.slice(0, 3)) await t.cli('task', 'start', id)
-    await Promise.all(IDS.slice(0, 3).map((id) => t.cli('task', 'finish', id, '--summary', `report of ${id}`)))
+    await settled(IDS.slice(0, 3).map((id) => t.cli('task', 'finish', id, '--summary', `report of ${id}`)))
     expect(t.read('s3.md')).toContain('nota victim')
     await t.cli('pull')
     await t.cli('push')
     await check(t, { review: IDS.slice(0, 3), added: ['nota victim'] })
   }, 120_000)
+
+  // The use the user cares about: several agents claim tasks of one note at the same moment. A claim is
+  // the task's line (running) AND its block in agent.md (state, who, where, since when): on the disk and
+  // on the remote, the two must say the same, and no command may refuse a task nobody else claimed.
+  // (Once, under load, a `task start` refused itself — "already running … as it is on NoteFlow Cloud now" —
+  // leaving the line running and a block without startedAt/machine/cwd: see the report of the harness.)
+  it('five claims at the same moment, three times: every line has the block of its claim', async () => {
+    for (let round = 0; round < 3; round++) {
+      const t = await start(backend)
+      await t.cli('pull')
+      const res = await Promise.all(IDS.map((id) => t.run('task', 'start', id)))
+      const log = t.said.join('\n')
+      await t.cli('pull')
+      const files = await t.r.files()
+      for (const [where, text, agent] of [['disk', t.read('s1.md') + '\n' + t.read('s2.md'), t.read('agent.md')], ['remote', `${files.get(`${DIR}/s1.md`)}\n${files.get(`${DIR}/s2.md`)}`, files.get(`${DIR}/agent.md`) ?? '']] as const) {
+        for (const id of IDS) {
+          const state = new RegExp(`\u{1F916}${id}:(\\w+)`, 'u').exec(text)?.[1]
+          const block = new RegExp(`<!-- task:${id} -->\\n([\\s\\S]*?)\\n---`).exec(agent)?.[1] ?? ''
+          if (state === 'running') {
+            expect(block, `${where} ${id}: its line says running\n${log}`).toMatch(/^state: running$/m)
+            for (const key of ['startedAt', 'machine', 'cwd']) expect(block, `${where} ${id}: ${key}\n${log}`).toMatch(new RegExp(`^${key}: `, 'm'))
+          }
+        }
+      }
+      for (const [i, r] of res.entries()) expect(r.code, `noteflow task start ${IDS[i]}\n${log}`).toBe(0)
+      remote?.close()
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+      root = ''
+    }
+  }, 180_000)
 })
