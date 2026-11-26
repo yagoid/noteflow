@@ -48,8 +48,8 @@ import { cloudAccessErrorMessage, CLOUD_UNREACHABLE_ERROR, CLOUD_SESSION_LOCKED_
 import { isCloudConfigured } from './cloudConfig'
 import { onlyLastSyncMoved, readSettingsFile, writeSettingsFile } from './settingsFile'
 import { readStateFile, writeStateFile } from './syncStateFile'
-import { BaseView, baseStoreIo, cliCloudPending, cliPendingDirDeletes, cliSending, cloudBases, forgetAppStores, openAppBaseStore, takeNoteLock } from './diskBases'
-import { BaseStoreBusyError, addSent, dropSent, type BaseState, type CloudFileBase, type SentVersion } from './baseStore'
+import { BaseView, baseStoreIo, cliCloudPending, cliDeletionStands, cliPendingDirDeletes, cliSending, cloudBases, forgetAppStores, openAppBaseStore, takeNoteLock } from './diskBases'
+import { BaseStoreBusyError, addSent, clearRevived, dropSent, markRevived, type BaseState, type CloudFileBase, type SentVersion } from './baseStore'
 import { mergeAgentDoc, mergeSectionText } from './sectionMerge'
 import { NOTE_MD, listNoteDirs } from './noteFormat'
 import { AGENT_MD, isAgentFilePath, userFacingSectionFiles } from './agentTasks'
@@ -66,6 +66,8 @@ import {
   isSafeCloudRelPath,
   listAnchorSectionFiles,
   sectionDeletesAwaited,
+  revivedChanges,
+  ownSectionDeletions,
   extractUpdatedTimestamp,
   parseUpdatedTimestamp,
   resolveRowUpdatedAt,
@@ -1572,6 +1574,10 @@ const ANCHOR_SETTLE_ATTEMPTS = 3
  */
 async function settleStaleAnchor(relPath: string, content: string, gen: number, writtenOn: CloudBase | undefined): Promise<UploadOutcome> {
   const base = writtenOn
+  // It drops a section this disk deleted, and the note.md there moved meanwhile: merged (the pull), never "only stamps".
+  const baseText = base ? readBaseContent(base.hash) : null
+  const dir = noteDirOf(relPath)
+  if (dir !== null && baseText !== null && ownSectionDeletions(dir, baseText, content, (rel) => getCloudBase(getState(), rel) !== undefined).length > 0) return 'stale'
   const moved = (): boolean => getCloudBase(getState(), relPath)?.seq !== base?.seq
   for (let i = 0; i < ANCHOR_SETTLE_ATTEMPTS; i++) {
     if (moved()) return 'stale'
@@ -2498,6 +2504,16 @@ async function deleteRemoteDirNow(
   return outcome
 }
 
+/** The section files of `dir` this disk wrote back over a deletion (BaseState.revived). */
+function revivedUnder(dir: string): Set<string> {
+  return new Set(Object.keys(revivedMarksUnder(dir)))
+}
+
+function revivedMarksUnder(dir: string): Record<string, { anchor: string }> {
+  const prefix = `${dir}/`
+  return Object.fromEntries(Object.entries(baseView()?.store.read().revived ?? {}).filter(([rel]) => rel.startsWith(prefix)))
+}
+
 /** The pull's decision on the refused section deletions (stale): see its caller. True when the journal changed. */
 async function settleStaleDeletes(notesDir: string, dek: Uint8Array, gen: number): Promise<boolean> {
   let changed = false
@@ -3047,6 +3063,7 @@ function applyRowsThreeWay(notesDir: string, dir: string, rows: readonly PulledE
     baseContent: (_rel, hash) => readBaseContent(hash),
     conflictLabels: conflictMarkerLabels(),
     keepUnknown: true,
+    revived: revivedUnder(dir),
     nowIso: new Date().toISOString(),
   })
 
@@ -3092,7 +3109,23 @@ function applyRowsThreeWay(notesDir: string, dir: string, rows: readonly PulledE
     if (base && ownEchoes.get(rel) === base.hash && !plan.settle.includes(rel) && !plan.upload.includes(rel)) adoptedEchoes.push(rel)
     if (setCloudBase(state, rel, base)) stateChanged = true
   }
-  saveBases() // with the disk, under the lock
+  // Written back over a deletion (kept over a tombstone): its proof until a note.md lists it.
+  const anchorRow = rows.find((e) => e.relPath === `${dir}/${NOTE_MD}` && !e.deleted)
+  const anchorBase = getCloudBase(state, `${dir}/${NOTE_MD}`)
+  const revived = revivedChanges({
+    dir,
+    revived: revivedMarksUnder(dir),
+    kept: Object.entries(plan.bases).filter(([, b]) => b?.hash === TOMBSTONE_BASE_HASH).map(([rel]) => rel),
+    remoteAnchor: anchorRow ? anchorRow.content : null,
+    anchorBase: anchorBase ? String(anchorBase.seq) : null,
+    onDisk: (rel) => finalContent[rel] !== undefined,
+  })
+  saveBases((s) => {
+    let moved = false
+    for (const rel of revived.mark) moved = markRevived(s, rel, { at: Date.now(), anchor: String(anchorBase?.seq) }) || moved
+    for (const rel of revived.clear) moved = clearRevived(s, rel) || moved
+    return moved
+  }) // with the disk, under the lock
   for (const rel of plan.settle) {
     if (settlePathUpload(rel)) stateChanged = true
   }
@@ -3307,10 +3340,11 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
         // locally — applying remote rows would resurrect the note. So does one
         // of `noteflow delete` (the CLI's journal): it resumes it, not undone here.
         if (shouldPullSkipDir(state, dir)) continue
-        if (cliDeleting.has(dir) && !fs.existsSync(path.join(notesDir, dir))) {
-          for (const e of group) pullAgain.set(e.pathKey, e.relPath) // (back here if that deletion does not happen)
-          continue
-        }
+        // (Only while the server still holds exactly what it is deleting: rows of it
+        // written since — an edit beats the deletion — bring the note back here.)
+        const deleting = cliDeleting.get(dir)
+        if (deleting && !fs.existsSync(path.join(notesDir, dir)) &&
+            cliDeletionStands(deleting, new Map(group.filter((e) => !e.deleted).map((e) => [e.relPath, e.seq ?? -1])))) continue
 
         // A pending delete of agent.md never hides a row its (conditional)
         // delete could not remove: the op is dropped and the row applies below

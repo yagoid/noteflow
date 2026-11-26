@@ -3,7 +3,8 @@
 // that a remote note.md drops stays listed only with proof that an edit beat the
 // deletion (keepAliveSections, through planThreeWayDir) — on both backends.
 import { describe, it, expect } from 'vitest'
-import { hashForBase, planThreeWayDir, sectionDeletesAwaited } from '../../electron/cloudSyncLogic'
+import { hashForBase, ownSectionDeletions, planThreeWayDir, revivedChanges, sectionDeletesAwaited } from '../../electron/cloudSyncLogic'
+import { cliDeletionStands } from '../../electron/diskBases'
 import { planGithubDirMerge } from '../../electron/githubMerge'
 import { gitBlobSha } from '../../electron/mirrorPlan'
 import { serializeNoteFolder, NOTE_MD, type DiskNote } from '../../electron/noteFormat'
@@ -90,5 +91,48 @@ describe('a section stays listed against a remote note.md that drops it only wit
     const gone = planGithubDirMerge({ dir: DIR, files: files(null), nowIso: NOW })!
     expect(listed(gone.final[ANCHOR])).not.toContain('s2.md')
     expect(gone.final[`${DIR}/s2.md`]).toBeUndefined()
+  })
+})
+
+describe('the proof an edit beat a deletion, kept by whoever wrote it back (BaseState.revived)', () => {
+  const anchor = (files: string[]) => folder(T2, Object.fromEntries(files.map((f) => [f, 'x'])))[ANCHOR]
+  it('marked when written back over a deletion; kept while the note.md is the one of then; cleared by a later one that lists it, or with the file gone', () => {
+    const onDisk = () => true
+    expect(revivedChanges({ dir: DIR, revived: {}, kept: [`${DIR}/s2.md`], remoteAnchor: anchor(['s1', 's2']), anchorBase: 'A1', onDisk })).toEqual({ mark: [`${DIR}/s2.md`], clear: [] })
+    const marked = { [`${DIR}/s2.md`]: { anchor: 'A1' } }
+    // The note.md that lists it is still the one of then: a deletion of it may be on its way.
+    expect(revivedChanges({ dir: DIR, revived: marked, kept: [], remoteAnchor: anchor(['s1', 's2']), anchorBase: 'A1', onDisk }).clear).toEqual([])
+    // One that drops it: kept (the planner keeps the section listed).
+    expect(revivedChanges({ dir: DIR, revived: marked, kept: [], remoteAnchor: anchor(['s1']), anchorBase: 'A2', onDisk }).clear).toEqual([])
+    expect(revivedChanges({ dir: DIR, revived: marked, kept: [], remoteAnchor: anchor(['s1', 's2']), anchorBase: 'A3', onDisk }).clear).toEqual([`${DIR}/s2.md`])
+    expect(revivedChanges({ dir: DIR, revived: marked, kept: [], remoteAnchor: null, anchorBase: 'A3', onDisk: () => false }).clear).toEqual([`${DIR}/s2.md`])
+  })
+
+  it('the planner keeps a revived section listed against a note.md that drops it, even with no row of it in the batch (its own upload)', () => {
+    const base = folder(T1, { s1: 'a', s2: 'b' })
+    const bases = Object.fromEntries(Object.entries(base).map(([rel, c]) => [rel, { seq: 1, hash: hashForBase(rel, c) }]))
+    const p = planThreeWayDir({
+      dir: DIR, local: base, bases,
+      remote: [{ relPath: ANCHOR, seq: 9, content: folder(T2, { s1: 'a' })[ANCHOR], updatedAtMs: Date.parse(T2) }],
+      pendingUpserts: new Set(), staleUpserts: new Set(), copiedUpserts: new Set(), pendingDeletes: new Set(), nowIso: NOW,
+      revived: new Set([`${DIR}/s2.md`]),
+    })
+    expect(listed(p.writes.find((w) => w.relPath === ANCHOR)?.content ?? base[ANCHOR])).toContain('s2.md')
+  })
+
+  it('whoever deleted a section does not settle its note.md as "only stamps" (ownSectionDeletions)', () => {
+    const before = folder(T1, { s1: 'a', s2: 'b' })[ANCHOR]
+    const now = folder(T2, { s1: 'a' })[ANCHOR]
+    expect(ownSectionDeletions(DIR, before, now, () => false)).toEqual([`${DIR}/s2.md`])
+    expect(ownSectionDeletions(DIR, before, now, () => true)).toEqual([]) // its deletion not confirmed: sectionDeletesAwaited's
+  })
+})
+
+describe('a `noteflow delete` journaled by the CLI is not undone by the app — while the remote still is what it deletes (cliDeletionStands)', () => {
+  it('stands while every file there is a version it deletes; not with another version or another file', () => {
+    expect(cliDeletionStands({ 'd/note.md': 'a', 'd/s1.md': 'b' }, new Map([['d/note.md', 'a'], ['d/s1.md', 'b']]))).toBe(true)
+    expect(cliDeletionStands({ 'd/note.md': 3, 'd/s1.md': 4 }, new Map([['d/s1.md', 4]]))).toBe(true)
+    expect(cliDeletionStands({ 'd/note.md': 'a', 'd/s1.md': 'b' }, new Map([['d/s1.md', 'c']]))).toBe(false)
+    expect(cliDeletionStands({ 'd/note.md': 3 }, new Map([['d/s9.md', 12]]))).toBe(false)
   })
 })

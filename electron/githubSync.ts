@@ -4,8 +4,8 @@ import path from 'path'
 import https from 'https'
 import { onlyLastSyncMoved, readSettingsFile, writeSettingsFile } from './settingsFile'
 import { readStateFile, writeStateFile } from './syncStateFile'
-import { BaseView, baseStoreIo, cliPendingDirDeletes, cliSending, forgetAppStores, openAppBaseStore, shaBases, withNoteLockNow } from './diskBases'
-import { BaseStoreBusyError, addSent, dropSent, type BaseState, type GithubFileBase } from './baseStore'
+import { BaseView, baseStoreIo, cliDeletionStands, cliPendingDirDeletes, cliSending, forgetAppStores, openAppBaseStore, shaBases, withNoteLockNow } from './diskBases'
+import { BaseStoreBusyError, addSent, clearRevived, dropSent, markRevived, type BaseState, type GithubFileBase } from './baseStore'
 import {
   NOTE_MD,
   NOTE_FORMAT_VERSION,
@@ -71,6 +71,8 @@ import {
   isAnchorPath,
   listAnchorSectionFiles,
   sectionDeletesAwaited,
+  revivedChanges,
+  ownSectionDeletions,
   planConflictCopy,
   planRefusedAnchorUpload,
   anchorTitle,
@@ -1007,13 +1009,14 @@ async function settleRefusedAnchor(
   remote: string,
 ): Promise<Exclude<AnchorUploadSettlement, { kind: 'conflict' }> | null> {
   const nowIso = new Date().toISOString()
-  let settled = planRefusedAnchorUpload({ local, remote, baseHash: null, nowIso })
   const base = getCachedSha(getState(), relPath)
-  if (settled.kind === 'conflict' && base !== undefined) {
-    const blob = await readBase(token, owner, repo, base)
-    if (blob.kind === 'ok') {
-      settled = planRefusedAnchorUpload({ local, remote, baseHash: hashForBase(relPath, blob.content), baseContent: blob.content, nowIso })
-    }
+  const blob = base !== undefined ? await readBase(token, owner, repo, base) : null
+  // It drops a section this disk deleted, and GitHub's note.md moved meanwhile: merged, never "only stamps".
+  const dir = relPath.slice(0, relPath.indexOf('/'))
+  if (blob?.kind === 'ok' && ownSectionDeletions(dir, blob.content, local, (rel) => getCachedSha(getState(), rel) !== undefined).length > 0) return null
+  let settled = planRefusedAnchorUpload({ local, remote, baseHash: null, nowIso })
+  if (settled.kind === 'conflict' && blob?.kind === 'ok') {
+    settled = planRefusedAnchorUpload({ local, remote, baseHash: hashForBase(relPath, blob.content), baseContent: blob.content, nowIso })
   }
   return settled.kind === 'conflict' ? null : settled
 }
@@ -2480,12 +2483,38 @@ function dropsLiveSection(notesDir: string, dir: string, remote: ReadonlyMap<str
   const listedThere = listAnchorSectionFiles(remoteAnchor)
   if (listedThere.length === 0) return false // unreadable: not guessed
   const state = getState()
+  const revived = revivedUnder(dir)
   return listAnchorSectionFiles(localAnchor).some((f) => {
     const rel = `${dir}/${f}`
     const there = remote.get(rel)
     const base = getCachedSha(state, rel)
-    return !listedThere.includes(f) && !isAgentFilePath(rel) && there !== undefined && base !== undefined && there.sha !== base &&
-      fs.existsSync(path.join(notesDir, dir, f))
+    const proof = revived.has(rel) || (base !== undefined && there !== undefined && there.sha !== base)
+    return !listedThere.includes(f) && !isAgentFilePath(rel) && there !== undefined && proof && fs.existsSync(path.join(notesDir, dir, f))
+  })
+}
+
+/** The section files of `dir` this disk wrote back over a deletion (BaseState.revived). */
+function revivedUnder(dir: string): Set<string> {
+  return new Set(Object.keys(revivedMarksUnder(dir)))
+}
+
+function revivedMarksUnder(dir: string): Record<string, { anchor: string }> {
+  const prefix = `${dir}/`
+  return Object.fromEntries(Object.entries(baseView()?.store.read().revived ?? {}).filter(([rel]) => rel.startsWith(prefix)))
+}
+
+/** BaseState.revived after `dir` was reconciled (revivedChanges): `kept` written back over a deletion; `remoteAnchor` GitHub's note.md. */
+function settleRevived(notesDir: string, dir: string, kept: Iterable<string>, remoteAnchor: string | null): void {
+  const anchorBase = getCachedSha(getState(), `${dir}/${NOTE_MD}`) ?? null
+  const r = revivedChanges({
+    dir, revived: revivedMarksUnder(dir), kept, remoteAnchor, anchorBase, onDisk: (rel) => fs.existsSync(path.join(notesDir, rel)),
+  })
+  if (r.mark.length + r.clear.length === 0) return
+  saveBases((s) => {
+    let moved = false
+    for (const rel of r.mark) moved = markRevived(s, rel, { at: Date.now(), anchor: anchorBase as string }) || moved
+    for (const rel of r.clear) moved = clearRevived(s, rel) || moved
+    return moved
   })
 }
 
@@ -2623,6 +2652,7 @@ function applyRemoteDir(
   }
   journalCompleteDir(state, dir)
   persistState()
+  settleRevived(notesDir, dir, [], remote.get(anchorRel)?.content ?? null)
   for (const rel of new Set([...remote.keys(), ...cachedUnder])) listing.moved(rel)
   if (keptAgentFile !== null) {
     // Its op (if any) was just completed with the rest of the folder's.
@@ -2674,7 +2704,7 @@ function mergeGithubConflictDir(
   if (unreadable) return null
   let merge: ReturnType<typeof planGithubDirMerge>
   try {
-    merge = planGithubDirMerge({ dir, files, labels: conflictMarkerLabels(), nowIso: new Date().toISOString() })
+    merge = planGithubDirMerge({ dir, files, labels: conflictMarkerLabels(), nowIso: new Date().toISOString(), revived: revivedUnder(dir) })
   } catch (err) {
     console.warn('[GitHubSync] merge of a conflicting note failed — keeping a conflict copy instead:', String(err))
     return null
@@ -2714,6 +2744,7 @@ function mergeGithubConflictDir(
     if (!(rel in merge.final)) journalRecord(state, rel, 'delete', nowIso)
   }
   persistState()
+  settleRevived(notesDir, dir, merge.revived, remote.get(`${prefix}${NOTE_MD}`)?.content ?? null)
   // Sections first, note.md last: the anchor never lists a file GitHub lacks.
   const anchorRel = `${prefix}${NOTE_MD}`
   const ups = Object.entries(merge.final).filter(([rel, content]) => remote.get(rel)?.content !== content)
@@ -3079,7 +3110,9 @@ async function pullNotesNow(notesDir: string): Promise<{
         // locally but the remote delete hasn't landed — pulling it would
         // resurrect the note.
         if (shouldPullSkipDir(state, dir)) continue
-        if (cliDeleting.has(dir) && !fs.existsSync(path.join(notesDir, dir))) continue
+        const deleting = cliDeleting.get(dir)
+        if (deleting && !fs.existsSync(path.join(notesDir, dir)) &&
+            cliDeletionStands(deleting, new Map([...allRemoteFilesInDir].map((f) => [`${dir}/${f}`, treeShaByPath.get(`${dir}/${f}`) ?? '']))) ) continue
 
         const anchorRel = `${dir}/${NOTE_MD}`
         const anchorTreeSha = treeShaByPath.get(anchorRel)

@@ -774,13 +774,15 @@ function anchorAwaitsSectionDeletes(notesDir, anchorRel, content) {
  */
 async function settleRefusedAnchor(token, owner, repo, relPath, local, remote) {
     const nowIso = new Date().toISOString();
-    let settled = (0, cloudSyncLogic_1.planRefusedAnchorUpload)({ local, remote, baseHash: null, nowIso });
     const base = (0, syncState_1.getCachedSha)(getState(), relPath);
-    if (settled.kind === 'conflict' && base !== undefined) {
-        const blob = await readBase(token, owner, repo, base);
-        if (blob.kind === 'ok') {
-            settled = (0, cloudSyncLogic_1.planRefusedAnchorUpload)({ local, remote, baseHash: (0, cloudSyncLogic_1.hashForBase)(relPath, blob.content), baseContent: blob.content, nowIso });
-        }
+    const blob = base !== undefined ? await readBase(token, owner, repo, base) : null;
+    // It drops a section this disk deleted, and GitHub's note.md moved meanwhile: merged, never "only stamps".
+    const dir = relPath.slice(0, relPath.indexOf('/'));
+    if (blob?.kind === 'ok' && (0, cloudSyncLogic_1.ownSectionDeletions)(dir, blob.content, local, (rel) => (0, syncState_1.getCachedSha)(getState(), rel) !== undefined).length > 0)
+        return null;
+    let settled = (0, cloudSyncLogic_1.planRefusedAnchorUpload)({ local, remote, baseHash: null, nowIso });
+    if (settled.kind === 'conflict' && blob?.kind === 'ok') {
+        settled = (0, cloudSyncLogic_1.planRefusedAnchorUpload)({ local, remote, baseHash: (0, cloudSyncLogic_1.hashForBase)(relPath, blob.content), baseContent: blob.content, nowIso });
     }
     return settled.kind === 'conflict' ? null : settled;
 }
@@ -2123,12 +2125,38 @@ function dropsLiveSection(notesDir, dir, remote) {
     if (listedThere.length === 0)
         return false; // unreadable: not guessed
     const state = getState();
+    const revived = revivedUnder(dir);
     return (0, cloudSyncLogic_1.listAnchorSectionFiles)(localAnchor).some((f) => {
         const rel = `${dir}/${f}`;
         const there = remote.get(rel);
         const base = (0, syncState_1.getCachedSha)(state, rel);
-        return !listedThere.includes(f) && !(0, agentTasks_1.isAgentFilePath)(rel) && there !== undefined && base !== undefined && there.sha !== base &&
-            fs_1.default.existsSync(path_1.default.join(notesDir, dir, f));
+        const proof = revived.has(rel) || (base !== undefined && there !== undefined && there.sha !== base);
+        return !listedThere.includes(f) && !(0, agentTasks_1.isAgentFilePath)(rel) && there !== undefined && proof && fs_1.default.existsSync(path_1.default.join(notesDir, dir, f));
+    });
+}
+/** The section files of `dir` this disk wrote back over a deletion (BaseState.revived). */
+function revivedUnder(dir) {
+    return new Set(Object.keys(revivedMarksUnder(dir)));
+}
+function revivedMarksUnder(dir) {
+    const prefix = `${dir}/`;
+    return Object.fromEntries(Object.entries(baseView()?.store.read().revived ?? {}).filter(([rel]) => rel.startsWith(prefix)));
+}
+/** BaseState.revived after `dir` was reconciled (revivedChanges): `kept` written back over a deletion; `remoteAnchor` GitHub's note.md. */
+function settleRevived(notesDir, dir, kept, remoteAnchor) {
+    const anchorBase = (0, syncState_1.getCachedSha)(getState(), `${dir}/${noteFormat_1.NOTE_MD}`) ?? null;
+    const r = (0, cloudSyncLogic_1.revivedChanges)({
+        dir, revived: revivedMarksUnder(dir), kept, remoteAnchor, anchorBase, onDisk: (rel) => fs_1.default.existsSync(path_1.default.join(notesDir, rel)),
+    });
+    if (r.mark.length + r.clear.length === 0)
+        return;
+    saveBases((s) => {
+        let moved = false;
+        for (const rel of r.mark)
+            moved = (0, baseStore_1.markRevived)(s, rel, { at: Date.now(), anchor: anchorBase }) || moved;
+        for (const rel of r.clear)
+            moved = (0, baseStore_1.clearRevived)(s, rel) || moved;
+        return moved;
     });
 }
 /** The synchronous half of resolveRemoteDirConflict. */
@@ -2258,6 +2286,7 @@ function applyRemoteDir(notesDir, dir, remote, baseContents, missingBases, untou
     }
     (0, syncState_1.journalCompleteDir)(state, dir);
     persistState();
+    settleRevived(notesDir, dir, [], remote.get(anchorRel)?.content ?? null);
     for (const rel of new Set([...remote.keys(), ...cachedUnder]))
         listing.moved(rel);
     if (keptAgentFile !== null) {
@@ -2307,7 +2336,7 @@ function mergeGithubConflictDir(notesDir, dir, paths, remote, baseContents) {
         return null;
     let merge;
     try {
-        merge = (0, githubMerge_1.planGithubDirMerge)({ dir, files, labels: conflictMarkerLabels(), nowIso: new Date().toISOString() });
+        merge = (0, githubMerge_1.planGithubDirMerge)({ dir, files, labels: conflictMarkerLabels(), nowIso: new Date().toISOString(), revived: revivedUnder(dir) });
     }
     catch (err) {
         console.warn('[GitHubSync] merge of a conflicting note failed — keeping a conflict copy instead:', String(err));
@@ -2351,6 +2380,7 @@ function mergeGithubConflictDir(notesDir, dir, paths, remote, baseContents) {
             (0, syncState_1.journalRecord)(state, rel, 'delete', nowIso);
     }
     persistState();
+    settleRevived(notesDir, dir, merge.revived, remote.get(`${prefix}${noteFormat_1.NOTE_MD}`)?.content ?? null);
     // Sections first, note.md last: the anchor never lists a file GitHub lacks.
     const anchorRel = `${prefix}${noteFormat_1.NOTE_MD}`;
     const ups = Object.entries(merge.final).filter(([rel, content]) => remote.get(rel)?.content !== content);
@@ -2710,7 +2740,9 @@ async function pullNotesNow(notesDir) {
                 // resurrect the note.
                 if ((0, syncState_1.shouldPullSkipDir)(state, dir))
                     continue;
-                if (cliDeleting.has(dir) && !fs_1.default.existsSync(path_1.default.join(notesDir, dir)))
+                const deleting = cliDeleting.get(dir);
+                if (deleting && !fs_1.default.existsSync(path_1.default.join(notesDir, dir)) &&
+                    (0, diskBases_1.cliDeletionStands)(deleting, new Map([...allRemoteFilesInDir].map((f) => [`${dir}/${f}`, treeShaByPath.get(`${dir}/${f}`) ?? '']))))
                     continue;
                 const anchorRel = `${dir}/${noteFormat_1.NOTE_MD}`;
                 const anchorTreeSha = treeShaByPath.get(anchorRel);

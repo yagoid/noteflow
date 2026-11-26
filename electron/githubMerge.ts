@@ -45,6 +45,12 @@ export interface GithubDirMerge {
   conflictMarkerSections: string[]
   /** relPath → content of every local '.md' of the folder once applied. */
   final: Record<string, string>
+  /**
+   * Sections deleted on GitHub that this merge keeps (edited here: the edit
+   * beats the deletion) and that go up again — the caller marks them revived
+   * (BaseState.revived) until a note.md that lists them is seen.
+   */
+  revived: string[]
 }
 
 /**
@@ -80,6 +86,8 @@ export function planGithubDirMerge(o: {
   files: readonly GithubMergeFile[]
   labels?: SectionConflictLabels
   nowIso: string
+  /** Section files this disk wrote back over a deletion (BaseState.revived). */
+  revived?: ReadonlySet<string>
 }): GithubDirMerge | null {
   const anchorRel = `${o.dir}/${NOTE_MD}`
   const prefix = `${o.dir}/`
@@ -149,6 +157,7 @@ export function planGithubDirMerge(o: {
     conflictLabels: o.labels,
     // Its stamp differs from the base's: it has not been uploaded.
     keepLocalUpdated: anchor.base !== undefined && anchor.localSha !== anchor.base,
+    revived: o.revived,
     nowIso: o.nowIso,
   })
   if (plan.copyWhole || plan.copySections.length > 0) return null
@@ -164,7 +173,7 @@ export function planGithubDirMerge(o: {
   // the next folder write would delete it. Not one unchanged on both sides
   // that GitHub's note.md no longer lists: a deletion on its way (a client
   // that uploads note.md before deleting the file) — it goes with it.
-  const unchanged = new Set(files.filter((f) => f.base !== undefined && f.localSha === f.base && f.remote?.sha === f.base).map((f) => f.path))
+  const unchanged = new Set(files.filter((f) => f.base !== undefined && f.localSha === f.base && f.remote?.sha === f.base && !o.revived?.has(f.path)).map((f) => f.path))
   let writes = plan.writes
   const onDisk = new Set(Object.keys(final).filter((rel) => rel !== anchorRel && !unchanged.has(rel)).map((rel) => rel.slice(prefix.length)))
   if (onDisk.size > 0) {
@@ -180,5 +189,6 @@ export function planGithubDirMerge(o: {
     removes,
     conflictMarkerSections: plan.conflictMarkerSections,
     final,
+    revived: files.filter((f) => f.path !== anchorRel && f.base !== undefined && f.remote === null && f.local !== null && f.path in final).map((f) => f.path),
   }
 }

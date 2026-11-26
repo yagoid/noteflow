@@ -293,8 +293,9 @@ function removeStateFile(file) {
 }
 
 // <generated electron/baseStore.ts — edit that file and run: node scripts/gen-cli-section-merge.cjs>
-const { openBaseStore, forgetStoresOfDir, applyBaseMoves, addSent, dropSent, parseFileBase, BaseStoreUnavailableError } = (() => {
+const { openBaseStore, forgetStoresOfDir, applyBaseMoves, addSent, dropSent, parseFileBase, markRevived, clearRevived, BaseStoreUnavailableError } = (() => {
 const SENT_PER_FILE = 16;
+const REVIVED_TTL_MS = 30 * 24 * 3600000;
 const SENT_TTL_MS = 7 * 24 * 3600000;
 const CONTENT_GRACE_MS = 10 * 60000;
 const BAK_INTERVAL_MS = 60000;
@@ -325,6 +326,7 @@ function cloneState(state) {
     return {
         ...state, files: { ...state.files }, legacy: { ...state.legacy },
         sent: Object.fromEntries(Object.entries(state.sent).map(([rel, list]) => [rel, [...list]])),
+        ...(state.revived ? { revived: { ...state.revived } } : {}),
     };
 }
 function parseBases(backend, v) {
@@ -377,7 +379,30 @@ function parseBaseState(raw, id) {
     }
     if (data.restored === true)
         state.restored = true;
+    if (isRecord(data.revived)) {
+        const now = Date.now();
+        for (const [rel, mark] of Object.entries(data.revived)) {
+            if (!isRecord(mark) || typeof mark.at !== 'number' || typeof mark.anchor !== 'string' || now - mark.at >= REVIVED_TTL_MS)
+                continue;
+            (state.revived ?? (state.revived = {}))[rel] = { at: mark.at, anchor: mark.anchor };
+        }
+    }
     return state;
+}
+function markRevived(state, rel, mark) {
+    const now = state.revived?.[rel];
+    if (now !== undefined && now.anchor === mark.anchor)
+        return false;
+    (state.revived ?? (state.revived = {}))[rel] = mark;
+    return true;
+}
+function clearRevived(state, rel) {
+    if (state.revived?.[rel] === undefined)
+        return false;
+    delete state.revived[rel];
+    if (Object.keys(state.revived).length === 0)
+        delete state.revived;
+    return true;
 }
 function baseStoreKeyText(id, caseInsensitive) {
     const dir = caseInsensitive ? id.notesDir.toLowerCase() : id.notesDir;
@@ -757,7 +782,7 @@ function forgetStoresOfDir(io, root, backend, notesDir, keep) {
         }
     }
 }
-return { openBaseStore, forgetStoresOfDir, applyBaseMoves, addSent, dropSent, parseFileBase, BaseStoreUnavailableError };
+return { openBaseStore, forgetStoresOfDir, applyBaseMoves, addSent, dropSent, parseFileBase, markRevived, clearRevived, BaseStoreUnavailableError };
 })()
 // </generated>
 
@@ -6135,9 +6160,10 @@ function anchorLooksEncrypted(content) {
 /**
  * Pure mirror of keepAliveSections (electron/cloudSyncLogic.ts): a section on
  * disk, listed here, that the remote note.md no longer lists while there is
- * proof an edit beat its deletion (its row there is not this disk's base, or is
- * newer than that note.md) stays listed (added to `kept`). An unchanged one is
- * a deletion on its way: applied.
+ * proof an edit beat its deletion (this disk wrote it back over that deletion —
+ * `input.revived` —, its row there is not this disk's base, or is newer than
+ * that note.md) stays listed (added to `kept`). An unchanged one is a deletion
+ * on its way: applied.
  */
 function keepAliveSections(input, prefix, localAnchor, remoteAnchor, onDisk, listedLocally, kept, anchorSeq) {
   if (anchorLooksEncrypted(localAnchor) || anchorLooksEncrypted(remoteAnchor)) return
@@ -6147,6 +6173,10 @@ function keepAliveSections(input, prefix, localAnchor, remoteAnchor, onDisk, lis
     const rel = `${prefix}${file}`
     if (!onDisk.has(file) || remoteListed.includes(file) || file === AGENT_MD) continue
     const row = input.remote.find(r => r.relPath === rel)
+    if (input.revived && input.revived.has(rel) && (!row || row.content !== null)) {
+      kept.add(file)
+      continue
+    }
     const base = input.bases[rel]
     if (!row || row.content === null || base === undefined) continue
     const edited = hashForBase(rel, row.content) !== base.hash
@@ -6496,6 +6526,7 @@ function planGithubDirMerge(o) {
     },
     conflictLabels: o.labels,
     keepLocalUpdated: anchor.base !== undefined && anchor.localSha !== anchor.base, // its stamp has not been uploaded
+    revived: o.revived,
     nowIso: o.nowIso,
   })
   if (plan.copyWhole || plan.copySections.length > 0) return null
@@ -6510,7 +6541,7 @@ function planGithubDirMerge(o) {
   // (e.g. deleted on GitHub and edited here: the edit beats the deletion). Not
   // one unchanged on both sides GitHub's note.md no longer lists: a deletion on
   // its way (note.md uploaded before the file is deleted) — it goes with it.
-  const unchanged = new Set(files.filter(f => f.base !== undefined && f.localSha === f.base && f.remote && f.remote.sha === f.base).map(f => f.path))
+  const unchanged = new Set(files.filter(f => f.base !== undefined && f.localSha === f.base && f.remote && f.remote.sha === f.base && !(o.revived && o.revived.has(f.path))).map(f => f.path))
   let writes = plan.writes
   const onDisk = new Set(Object.keys(final).filter(rel => rel !== anchorRel && !unchanged.has(rel)).map(rel => rel.slice(prefix.length)))
   if (onDisk.size > 0) {
@@ -6526,6 +6557,8 @@ function planGithubDirMerge(o) {
     removes,
     conflictMarkerSections: plan.conflictMarkerSections,
     final,
+    // Deleted on GitHub, kept here (the edit beats the deletion): the caller marks them revived.
+    revived: files.filter(f => f.path !== anchorRel && f.base !== undefined && f.remote === null && f.local !== null && f.path in final).map(f => f.path),
   }
 }
 
@@ -9325,7 +9358,7 @@ async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blob
   }
   let merge
   try {
-    merge = planGithubDirMerge({ dir, files, labels: conflictMarkerLabels(), nowIso: new Date().toISOString() })
+    merge = planGithubDirMerge({ dir, files, labels: conflictMarkerLabels(), nowIso: new Date().toISOString(), revived: new Set(Object.keys(revivedMarksIn(githubStore(sync), dir))) })
   } catch { return null } // safety net: the conflict copy instead
   if (!merge) return null
 
@@ -9355,6 +9388,13 @@ async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blob
       next[rel] = f.sha
     }
     setGithubDirBases(sync, bases, dir, next, seen)
+    // Written back over a deletion GitHub has (kept by the merge): its proof until a later note.md lists it.
+    const anchorBase = next[anchorRel] ?? null
+    saveRevived(githubStore(sync), revivedChanges({
+      dir, revived: revivedMarksIn(githubStore(sync), dir), kept: merge.revived,
+      remoteAnchor: remote[anchorRel] ? remote[anchorRel].content : null, anchorBase,
+      onDisk: rel => rel in merge.final,
+    }), anchorBase)
     return null
   })
   if (movedHere) return { done: { movedHere } }
@@ -10350,12 +10390,17 @@ function patchAnchor(w, remote, there, base, remoteText, keep) {
   const nowIso = new Date().toISOString()
   // The version this content was written on: the very text the command read or, sent whole, its base.
   const from = file.whole || file.pending ? (base.known ? base.text : null) : file.before
-  const stamps = planRefusedAnchorUpload({ local: file.written, remote: remoteText, baseHash: from === null ? null : anchorHashOf(from), baseContent: from, nowIso })
-  if (stamps.kind !== 'conflict') return stamps.content
   const change = from !== null ? anchorChange(from, file.written) : null
+  // A section this write takes off that is alive there although this write does
+  // not delete it (written back over a deletion of this disk meanwhile: the edit
+  // beats it) is never dropped as "only stamps".
+  const aliveThere = f => !(w.files[f] && w.files[f].written === null) && Boolean(there.files[f]) && typeof there.files[f].text === 'string'
+  const dropsAlive = Boolean(change) && change.removed.some(aliveThere)
+  const stamps = dropsAlive ? { kind: 'conflict' } : planRefusedAnchorUpload({ local: file.written, remote: remoteText, baseHash: from === null ? null : anchorHashOf(from), baseContent: from, nowIso })
+  if (stamps.kind !== 'conflict') return stamps.content
   if (change) {
     const edited = f => there.files[f] && typeof there.files[f].text === 'string' && !remote.isAt(snapOf(w, f), f, there.files[f].rev)
-    change.removed = change.removed.filter(f => !keep.has(f) && (w.files[f] ? w.files[f].written === null : !edited(f)))
+    change.removed = change.removed.filter(f => !keep.has(f) && !aliveThere(f) && (w.files[f] ? w.files[f].written === null : !edited(f)))
     return applyAnchorChange(remoteText, change, keep)
   }
   const files = new Set([...Object.keys(there.files).filter(f => there.files[f].text !== null), ...Object.keys(w.snap.texts), ...keep].filter(f => f !== NOTE_MD && f !== AGENT_MD))
@@ -11339,6 +11384,45 @@ function sectionDeletesAwaited(dirname, anchorContent, baseRels, onDisk) {
     out.push(rel)
   }
   return out
+}
+
+/**
+ * BaseState.revived after a note folder is reconciled → { mark, clear }. Mirror of
+ * revivedChanges in cloudSyncLogic.ts: `kept` = sections written back over a
+ * deletion made elsewhere (marked, with the base of note.md now); cleared when
+ * gone from the disk, or listed by a remote note.md whose base is another than
+ * when they were marked.
+ */
+function revivedChanges(o) {
+  const prefix = `${o.dir}/`
+  const listed = o.remoteAnchor === null || /^encryption:/m.test(o.remoteAnchor) ? null : listAnchorSectionFiles(o.remoteAnchor)
+  const mark = o.anchorBase === null ? [] : [...o.kept].filter(rel => rel.startsWith(prefix) && rel.slice(prefix.length) !== AGENT_MD && o.onDisk(rel))
+  const clear = Object.entries(o.revived)
+    .filter(([rel, m]) => rel.startsWith(prefix) && !mark.includes(rel) && (!o.onDisk(rel) ||
+      (listed !== null && listed.includes(rel.slice(prefix.length)) && o.anchorBase !== null && o.anchorBase !== m.anchor)))
+    .map(([rel]) => rel)
+  return { mark, clear }
+}
+
+/** The marks of BaseState.revived of a note folder in `store` (BaseState.revived). */
+function revivedMarksIn(store, dir) {
+  const prefix = `${dir}/`
+  let all = {}
+  try { all = store.read().revived || {} } catch { /* unreadable now: none */ }
+  return Object.fromEntries(Object.entries(all).filter(([rel]) => rel.startsWith(prefix)))
+}
+
+/** Applies revivedChanges to `store` (best effort: a lost mark only loses that proof). */
+function saveRevived(store, changes, anchorBase) {
+  if (changes.mark.length + changes.clear.length === 0) return
+  try {
+    store.update(state => {
+      let moved = false
+      for (const rel of changes.mark) moved = markRevived(state, rel, { at: Date.now(), anchor: anchorBase }) || moved
+      for (const rel of changes.clear) moved = clearRevived(state, rel) || moved
+      return moved
+    })
+  } catch { /* see above */ }
 }
 
 function parseUpdatedTimestamp(value) {
@@ -12621,6 +12705,7 @@ function cloudApplyThreeWay(dir, allRows, readAgain, fetchErrors, pending, dirBa
     pendingDeletes: new Set(),
     baseContent: (_rel, hash) => readCliBaseContent(hash),
     conflictLabels: conflictMarkerLabels(),
+    revived: new Set(Object.keys(revivedMarksIn(store, dir))),
     nowIso: new Date().toISOString(),
   })
 
@@ -12644,6 +12729,17 @@ function cloudApplyThreeWay(dir, allRows, readAgain, fetchErrors, pending, dirBa
   }
   for (const [rel, content] of Object.entries(plan.baseContents)) storeCliBaseContent(rel, content)
   for (const [rel, base] of Object.entries(plan.bases)) setCliCloudBase(rel, base)
+  // Written back over a deletion (kept over a tombstone): its proof until a later note.md lists it.
+  {
+    const anchorRow = rows.find(e => e.relPath === `${dir}/${NOTE_MD}` && !e.deleted)
+    const anchorBase = cliCloudBase(`${dir}/${NOTE_MD}`)
+    const finalHas = rel => (plan.removes.includes(rel) ? false : rel in local || plan.writes.some(w => w.relPath === rel))
+    saveRevived(store, revivedChanges({
+      dir, revived: revivedMarksIn(store, dir),
+      kept: Object.entries(plan.bases).filter(([, b]) => b && b.hash === TOMBSTONE_BASE_HASH).map(([rel]) => rel),
+      remoteAnchor: anchorRow ? anchorRow.content : null, anchorBase: anchorBase ? String(anchorBase.seq) : null, onDisk: finalHas,
+    }), anchorBase ? String(anchorBase.seq) : null)
+  }
   // The app's journal drain runs right after its pull and uploads the pending
   // edits the batch did not touch (a section edited offline whose row did not
   // move). The CLI has no drain: those go up here too — sections before

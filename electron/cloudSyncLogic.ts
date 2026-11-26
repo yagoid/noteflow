@@ -191,6 +191,51 @@ export function sectionDeletesAwaited(
   return out
 }
 
+/**
+ * Sections a note.md drops that this disk deleted itself — listed by the
+ * version it comes from (`baseAnchor`), not by it, and with no base here any
+ * more (their deletion confirmed). Its upload refused because the note.md
+ * there changed meanwhile, it is not settled as "only stamps": an edit of one
+ * of them may be on its way back over that deletion (it would be left
+ * unlisted). The folder is merged instead (the pull). [] when unreadable or encrypted.
+ */
+export function ownSectionDeletions(dir: string, baseAnchor: string, localAnchor: string, hasBase: (relPath: string) => boolean): string[] {
+  if (/^encryption:/m.test(baseAnchor) || /^encryption:/m.test(localAnchor)) return []
+  const now = listAnchorSectionFiles(localAnchor)
+  if (now.length === 0) return []
+  return listAnchorSectionFiles(baseAnchor)
+    .filter((f) => !now.includes(f))
+    .map((f) => `${dir}/${f}`)
+    .filter((rel) => !isAgentFilePath(rel) && !hasBase(rel))
+}
+
+/**
+ * BaseState.revived after a note folder is reconciled. `mark`: the sections
+ * written back here over a deletion made elsewhere (`kept`: an edit beat it),
+ * with the base of the note.md now (`anchorBase`). `clear`: marked ones gone
+ * from this disk, or that the remote note.md lists while its base is another
+ * than when they were marked — a later note.md (one that dropped them could
+ * still be on its way when they were marked: the base then said nothing).
+ * `remoteAnchor` null = not read in this reconcile. Mirror: revivedChanges in cli/noteflow.js.
+ */
+export function revivedChanges(o: {
+  dir: string
+  revived: Readonly<Record<string, { anchor: string }>>
+  kept: Iterable<string>
+  remoteAnchor: string | null
+  anchorBase: string | null
+  onDisk: (relPath: string) => boolean
+}): { mark: string[]; clear: string[] } {
+  const prefix = `${o.dir}/`
+  const listed = o.remoteAnchor === null || /^encryption:/m.test(o.remoteAnchor) ? null : listAnchorSectionFiles(o.remoteAnchor)
+  const mark = o.anchorBase === null ? [] : [...o.kept].filter((rel) => rel.startsWith(prefix) && !isAgentFilePath(rel) && o.onDisk(rel))
+  const clear = Object.entries(o.revived)
+    .filter(([rel, m]) => rel.startsWith(prefix) && !mark.includes(rel) && (!o.onDisk(rel) ||
+      (listed !== null && listed.includes(rel.slice(prefix.length)) && o.anchorBase !== null && o.anchorBase !== m.anchor)))
+    .map(([rel]) => rel)
+  return { mark, clear }
+}
+
 function isPlainSectionFilename(name: string): boolean {
   return (
     name.endsWith('.md') &&
@@ -1412,6 +1457,8 @@ export interface ThreeWayDirInput {
   keepUnknown?: boolean
   /** The `updated` of the local note.md may not have been uploaded (default: it has a pending upsert). */
   keepLocalUpdated?: boolean
+  /** Section files this disk wrote back over a deletion made elsewhere (BaseState.revived): proof that an edit beat it. */
+  revived?: ReadonlySet<string>
   nowIso: string
 }
 
@@ -1537,9 +1584,10 @@ function planLegacySection(
  */
 /**
  * A section on disk here, listed here, that the remote note.md no longer lists
- * while there is PROOF that an edit beat its deletion: its row in this batch
- * holds content that is not this device's base (written there after this
- * device last synced it), or is newer than the note.md that drops it. It
+ * while there is PROOF that an edit beat its deletion: this disk wrote it back
+ * over that deletion (`revived`, kept until a note.md lists it), or its row in
+ * this batch holds content that is not this device's base (written there after
+ * this device last synced it), or is newer than the note.md that drops it. It
  * stays listed (added to `kept`). An unchanged section next to a note.md that
  * drops it is a deletion on its way — a client that uploads note.md before
  * deleting the file (today's phone, `noteflow push`, earlier apps): it is
@@ -1562,6 +1610,10 @@ function keepAliveSections(
     const rel = `${prefix}${file}`
     if (!onDisk.has(file) || remoteListed.includes(file) || isAgentFilePath(rel)) continue
     const row = input.remote.find((r) => r.relPath === rel)
+    if (input.revived?.has(rel) && (!row || row.content !== null)) {
+      kept.add(file)
+      continue
+    }
     const base = input.bases[rel]
     if (!row || row.content === null || base === undefined) continue
     const edited = hashForBase(rel, row.content) !== base.hash

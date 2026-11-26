@@ -20,7 +20,7 @@ const MODULES = [
   { source: 'electron/metadataMerge.ts', names: ['mergeMetadata'] },
   {
     source: 'electron/baseStore.ts',
-    names: ['openBaseStore', 'forgetStoresOfDir', 'applyBaseMoves', 'addSent', 'dropSent', 'parseFileBase', 'BaseStoreUnavailableError'],
+    names: ['openBaseStore', 'forgetStoresOfDir', 'applyBaseMoves', 'addSent', 'dropSent', 'parseFileBase', 'markRevived', 'clearRevived', 'BaseStoreUnavailableError'],
   },
 ]
 const SOURCE = path.join(ROOT, MODULES[0].source)

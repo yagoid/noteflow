@@ -29,6 +29,8 @@ exports.parseFileBase = parseFileBase;
 exports.sameFileBase = sameFileBase;
 exports.emptyBaseState = emptyBaseState;
 exports.parseBaseState = parseBaseState;
+exports.markRevived = markRevived;
+exports.clearRevived = clearRevived;
 exports.baseStoreKeyText = baseStoreKeyText;
 exports.applyBaseMoves = applyBaseMoves;
 exports.addSent = addSent;
@@ -37,6 +39,7 @@ exports.importLegacy = importLegacy;
 exports.openBaseStore = openBaseStore;
 exports.forgetStoresOfDir = forgetStoresOfDir;
 const SENT_PER_FILE = 16;
+const REVIVED_TTL_MS = 30 * 24 * 3600000;
 const SENT_TTL_MS = 7 * 24 * 3600000;
 const CONTENT_GRACE_MS = 10 * 60000;
 const BAK_INTERVAL_MS = 60000;
@@ -67,6 +70,7 @@ function cloneState(state) {
     return {
         ...state, files: { ...state.files }, legacy: { ...state.legacy },
         sent: Object.fromEntries(Object.entries(state.sent).map(([rel, list]) => [rel, [...list]])),
+        ...(state.revived ? { revived: { ...state.revived } } : {}),
     };
 }
 function parseBases(backend, v) {
@@ -120,7 +124,32 @@ function parseBaseState(raw, id) {
     }
     if (data.restored === true)
         state.restored = true;
+    if (isRecord(data.revived)) {
+        const now = Date.now();
+        for (const [rel, mark] of Object.entries(data.revived)) {
+            if (!isRecord(mark) || typeof mark.at !== 'number' || typeof mark.anchor !== 'string' || now - mark.at >= REVIVED_TTL_MS)
+                continue;
+            (state.revived ?? (state.revived = {}))[rel] = { at: mark.at, anchor: mark.anchor };
+        }
+    }
     return state;
+}
+/** A section file this disk wrote back over a deletion (see BaseState.revived). Returns whether the state changed. */
+function markRevived(state, rel, mark) {
+    const now = state.revived?.[rel];
+    if (now !== undefined && now.anchor === mark.anchor)
+        return false;
+    (state.revived ?? (state.revived = {}))[rel] = mark;
+    return true;
+}
+/** Its proof is not needed any more: a later note.md that lists it was reconciled, or the file is gone. Returns whether the state changed. */
+function clearRevived(state, rel) {
+    if (state.revived?.[rel] === undefined)
+        return false;
+    delete state.revived[rel];
+    if (Object.keys(state.revived).length === 0)
+        delete state.revived;
+    return true;
 }
 /** What names the store of `id`: hashed into its folder. `caseInsensitive`: the filesystem's (win32, darwin). */
 function baseStoreKeyText(id, caseInsensitive) {

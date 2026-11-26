@@ -304,6 +304,27 @@ const CASES: Record<string, Case> = {
       { t: 'noteDel', dev: 'A', via: 'app', note: 'plan', dt: 500, net: { hold: 3, during: [{ t: 'cli', dev: 'B', cmd: 'touch', note: 'plan', dt: 500 }] } },
     ],
   },
+  // Second review of P2 (R2-1): B has an edit of s2 not up yet while A deletes s2; the
+  // uploads cross. The edit beats the deletion and must end listed, whatever the order.
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((h): [string, Case] => [`edit-over-a-deletion-crossing-its-note-md-${h}`, {
+    why: 'both: A\u2019s note.md without s2 lands after B wrote s2 back over the deletion; B then took that note.md (its own upload was its base: no proof left) and s2 ended unlisted',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w1' }, dt: 500 },
+      { t: 'secDel', dev: 'A', via: 'app', note: 'plan', sec: 's2', dt: 500 },
+      { t: 'fire', dev: 'A', net: { hold: h, during: [{ t: 'fire', dev: 'B' }, { t: 'sync', dev: 'B' }, { t: 'sync', dev: 'B' }] } },
+    ],
+  }])),
+  'cli-deleted-note-edited-elsewhere': {
+    why: 'both (R2-2): `noteflow delete` without network, then B edits the note; the app of A skipped the folder for ever (the CLI journal), the edit never came back without a manual command',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'noteDel', dev: 'A', via: 'cli', note: 'plan', net: { faults: OFFLINE } },
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w1' }, dt: 2000 },
+      { t: 'fire', dev: 'B', dt: 6000 },
+      { t: 'sync', dev: 'A', dt: 20_000 }, { t: 'sync', dev: 'A', dt: 300_000 },
+    ],
+  },
   'section-deleted-then-note-deleted-by-the-cli-offline': {
     why: 'both (seed 68133): the app deletes a section, then the CLI of the same PC deletes the note without network; the app downloads the note again before the CLI resumes',
     devices: ['A', 'B'],
@@ -348,6 +369,8 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'section-delete-refused-then-note-deleted': { github: [], cloud: [] },
   'note-put-back-while-deleted-with-an-unsent-edit': { github: [], cloud: [] },
   'section-deleted-then-note-deleted-by-the-cli-offline': { github: [], cloud: [] },
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((h) => [`edit-over-a-deletion-crossing-its-note-md-${h}`, { github: [], cloud: [] }])),
+  'cli-deleted-note-edited-elsewhere': { github: [], cloud: [] },
 }
 
 const scenario = (c: Case, backend: Backend): Scenario => ({ backend, seed: 1, devices: c.devices, init: { s1: '', s2: '' }, notes: c.notes ?? [PLAN], steps: c.steps, ...(c.phone ? { phone: c.phone } : {}) })
@@ -365,6 +388,8 @@ describe('production failures found by the full generator', () => {
         }
         expect(o.skipped, o.report).toBe(0)
         expect(signatures(o), o.report).toEqual(want)
+        // Converged by the automatic sync alone (no manual `noteflow pull` + `push`).
+        if (name === 'cli-deleted-note-edited-elsewhere') expect(o.orphan, o.report).toBe(false)
       }, 120_000)
     }
   }
