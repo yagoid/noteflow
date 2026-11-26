@@ -9382,16 +9382,6 @@ async function githubMergeConflictDir(token, sync, dir, bases, remote, firstRead
   }
 }
 
-/** Uploads the files of a conflict copy (a new folder; its note.md last) → whether all of them landed. */
-async function uploadGithubCopy(token, sync, copy, bases) {
-  let ok = true
-  for (const rel of uploadOrder(copy.relPaths.map(r => r.slice(copy.dir.length + 1))).map(f => `${copy.dir}/${f}`)) {
-    try { await upsertRemoteFile(token, sync.owner, sync.repo, rel, fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8'), bases) }
-    catch { ok = false }
-  }
-  return ok
-}
-
 /** Every '.md' of a local note folder: relPath → content (null = unreadable). */
 function readableNoteFiles(dir) {
   const files = {}
@@ -9514,12 +9504,7 @@ async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blob
   // `noteflow pull`: a remote file dropped here (deleted here, unchanged
   // there) keeps GitHub's sha as its base — `noteflow push` deletes it there
   // once the note.md that no longer lists it is up (githubPushLocalDeletions).
-  // The conflict copy, a new folder, goes up at once all the same — as the Cloud pull and the
-  // app do: a command that pulled first must not say "Synced" with a copy of its own left here.
-  if (!upload) {
-    const copyFailed = copy ? !(await uploadGithubCopy(token, sync, copy, bases)) : false
-    return { done: { merged: true, conflictTitle, copy, uploadFailed: false, unpushed: ups.length > 0 || dropped.length > 0 || copyFailed } }
-  }
+  if (!upload) return { done: { merged: true, conflictTitle, copy: null, uploadFailed: false, unpushed: ups.length > 0 || dropped.length > 0 } }
   // Deleted on GitHub below: only a real removal made here — a section the
   // note.md of the base listed and the merged one no longer does (the rule of
   // planGithubPushDeletions). A file no note.md listed is left there. agent.md
