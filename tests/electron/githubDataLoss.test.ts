@@ -550,12 +550,17 @@ describe('a note deleted on another device and edited here comes back whole', ()
     await expectWhole()
   })
 
-  it('a section deleted there (the note alive) and edited here is still just re-created', async () => {
+  it('a section deleted there (the note alive) and edited here comes back listed (held back for the pull, which keeps it)', async () => {
     await start()
     remote.delete(`${DIR}/s2.md`)
     localEdit({ 's2.md': 'eggs, edited here' })
     await fire()
+    await settle()
+    await settle()
     expect(remote.get(`${DIR}/s2.md`)).toBe('eggs, edited here')
+    expect(remote.get(ANCHOR)).toContain('s2.md')
+    expect(readLocal(`${DIR}/s2.md`)).toBe('eggs, edited here')
+    expect(state().ops).toEqual({})
   })
 })
 
@@ -794,9 +799,22 @@ describe('a note encrypted here while another device edits it', () => {
     expect(state().ops).toEqual({})
   })
 
-  it('the other side wins: every section its note.md lists is there', async () => {
+  it('a section edited there and note.md only re-stamped: the encryption stands, that edit kept apart unencrypted (as on Cloud)', async () => {
     await synced(noteFiles(T1, { s1: 'milk', s2: 'eggs' }))
     remoteSave(noteFiles(T2, { s1: 'milk, phone', s2: 'eggs' }))
+    await encrypt()
+    await fire()
+    await settle()
+    await settle()
+    expect(remoteUnder()).toEqual([ANCHOR])
+    expect(remote.get(ANCHOR)).toMatch(/^encryption:/m)
+    expect(copies().map((d) => readLocal(`${d}/s1.md`))).toEqual(['milk, phone'])
+    expect(fs.readdirSync(path.join(notesDir, DIR))).toEqual(['note.md'])
+  })
+
+  it('note.md changed there (renamed): the other side wins, every section its note.md lists is there', async () => {
+    await synced(noteFiles(T1, { s1: 'milk', s2: 'eggs' }))
+    remoteSave(noteFiles(T2, { s1: 'milk, phone', s2: 'eggs' }, { title: 'Groceries (phone)' }))
     await encrypt()
     await fire()
     await settle()

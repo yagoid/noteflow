@@ -159,6 +159,38 @@ export function listAnchorSections(anchorContent: string): Array<{ file: string;
   return out
 }
 
+/**
+ * Section files a note.md about to go up no longer lists whose deletion the
+ * remote has not confirmed: the file still has a base here (`baseFiles`,
+ * relPaths) and is gone from the disk. Such a note.md waits for them: the
+ * section is deleted first, conditioned to its base, and only then does the
+ * note.md that drops it go up. A deletion refused because the section was
+ * edited elsewhere (the edit beats it) must find the section still listed
+ * there, so the pull lists it again here; a note.md gone up first would leave
+ * that edit in a file no note shows. [] for an encrypted or unreadable
+ * note.md (encrypting goes the other way round: note.md first). Agent files
+ * are not sections.
+ */
+export function sectionDeletesAwaited(
+  dir: string,
+  anchorContent: string,
+  baseFiles: Iterable<string>,
+  onDisk: (relPath: string) => boolean,
+): string[] {
+  if (/^encryption:/m.test(anchorContent)) return []
+  const listed = listAnchorSectionFiles(anchorContent)
+  if (listed.length === 0) return [] // unreadable (a note has a section at least): not guessed
+  const prefix = `${dir}/`
+  const out: string[] = []
+  for (const rel of baseFiles) {
+    if (!rel.startsWith(prefix)) continue
+    const name = rel.slice(prefix.length)
+    if (!isPlainSectionFilename(name) || isAgentFilePath(rel) || listed.includes(name) || out.includes(rel)) continue
+    if (!onDisk(rel)) out.push(rel)
+  }
+  return out
+}
+
 function isPlainSectionFilename(name: string): boolean {
   return (
     name.endsWith('.md') &&
@@ -1503,6 +1535,36 @@ function planLegacySection(
  * (encrypted note) applies the remote folder and copies the WHOLE local one,
  * as before. Whatever ends different from the server is re-uploaded.
  */
+/**
+ * A section on disk here, listed here, that the remote note.md no longer lists
+ * while its file is alive there (not deleted): its deletion did not happen —
+ * an edit beat it (refused to whoever deleted it, or written over its deletion
+ * after). It stays listed (added to `kept`). A note.md that drops a section
+ * only goes up once that file is deleted (sectionDeletesAwaited), so this is
+ * never a deletion still on its way. Alive = its row in this batch holds
+ * content, or, with no row, its base here is not a deletion.
+ */
+function keepAliveSections(
+  input: ThreeWayDirInput,
+  prefix: string,
+  localAnchor: string,
+  remoteAnchor: string,
+  onDisk: ReadonlySet<string>,
+  listedLocally: ReadonlySet<string>,
+  kept: Set<string>,
+): void {
+  if (anchorLooksEncrypted(localAnchor) || anchorLooksEncrypted(remoteAnchor)) return
+  const remoteListed = listAnchorSectionFiles(remoteAnchor)
+  if (remoteListed.length === 0) return // unreadable: not guessed
+  for (const file of listedLocally) {
+    const rel = `${prefix}${file}`
+    if (!onDisk.has(file) || remoteListed.includes(file) || isAgentFilePath(rel)) continue
+    const row = input.remote.find((r) => r.relPath === rel)
+    const base = input.bases[rel]
+    if (row ? row.content !== null : base !== undefined && base.hash !== TOMBSTONE_BASE_HASH) kept.add(file)
+  }
+}
+
 export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
   const { dir } = input
   const prefix = `${dir}/`
@@ -1622,6 +1684,11 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
     // (agent.md: a report of the CLI) is merged, or beats the deletion — never replaced.
     if (action === 'apply' && base === undefined && local !== null && input.keepUnknown) action = row.content === null ? 'keep-local' : 'conflict'
     if (whole && action !== 'outdated') action = local === row.content ? 'adopt' : 'apply'
+    // A section deleted there (its note alive) while what is here is exactly its base
+    // (only an upload of it still journaled): nothing of this disk to keep over the
+    // deletion — it stands. (A whole note kept over its deletion goes up whole: forced.)
+    if (action === 'keep-local' && anchorRow !== null && local !== null && base !== undefined && base.hash !== TOMBSTONE_BASE_HASH &&
+      hashForBase(rel, local) === base.hash) action = 'apply'
     switch (action) {
       case 'outdated':
         break
@@ -1719,6 +1786,7 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
       }
       const known = new Set<string>()
       for (const rel of Object.keys(input.bases)) if (rel !== anchorRel && rel.startsWith(prefix)) known.add(fileName(rel))
+      keepAliveSections(input, prefix, localAnchor, remote, onDisk, listedLocally, keptLocal)
       final = mergeAnchors({
         local: localAnchor,
         remote,

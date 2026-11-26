@@ -2499,6 +2499,8 @@ function settleAnchorUpload(o) {
     const b = o.base === null ? null : read(o.base, o.normalize);
     const [lm, rm] = [docMeaning(l), docMeaning(r)];
     const bm = b ? docMeaning(b) : null;
+    if (l.encrypted && !r.encrypted && b && !b.encrypted && rm === bm)
+        return { kind: 'upload', content: o.local, holds: true };
     if (lm !== rm) {
         if (lm !== bm && rm !== bm)
             return { kind: 'conflict' };
@@ -6131,6 +6133,24 @@ function anchorLooksEncrypted(content) {
 }
 
 /**
+ * Pure mirror of keepAliveSections (electron/cloudSyncLogic.ts): a section on
+ * disk, listed here, that the remote note.md no longer lists while its file is
+ * alive there — an edit beat its deletion — stays listed (added to `kept`).
+ */
+function keepAliveSections(input, prefix, localAnchor, remoteAnchor, onDisk, listedLocally, kept) {
+  if (anchorLooksEncrypted(localAnchor) || anchorLooksEncrypted(remoteAnchor)) return
+  const remoteListed = listAnchorSectionFiles(remoteAnchor)
+  if (remoteListed.length === 0) return // unreadable: not guessed
+  for (const file of listedLocally) {
+    const rel = `${prefix}${file}`
+    if (!onDisk.has(file) || remoteListed.includes(file) || file === AGENT_MD) continue
+    const row = input.remote.find(r => r.relPath === rel)
+    const base = input.bases[rel]
+    if (row ? row.content !== null : base !== undefined && base.hash !== TOMBSTONE_BASE_HASH) kept.add(file)
+  }
+}
+
+/**
  * Pure mirror of planThreeWayDir (electron/cloudSyncLogic.ts): three-way
  * reconcile of ONE local note folder whose anchor has a known base. `input` =
  * { dir, local (relPath → content, must hold note.md), remote ([{ relPath,
@@ -6246,6 +6266,11 @@ function planThreeWayDir(input) {
     // (agent.md: a report of the CLI) is merged, or beats the deletion — never replaced.
     if (action === 'apply' && base === undefined && local !== null && input.keepUnknown) action = row.content === null ? 'keep-local' : 'conflict'
     if (whole && action !== 'outdated') action = local === row.content ? 'adopt' : 'apply'
+    // A section deleted there (its note alive) while what is here is exactly its base
+    // (only an upload of it still journaled): nothing of this disk to keep over the
+    // deletion — it stands. (A whole note kept over its deletion goes up whole: forced.)
+    if (action === 'keep-local' && anchorRow !== null && local !== null && base !== undefined && base.hash !== TOMBSTONE_BASE_HASH &&
+      hashForBase(rel, local) === base.hash) action = 'apply'
     switch (action) {
       case 'outdated':
         break
@@ -6333,6 +6358,7 @@ function planThreeWayDir(input) {
       }
       const known = new Set()
       for (const rel of Object.keys(input.bases)) if (rel !== anchorRel && rel.startsWith(prefix)) known.add(fileName(rel))
+      keepAliveSections(input, prefix, localAnchor, remote, onDisk, listedLocally, keptLocal)
       final = mergeAnchors({
         local: localAnchor,
         remote,
@@ -6405,9 +6431,7 @@ function duplicateSections(files, localAnchor, remoteAnchor, prefix) {
  * "still the base", 2 = "moved"). `o` = { dir, files: [{ path, base (cached
  * blob sha | undefined), remote ({ sha, content } | null), local (content |
  * null), localSha, baseContent? }], labels?, nowIso }. Returns { writes
- * (sections first, note.md last), removes, copySections (section FILENAMES
- * deleted on GitHub but edited here: the deletion is applied, the local
- * version goes to a copy of only them), conflictMarkerSections, final
+ * (sections first, note.md last), removes, conflictMarkerSections, final
  * (relPath → content of every local '.md' once applied) } — or null when it
  * can't be merged (anchor missing on a side, encrypted / unreadable anchor in
  * conflict, a section not mergeable): the historical conflict copy then.
@@ -6419,13 +6443,10 @@ function planGithubDirMerge(o) {
   const anchor = files.find(f => f.path === anchorRel)
   if (!anchor || anchor.local === null || anchor.remote === null) return null
 
-  // Deleted on GitHub, edited here since its base: the deletion wins in the
-  // note, the local text goes to a copy (the planner sees it as gone here too).
-  const deletedRemotely = files.filter(f =>
-    f.path !== anchorRel && f.base !== undefined && f.remote === null && f.local !== null && f.localSha !== f.base)
-  const goneHere = new Set(deletedRemotely.map(f => f.path))
+  // (Deleted on GitHub, edited here since its base: the edit beats the deletion —
+  // the planner keeps it, listed, and it goes up again, as on NoteFlow Cloud.)
   const duplicates = anchor.base === undefined ? duplicateSections(files, anchor.local, anchor.remote.content, prefix) : []
-  for (const rel of duplicates) goneHere.add(rel)
+  const goneHere = new Set(duplicates)
 
   const local = {}
   const bases = {}
@@ -6477,7 +6498,7 @@ function planGithubDirMerge(o) {
 
   const final = {}
   for (const f of files) if (f.local !== null) final[f.path] = f.local
-  const removes = [...plan.removes, ...deletedRemotely.map(f => f.path), ...duplicates]
+  const removes = [...plan.removes, ...duplicates]
   for (const rel of removes) delete final[rel]
   for (const w of plan.writes) final[w.relPath] = w.content
 
@@ -6498,7 +6519,6 @@ function planGithubDirMerge(o) {
   return {
     writes,
     removes,
-    copySections: deletedRemotely.map(f => f.path.slice(prefix.length)),
     conflictMarkerSections: plan.conflictMarkerSections,
     final,
   }
@@ -8951,7 +8971,7 @@ async function restoreGithubDir(token, sync, dir, bases) {
     try {
       const content = fs.readFileSync(path.join(NOTES_DIR, dir, f), 'utf-8')
       const res = await upsertRemoteFile(token, sync.owner, sync.repo, `${dir}/${f}`, content, bases)
-      if (res === 'conflict' || res === 'noteGone') conflicted = true
+      if (res === 'conflict' || res === 'noteGone' || res === 'goneThere') conflicted = true
     } catch (e) { failed.push({ file: f, message: e.message }) }
   }
   return { conflicted, failed }
@@ -8960,20 +8980,27 @@ async function restoreGithubDir(token, sync, dir, bases) {
 /**
  * Uploads one file. Returns 'written' (PUT landed), 'identical' (the remote
  * already holds it — no PUT, no empty commit), 'conflict' (conditional note
- * file whose remote copy changed since its base — nothing sent) or 'noteGone'
- * (its note was deleted there, note.md included — nothing sent: the caller
- * uploads the whole note, restoreGithubDir). `bases` (the CLI's base cache,
- * updated in place on success) enables the three-way check.
+ * file whose remote copy changed since its base, or deleted there and changed
+ * here — nothing sent), 'noteGone' (its note was deleted there, note.md
+ * included, and this file changed here since its base — nothing sent: the
+ * caller uploads the whole note, restoreGithubDir) or 'goneThere' (deleted
+ * there, the file as it was synced: nothing of it to bring back — the deletion
+ * stands for it). `bases` (the CLI's
+ * base cache, updated in place on success) enables the three-way check.
  */
 async function upsertRemoteFile(token, owner, repo, relPath, content, bases = null, retrying = false) {
   let sha
   try {
     const existing = await githubRequest(token, 'GET', `/repos/${owner}/${repo}/contents/${encodeRemotePath(relPath)}`)
     if (typeof existing.sha === 'string') sha = existing.sha
-  } catch (e) { // new file — or one this CLI had synced, gone with its note
+  } catch (e) { // new file — or one this CLI had synced, deleted there
     if (bases && bases[relPath] !== undefined && isNoteFilePath(relPath) && githubConditionalActive()) {
       if (e.status !== 404) throw e
-      if (!(await remoteNoteExists(token, owner, repo, relPath))) return 'noteGone'
+      const unchanged = bases[relPath] === gitBlobSha(content)
+      if (!(await remoteNoteExists(token, owner, repo, relPath))) return unchanged ? 'goneThere' : 'noteGone'
+      // Its note is there: a section deleted there. As synced here → the deletion
+      // stands; changed here → the edit beats it, with its note.md (the folder's merge).
+      return unchanged ? 'goneThere' : 'conflict'
     }
   }
   const local = gitBlobSha(content)
@@ -9300,14 +9327,12 @@ async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blob
   const anchorRel = `${prefix}${NOTE_MD}`
   const prevAnchorBase = bases[anchorRel]
   const mergedListed = trustedAnchorSections(merge.final[anchorRel])
-  let copy = null
   let movedHere = false
   const changed = withAgentTaskLock([dir], () => {
     movedHere = githubMovedHere(sync, dir, seen)
     if (movedHere) return null
     const now = readableNoteFiles(dir)
     if (!sameTexts(now, localFiles)) return now
-    copy = merge.copySections.length > 0 ? writeConflictCopyDir(dir, merge.copySections) : null
     for (const rel of merge.removes) {
       try { fs.unlinkSync(path.join(NOTES_DIR, rel)) } catch { /* already gone */ }
     }
@@ -9339,7 +9364,7 @@ async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blob
   // `noteflow pull`: a remote file dropped here (deleted here, unchanged
   // there) keeps GitHub's sha as its base — `noteflow push` deletes it there
   // once the note.md that no longer lists it is up (githubPushLocalDeletions).
-  if (!upload) return { done: { merged: true, conflictTitle, copy, uploadFailed: false, unpushed: ups.length > 0 || dropped.length > 0 || copy !== null } }
+  if (!upload) return { done: { merged: true, conflictTitle, copy: null, uploadFailed: false, unpushed: ups.length > 0 || dropped.length > 0 } }
   // Deleted on GitHub below: only a real removal made here — a section the
   // note.md of the base listed and the merged one no longer does (the rule of
   // planGithubPushDeletions). A file no note.md listed is left there. agent.md
@@ -9371,7 +9396,7 @@ async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blob
   for (const [rel, content] of ups) {
     try {
       // 'conflict' = GitHub moved again meanwhile: the next push merges again.
-      if (['conflict', 'noteGone'].includes(await upsertRemoteFile(token, sync.owner, sync.repo, rel, content, bases))) {
+      if (['conflict', 'noteGone', 'goneThere'].includes(await upsertRemoteFile(token, sync.owner, sync.repo, rel, content, bases))) {
         uploadFailed = true
         if (rel === anchorRel) anchorFailed = true
       }
@@ -9394,13 +9419,7 @@ async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blob
       } catch { uploadFailed = true }
     }
   }
-  if (copy) {
-    for (const rel of copy.relPaths) {
-      try { await upsertRemoteFile(token, sync.owner, sync.repo, rel, fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8'), bases) }
-      catch { uploadFailed = true }
-    }
-  }
-  return { done: { merged: true, conflictTitle, copy, uploadFailed } }
+  return { done: { merged: true, conflictTitle, copy: null, uploadFailed } }
 }
 
 /** Prints the outcome of githubResolveConflictDir (null = could not resolve). A clean merge prints nothing. */
@@ -9658,6 +9677,16 @@ function withPendingFiles(write) {
     const f = rel.slice(dirname.length + 1)
     if (write.files[f] || sending.has(f) || snap.texts[f] === undefined) continue
     write.files[f] = wholeFile(snap, f, { pending: true, drained: true })
+  }
+  // A section this disk deleted and the remote may still have (its base is still
+  // here): its deletion goes first — conditioned to that base — whoever made it
+  // (a command whose request failed, the app). The base is its journal.
+  const anchor = write.files[NOTE_MD] && typeof write.files[NOTE_MD].written === 'string' ? write.files[NOTE_MD].written : snap.texts[NOTE_MD]
+  if (anchor === undefined) return
+  for (const rel of sectionDeletesAwaited(dirname, anchor, Object.keys(snap.at.bases), r => snap.texts[r.slice(dirname.length + 1)] !== undefined)) {
+    const f = rel.slice(dirname.length + 1)
+    if (write.files[f] || sending.has(f)) continue
+    write.files[f] = { snap, before: null, written: null, whole: true, pending: true, drained: true }
   }
 }
 
@@ -10240,7 +10269,7 @@ async function cloudNoteRemote(dirname) {
         const row = fetched.entries.find(e => e.relPath === relOf(f))
         if (row && !row.deleted) { if (row.content === texts[f]) this.record(f, { rev: row.seq, over: row.seq, text: row.content }, snap); else whole.conflicted = true; continue }
         try {
-          const res = await send(f, texts[f], row ? row.seq : 0)
+          const res = await send(f, texts[f], row ? row.seq : 0, true) // what the disk holds: remembered until its answer is seen
           if (res === 'moved') whole.conflicted = true
           else this.record(f, { rev: res.rev, over: row ? row.seq : 0, text: texts[f] }, snap)
         } catch (e) {
@@ -10291,7 +10320,10 @@ function patchNoteText(f, file, base, remote) {
   const from = file.whole || file.pending ? (base.known ? base.text : null) : file.before
   if (file.written === null) {
     const left = f === AGENT_MD && from !== null ? mergeAgentDoc(from, '', remote).content : remote
-    return { text: left === '' || remote === from ? null : left, whole: true, conflicts: 0 }
+    // (The remote still at the base: nobody changed it there — what the disk held
+    // more, an edit of another command of this computer not up yet, was seen.)
+    const unchanged = remote === from || (f !== AGENT_MD && base.known && remote === base.text)
+    return { text: left === '' || unchanged ? null : left, whole: true, conflicts: 0 }
   }
   if (base.failed && (file.whole || file.pending)) throw new Error(`could not download the last synced version of ${f}`)
   if (from !== null) {
@@ -10465,6 +10497,13 @@ async function planNoteWrite(w, remote, there, landed, targets) {
       continue
     }
     if (!file) continue // where the task was, a moment ago
+    // Deleted here since this command wrote it (another command of this computer,
+    // which saw it) and not there: nothing to bring back.
+    if (file.written !== null && f !== AGENT_MD && at(f) === null && there.seen && there.seen.texts[f] === undefined && there.seen.texts[NOTE_MD] !== undefined &&
+        !listAnchorSectionFiles(there.seen.texts[NOTE_MD]).includes(f)) {
+      out[f] = { text: null, whole: true, superseded: true }
+      continue
+    }
     const r = patchNoteText(f, file, bases[f], at(f))
     if (f !== AGENT_MD) conflicts += r.conflicts
     out[f] = { text: r.text, whole: r.whole }
@@ -10782,7 +10821,13 @@ async function settleNoteWrite(w, remote, there, landed) {
     }
     const anchor = landed.get(NOTE_MD)
     if (anchor && !anchor.exact) {
-      const names = Object.keys(disk).filter(f => f !== NOTE_MD && f !== AGENT_MD)
+      // (A section deleted there and as synced here is not one to keep listed: its
+      // file goes below, with the deletion.)
+      const goneThere = f => {
+        const theirs = there.files[f]
+        return !w.files[f] && !!theirs && theirs.text === null && theirs.deleted === true && remote.isBase(here, f, disk[f])
+      }
+      const names = Object.keys(disk).filter(f => f !== NOTE_MD && f !== AGENT_MD && !goneThere(f))
       const changed = names.filter(f => (settled.has(f) ? disk[f] !== settled.get(f)[0].text : !remote.synced(here, f, disk[f])))
       const next = settledAnchor(w, bases[NOTE_MD], disk[NOTE_MD], anchor, {
         onDisk: new Set(names), changed: new Set(changed),
@@ -10971,6 +11016,9 @@ function syncedLine(w, remote, landed) {
     const { at, texts } = snapNote(w.dirname)
     rest = (at ? at.pending : []).map(rel => rel.slice(w.dirname.length + 1)).filter(f => texts[f] !== undefined && !landed.has(f))
   } catch { /* can't be told */ }
+  // (What another command of this computer deleted since this one wrote it is not sent: it saw it.)
+  const gone = [...landed].filter(([, up]) => up.superseded).map(([f]) => f)
+  if (gone.length > 0) return `${landed.size > gone.length ? `Uploaded to ${remote.label}` : `Nothing sent to ${remote.label}`} — deleted here meanwhile by another noteflow command, not sent: ${gone.join(', ')}`
   if (rest.length === 0) return `Synced to ${remote.label}`
   return `${landed.size > 0 ? `Uploaded to ${remote.label}` : `Nothing sent to ${remote.label}`} — still on its way from another noteflow command: ${rest.join(', ')}`
 }
@@ -11218,6 +11266,30 @@ function listAnchorSections(anchorContent) {
     if (name === null || !name.endsWith('.md') || name === NOTE_MD || name.includes('/') ||
         name.includes('\\') || name.startsWith('.') || out.some(s => s.file === name)) continue
     out.push({ file: name, name: typeof sec.name === 'string' ? sec.name : '' })
+  }
+  return out
+}
+
+/**
+ * Section files a note.md about to go up no longer lists whose deletion the remote
+ * has not confirmed: the file still has a base on this disk (`baseRels`) and is gone
+ * from it. They are deleted first, conditioned to their base, and the note.md that
+ * drops them goes up after: a deletion refused because the section was edited
+ * elsewhere keeps it listed there, and here it comes back. [] for an encrypted or
+ * unreadable note.md. Mirror of sectionDeletesAwaited in cloudSyncLogic.ts.
+ */
+function sectionDeletesAwaited(dirname, anchorContent, baseRels, onDisk) {
+  if (/^encryption:/m.test(anchorContent)) return []
+  const listed = listAnchorSectionFiles(anchorContent)
+  if (listed.length === 0) return []
+  const prefix = `${dirname}/`
+  const out = []
+  for (const rel of baseRels) {
+    if (!rel.startsWith(prefix)) continue
+    const name = rel.slice(prefix.length)
+    if (!name.endsWith('.md') || name === NOTE_MD || name === AGENT_MD || name.includes('/') || name.includes('\\') || name.startsWith('.')) continue
+    if (listed.includes(name) || out.includes(rel) || onDisk(rel)) continue
+    out.push(rel)
   }
   return out
 }
@@ -12477,6 +12549,16 @@ function cloudApplyThreeWay(dir, allRows, readAgain, fetchErrors, pending, dirBa
       setCliCloudBase(rel, base)
     }
     bases = { ...synth.assumed, ...dirBases, ...synth.seen }
+  }
+  // Encrypted on this disk (the app, not up yet) over a note.md there that only
+  // changed its stamps since: the app's to sync — its encryption goes up and it
+  // deletes the plain sections conditionally (what was edited there is kept
+  // apart, unencrypted). The CLI leaves the folder as it is.
+  const anchorRel = `${dir}/${NOTE_MD}`
+  const anchorRow = remote.find(r => r.relPath === anchorRel && r.content !== null)
+  if (local[anchorRel] !== undefined && anchorLooksEncrypted(local[anchorRel]) && anchorRow && !anchorLooksEncrypted(anchorRow.content) &&
+      bases[anchorRel] && hashForBase(anchorRel, anchorRow.content) === bases[anchorRel].hash) {
+    return { changed: 0, copy: null, errors: fetchErrors, settle: [], upload: [], conflictMarkerSections: [] }
   }
   const store = cloudStore(getCliCloud().userId)
   const plan = planThreeWayDir({
@@ -13832,6 +13914,23 @@ async function cmdDelete(titleQuery, opts) {
       if (f.endsWith('.md')) contents[`${note.dirname}/${f}`] = fs.readFileSync(path.join(note.filePath, f), 'utf-8')
     }
   } catch { /* unreadable: its bases decide */ }
+  // The remote deletion is journaled BEFORE the folder goes: a command cut
+  // anywhere after this leaves it for the next one (drainCloudDirDeletes,
+  // drainGithubDeletes) — only the very versions recorded go.
+  const cloudOp = cloudActive() && !localOnlyNote && remoteGate.state === 'clear' ? { hashes: {}, rows: {}, anchorGone: false } : null
+  if (cloudOp) {
+    for (const [rel, text] of Object.entries(contents)) cloudOp.hashes[rel] = hashForBase(rel, text)
+    for (const rel of Object.keys(contents)) { const base = cliCloudBase(rel); if (base) cloudOp.rows[rel] = base.seq }
+    try { setCloudPendingDirDelete(note.dirname, cloudOp) } catch { /* the deletion below goes on all the same */ }
+  }
+  const githubSync = !cloudActive() && !localOnlyNote && remoteGate && remoteGate.state === 'clear' ? getSyncSettings() : null
+  let githubJournaled = false
+  if (githubSync && githubConditionalActive()) {
+    const bases = githubBasesNow(githubSync)
+    const left = {}
+    for (const [rel, text] of Object.entries(contents)) left[rel] = bases[rel] ?? gitBlobSha(text)
+    githubJournaled = patchGithubPendingDeletes(githubSync, { dirs: { [note.dirname]: left } })
+  }
   fs.rmSync(note.filePath, { recursive: true, force: true })
   if (opts.json) jsonOut({ deleted: true, note: note.title })
   else out(`  Deleted "${note.title}"`)
@@ -13841,11 +13940,10 @@ async function cmdDelete(titleQuery, opts) {
   if (cloudActive()) {
     const gate = remoteGate
     if (gate.state !== 'clear') { out(originSkipNotice('cloud', gate).replace('Not synced to', 'Not deleted on')); return }
-    const op = { hashes: {}, rows: {}, anchorGone: false }
-    for (const [rel, text] of Object.entries(contents)) op.hashes[rel] = hashForBase(rel, text)
-    for (const rel of Object.keys(contents)) { const base = cliCloudBase(rel); if (base) op.rows[rel] = base.seq }
+    const op = cloudOp
     try {
       const outcome = await cloudTombstoneDir(note.dirname, op)
+      setCloudPendingDirDelete(note.dirname, null)
       // Gone here, and everywhere or about to come back whole: its bases are moot.
       dropCliCloudBasesUnder(note.dirname)
       flushCliCloudBasesBestEffort()
@@ -13892,11 +13990,17 @@ async function cmdDelete(titleQuery, opts) {
             err(`"${note.title}" not deleted on GitHub: ${res.error.message}${saved ? " — run 'noteflow push' to retry" : ' — part of it may still be there'}`)
           }
         }
+        // Done (or nothing to do: changed there) — the journaled deletion with it.
+        if (!failed && githubJournaled) patchGithubPendingDeletes(sync, { dirs: { [note.dirname]: null } })
         // Changed on GitHub since this machine last saw it: the remote edit
         // wins over the local deletion (nothing deleted there).
         if (changed) out("  Not deleted on GitHub: the note changed there since your last pull — 'noteflow pull' brings it back")
         else if (!failed) out('  Deleted from GitHub')
-      } catch (e) { err(`Not deleted on GitHub: ${e.message} — the note is still there: 'noteflow pull' brings it back`) }
+      } catch (e) {
+        err(githubJournaled
+          ? `Not deleted on GitHub yet: ${e.message} — run 'noteflow push' to retry`
+          : `Not deleted on GitHub: ${e.message} — the note is still there: 'noteflow pull' brings it back`)
+      }
       for (const rel of Object.keys(bases)) if (rel.startsWith(`${note.dirname}/`)) delete bases[rel]
       saveGithubBases(sync, bases)
     }
@@ -18806,7 +18910,9 @@ async function cmdPush() {
         if (whole.failed.length) failedDirs.add(dir)
         else if (!whole.conflicted) up.push(`${dir}/`)
         pushed++
-      } else { pushed++; up.push(relPath) }
+      } else if (outcome !== 'goneThere') { pushed++; up.push(relPath) }
+      // (goneThere: its note was deleted on GitHub and nothing of this file changed here
+      // since — the deletion stands; a changed file of the same note brings it back whole.)
       done++; process.stdout.write(`\r  ${done}/${relPaths.length}`)
     } catch (e) {
       errors++; console.error(`\n  Failed: ${relPath} — ${e.message}`)

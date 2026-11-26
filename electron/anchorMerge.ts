@@ -774,6 +774,9 @@ export type AnchorUploadSettlement = { kind: 'done' | 'upload'; content: string;
  *                 (a rejection of that one: read again);
  *   - 'conflict' → both really changed (or it can't be told, or the one that did
  *                  dropped a section or encrypted the note): the folder is reconciled.
+ *                  Except a note encrypted here over a version there that only
+ *                  changed its stamps: the encryption goes up ('upload') — its
+ *                  section files are deleted only while they hold what it encrypted.
  * `holds`: whether the disk may take `content` as its own version of the file —
  * false when the remote changed something else (its sections may not be here
  * yet): the file on disk stays as it is, with its base, and the next ordinary
@@ -791,6 +794,11 @@ export function settleAnchorUpload(o: {
   const b = o.base === null ? null : read(o.base, o.normalize)
   const [lm, rm] = [docMeaning(l), docMeaning(r)]
   const bm = b ? docMeaning(b) : null
+  // Encrypted here over a version there that only changed its stamps: the
+  // encryption goes up. What was written there meanwhile is in its section
+  // files, which this encryption deletes only while they hold what it
+  // encrypted (else they are kept apart, unencrypted: the edit is not lost).
+  if (l.encrypted && !r.encrypted && b && !b.encrypted && rm === bm) return { kind: 'upload', content: o.local, holds: true }
   if (lm !== rm) {
     if (lm !== bm && rm !== bm) return { kind: 'conflict' }
     // A section edited on the other side may be behind its stamp: dropping it,

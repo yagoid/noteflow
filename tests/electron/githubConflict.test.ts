@@ -330,7 +330,6 @@ describe('planGithubDirMerge', () => {
     })!
     expect(m.final[`${DIR}/s1.md`]).toBe(folder(T3, { s1: 'MILK\nflour\nbread' })[`${DIR}/s1.md`])
     expect(m.conflictMarkerSections).toEqual([])
-    expect(m.copySections).toEqual([])
   })
 
   it('the same line changed on both sides → both versions between markers', () => {
@@ -360,20 +359,18 @@ describe('planGithubDirMerge', () => {
       nowIso: NOW,
     })!
     expect(m.final[`${DIR}/s1.md`]).toBe(folder(T3, { s1: 'milk\neggs\nbread' })[`${DIR}/s1.md`])
-    expect(m.copySections).toEqual([])
   })
 
-  it('a section deleted on GitHub and edited here → removed here, copied (only that section)', () => {
+  it('a section deleted on GitHub and edited here → the edit beats the deletion: kept, listed (as on Cloud)', () => {
     const base = folder(T1, { s1: 'a', s2: 'b' })
     const m = planGithubDirMerge({
       dir: DIR,
       files: filesOf(base, folder(T2, { s1: 'a' }), folder(T3, { s1: 'a', s2: 'b here' })),
       nowIso: NOW,
     })!
-    expect(m.removes).toContain(`${DIR}/s2.md`)
-    expect(m.copySections).toEqual(['s2.md'])
-    expect(m.final[`${DIR}/s2.md`]).toBeUndefined()
-    expect(m.final[`${DIR}/note.md`]).not.toContain('s2.md')
+    expect(m.removes).not.toContain(`${DIR}/s2.md`)
+    expect(m.final[`${DIR}/s2.md`]).toBe('b here')
+    expect(m.final[`${DIR}/note.md`]).toContain('file: s2.md')
   })
 
   it('not mergeable → null (the caller keeps the copy path): encrypted anchors both changed, anchor missing', () => {
@@ -397,7 +394,6 @@ describe('planGithubDirMerge', () => {
     expect(m.final[`${DIR}/s2.md`]).toBe('b edited')
     expect(m.final[`${DIR}/note.md`]).toContain('file: s2.md')
     expect(m.writes.at(-1)).toEqual({ relPath: `${DIR}/note.md`, content: m.final[`${DIR}/note.md`] })
-    expect(m.copySections).toEqual([])
   })
 })
 

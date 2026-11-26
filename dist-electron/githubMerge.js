@@ -59,13 +59,11 @@ function planGithubDirMerge(o) {
     const anchor = files.find((f) => f.path === anchorRel);
     if (!anchor || anchor.local === null || anchor.remote === null)
         return null;
-    // A section deleted on GitHub that this device edited since its base: the
-    // deletion wins in the note, the local text goes to a copy (planner sees it as gone here too).
-    const deletedRemotely = files.filter((f) => f.path !== anchorRel && f.base !== undefined && f.remote === null && f.local !== null && f.localSha !== f.base);
-    const goneHere = new Set(deletedRemotely.map((f) => f.path));
+    // (A section deleted on GitHub that this device edited since its base: the
+    // edit beats the deletion — the planner keeps it, listed, and it goes up
+    // again, as on NoteFlow Cloud.)
     const duplicates = anchor.base === undefined ? duplicateSections(files, anchor.local, anchor.remote.content, prefix) : [];
-    for (const rel of duplicates)
-        goneHere.add(rel);
+    const goneHere = new Set(duplicates);
     const local = {};
     const bases = {};
     const baseText = new Map();
@@ -123,16 +121,17 @@ function planGithubDirMerge(o) {
     for (const f of files)
         if (f.local !== null)
             final[f.path] = f.local;
-    const removes = [...plan.removes, ...deletedRemotely.map((f) => f.path), ...duplicates];
+    const removes = [...plan.removes, ...duplicates];
     for (const rel of removes)
         delete final[rel];
     for (const w of plan.writes)
         final[w.relPath] = w.content;
     // A section the local note.md lists whose file stays here must stay listed:
-    // e.g. deleted on GitHub, edited here and re-created there by this device's
-    // own (unconditional) PUT before the anchor's merge — its file is then
-    // "unchanged" (local = base = remote) and the merged anchor, GitHub's, does
-    // not list it. Unlisted, the next folder write would delete it.
+    // e.g. deleted on GitHub and edited here (the edit beats the deletion), or
+    // re-created there by this device's own (unconditional) PUT before the
+    // anchor's merge — its file is then "unchanged" (local = base = remote) and
+    // the merged anchor, GitHub's, does not list it. Unlisted, the next folder
+    // write would delete it.
     let writes = plan.writes;
     const onDisk = new Set(Object.keys(final).filter((rel) => rel !== anchorRel).map((rel) => rel.slice(prefix.length)));
     if (onDisk.size > 0) {
@@ -147,7 +146,6 @@ function planGithubDirMerge(o) {
     return {
         writes,
         removes,
-        copySections: deletedRemotely.map((f) => f.path.slice(prefix.length)),
         conflictMarkerSections: plan.conflictMarkerSections,
         final,
     };

@@ -295,22 +295,18 @@ describe('CLI GitHub push of a note changed there since the last pull', () => {
     expect(readLocal(`${DIR}/s1.md`)).toBe('MILK\nflour\neggs\nbread')
   })
 
-  it('a section deleted on GitHub and edited here (not pushed) → deletion applied, a copy of only that section', async () => {
+  it('a section deleted on GitHub and edited here (not pushed) → the edit beats the deletion: kept, listed, uploaded (as on Cloud)', async () => {
     pcSave(note(T_PC, { s1: 'MILK\nflour\neggs' })) // s2 deleted on the PC
     cliSave(note(T_CLI, { s1: 'milk\nflour\neggs\nbread', s2: 'call mum today' }))
     await cli.cmdPull() // (`noteflow push` would find s2 new there; the pull resolves the folder)
     await cli.cmdPush()
-    expect(fs.existsSync(localPath(`${DIR}/s2.md`))).toBe(false)
+    expect(readLocal(`${DIR}/s2.md`)).toBe('call mum today')
     expect(readLocal(`${DIR}/s1.md`)).toBe('MILK\nflour\neggs\nbread')
     expect(gh.files.get(`${DIR}/s1.md`)).toBe('MILK\nflour\neggs\nbread')
-    expect(gh.files.has(`${DIR}/s2.md`)).toBe(false)
-    const copies = otherDirs()
-    expect(copies).toHaveLength(1)
-    const copyFiles = fs.readdirSync(path.join(notesDir, copies[0])).sort()
-    expect(copyFiles).toEqual(['note.md', 's2.md'])
-    expect(fs.readFileSync(path.join(notesDir, copies[0], 's2.md'), 'utf-8')).toBe('call mum today')
-    expect(gh.files.get(`${copies[0]}/s2.md`)).toBe('call mum today') // uploaded
-    expect(logs.some((l) => l.includes('Conflict: local changes kept as "Groceries (conflict copy'))).toBe(true)
+    expect(gh.files.get(`${DIR}/s2.md`)).toBe('call mum today')
+    expect(gh.files.get(ANCHOR)).toContain('s2.md')
+    expect(gh.files.get(ANCHOR)).toBe(readLocal(ANCHOR))
+    expect(otherDirs()).toHaveLength(0) // no copy
   })
 })
 
