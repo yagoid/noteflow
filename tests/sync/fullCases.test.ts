@@ -51,6 +51,8 @@ interface Case {
   devices: Dev[]
   steps: Step[]
   notes?: NoteInit[]
+  /** It converges on its own, without the manual `noteflow pull` + `push` the harness tries last. */
+  settles?: true
 }
 
 const CASES: Record<string, Case> = {
@@ -89,14 +91,94 @@ const CASES: Record<string, Case> = {
     steps: [{ t: 'noteDel', dev: 'B', via: 'app', note: 'plan', net: { faults: { 3: 'cut' } } }, type('A', 's2', 'k14', 'w2')],
   },
   'groups-of-two-devices': {
+    settles: true,
     why: 'Cloud: groups.json has no merge with a base: of two groups added on two devices one is lost',
     devices: ['A', 'B'],
     steps: [{ t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g1', name: 'GB' }, { t: 'group', dev: 'A', via: 'app', op: 'add', id: 'g2', name: 'GA', dt: 500 }],
   },
   'group-created-by-the-cli': {
+    settles: true,
     why: 'Cloud: a group the CLI creates is not journaled; the next pull of the app with any groups.json row writes over it',
     devices: ['A', 'B'],
     steps: [{ t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g1', name: 'GB' }, { t: 'fire', dev: 'B' }, { t: 'group', dev: 'A', via: 'cli', op: 'add', id: 'g2', name: 'GA' }, { t: 'sync', dev: 'A' }],
+  },
+  'group-created-by-the-cli-alone': {
+    settles: true,
+    why: 'Cloud: `noteflow group create` writes groups.json and nothing else; the app, with no base to tell an edit, takes the remote over it at its next pull',
+    devices: ['A'],
+    steps: [{ t: 'group', dev: 'A', via: 'cli', op: 'add', id: 'g1', name: 'GA' }],
+  },
+  'group-deleted-by-the-cli': {
+    settles: true,
+    why: 'Cloud: a group the CLI deletes comes back with the next groups.json of the app',
+    devices: ['A', 'B'],
+    steps: [{ t: 'group', dev: 'B', via: 'cli', op: 'del', id: 'grp00001', name: 'Uno' }, { t: 'group', dev: 'A', via: 'app', op: 'add', id: 'g2', name: 'GA' }],
+  },
+  'group-deleted-while-a-note-joins-it': {
+    settles: true,
+    why: "Cloud: a group deleted on A while B moves a note into it and adds another group came back with B's groups.json (no base: the union resurrected it); the deletion must win, the note keeps a dangling id",
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'group', dev: 'A', via: 'app', op: 'del', id: 'grp00001', name: 'Uno' },
+      { t: 'noteMeta', dev: 'B', via: 'app', note: 'plan', field: 'group', value: 'grp00001', dt: 500 },
+      { t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g2', name: 'GB', dt: 500 },
+    ],
+  },
+  'group-renamed-on-both': {
+    settles: true,
+    why: 'guard: a group renamed on both devices, plus a group added on one, must converge (either name) without losing the addition',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'group', dev: 'A', via: 'app', op: 'rename', id: 'grp00001', name: 'Dos' },
+      { t: 'group', dev: 'B', via: 'app', op: 'rename', id: 'grp00001', name: 'Tres', dt: 500 },
+      { t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g2', name: 'GB', dt: 500 },
+    ],
+  },
+  'group-created-offline': {
+    settles: true,
+    why: 'guard: a group created by the app without network goes up once it is back, merged with the one the other device added meanwhile',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'group', dev: 'A', via: 'app', op: 'add', id: 'g1', name: 'GA' },
+      { t: 'fire', dev: 'A', net: { faults: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 'cut' as const])) } },
+      { t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g2', name: 'GB' },
+      { t: 'fire', dev: 'B' },
+      { t: 'sync', dev: 'A', dt: 30_000 },
+    ],
+  },
+  'group-created-by-the-cli-offline': {
+    settles: true,
+    why: 'Cloud: `noteflow group create` without network was never uploaded nor journaled; the app took the remote over it',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'group', dev: 'A', via: 'cli', op: 'add', id: 'g1', name: 'GA', net: { faults: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 'cut' as const])) } },
+      { t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g2', name: 'GB' },
+      { t: 'fire', dev: 'B' },
+    ],
+  },
+  'groups-after-a-lost-state': {
+    settles: true,
+    why: 'Cloud: the app lost its sync state; a group it creates then was uploaded blind (no base) or taken over by the remote',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g1', name: 'GB' },
+      { t: 'fire', dev: 'B' },
+      { t: 'lose', dev: 'A', who: 'app' },
+      { t: 'group', dev: 'A', via: 'app', op: 'add', id: 'g2', name: 'GA' },
+      { t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g3', name: 'GB2', dt: 500 },
+    ],
+  },
+  'groups-after-a-lost-cli-state': {
+    settles: true,
+    why: 'Cloud: the same when the CLI lost its sync state',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g1', name: 'GB' },
+      { t: 'fire', dev: 'B' },
+      { t: 'lose', dev: 'A', who: 'cli' },
+      { t: 'group', dev: 'A', via: 'cli', op: 'add', id: 'g2', name: 'GA' },
+      { t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g3', name: 'GB2', dt: 500 },
+    ],
   },
   'push-brings-a-deleted-note-back': {
     why: 'GitHub: `noteflow push` uploads again a note another device deleted, with nothing changed here',
@@ -213,8 +295,6 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'section-text-overwritten-by-a-restart': { github: [], cloud: [] },
   'section-deleted-against-an-edit-ends-unlisted': { github: ['inv9/file-unlisted'], cloud: ['inv9/file-unlisted'] },
   'note-deletion-cut-half-way': { github: ['inv9/listed-without-file'], cloud: [] },
-  'groups-of-two-devices': { github: [], cloud: ['inv1/lost-group'] },
-  'group-created-by-the-cli': { github: [], cloud: ['inv1/lost-group'] },
   'push-brings-a-deleted-note-back': { github: ['inv5/note-resurrected'], cloud: [] },
   'remote-folder-over-an-unsent-cli-edit': { github: [], cloud: [] },
   'cli-section-delete-lost-answer': { github: [], cloud: ['inv2/diverged', 'inv5/section-resurrected', 'inv9/file-unlisted'] },
@@ -241,10 +321,11 @@ describe('production failures found by the full generator', () => {
         if (process.env.SYNC_CASES_PIN) {
           const out = path.join(os.tmpdir(), 'noteflow-sync-harness', 'full-cases.txt')
           fs.mkdirSync(path.dirname(out), { recursive: true })
-          fs.appendFileSync(out, `${name} ${backend} ${JSON.stringify(signatures(o))} skipped ${o.skipped}\n`)
+          fs.appendFileSync(out, `${name} ${backend} ${JSON.stringify(signatures(o))} skipped ${o.skipped} orphan ${o.orphan}\n`)
         }
         expect(o.skipped, o.report).toBe(0)
         expect(signatures(o), o.report).toEqual(want)
+        if (c.settles) expect(o.orphan, `${o.report}\nconverged only after a manual pull + push`).toBe(false)
       }, 120_000)
     }
   }

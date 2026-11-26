@@ -6,6 +6,7 @@ exports.OwnNoteWrites = exports.OWN_WRITE_TTL_MS = exports.GROUPS_METADATA_FILES
 exports.isGroupsMetadataFile = isGroupsMetadataFile;
 exports.contentHash = contentHash;
 exports.settleNoteDirEvents = settleNoteDirEvents;
+exports.groupsMetadataChanged = groupsMetadataChanged;
 exports.sameNoteFileText = sameNoteFileText;
 exports.changedExpectedFiles = changedExpectedFiles;
 exports.isMissingFileError = isMissingFileError;
@@ -57,6 +58,11 @@ class OwnNoteWrites {
         this.prune(now);
         this.files.set(`${dir}/${file}`, { hash: content === null ? null : contentHash(content), at: now });
         this.dirs.set(dir, now);
+    }
+    /** We are writing `content` to the root file `rel` (groups.json…): only the file, no folder. */
+    recordFile(rel, content, now) {
+        this.prune(now);
+        this.files.set(rel, { hash: contentHash(content), at: now });
     }
     /** Did we write the folder `dir` in the last `withinMs`? */
     wroteDirWithin(dir, withinMs, now) {
@@ -122,6 +128,21 @@ function settleNoteDirEvents(own, dir, rels, read, now) {
         }
     }
     return { external: dirExternal || externalFiles.length > 0, externalFiles };
+}
+/**
+ * The settled events of the groups metadata files (GROUPS_METADATA_FILES): must
+ * the windows reload their groups? Yes when any of them is not our own last
+ * write to it — by content, not by time: a CLI write landing right after a save
+ * of the app (`noteflow group create` from an agent) used to be swallowed by a
+ * 1.5 s window, and the next group action of the app rewrote the whole list from
+ * its memory, deleting it everywhere.
+ */
+function groupsMetadataChanged(own, rels, read, now) {
+    let changed = false;
+    for (const rel of rels)
+        if (!own.isEcho(rel, read(rel), now))
+            changed = true;
+    return changed;
 }
 // ── Conditional note writes (applyNoteWrite's `expectFiles`) ─────────────────
 /** Text compare of a note file as the renderer reads it: BOM and CRLF don't count, a missing file reads as empty. */

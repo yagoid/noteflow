@@ -3081,11 +3081,17 @@ async function pullNotesNow(notesDir) {
                     continue; // not on remote
                 const cachedMetadataSha = (0, syncState_1.getCachedSha)(state, metadataFilename);
                 const metadataPath = path_1.default.join(notesDir, metadataFilename);
-                // Reconciled and unchanged on GitHub → nothing to do, unless the local
+                // Reconciled and unchanged on GitHub → nothing to bring, unless the local
                 // file is gone (the app never deletes these): then restore it below
-                // (reconciled → the remote is written as is).
-                if (cachedMetadataSha === metadataTreeSha && fs_1.default.existsSync(metadataPath))
+                // (reconciled → the remote is written as is). Changed here by another
+                // process (the CLI without network, an editor) and not on its way: it goes
+                // up over that base — as the CLI's pull and NoteFlow Cloud's do.
+                if (cachedMetadataSha === metadataTreeSha && fs_1.default.existsSync(metadataPath)) {
+                    if (localBlobSha(notesDir, metadataFilename) !== cachedMetadataSha && !(0, syncState_1.hasPendingUpsert)(state, metadataFilename) && !pushTimers.has(metadataFilename)) {
+                        schedulePushUnguarded(metadataFilename, fs_1.default.readFileSync(metadataPath, 'utf-8'));
+                    }
                     continue;
+                }
                 const remoteMetadata = await getRemoteFile(token, s.owner, s.repo, metadataFilename);
                 if (!remoteMetadata)
                     continue;
@@ -3107,6 +3113,18 @@ async function pullNotesNow(notesDir) {
                     edited: both,
                     base: base?.kind === 'ok' ? base.content : null,
                 });
+                if (decision.backupRemote) {
+                    // The local edit won a clash (no base text): GitHub's version stays recoverable. Best effort.
+                    metadataBackupDir ?? (metadataBackupDir = path_1.default.join(electron_1.app.getPath('userData'), 'github-metadata-backups', new Date().toISOString().replace(/:/g, '-')));
+                    try {
+                        fs_1.default.mkdirSync(metadataBackupDir, { recursive: true });
+                        fs_1.default.writeFileSync(path_1.default.join(metadataBackupDir, metadataFilename.replace(/\.json$/, '.remote.json')), remoteMetadata.content, 'utf-8');
+                        backedUpMetadata++;
+                    }
+                    catch (err) {
+                        console.error(`[GitHubSync] backup of GitHub's ${metadataFilename} failed:`, String(err));
+                    }
+                }
                 if (decision.action === 'write') {
                     if (decision.backup && localContent !== null) {
                         // Never inside the notes dir — it syncs.
