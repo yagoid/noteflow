@@ -1,8 +1,9 @@
 "use strict";
-// GitHub Sync: pull decision for one root metadata JSON (groups.json,
-// folders.json, templates.json…). Pure — no Electron, no IO — so it is unit
-// tested (tests/electron/githubMetadata.test.ts) and mirrored by the CLI's
-// planGithubMetadataPull (cli/noteflow.js).
+// Pull decision for one root metadata JSON (groups.json, folders.json,
+// templates.json…), GitHub's and — through planCloudMetadataRow — NoteFlow
+// Cloud's: the same rules on both backends. Pure — no Electron, no IO — so it is
+// unit tested (tests/electron/githubMetadata.test.ts) and mirrored by the CLI's
+// planGithubMetadataPull / planCloudMetadataRow (cli/noteflow.js).
 //
 // Once this device has reconciled a file (its blob sha is in the SHA cache,
 // SyncState.shas) a different remote copy wins, unless the file was edited here
@@ -20,6 +21,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.readableMetadata = readableMetadata;
 exports.planGithubMetadataPull = planGithubMetadataPull;
+exports.planCloudMetadataRow = planCloudMetadataRow;
 const cloudSyncLogic_1 = require("./cloudSyncLogic");
 const metadataMerge_1 = require("./metadataMerge");
 /** Does this text hold what the file is: an array of entries with an id, or a map? */
@@ -77,4 +79,33 @@ function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
         return { action: 'keep', push: localContent !== null };
     }
     return { ...decision, push: decision.content !== remoteContent };
+}
+/**
+ * NoteFlow Cloud: what the pull (or a command of the CLI) does with the row of a
+ * root metadata file, against the file's base (the shared base store:
+ * `{ seq, hash }` of the version this disk descends from, and its text):
+ *   - `skip`  the row is not newer than the base: the disk already descends from it
+ *             (an own upload read again) — what differs here goes up with that base;
+ *   - `adopt` the row is what the disk holds, or a version this disk sent: it becomes
+ *             the base, the disk stays (`push`: it holds more, a later save);
+ *   - otherwise planGithubMetadataPull, as on GitHub: with a base, both edits merged
+ *             against it (its text unknown: united); without one, the first-reconcile
+ *             rule (backup + union by id), unless an upload of the file is pending
+ *             here (an edit made before this disk had bases): then both are united.
+ * After anything but `skip` the row is the file's base (the disk descends from it).
+ * Mirror: planCloudMetadataRow in cli/noteflow.js.
+ */
+function planCloudMetadataRow(relPath, localContent, row, opts) {
+    const { base } = opts;
+    const write = { action: 'write', content: row.content, backup: false, merged: false, push: false };
+    if (base && row.seq !== null && row.seq <= base.seq)
+        return localContent === null && row.seq === base.seq ? write : { action: 'skip' };
+    if (localContent === row.content)
+        return { action: 'adopt', push: false };
+    if (opts.own)
+        return localContent === null ? write : { action: 'adopt', push: true };
+    if (!base && !opts.pending)
+        return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false });
+    const edited = base ? localContent !== null && (0, cloudSyncLogic_1.hashForBase)(relPath, localContent) !== base.hash : true;
+    return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited, base: base ? opts.baseContent : null });
 }

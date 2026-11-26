@@ -106,7 +106,8 @@ afterEach(() => {
   sim = null
 })
 
-async function start(backend: Backend, pcs = 2) {
+/** `seedCloud`: NoteFlow Cloud starts with the same groups.json and note-order.json as GitHub. */
+async function start(backend: Backend, pcs = 2, seedCloud = false) {
   const s = new Sim(backend, 5)
   sim = s
   await s.seedNote(DIR, {
@@ -116,6 +117,9 @@ async function start(backend: Backend, pcs = 2) {
     s.gh.seed('groups.json', json([{ id: 'a', name: 'A' }]))
     s.gh.seed('note-order.json', json({ a: ['x', 'y'] }))
     s.gh.seed('.noteflow-format', '2\n')
+  } else if (seedCloud) {
+    await s.seedFile('groups.json', json([{ id: 'a', name: 'A' }]), T0)
+    await s.seedFile('note-order.json', json({ a: ['x', 'y'] }), T0)
   }
   const list: Pc[] = []
   for (let i = 0; i < pcs; i++) {
@@ -254,6 +258,111 @@ describe('GitHub: root metadata edited on both devices', () => {
     await A.cli(['push'])
     expect(JSON.parse(t.s.gh.files.get('groups.json') as string)).toEqual([{ id: 'a', name: 'Mine' }, { id: 'r', name: 'R' }])
     expect(JSON.parse(A.readFile('groups.json') as string)).toEqual([{ id: 'a', name: 'Mine' }, { id: 'r', name: 'R' }])
+  })
+})
+
+describe('NoteFlow Cloud: root metadata edited on both devices (as on GitHub)', () => {
+  const remoteJson = async (s: Sim, file: string) => JSON.parse((await s.remoteRoot(file)) as string)
+  const ids = (list: Array<{ id: string }>) => list.map((x) => x.id).sort()
+  const names = (text: string | null | undefined) => (JSON.parse(text as string) as Array<{ name: string }>).map((x) => x.name).sort()
+
+  it('a group added on each: both, everywhere; a rename on one and an order on the other: both', async () => {
+    const t = await start('cloud', 2, true)
+    const [A, B] = t.pcs
+    t.edit(A, 'groups.json', [{ id: 'a', name: 'A' }, { id: 'l', name: 'From A' }])
+    t.edit(B, 'groups.json', [{ id: 'a', name: 'Renamed in B' }])
+    t.edit(A, 'note-order.json', { a: ['y', 'x'] })
+    t.edit(B, 'note-order.json', { a: ['x', 'y', 'z'] })
+    await t.settle()
+    const groups = await remoteJson(t.s, 'groups.json')
+    expect(groups).toEqual([{ id: 'a', name: 'Renamed in B' }, { id: 'l', name: 'From A' }])
+    expect(await remoteJson(t.s, 'note-order.json')).toEqual({ a: ['y', 'z', 'x'] })
+    for (const pc of t.pcs) {
+      expect(JSON.parse(pc.readFile('groups.json') as string)).toEqual(groups)
+      expect(pc.readFile('note-order.json')).toBe(await t.s.remoteRoot('note-order.json'))
+    }
+    const before = t.s.remoteWrites()
+    await t.settle()
+    expect(t.s.remoteWrites()).toBe(before)
+  })
+
+  it('a group removed on one and another added on the other: the removed one does not come back', async () => {
+    const t = await start('cloud', 2, true)
+    const [A, B] = t.pcs
+    t.edit(A, 'groups.json', [])
+    t.edit(B, 'groups.json', [{ id: 'a', name: 'A' }, { id: 'r', name: 'R' }])
+    await t.settle()
+    expect(await remoteJson(t.s, 'groups.json')).toEqual([{ id: 'r', name: 'R' }])
+    for (const pc of t.pcs) expect(JSON.parse(pc.readFile('groups.json') as string)).toEqual([{ id: 'r', name: 'R' }])
+  })
+
+  it('an upload never overwrites what another device uploaded meanwhile: rejected, merged, sent again', async () => {
+    const t = await start('cloud', 2, true)
+    const [A, B] = t.pcs
+    await t.settle()
+    t.edit(B, 'groups.json', [{ id: 'a', name: 'A' }, { id: 'r', name: 'R' }])
+    await B.runAppTimers(6000)
+    t.edit(A, 'groups.json', [{ id: 'a', name: 'A' }, { id: 'l', name: 'L' }])
+    await A.runAppTimers(6000)
+    expect(await remoteJson(t.s, 'groups.json')).toContainEqual({ id: 'r', name: 'R' })
+    await t.settle()
+    expect(ids(await remoteJson(t.s, 'groups.json'))).toEqual(['a', 'l', 'r'])
+  })
+
+  it('the bases are gone (state lost): the local file is united with the server\'s, never sent blind over it', async () => {
+    const t = await start('cloud', 2, true)
+    const [A, B] = t.pcs
+    await t.settle()
+    t.edit(B, 'groups.json', [{ id: 'a', name: 'A' }, { id: 'r', name: 'R' }])
+    await B.runAppTimers(6000)
+    A.killApp()
+    A.loseState('app')
+    fs.rmSync(path.join(A.userData, 'sync-bases'), { recursive: true, force: true })
+    fs.writeFileSync(path.join(A.notesDir, 'groups.json'), json([{ id: 'a', name: 'A' }, { id: 'l', name: 'L' }]))
+    await A.startApp()
+    await t.settle()
+    expect(ids(await remoteJson(t.s, 'groups.json'))).toEqual(['a', 'l', 'r'])
+    for (const pc of t.pcs) expect(ids(JSON.parse(pc.readFile('groups.json') as string))).toEqual(['a', 'l', 'r'])
+  })
+
+  for (const backend of ['github', 'cloud'] as Backend[]) {
+    it(`${backend}: \`noteflow group create\` / \`folder create\` / \`group delete\` go up at once, merged with what changed there`, async () => {
+      const t = await start(backend, 2, true)
+      const [A, B] = t.pcs
+      await t.settle()
+      A.killApp()
+      t.edit(B, 'groups.json', [{ id: 'a', name: 'A' }, { id: 'r', name: 'From B' }])
+      await B.runAppTimers(6000)
+      const remote = async () => names(await t.s.remoteRoot('groups.json'))
+      const created = await A.cli(['group', 'create', 'From the CLI'])
+      expect(created.proc.logs.join(' ')).toContain(backend === 'cloud' ? 'Synced to NoteFlow Cloud' : 'Synced to GitHub')
+      expect(await remote()).toEqual(['A', 'From B', 'From the CLI'])
+      expect(names(A.readFile('groups.json'))).toEqual(['A', 'From B', 'From the CLI'])
+      await A.cli(['folder', 'create', 'Carpeta', '--group', 'From the CLI'])
+      expect(names(await t.s.remoteRoot('folders.json'))).toEqual(['Carpeta'])
+      await A.cli(['group', 'delete', 'A', '--yes'])
+      expect(await remote()).toEqual(['From B', 'From the CLI'])
+      await t.settle()
+      expect(await remote()).toEqual(['From B', 'From the CLI'])
+      expect(names(B.readFile('groups.json'))).toEqual(['From B', 'From the CLI'])
+    })
+  }
+
+  it('`noteflow group create` without network: pending; the next `noteflow push` sends it, merged, once', async () => {
+    const t = await start('cloud', 2, true)
+    const [A, B] = t.pcs
+    await t.settle()
+    A.killApp()
+    const offline = { faults: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i + 1, 'cut' as const])) }
+    const run = await A.cli(['group', 'create', 'Offline'], offline)
+    expect(run.proc.logs.join(' ')).toContain("run 'noteflow push' to retry")
+    t.edit(B, 'groups.json', [{ id: 'a', name: 'A' }, { id: 'r', name: 'From B' }])
+    await B.runAppTimers(6000)
+    await A.cli(['push'])
+    expect(names(await t.s.remoteRoot('groups.json'))).toEqual(['A', 'From B', 'Offline'])
+    const again = t.s.remoteWrites()
+    await A.cli(['push'])
+    expect(t.s.remoteWrites()).toBe(again)
   })
 })
 

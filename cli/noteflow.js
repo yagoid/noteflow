@@ -6773,7 +6773,7 @@ const BASE_BLOB_RE = /^[0-9a-f]{64}$/
 /** The base of a note file was just recorded with this content: keep the text behind its hash (best effort). */
 function storeCliBaseContent(relPath, text) {
   const owner = getCliCloud().userId
-  if (owner && noteDirOf(relPath) !== null) cloudStore(owner).putContent(baseStoreText(relPath, text))
+  if (owner && (noteDirOf(relPath) !== null || CLOUD_METADATA_FILES.includes(relPath))) cloudStore(owner).putContent(baseStoreText(relPath, text))
 }
 
 /** The content stored under `hash`, or null (unknown, missing or corrupt). */
@@ -6790,7 +6790,7 @@ function pruneCliBaseContents() {
   const store = cloudStore(owner)
   const keep = new Set()
   for (const [rel, base] of Object.entries(cliCloudBasesSnapshot())) {
-    if (noteDirOf(rel) === null) continue
+    if (noteDirOf(rel) === null && !CLOUD_METADATA_FILES.includes(rel)) continue
     keep.add(base.hash)
     // A base recorded by a CLI that did not keep note.md's text: kept from now
     // on, while the file on disk still is that base.
@@ -11608,6 +11608,25 @@ function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
   return { ...decision, push: decision.content !== remoteContent }
 }
 
+/**
+ * Mirror of planCloudMetadataRow (electron/githubMetadata.ts): what a Cloud pull
+ * (or a command) does with the row of a root metadata file against its base —
+ * `skip` (not newer than the base), `adopt` (what the disk holds, or a version it
+ * sent: base := row; `push` = it holds more), else planGithubMetadataPull (with
+ * a base: three-way; without one: the first-reconcile rule, or both united when
+ * an upload of it is pending). After anything but `skip` the row is the base.
+ */
+function planCloudMetadataRow(relPath, localContent, row, opts) {
+  const { base } = opts
+  const write = { action: 'write', content: row.content, backup: false, merged: false, push: false }
+  if (base && row.seq !== null && row.seq <= base.seq) return localContent === null && row.seq === base.seq ? write : { action: 'skip' }
+  if (localContent === row.content) return { action: 'adopt', push: false }
+  if (opts.own) return localContent === null ? write : { action: 'adopt', push: true }
+  if (!base && !opts.pending) return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: false })
+  const edited = base ? localContent !== null && hashForBase(relPath, localContent) !== base.hash : true
+  return planGithubMetadataPull(relPath, localContent, row.content, { reconciled: true, edited, base: base ? opts.baseContent : null })
+}
+
 async function buildFileUpsertRow(dek, noteKey, relPath, content, updatedAt, deleted = false) {
   return {
     path_key: await derivePathKeyHmac(dek, relPath),
@@ -11873,16 +11892,16 @@ let cloudConditionalFallbackWarned = false
 let cloudBaseUpsertMissing = false
 
 /**
- * Uploads one file as an encrypted row → 'uploaded' | 'stale'. Note rows go
- * first through cloud_upsert_file_v2 (migration 0014) with the file's BASE seq
+ * Uploads one file as an encrypted row → 'uploaded' | 'stale'. Note rows and
+ * root metadata JSONs go first through cloud_upsert_file_v2 (migration 0014) with the file's BASE seq
  * (cliCloudBase): written only while the server row is still the version this
  * CLI last reconciled — 'stale' (nothing written) otherwise, whatever the
  * timestamps say; the seq it answers becomes the new base. No base → the RPC
  * applies the updated_at rule of 0011 itself. A server without 0014 → the RPC
  * of 0011 (cloud_upsert_file, rejected when the server holds a newer version of
  * the folder) for the rest of the invocation; without that one either, the
- * plain upsert. Root metadata json and `force` uploads (a folder kept over a
- * remote tombstone) use the plain upsert. Uploads that answer no seq forget the
+ * plain upsert. `force` uploads (a folder kept over a remote tombstone) use
+ * the plain upsert. Uploads that answer no seq forget the
  * base (the next pull re-establishes it). `e.subscription` marks the RLS 403
  * (stop the whole push). Mirror of the app's uploadFileRow.
  */
@@ -11904,7 +11923,7 @@ async function cloudPushFile(dek, noteKey, relPath, { force = false } = {}) {
     sent = { outcome: 'uploaded', seq: row.seq }
   }
   // The new base: the seq the server gave this content (none: plain upsert, 0011 → forgotten).
-  if (dir) {
+  if (dir || CLOUD_METADATA_FILES.includes(relPath)) {
     if (sent.seq !== null) storeCliBaseContent(relPath, content)
     setCliCloudBase(relPath, sent.seq === null ? null : { seq: sent.seq, hash: hashForBase(relPath, content) })
   }
@@ -11950,8 +11969,8 @@ async function cloudSendFile(dek, noteKey, relPath, content, { force = false, ba
     e.subscription = true
     return e
   }
-  if (dir && !force) {
-    const anchorKey = isAnchorPath(relPath) ? null : await derivePathKeyHmac(dek, `${dir}/${NOTE_MD}`)
+  if ((dir || CLOUD_METADATA_FILES.includes(relPath)) && !force) {
+    const anchorKey = !dir || isAnchorPath(relPath) ? null : await derivePathKeyHmac(dek, `${dir}/${NOTE_MD}`)
     if (!cloudBaseUpsertMissing) {
       let v2 = null
       const stamp = Date.parse(row.updated_at)
@@ -12581,6 +12600,177 @@ function indexBasesByDir(bases) {
 }
 
 /** Incremental pull — same grouping/conflict/tombstone/loose-section rules as the app's cloudSync.pullNotes. */
+// ── Cloud: root metadata JSONs ────────────────────────────────────────────────
+// groups.json, folders.json…: a base like a note file's (seq + hash, its text in
+// the store), a conditional upload over it, and a three-way merge of an edit here
+// with one there (planCloudMetadataRow) — the same as the app's pull.
+
+/** path_key → relPath of the root metadata JSONs on this disk without a base: their rows are read whatever their seq. */
+async function cloudUnbasedMetadataKeys(dek) {
+  const out = new Map()
+  for (const rel of CLOUD_METADATA_FILES) {
+    if (!cliCloudBase(rel) && fs.existsSync(path.join(NOTES_DIR, rel))) out.set(await derivePathKeyHmac(dek, rel), rel)
+  }
+  return out
+}
+
+/**
+ * The row of a root metadata JSON, applied like the app's pull does
+ * (planCloudMetadataRow) under the file's lock: written or merged here when it
+ * says so — the local file backed up first, outside the notes dir — and the row
+ * becomes the file's base. → { push, merged } (push: the disk holds more than the
+ * row, to go up over it), or null: the row is not newer than the base. Throws
+ * when the lock stays busy or the disk can't be written.
+ */
+function applyCloudMetadataRow(entry, { pending, firstPull, backups }) {
+  const rel = entry.relPath
+  return withAgentTaskLock([rel], () => {
+    refreshCliCloudBases() // as another process may have moved it
+    const file = path.join(NOTES_DIR, rel)
+    const local = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : null
+    const base = cliCloudBase(rel) || null
+    const hash = hashForBase(rel, entry.content)
+    const owner = getCliCloud().userId
+    // A version this disk sent (an answer that never came): its own, not another device's.
+    const own = local !== null && Boolean(owner) &&
+      (cloudStore(owner).read().sent[rel] || []).some(v => v.hash === hash && (v.stamp === undefined || v.stamp === entry.updatedAtMs))
+    const decision = planCloudMetadataRow(rel, local, entry, {
+      base, baseContent: base ? readCliBaseContent(base.hash) : null, pending: metadataPendingForPull(pending, firstPull), own,
+    })
+    if (decision.action === 'skip') return null
+    if (decision.action === 'write') {
+      if (decision.backup && local !== null) {
+        backups.dir = backups.dir || path.join(getSettingsDir(), 'cloud-metadata-backups', new Date().toISOString().replace(/:/g, '-'))
+        fs.mkdirSync(backups.dir, { recursive: true })
+        fs.writeFileSync(path.join(backups.dir, rel), local, 'utf-8')
+        backups.count++
+      }
+      fs.writeFileSync(file, decision.content, 'utf-8')
+    }
+    recordPulledBase(entry)
+    flushCliCloudBasesSoon()
+    return { push: decision.push, merged: decision.action === 'write' && decision.merged }
+  })
+}
+
+/**
+ * Root metadata JSONs on this disk to send: what differs from its base, or what
+ * the server does not have at all (`absent`, read just now). A pending one that
+ * is its base has nothing left to send: it stops being pending.
+ */
+function cloudMetadataToSend(absent) {
+  const pending = getCliCloud().pendingUpserts
+  const send = [], settled = []
+  for (const rel of CLOUD_METADATA_FILES) {
+    let content
+    try { content = fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8') } catch { continue }
+    const base = cliCloudBase(rel)
+    if (base ? hashForBase(rel, content) !== base.hash : absent.has(rel)) send.push(rel)
+    else if (base && isPendingUpsert(pending, rel)) settled.push(rel)
+  }
+  if (settled.length) patchCliCloud(() => ({ pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [], settled)) }))
+  return send
+}
+
+/**
+ * Reads the rows of the root metadata JSONs on this disk and reconciles each one
+ * with its file (applyCloudMetadataRow) → what must go up (cloudSendMetadata).
+ * `noteflow push` and the commands that write them, before sending.
+ */
+async function cloudReconcileMetadata(dek, rels = CLOUD_METADATA_FILES) {
+  const here = rels.filter(rel => fs.existsSync(path.join(NOTES_DIR, rel)))
+  const { entries, undecryptable } = await cloudFetchRemoteRows(dek, here)
+  const absent = new Set(here)
+  for (const rel of here) if (undecryptable.includes(await derivePathKeyHmac(dek, rel))) absent.delete(rel)
+  const backups = { dir: null, count: 0 }
+  const c = getCliCloud()
+  const push = new Set()
+  for (const entry of entries) {
+    absent.delete(entry.relPath)
+    if (entry.deleted) continue
+    const applied = applyCloudMetadataRow(entry, { pending: isPendingUpsert(c.pendingUpserts, entry.relPath), firstPull: !c.lastSync, backups })
+    if (applied && applied.push) push.add(entry.relPath)
+  }
+  flushCliCloudBasesBestEffort()
+  if (backups.count) out(`  Metadata: ${backups.count} file(s) backed up to ${backups.dir}, merged with NoteFlow Cloud's`)
+  for (const rel of cloudMetadataToSend(absent)) if (rels.includes(rel)) push.add(rel)
+  return [...push]
+}
+
+/**
+ * Uploads root metadata JSONs, each over its base (cloudPushFile) →
+ * { uploaded, stale, failed }. What does not land stays pending (`noteflow push`
+ * and the next pull send it); what lands leaves the pending list once its base is
+ * saved. The subscription error (e.subscription) is thrown after recording that.
+ */
+async function cloudSendMetadata(dek, rels) {
+  const uploaded = [], stale = [], failed = []
+  let fatal = null
+  for (const rel of rels) {
+    try {
+      const noteKey = await cloudGetNoteKey(dek, rel)
+      if ((await cloudPushFile(dek, noteKey, rel)) === 'stale') stale.push(rel)
+      else uploaded.push(rel)
+    } catch (e) {
+      failed.push([rel, e])
+      if (e.subscription) { fatal = e; break }
+    }
+  }
+  const saved = flushCliCloudBasesBestEffort()
+  patchCliCloud(() => ({
+    pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [...stale, ...failed.map(([rel]) => rel)], saved ? uploaded : [])),
+  }))
+  if (fatal) throw fatal
+  return { uploaded, stale, failed }
+}
+
+/**
+ * After a command wrote root metadata JSONs (groups, folders): they go to the
+ * active sync backend now, merged with what another device changed meanwhile —
+ * as the app does with its own saves. Never throws for a sync error: the write
+ * is on disk, and pending for `noteflow push`.
+ */
+async function syncMetadataWrite(rels) {
+  const cloud = cloudActive()
+  const sync = getSyncSettings()
+  const token = !cloud && sync.enabled && sync.owner && sync.repo ? getToken() : null
+  if (!cloud && !token) return
+  const gate = cloud ? evaluateCloudOrigin() : evaluateGithubOrigin()
+  if (gate.state !== 'clear') { out(originSkipNotice(cloud ? 'cloud' : 'github', gate)); return }
+  try {
+    if (cloud) {
+      bindCliCloudToAccount()
+      refreshCliCloudBases()
+      const dek = await getCliDek()
+      let left = rels
+      // Rejected: it moved there meanwhile — merged with that version, and sent again.
+      for (let round = 0; round < 3 && left.length; round++) {
+        const res = await cloudSendMetadata(dek, await cloudReconcileMetadata(dek, left))
+        if (res.failed.length) throw res.failed[0][1]
+        left = res.stale
+      }
+      mirrorCloudBases()
+      out(left.length ? `  ${left.join(', ')} ${STALE_UPLOAD_HINT}` : '  Synced to NoteFlow Cloud')
+    } else {
+      const bases = loadGithubBases(sync)
+      try {
+        for (const rel of await githubMetadataToPush(token, sync, bases, rels)) {
+          await upsertRemoteFile(token, sync.owner, sync.repo, rel, fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8'), bases)
+        }
+      } finally {
+        saveGithubBases(sync, bases)
+      }
+      out('  Synced to GitHub')
+    }
+  } catch (e) {
+    if (e instanceof CliExit) throw e
+    if (cloud) {
+      patchCliCloud(() => ({ pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, rels, [])) }))
+    }
+    err(`${cloud ? 'Cloud sync failed' : 'Sync failed'}: ${e.message} — run 'noteflow push' to retry`)
+  }
+}
+
 async function cloudPullNow() {
   assertCloudOriginClear() // notes dir origin pending (or unrecordable): nothing is pulled
   bindCliCloudToAccount()
@@ -12628,7 +12818,11 @@ async function cloudPullNow() {
   const bootstrapFailed = new Set(), bootstrapDone = new Set()
   if (bootstrap) out('  One-time Cloud sync upgrade: reconciling every note file by file…')
   const mainRows = await cloudFetchChangedRows(c, bootstrap)
-  const rows = mergeRetryRows(mainRows, await cloudFetchRowsByPathKeys(Object.keys(prevRetry)))
+  // Root metadata this disk holds without a base: its row is read whatever its
+  // seq (reconciled now, never sent blind over it) — as the app's pull.
+  const unbased = await cloudUnbasedMetadataKeys(dek)
+  const rows = mergeRetryRows(mainRows, await cloudFetchRowsByPathKeys([...Object.keys(prevRetry), ...unbased.keys()]))
+  const absentRoot = new Set([...unbased].filter(([key]) => !rows.some(r => r.path_key === key)).map(([, rel]) => rel))
 
   let errors = 0
   const entries = []
@@ -12880,38 +13074,29 @@ async function cloudPullNow() {
     }
   }
 
-  // Root metadata json — remote wins (same LWW as the app / GitHub pull),
-  // except a failed local upload (pending: union preferring local, or keep) and
-  // the first reconcile (local backed up — outside the notes dir — and the
-  // id-array files merged preferring remote). Same planMetadataPull as the app.
+  // Root metadata JSONs: three-way against their bases, like the app's pull
+  // (applyCloudMetadataRow); what the disk then holds that the server lacks goes
+  // up below, once the cursor has moved.
   const firstPull = !c.lastSync
-  let backupDir = null, backedUp = 0, mergedMetadata = 0
+  const metaBackups = { dir: null, count: 0 }
+  let mergedMetadata = 0
+  const metaToPush = new Set()
   for (const entry of rootFiles) {
     try {
-      if (entry.deleted) continue // metadata is never deleted by the app
-      const metadataPath = path.join(NOTES_DIR, entry.relPath)
-      const localContent = fs.existsSync(metadataPath) ? fs.readFileSync(metadataPath, 'utf-8') : null
-      const pendingMeta = metadataPendingForPull(isPendingUpsert(pending, entry.relPath), firstPull)
-      const decision = planMetadataPull(entry.relPath, localContent, entry.content, { pendingUpsert: pendingMeta, firstPull })
-      if (decision.action === 'keep') {
-        if (localContent === entry.content) reconciledPaths.push(entry.relPath)
-        continue
-      }
-      if (decision.backup && localContent !== null) {
-        backupDir = backupDir || path.join(getSettingsDir(), 'cloud-metadata-backups', new Date().toISOString().replace(/:/g, '-'))
-        fs.mkdirSync(backupDir, { recursive: true })
-        fs.writeFileSync(path.join(backupDir, entry.relPath), localContent, 'utf-8')
-        backedUp++
-      }
-      fs.writeFileSync(metadataPath, decision.content, 'utf-8')
-      if (decision.merged) mergedMetadata++
-      // A merged pending file stays pending (`noteflow push` uploads the union).
-      if (!(pendingMeta && decision.merged)) reconciledPaths.push(entry.relPath)
+      if (entry.deleted || !CLOUD_METADATA_FILES.includes(entry.relPath)) continue // metadata is never deleted by the app
+      const applied = applyCloudMetadataRow(entry, { pending: isPendingUpsert(pending, entry.relPath), firstPull, backups: metaBackups })
+      if (!applied) continue
+      if (applied.merged) mergedMetadata++
+      if (applied.push) metaToPush.add(entry.relPath)
+      else reconciledPaths.push(entry.relPath)
     } catch { errors++; applyFailures.set(entry.pathKey, entry.relPath) }
   }
-  if (backedUp || mergedMetadata) {
-    out(`  Metadata: ${backedUp} file(s) backed up to ${backupDir || getSettingsDir()}, ${mergedMetadata} merged`)
+  if (metaBackups.count || mergedMetadata) {
+    out(`  Metadata: ${metaBackups.count} file(s) backed up to ${metaBackups.dir || getSettingsDir()}, ${mergedMetadata} merged`)
   }
+  // What differs from its base (a command that could not upload it, an editor),
+  // or what the server does not have at all, goes up too.
+  for (const rel of cloudMetadataToSend(absentRoot)) metaToPush.add(rel)
 
   // Max seq of the MAIN fetch; rows that failed to apply/decrypt stay alive in
   // pullRetry (same write), unsafe-path rows are permanent. The legacy
@@ -13066,6 +13251,20 @@ async function cloudPullNow() {
         pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [], uploaded)),
         forceUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().forceUpserts, [], uploaded)),
       }))
+    }
+  }
+  // Root metadata the disk holds more of than the server (merged above, or edited
+  // here): up, over the row just read. Not landed → pending, for `noteflow push`.
+  if (metaToPush.size) {
+    try {
+      const sent = await cloudSendMetadata(dek, [...metaToPush])
+      reUploaded += sent.uploaded.length
+      errors += sent.failed.length
+      for (const [rel, e] of sent.failed) err(`${rel}: upload failed: ${e.message}. Run 'noteflow push' to retry`)
+      if (sent.stale.length) out(`  ${sent.stale.join(', ')} ${STALE_UPLOAD_HINT}`)
+    } catch (e) {
+      errors++
+      err(e.message)
     }
   }
   // Bases of the kept-folder / conflict-copy uploads above; only once they are
@@ -13384,22 +13583,6 @@ async function cmdCloudSetup() {
 }
 
 // noteflow cloud push (also plain `noteflow push` while Cloud is active)
-/**
- * Root metadata files whose remote row already holds what is on disk: sending
- * them again would give every device a new row to pull. They have no base, so
- * the rows are read; when they can't be, nothing counts as the same.
- */
-async function cloudSameMetadata(dek, files) {
-  const same = new Set()
-  try {
-    const { entries } = await cloudFetchRemoteRows(dek, files)
-    for (const e of entries) {
-      if (!e.deleted && fs.readFileSync(path.join(NOTES_DIR, e.relPath), 'utf-8') === e.content) same.add(e.relPath)
-    }
-  } catch { /* sent as before */ }
-  return same
-}
-
 async function cmdCloudPush() {
   if (!cloudActive()) { err('Not connected to NoteFlow Cloud. Run: noteflow cloud login'); exit(1) }
   if (!fs.existsSync(NOTES_DIR)) { out('  No notes to push'); return }
@@ -13424,9 +13607,17 @@ async function cmdCloudPush() {
   const relPaths = cloudFilesToUpload(noteFiles)
   const nothingToSend = noteFiles.filter(rel => !relPaths.includes(rel) && isPendingUpsert(getCliCloud().pendingUpserts, rel))
   if (nothingToSend.length) patchCliCloud(() => ({ pendingUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().pendingUpserts, [], nothingToSend)) }))
+  // Root metadata: each one reconciled with its row first (read now, merged as a
+  // pull would); what the disk then holds more of than the server goes up.
   const metadata = CLOUD_METADATA_FILES.filter(m => fs.existsSync(path.join(NOTES_DIR, m)))
-  const sameMetadata = await cloudSameMetadata(dek, metadata)
-  relPaths.push(...metadata.filter(m => !sameMetadata.has(m)))
+  try {
+    relPaths.push(...await cloudReconcileMetadata(dek, metadata))
+  } catch (e) {
+    if (e instanceof CliExit) throw e
+    // Their rows can't be read now: what changed since its base goes up over it (conditional), the rest waits.
+    console.error(`  Note: could not read the metadata files on NoteFlow Cloud (${e.message})`)
+    relPaths.push(...cloudMetadataToSend(new Set()))
+  }
   const unchanged = noteFiles.length + metadata.length - relPaths.length
   if (halfApplied.size) {
     out(`  Skipping ${halfApplied.size} note(s) whose remote changes are still pending here — run 'noteflow pull' first`)
@@ -14558,7 +14749,7 @@ function cmdGroups(opts) {
 }
 
 // noteflow group create <name> [--color <color>]
-function cmdGroupCreate(name, opts) {
+async function cmdGroupCreate(name, opts) {
   // Before anything else: a wrong --color creates nothing (it used to fall back
   // to accent, or take the first color containing the text: 'e' → accent).
   const parsed = parseGroupColor(opts.color)
@@ -14571,8 +14762,9 @@ function cmdGroupCreate(name, opts) {
   const g = { id: nanoid(8), name, color: parsed.color, order: groups.length }
   groups.push(g)
   writeGroups(groups)
-  if (opts.json) { jsonOut(g); return }
-  out(`  Created group "${name}"  (id: ${g.id})`)
+  if (opts.json) jsonOut(g)
+  else out(`  Created group "${name}"  (id: ${g.id})`)
+  await syncMetadataWrite(['groups.json'])
 }
 
 /**
@@ -14608,6 +14800,7 @@ async function cmdGroupDelete(name, opts) {
   const folders = readFolders()
   const remainingFolders = folders.filter(f => f.groupId !== g.id)
   if (remainingFolders.length !== folders.length) writeFolders(remainingFolders)
+  await syncMetadataWrite(remainingFolders.length !== folders.length ? ['groups.json', 'folders.json'] : ['groups.json'])
   // Ungroup notes that were in this group (clear both group and folder)
   const writes = loadAllNotes().filter(n => n.group === g.id).map(n => noteTransaction(n.dirname, fresh => {
     delete fresh.group
@@ -14644,7 +14837,7 @@ function cmdFolders(opts) {
 }
 
 // noteflow folder create <name> --group <group>
-function cmdFolderCreate(name, opts) {
+async function cmdFolderCreate(name, opts) {
   warnIfDesktopRunning(opts)
   if (!opts.group) { err('A folder needs a group. Use: noteflow folder create <name> --group <group>'); exit(1) }
   const g = findGroup(opts.group)
@@ -14658,12 +14851,13 @@ function cmdFolderCreate(name, opts) {
   const folder = { id: nanoid(8), name, groupId: g.id, order: maxOrder + 1 }
   folders.push(folder)
   writeFolders(folders)
-  if (opts.json) { jsonOut(folder); return }
-  out(`  Created folder "${name}" in group "${g.name}"  (id: ${folder.id})`)
+  if (opts.json) jsonOut(folder)
+  else out(`  Created folder "${name}" in group "${g.name}"  (id: ${folder.id})`)
+  await syncMetadataWrite(['folders.json'])
 }
 
 // noteflow folder rename <name> <new-name> [--group <g>]
-function cmdFolderRename(name, newName, opts) {
+async function cmdFolderRename(name, newName, opts) {
   warnIfDesktopRunning(opts)
   const folder = resolveFolder(name, opts)
   const folders = readFolders()
@@ -14673,6 +14867,7 @@ function cmdFolderRename(name, newName, opts) {
   }
   writeFolders(folders.map(f => (f.id === folder.id ? { ...f, name: newName } : f)))
   out(`  Renamed folder "${folder.name}" → "${newName}"`)
+  await syncMetadataWrite(['folders.json'])
 }
 
 // noteflow folder delete <name> [--group <g>] [--yes]
@@ -14684,6 +14879,7 @@ async function cmdFolderDelete(name, opts) {
     if (!ok) { out('  Cancelled'); return }
   }
   writeFolders(readFolders().filter(f => f.id !== folder.id))
+  await syncMetadataWrite(['folders.json'])
   // Notes in this folder keep their group but lose the folder
   for (const n of loadAllNotes().filter(n => n.folder === folder.id)) {
     await syncNoteWrite(noteTransaction(n.dirname, fresh => { delete fresh.folder }).write)
@@ -18728,10 +18924,10 @@ function backupMetadata(name, content, dir) {
  * than its base is not overwritten: unchanged here → left (a pull brings it);
  * edited here too, or with no base → what planGithubMetadataPull says, on disk first.
  */
-async function githubMetadataToPush(token, sync, bases) {
+async function githubMetadataToPush(token, sync, bases, rels = METADATA_FILES) {
   const send = []
   let backups = null
-  for (const m of METADATA_FILES) {
+  for (const m of rels) {
     const file = path.join(NOTES_DIR, m)
     if (!fs.existsSync(file)) continue
     try {
@@ -20902,7 +21098,7 @@ async function main() {
     case 'group': {
       const sub = positional[0]
       const name = positional.slice(1).join(' ')
-      if (sub === 'create') { if (!name) { err('Usage: noteflow group create <name>'); exit(1) }; cmdGroupCreate(name, flags) }
+      if (sub === 'create') { if (!name) { err('Usage: noteflow group create <name>'); exit(1) }; await cmdGroupCreate(name, flags) }
       else if (sub === 'delete' || sub === 'rm') { if (!name) { err('Usage: noteflow group delete <name>'); exit(1) }; await cmdGroupDelete(name, flags) }
       else { err('Usage: noteflow group create|delete <name>'); exit(1) }
       break
@@ -20914,12 +21110,12 @@ async function main() {
       else if (sub === 'create') {
         const name = positional.slice(1).join(' ')
         if (!name) { err('Usage: noteflow folder create <name> --group <group>'); exit(1) }
-        cmdFolderCreate(name, flags)
+        await cmdFolderCreate(name, flags)
       } else if (sub === 'rename') {
         const old = positional[1]
         const next = positional.slice(2).join(' ')
         if (!old || !next) { err('Usage: noteflow folder rename <name> <new-name> [--group <g>]'); exit(1) }
-        cmdFolderRename(old, next, flags)
+        await cmdFolderRename(old, next, flags)
       } else if (sub === 'delete' || sub === 'rm') {
         const name = positional.slice(1).join(' ')
         if (!name) { err('Usage: noteflow folder delete <name> [--group <g>] [--yes]'); exit(1) }
@@ -21033,7 +21229,7 @@ if (require.main === module) {
     nextPendingUpserts, pendingUnderDir, isPendingUpsert, dropReconciledPending,
     classifyConditionalUpsert, parsePullRetry, mergeRetryRows, nextPullRetry, countDroppedRetries,
     PULL_RETRY_MAX_DECRYPT_ATTEMPTS, PULL_RETRY_MAX_APPLY_ATTEMPTS, PULL_RETRY_CHUNK, CLOUD_CONDITIONAL_UPSERT_RPC,
-    mergeMetadata, readableMetadata, onlyLastSyncMoved, mergeMetadataById, planMetadataPull, planGithubMetadataPull, dirsPendingRetry,
+    mergeMetadata, readableMetadata, onlyLastSyncMoved, mergeMetadataById, planMetadataPull, planGithubMetadataPull, planCloudMetadataRow, dirsPendingRetry,
     planConflictCopy, buildConflictCopy, anchorTitle, conflictCopyTitle, metadataPendingForPull,
     normalizeOtpCode, planCloudLogin, decodeGithubToken, resolveGithubToken, getToken,
     loginFlagsError, checkPendingGithubLogin, resolveFinishRepo, desktopSettingsCandidates, desktopAppInfo,

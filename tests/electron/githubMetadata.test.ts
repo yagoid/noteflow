@@ -6,7 +6,8 @@
 // result is uploaded. Plus parity with the CLI's mirror (cli/noteflow.js).
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'node:module'
-import { planGithubMetadataPull } from '../../electron/githubMetadata'
+import { planCloudMetadataRow, planGithubMetadataPull } from '../../electron/githubMetadata'
+import { hashForBase } from '../../electron/cloudSyncLogic'
 
 const require = createRequire(import.meta.url)
 const cli = require('../../cli/noteflow.js')
@@ -94,6 +95,57 @@ describe('CLI parity (cli/noteflow.js planGithubMetadataPull)', () => {
         for (const r of remotes) {
           for (const reconciled of [false, true]) {
             expect(cli.planGithubMetadataPull(f, l, r, { reconciled })).toEqual(planGithubMetadataPull(f, l, r, { reconciled }))
+          }
+        }
+      }
+    }
+  })
+})
+
+describe('planCloudMetadataRow (NoteFlow Cloud: the same rules, from the base of the store)', () => {
+  const BASE = json([{ id: 'work', name: 'Work' }])
+  const base = { seq: 5, hash: hashForBase('groups.json', BASE) }
+  const row = (content: string, seq: number | null = 7) => ({ seq, content })
+  const opts = { base, baseContent: BASE, pending: false, own: false }
+
+  it('a row not newer than the base is left (an own upload read again); a missing file takes it back', () => {
+    expect(planCloudMetadataRow('groups.json', LOCAL_GROUPS, row(REMOTE_GROUPS, 5), opts)).toEqual({ action: 'skip' })
+    expect(planCloudMetadataRow('groups.json', LOCAL_GROUPS, row(REMOTE_GROUPS, 3), opts)).toEqual({ action: 'skip' })
+    expect(planCloudMetadataRow('groups.json', null, row(BASE, 5), opts)).toMatchObject({ action: 'write', content: BASE, push: false })
+  })
+
+  it('the disk holds the row, or this disk sent it: adopted (pushed when the disk holds more)', () => {
+    expect(planCloudMetadataRow('groups.json', REMOTE_GROUPS, row(REMOTE_GROUPS), opts)).toEqual({ action: 'adopt', push: false })
+    expect(planCloudMetadataRow('groups.json', LOCAL_GROUPS, row(REMOTE_GROUPS), { ...opts, own: true })).toEqual({ action: 'adopt', push: true })
+  })
+
+  it('edited here and there: merged against the base — a removal stays removed, both additions stay', () => {
+    const local = json([{ id: 'mine', name: 'Mine' }]) // removed work, added mine
+    const remote = json([{ id: 'work', name: 'Work' }, { id: 'theirs', name: 'Theirs' }])
+    const d = planCloudMetadataRow('groups.json', local, row(remote), opts)
+    expect(d.action === 'write' && JSON.parse(d.content).map((g: { id: string }) => g.id)).toEqual(['theirs', 'mine'])
+    expect(d).toMatchObject({ merged: true, push: true, backup: true })
+    // Only there: taken as it is.
+    expect(planCloudMetadataRow('groups.json', BASE, row(remote), opts)).toEqual({ action: 'write', content: remote, backup: false, merged: false, push: false })
+  })
+
+  it('no base: the first-reconcile rule; with an upload pending, both united', () => {
+    const none = { ...opts, base: null, baseContent: null }
+    expect(planCloudMetadataRow('groups.json', LOCAL_GROUPS, row(REMOTE_GROUPS), none)).toEqual(planGithubMetadataPull('groups.json', LOCAL_GROUPS, REMOTE_GROUPS, { reconciled: false }))
+    expect(planCloudMetadataRow('note-order.json', '{"a":1}', row('{"b":2}'), none)).toMatchObject({ action: 'write', content: '{"b":2}', backup: true })
+    const pending = planCloudMetadataRow('note-order.json', '{"a":1}', row('{"b":2}'), { ...none, pending: true })
+    expect(pending.action === 'write' && JSON.parse(pending.content)).toEqual({ a: 1, b: 2 })
+  })
+
+  it('same decision in the CLI', () => {
+    const locals = [LOCAL_GROUPS, REMOTE_GROUPS, BASE, null, 'garbage', '[]']
+    for (const f of ['groups.json', 'note-order.json']) {
+      for (const local of locals) {
+        for (const content of [REMOTE_GROUPS, BASE, '[]', '{}']) {
+          for (const seq of [3, 5, 7, null]) {
+            for (const o of [opts, { ...opts, baseContent: null }, { ...opts, base: null, baseContent: null }, { ...opts, base: null, baseContent: null, pending: true }, { ...opts, own: true }]) {
+              expect(cli.planCloudMetadataRow(f, local, { seq, content }, o)).toEqual(planCloudMetadataRow(f, local, { seq, content }, o))
+            }
           }
         }
       }

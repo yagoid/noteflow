@@ -9,12 +9,12 @@
 //
 // Deliberate differences vs GitHub Sync (documented in monetization.md § 4):
 //   - NO mutation queue: the Contents API serialization invariant is a GitHub
-//     workaround — Postgres handles concurrent upserts natively. Note rows go
-//     through a CONDITIONAL upsert (RPC cloud_upsert_file_v2, migration 0014:
-//     rejected when the row moved past this device's base seq; fallback
-//     cloud_upsert_file, 0011: rejected when the server holds a newer version
-//     of the folder); root metadata and forced uploads are plain upserts
-//     (merge-duplicates). One retry on network errors / 5xx either way.
+//     workaround — Postgres handles concurrent upserts natively. Note rows and
+//     root metadata JSONs go through a CONDITIONAL upsert (RPC
+//     cloud_upsert_file_v2, migration 0014: rejected when the row moved past
+//     this device's base seq; fallback cloud_upsert_file, 0011: rejected when
+//     the server holds a newer version of the folder); forced uploads are plain
+//     upserts (merge-duplicates). One retry on network errors / 5xx either way.
 //   - Deletions propagate via TOMBSTONES (deleted=true, content_ct blanked),
 //     not via absence: the incremental pull can't see "missing" rows, and a
 //     tombstone is exactly the "this was deleted" signal absence used to imply.
@@ -51,6 +51,7 @@ import { readStateFile, writeStateFile } from './syncStateFile'
 import { BaseView, baseStoreIo, cliCloudPending, cliSending, cloudBases, forgetAppStores, openAppBaseStore, takeNoteLock } from './diskBases'
 import { BaseStoreBusyError, addSent, dropSent, type BaseState, type CloudFileBase, type SentVersion } from './baseStore'
 import { mergeAgentDoc, mergeSectionText } from './sectionMerge'
+import { planCloudMetadataRow } from './githubMetadata'
 import { NOTE_MD, listNoteDirs } from './noteFormat'
 import { AGENT_MD, isAgentFilePath, userFacingSectionFiles } from './agentTasks'
 import { isLocalOnlyDir, isLocalOnlyNoteMd, isLocalOnlySyncPath } from './localOnlyNotes'
@@ -106,7 +107,6 @@ import {
   nextPullRetry,
   countDroppedRetries,
   shouldResetCloudState,
-  planMetadataPull,
   metadataPendingForPull,
   planRemoteDelete,
   planLocalPush,
@@ -639,13 +639,19 @@ function persistState(opts: { fresh?: boolean } = {}): void {
 }
 
 // ── Base contents ─────────────────────────────────────────────────────────────
-// The text behind the base hash of each note file (in the store), for the merge
-// of one both sides changed (mergeSectionText, mergeAnchors). note.md is kept
-// without its `updated` stamps, which its hash leaves out (baseStoreText).
+// The text behind the base hash of each note file and root metadata JSON (in the
+// store), for the merge of one both sides changed (mergeSectionText,
+// mergeAnchors, mergeMetadata). note.md is kept without its `updated` stamps,
+// which its hash leaves out (baseStoreText).
 
-/** The base of a note file was just recorded with this content: keep the text behind its hash. */
+/** A root metadata JSON (groups.json…): it has a base like a note file, and merges against it. */
+function isRootMetadata(relPath: string): boolean {
+  return (CLOUD_METADATA_FILENAMES as readonly string[]).includes(relPath)
+}
+
+/** The base of a synced file was just recorded with this content: keep the text behind its hash. */
 function storeBaseContent(relPath: string, content: string): void {
-  if (noteDirOf(relPath) !== null) baseView()?.store.putContent(baseStoreText(relPath, content))
+  if (noteDirOf(relPath) !== null || isRootMetadata(relPath)) baseView()?.store.putContent(baseStoreText(relPath, content))
 }
 
 /** The text behind a base hash, or null (unknown). */
@@ -659,7 +665,7 @@ function pruneBaseContents(): void {
   if (!contents) return
   const keep = new Set<string>()
   for (const [rel, base] of Object.entries(getState().bases)) {
-    if (noteDirOf(rel) === null) continue
+    if (noteDirOf(rel) === null && !isRootMetadata(rel)) continue
     keep.add(base.hash)
     // A base recorded by a build that did not keep note.md's text: kept from
     // now on, while the file on disk still is that base.
@@ -1417,12 +1423,13 @@ function isForcedUpload(relPath: string): boolean {
  * folder — newest updated_at among this row and the folder's anchor,
  * tombstones included — and this resolves 'stale' instead of overwriting it
  * (a late journal drain or a second device's first-sync catch-up used to
- * clobber newer edits/deletions blindly). Root metadata json rows (no version:
- * their updated_at is "now") and FORCED uploads (intentional resurrection, see
- * requeueDirForUpload) keep the plain merge-duplicates upsert. A server
- * without the RPC (0011 not deployed yet) falls back to the plain upsert.
+ * clobber newer edits/deletions blindly). FORCED uploads (intentional
+ * resurrection, see requeueDirForUpload) keep the plain merge-duplicates
+ * upsert. A server without the RPC (0011 not deployed yet) falls back to the
+ * plain upsert.
  *
- * Note rows try cloud_upsert_file_v2 (migration 0014) first: with a known
+ * Note rows and root metadata JSONs (groups.json…: their updated_at is "now",
+ * only the base tells) try cloud_upsert_file_v2 (migration 0014) first: with a known
  * BASE (SyncState.bases) the server writes only while this file's row is still
  * at the base seq — a remote version this device never reconciled rejects the
  * upload ('stale') whatever the timestamps say. It answers the new seq, which
@@ -1433,7 +1440,7 @@ async function uploadFileRow(relPath: string, content: string, force = false): P
   // Captured at entry: an upload that waits its turn must not go out under
   // another account (uploadFileRowNow re-checks it before every request).
   const gen = stateGeneration
-  if (noteDirOf(relPath) === null) return uploadFileRowNow(relPath, content, force, gen)
+  if (noteDirOf(relPath) === null && !isRootMetadata(relPath)) return uploadFileRowNow(relPath, content, force, gen)
   const hash = hashForBase(relPath, content)
   inFlightUploads.set(relPath, [...(inFlightUploads.get(relPath) ?? []), hash])
   // Uploads of ONE file go out one at a time, in order (other files are not
@@ -1573,7 +1580,7 @@ interface UploadTrack {
 /**
  * `baseSeq`: the base seq a note row sends (cloud_upsert_file_v2), decided by
  * uploadFileRow when the upload was queued; null = no base known. Unused for
- * root metadata files and forced uploads. `landed`: takes the new seq instead
+ * forced uploads. `landed`: takes the new seq instead
  * of it being recorded as the file's base (the caller decides).
  */
 async function uploadFileRowNow(
@@ -1620,10 +1627,11 @@ async function uploadFileRowNow(
     }
   }
 
-  if (dir && !force) {
+  if ((dir || isRootMetadata(relPath)) && !force) {
     // A section is checked against its anchor too: a newer version of the
-    // folder may have rewritten (or tombstoned) only note.md so far.
-    const anchorKey = isAnchorPath(relPath) ? null : await derivePathKeyHmac(dek, `${dir}/${NOTE_MD}`)
+    // folder may have rewritten (or tombstoned) only note.md so far. A root
+    // metadata JSON, against its own row only.
+    const anchorKey = !dir || isAnchorPath(relPath) ? null : await derivePathKeyHmac(dek, `${dir}/${NOTE_MD}`)
 
     // Base-seq check first (migration 0014): written only while the server row
     // of this file is still the version this device last reconciled. No base
@@ -1721,7 +1729,7 @@ async function uploadFileRowNow(
   entitlementBlocked = false
   // Plain upsert (forced / fallback): no seq comes back — forget the base; the
   // next pull sees this row again and re-establishes it.
-  if (dir) recordUploadedBase(gen, relPath, null)
+  if (dir || isRootMetadata(relPath)) recordUploadedBase(gen, relPath, null)
   return 'uploaded'
 }
 
@@ -3131,9 +3139,18 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
 
   try {
     const mainRows = await fetchChangedRows(s, bootstrap)
+    // Root metadata this disk holds without a base (an install from before they
+    // had one, bases lost…): its row is read whatever its seq, so that the file
+    // is reconciled — and gets its base — now, never sent blind over it.
+    const unbased = new Map<string, string>() // path_key → relPath
+    for (const rel of CLOUD_METADATA_FILENAMES) {
+      if (!getCloudBase(state, rel) && fs.existsSync(path.join(notesDir, rel))) unbased.set(await derivePathKeyHmac(dek, rel), rel)
+    }
     // Rows that failed to apply earlier sit below the watermark now: they ride
     // along with this batch (the main fetch wins on duplicates).
-    const rows = mergeRetryRows(mainRows, await fetchRowsByPathKeys(Object.keys(prevRetry)))
+    const rows = mergeRetryRows(mainRows, await fetchRowsByPathKeys([...Object.keys(prevRetry), ...unbased.keys()]))
+    // Of those, the ones the server does not have at all: new files, they go up as such.
+    const absentRoot = new Set([...unbased].filter(([key]) => !rows.some((r) => r.path_key === key)).map(([, rel]) => rel))
     assertGeneration(gen)
 
     const entries: PulledEntry[] = []
@@ -3537,56 +3554,84 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
     // No await from here to the watermark write: one check covers the rest.
     assertGeneration(gen)
 
-    // Root metadata json — remote wins (LWW, like the GitHub pull), except an
-    // unsynced local edit (pending upsert: merged or kept) and the first pull
-    // (backup + merge) — see planMetadataPull.
+    // Root metadata JSONs (groups.json…): three-way against the file's base, as
+    // on GitHub (planCloudMetadataRow) — an edit here and one there are both kept,
+    // an entry removed on one side stays removed; what the disk then holds that
+    // the row lacks goes up over it. Planned and applied under the file's lock (I3).
     for (const entry of rootFiles) {
       try {
         if (entry.deleted) continue // metadata is never deleted by the app
-        if (!(CLOUD_METADATA_FILENAMES as readonly string[]).includes(entry.relPath)) continue
-        const metadataPath = path.join(notesDir, entry.relPath)
-        const localContent = fs.existsSync(metadataPath)
-          ? fs.readFileSync(metadataPath, 'utf-8')
-          : null
-        // Never an "unsynced local edit" on the first pull (metadataPendingForPull):
-        // the op is then settled below / uploaded by the first-sync catch-up.
-        const pending = metadataPendingForPull(hasPendingUpsert(state, entry.relPath), firstPull)
-        const decision = planMetadataPull(entry.relPath, localContent, entry.content, {
-          pendingUpsert: pending,
-          firstPull,
-        })
-        if (decision.action === 'keep') {
-          // Identical to the server: a pending upload of it is satisfied. A
-          // kept local edit stays pending — the drain uploads it.
-          if (localContent === entry.content && settlePathUpload(entry.relPath)) stateChanged = true
+        if (!isRootMetadata(entry.relPath)) continue
+        const rel = entry.relPath
+        const lock = takeNoteLock(rel)
+        if (!lock) {
+          pullAgain.set(entry.pathKey, rel) // another process of this computer is writing it
           continue
         }
-        if (decision.backup && localContent !== null) {
-          // Never inside the notes dir — it syncs.
-          backupDir ??= path.join(
-            app.getPath('userData'),
-            'cloud-metadata-backups',
-            new Date().toISOString().replace(/:/g, '-')
-          )
-          fs.mkdirSync(backupDir, { recursive: true })
-          fs.writeFileSync(path.join(backupDir, entry.relPath), localContent, 'utf-8')
-          backedUp++
+        let onDisk: string | null
+        let push = false
+        try {
+          lockedState() // the base as it is now
+          const metadataPath = path.join(notesDir, rel)
+          const localContent = fs.existsSync(metadataPath) ? fs.readFileSync(metadataPath, 'utf-8') : null
+          const base = getCloudBase(state, rel) ?? null
+          const own = localContent !== null && ownEchoHashes([{ relPath: rel, seq: entry.seq, content: entry.content, updatedAtMs: entry.updatedAtMs }], { [rel]: localContent }, sentUploads, unconfirmedVersions()).has(rel)
+          const decision = planCloudMetadataRow(rel, localContent, entry, {
+            base,
+            baseContent: base ? readBaseContent(base.hash) : null,
+            // Never an "unsynced local edit" on the first pull (metadataPendingForPull).
+            pending: metadataPendingForPull(hasPendingUpsert(state, rel), firstPull),
+            own,
+          })
+          if (decision.action === 'skip') continue
+          onDisk = localContent
+          if (decision.action === 'write') {
+            if (decision.backup && localContent !== null) {
+              // Never inside the notes dir — it syncs.
+              backupDir ??= path.join(
+                app.getPath('userData'),
+                'cloud-metadata-backups',
+                new Date().toISOString().replace(/:/g, '-')
+              )
+              fs.mkdirSync(backupDir, { recursive: true })
+              fs.writeFileSync(path.join(backupDir, rel), localContent, 'utf-8')
+              backedUp++
+            }
+            fs.writeFileSync(metadataPath, decision.content, 'utf-8')
+            onDisk = decision.content
+            hadMetadataChanges = true
+            filesDown++
+            if (decision.merged) mergedMetadata++
+          }
+          push = decision.push
+          // The disk descends from this row now: its base (I1).
+          if (entry.seq !== null) {
+            storeBaseContent(rel, entry.content)
+            if (setCloudBase(state, rel, { seq: entry.seq, hash: hashForBase(rel, entry.content) })) stateChanged = true
+          }
+        } finally {
+          lock.release()
         }
-        fs.writeFileSync(metadataPath, decision.content, 'utf-8')
-        hadMetadataChanges = true
-        filesDown++
-        if (decision.merged) mergedMetadata++
-        if (pending && decision.merged) {
-          // The union carries an unsynced local edit: upload THAT (re-armed —
-          // an armed timer captured the pre-merge content).
-          schedulePushUnguarded(entry.relPath, decision.content)
-        } else if (settlePathUpload(entry.relPath)) {
-          stateChanged = true
-        }
+        if (push && onDisk !== null) schedulePushUnguarded(rel, onDisk) // over the row just read
+        else if (settlePathUpload(rel)) stateChanged = true
       } catch (err) {
         errors.push(`${entry.relPath}: ${String(err)}`)
         applyFailures.set(entry.pathKey, entry.relPath)
       }
+    }
+    // A root metadata JSON another process changed here (the CLI without network,
+    // an editor) goes up like a live catch-up: what differs from its base, over
+    // that base; one the server does not have at all, as a new file.
+    for (const rel of CLOUD_METADATA_FILENAMES) {
+      if (pushTimers.has(rel) || hasPendingUpsert(state, rel)) continue
+      let content: string
+      try {
+        content = fs.readFileSync(path.join(notesDir, rel), 'utf-8')
+      } catch {
+        continue
+      }
+      const base = getCloudBase(state, rel)
+      if (base ? hashForBase(rel, content) !== base.hash : absentRoot.has(rel)) schedulePushUnguarded(rel, content)
     }
     if (backedUp > 0 || mergedMetadata > 0) {
       console.log(`[CloudSync] metadata: ${backedUp} file(s) backed up, ${mergedMetadata} merged`)
@@ -3683,7 +3728,7 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
  * note whose anchor is newer than the previous lastSync (edits made while the
  * gate was closed / while Cloud was disabled) — same on-disk detection as
  * githubSync. On the very first sync (no previous lastSync) this uploads the
- * ENTIRE local corpus, including the root metadata files. Note rows are
+ * ENTIRE local corpus (root metadata files: the pull's own catch-up). Note rows are
  * conditional: a local copy older than the server's version (or than its
  * tombstone) is rejected as stale instead of overwriting it. A file with a
  * known base (SyncState.bases) is queued only when its content differs from
@@ -3716,15 +3761,8 @@ function flushPendingLocalChanges(notesDir: string, previousLastSync: string | u
       }
     } catch { /* unreadable dir — skip */ }
   }
-  // Initial upload: metadata json files have no timestamp — push them once.
-  if (lastSyncMs === null) {
-    for (const filename of CLOUD_METADATA_FILENAMES) {
-      try {
-        const p = path.join(notesDir, filename)
-        if (fs.existsSync(p)) schedulePushUnguarded(filename, fs.readFileSync(p, 'utf-8'))
-      } catch { /* skip */ }
-    }
-  }
+  // (Root metadata JSONs: the pull uploads what differs from their bases, or
+  // what the server lacks — see its catch-up after the metadata rows.)
 }
 
 /**

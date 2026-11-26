@@ -3081,11 +3081,17 @@ async function pullNotesNow(notesDir) {
                     continue; // not on remote
                 const cachedMetadataSha = (0, syncState_1.getCachedSha)(state, metadataFilename);
                 const metadataPath = path_1.default.join(notesDir, metadataFilename);
-                // Reconciled and unchanged on GitHub → nothing to do, unless the local
+                // Reconciled and unchanged on GitHub → nothing to bring, unless the local
                 // file is gone (the app never deletes these): then restore it below
-                // (reconciled → the remote is written as is).
-                if (cachedMetadataSha === metadataTreeSha && fs_1.default.existsSync(metadataPath))
+                // (reconciled → the remote is written as is). Changed here by another
+                // process (the CLI without network, an editor) and not on its way: it goes
+                // up over that base — as the CLI's pull and NoteFlow Cloud's do.
+                if (cachedMetadataSha === metadataTreeSha && fs_1.default.existsSync(metadataPath)) {
+                    if (localBlobSha(notesDir, metadataFilename) !== cachedMetadataSha && !(0, syncState_1.hasPendingUpsert)(state, metadataFilename) && !pushTimers.has(metadataFilename)) {
+                        schedulePushUnguarded(metadataFilename, fs_1.default.readFileSync(metadataPath, 'utf-8'));
+                    }
                     continue;
+                }
                 const remoteMetadata = await getRemoteFile(token, s.owner, s.repo, metadataFilename);
                 if (!remoteMetadata)
                     continue;
