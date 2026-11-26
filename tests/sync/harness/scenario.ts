@@ -244,6 +244,8 @@ class Runner {
   private groups = new Map<string, { name: string; alive: boolean; origins: Map<string, Set<Dev>> }>()
   private groupsTouched = false
   private intents: Intent[] = []
+  /** What was to happen while a command waited, for a command that never waited (see cli). */
+  private afterStep: Array<() => Promise<void>> = []
   private busy = new Set<Proc>()
   private violations: Violation[] = []
   private log: string[] = []
@@ -541,8 +543,17 @@ class Runner {
       this.violations.push({ inv: 'harness', kind: 'cli-hung', detail: `noteflow ${args.join(' ')} never finished` })
       return run
     }
-    if (run.op.state === 'running') parked?.()
-    await this.during(step.net, run.proc, depth)
+    // A command that ended before the request to hold was reached: what was to happen
+    // meanwhile happens after it, once it is recorded (it came first).
+    if (run.op.state !== 'running' && step.net?.during?.length) {
+      this.afterStep.push(() => {
+        this.log.push(`${'    '.repeat(depth)}  (the request to hold was never reached: what follows ran after it)`)
+        return this.during(step.net, run.proc, depth)
+      })
+    } else {
+      if (run.op.state === 'running') parked?.()
+      await this.during(step.net, run.proc, depth)
+    }
     if (run.op.state === 'running') await pc.cliResume(run)
     if (run.op.state === 'running') this.violations.push({ inv: 'harness', kind: 'cli-hung', detail: `noteflow ${args.join(' ')} never finished` })
     checkEnv()
@@ -586,11 +597,13 @@ class Runner {
 
   private async step(step: Step, depth: number): Promise<void> {
     const outer = this.preView
+    const queued = this.afterStep.length
     try {
       await this.stepIn(step, depth)
     } finally {
       this.preView = outer
     }
+    for (const later of this.afterStep.splice(queued)) await later()
   }
 
   private async stepIn(step: Step, depth: number): Promise<void> {

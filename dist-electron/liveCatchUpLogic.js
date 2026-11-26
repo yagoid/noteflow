@@ -13,8 +13,6 @@ exports.canRetryLiveCatchUp = canRetryLiveCatchUp;
 exports.githubLiveCatchUpGate = githubLiveCatchUpGate;
 exports.liveCatchUpTarget = liveCatchUpTarget;
 exports.selectLiveCatchUpFiles = selectLiveCatchUpFiles;
-exports.cliSyncsBackend = cliSyncsBackend;
-const cliConnectLogic_1 = require("./cliConnectLogic");
 /** How long the watcher waits after the last external change of a folder before catching it up. */
 exports.LIVE_CATCH_UP_DELAY_MS = 4000;
 /**
@@ -91,44 +89,4 @@ function selectLiveCatchUpFiles(files, changed, matchesBase) {
             out.push(f.relPath);
     }
     return out;
-}
-/**
- * Does the CLI of this machine upload its own edits to `backend` (the app's
- * active one)? Then the app leaves them to it: two uploads of the same edit
- * race (the second goes against an older base — harmless, it reconciles as
- * identical, but it is a stale round trip or an extra request for nothing).
- * `cliSettings` = the CLI's parsed settings.json (on Windows the app's own
- * file; on macOS/Linux its `~/.config/noteflow/settings.json`); null = it
- * could not be read → false (catch up: better twice than never).
- *   - Cloud: the CLI routes to Cloud when `cliCloud.enabled` and it has a
- *     session (`cliAccount` with a refresh token) — cloudActive() in the CLI.
- *     A session of ANOTHER account than the app's does not count (its origin
- *     gate would hold its uploads back).
- *   - GitHub: the CLI routes to GitHub only when it is NOT on Cloud, and syncs
- *     there with `githubSync` enabled + owner/repo + a token it can read (its
- *     own base64 one, or the `cliGithubToken` copy) — the same repo as the app.
- */
-function cliSyncsBackend(cliSettings, backend, app) {
-    if (!cliSettings)
-        return false;
-    const cliCloud = asObject(cliSettings.cliCloud);
-    const cliAccount = asObject(cliSettings.cliAccount);
-    const cliOnCloud = cliCloud?.enabled === true && Boolean(cliAccount?.refreshToken);
-    if (backend === 'cloud') {
-        if (!cliOnCloud)
-            return false;
-        const cliUserId = typeof cliAccount?.userId === 'string' && cliAccount.userId ? cliAccount.userId : null;
-        return !(cliUserId && app.cloudUserId && cliUserId !== app.cloudUserId);
-    }
-    if (cliOnCloud)
-        return false;
-    const gh = (0, cliConnectLogic_1.cliStatusFromSettings)(cliSettings, false).github;
-    if (!gh.connected || !gh.owner || !gh.repo)
-        return false;
-    if (!app.githubOwner || !app.githubRepo)
-        return false;
-    return gh.owner.toLowerCase() === app.githubOwner.toLowerCase() && gh.repo.toLowerCase() === app.githubRepo.toLowerCase();
-}
-function asObject(v) {
-    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
 }

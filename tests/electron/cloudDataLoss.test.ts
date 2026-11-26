@@ -221,9 +221,17 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
+/** A state file of the CLI of this computer (its settings dir). */
+function cliStateFile(name: string): string {
+  const dir = path.join(process.env.APPDATA as string, 'noteflow')
+  fs.mkdirSync(dir, { recursive: true })
+  return path.join(dir, name)
+}
+
 describe('cloud-sync-state.json lost', () => {
   const lose = (variant: 'corrupt' | 'missing') => {
     fs.rmSync(`${statePath()}.bak`, { force: true })
+    fs.rmSync(path.join(process.env.APPDATA as string, 'noteflow', 'sync-bases'), { recursive: true, force: true }) // the shared bases too
     if (variant === 'corrupt') fs.writeFileSync(statePath(), '{"version":1,"ops":{"pl')
     else fs.rmSync(statePath())
   }
@@ -414,6 +422,7 @@ describe('deletions are conditional on the version they were decided on', () => 
       await cloud.pullNotes(notesDir)
       expect(state().bases[S2]).toBeUndefined()
       if (there !== TWO) await otherDevice(S2, there)
+      fs.rmSync(path.join(notesDir, S2))
       await cloud.scheduleDelete(S2, { [S2]: TWO })
       expect(await server(S2)).toBe(after)
     })
@@ -540,7 +549,7 @@ describe('a note deleted on another device', () => {
     const text = `${ONE}by the agent\n`
     fs.writeFileSync(path.join(notesDir, S1), text)
     await otherDevice(S1, text)
-    fs.writeFileSync(path.join(env.userData, 'cli-cloud-state.json'), JSON.stringify({
+    fs.writeFileSync(cliStateFile('cli-cloud-state.json'), JSON.stringify({
       userId: 'user-1', bases: { [S1]: { seq: lastSeq, hash: hashForBase(S1, text) } },
     }))
     if (process.platform !== 'win32') return // elsewhere the CLI's settings dir is not the app's userData

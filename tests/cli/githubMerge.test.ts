@@ -195,7 +195,7 @@ describe('CLI GitHub push of a note changed there since the last pull', () => {
     expect(gh.files.get(`${DIR}/s1.md`)).toBe('MILK\nflour\neggs\nbread')
     expect(gh.files.get(ANCHOR)).toBe(readLocal(ANCHOR))
     expect(readLocal(ANCHOR)).toContain(T_CLI) // the later local `updated` wins
-    expect(gh.calls.some((c) => c.startsWith('GET /repos/me/notes/git/blobs/'))).toBe(true) // diff3 base
+    expect(gh.calls.some((c) => c.startsWith('GET /repos/me/notes/git/blobs/'))).toBe(false) // the diff3 base is kept here
     expect(logs.some((l) => l.includes('Merged with conflicts'))).toBe(false)
     expect(logs.some((l) => l.includes('Conflict: local changes kept'))).toBe(false)
     expect(logs.some((l) => l.includes('Synced to GitHub'))).toBe(true)

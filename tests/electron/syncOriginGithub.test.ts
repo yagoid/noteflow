@@ -686,7 +686,7 @@ describe('sync-state.json belongs to one repo (switched behind the app by the CL
     await freshModule()
     gh.loadSyncSettings()
     expect(gh.isOriginGateBlocked()).toBe(false)
-    expect(readState()).toEqual({ version: 1, ops: {}, shas: {}, githubRemote: { repoId: 202, owner: 'me', repo: 'notes-b' } })
+    expect(readState()).toEqual({ version: 1, ops: {}, shas: {}, githubRemote: { repoId: 202, owner: 'me', repo: 'notes-b' }, sharedBases: true })
     expect(readSettings().githubSync.lastSync).toBeUndefined()
     expect(gh.getSyncStatus().lastSync).toBeUndefined() // memory reloaded too
     await gh.retrySyncJournal(notesDir)
