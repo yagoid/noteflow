@@ -476,8 +476,9 @@ describe('several CLI processes on one notes dir (an agent\'s commands under a l
     const hash = other.cliCloudBasesSnapshot()[SECTION].hash
     // Old enough for the grace period not to be what keeps it.
     const old = new Date(Date.now() - 3600000)
-    for (const name of fs.readdirSync(cli.CLOUD_BASE_CONTENT_DIR)) fs.utimesSync(path.join(cli.CLOUD_BASE_CONTENT_DIR, name), old, old)
+    const contents = path.join(cli.SYNC_BASES_DIR, cli.cloudStore(cli.getCliCloud().userId).key, 'content')
+    for (const name of fs.readdirSync(contents)) fs.utimesSync(path.join(contents, name), old, old)
     await cli.cloudPullNow()
-    expect(fs.readdirSync(cli.CLOUD_BASE_CONTENT_DIR)).toContain(hash)
+    expect(fs.readdirSync(contents)).toContain(hash)
   })
 })

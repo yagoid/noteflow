@@ -68,7 +68,6 @@ exports.planRefusedAnchorUpload = planRefusedAnchorUpload;
 exports.baseStoreText = baseStoreText;
 exports.sectionConflictLabels = sectionConflictLabels;
 exports.ownEchoHashes = ownEchoHashes;
-exports.queuedUploadBaseSeq = queuedUploadBaseSeq;
 exports.planThreeWayDir = planThreeWayDir;
 exports.filesNeedingCatchUp = filesNeedingCatchUp;
 exports.synthesizeBootstrapBases = synthesizeBootstrapBases;
@@ -1033,7 +1032,7 @@ function planRefusedAnchorUpload(o) {
     const base = o.baseHash === null ? null : anchorBaseOf({ ...o, baseHash: o.baseHash });
     return (0, anchorMerge_1.settleAnchorUpload)({ local: o.local, remote: o.remote, base, nowIso: o.nowIso, normalize: redumpAnchor });
 }
-/** The text kept behind the base of a file (cloudBaseStore.ts): its hash is exactly hashForBase — note.md goes without its stamps. */
+/** The text kept behind the base of a file (the base store, baseStore.ts): its hash is exactly hashForBase — note.md goes without its stamps. */
 function baseStoreText(relPath, content) {
     return isAnchorPath(relPath) ? anchorWithoutUpdated(content) : content;
 }
@@ -1095,26 +1094,6 @@ function ownEchoHashes(remote, local, sent, unconfirmed) {
         out.set(rel, hash);
     }
     return out;
-}
-/**
- * Base seq an upload sends once the uploads of the same file queued AHEAD of
- * it have been answered. Its content was written on top of the base it saw
- * when it was queued (`atQueue`) plus this device's own earlier versions, so:
- *   - no base now → null (the updated_at rule);
- *   - base unchanged since then → that seq;
- *   - base moved to a version of THIS device (`ownSeq`: the seq of the file's
- *     base when an own upload set it — the one ahead landed — or when the pull
- *     adopted an own row as the base) → the new seq;
- *   - base moved to anything else (a pull reconciled another device's version
- *     meanwhile) → 'stale', nothing is sent: the server would reject it, and
- *     sending it on top of the NEW seq would overwrite what the pull merged.
- */
-function queuedUploadBaseSeq(atQueue, current, ownSeq) {
-    if (!current)
-        return null;
-    if (atQueue && atQueue.seq === current.seq)
-        return current.seq;
-    return ownSeq === current.seq ? current.seq : 'stale';
 }
 /** Historical per-section rule (no base): the anchor's `updated` decides, pending edits are guarded. */
 function planLegacySection(row, local, pending, localUpdatedMs) {
@@ -1283,14 +1262,8 @@ function planThreeWayDir(input) {
             action = planLegacySection(row, local, pending, localUpdatedMs);
         // No base here, and not a version this computer synced: a text nobody has sent
         // (agent.md: a report of the CLI) is merged, or beats the deletion — never replaced.
-        if (action === 'apply' && base === undefined && local !== null && input.other) {
-            const hash = hashForBase(rel, local);
-            if (input.other.pending.has(rel) || (hash !== input.other.atListing[rel] && hash !== input.other.now[rel]))
-                action = row.content === null ? 'keep-local' : 'conflict';
-            else if (hash !== input.other.atListing[rel])
-                action = 'keep'; // synced after these rows were read: they are older
-        }
-        // The whole local folder goes to the copy: every remote row is applied.
+        if (action === 'apply' && base === undefined && local !== null && input.keepUnknown)
+            action = row.content === null ? 'keep-local' : 'conflict';
         if (whole && action !== 'outdated')
             action = local === row.content ? 'adopt' : 'apply';
         switch (action) {
@@ -1374,11 +1347,14 @@ function planThreeWayDir(input) {
     }
     // Local section edits this batch did not touch (pending, or changed since
     // their base) are kept too — the anchor must then carry the local `updated`.
+    const listedLocally = new Set(listAnchorSectionFiles(localAnchor));
     for (const [rel, content] of Object.entries(input.local)) {
         if (rel === anchorRel || !rel.startsWith(prefix) || after.has(rel))
             continue;
         const base = input.bases[rel];
-        if (input.pendingUpserts.has(rel) || (base !== undefined && hashForBase(rel, content) !== base.hash)) {
+        // (Without a base and listed here: a section nobody has sent yet, whatever lists it.)
+        const unsent = base === undefined && input.keepUnknown === true && listedLocally.has(fileName(rel));
+        if (unsent || input.pendingUpserts.has(rel) || (base !== undefined && hashForBase(rel, content) !== base.hash)) {
             keptLocal.add(fileName(rel));
         }
     }

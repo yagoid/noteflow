@@ -1,5 +1,5 @@
 // Writes the pure modules the CLI shares with the app (MODULES: the merges of
-// a section, of note.md and of a root metadata JSON; electron/ is their only source) into their
+// a section, of note.md and of a root metadata JSON, the base store; electron/ is their only source) into their
 // generated blocks of cli/noteflow.js: the CLI stays one file with no dependencies.
 //   node scripts/gen-cli-section-merge.cjs          rewrites the blocks
 //   node scripts/gen-cli-section-merge.cjs --check  exit 1 when one is out of date
@@ -18,6 +18,10 @@ const MODULES = [
     names: ['mergeAnchorTexts', 'anchorsUnmergeable', 'anchorOnlyStamps', 'relistAnchorSections', 'settleAnchorUpload'],
   },
   { source: 'electron/metadataMerge.ts', names: ['mergeMetadata'] },
+  {
+    source: 'electron/baseStore.ts',
+    names: ['openBaseStore', 'forgetStoresOfDir', 'applyBaseMoves', 'addSent', 'dropSent', 'parseFileBase'],
+  },
 ]
 const SOURCE = path.join(ROOT, MODULES[0].source)
 

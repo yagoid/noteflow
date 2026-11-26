@@ -99,7 +99,6 @@ describe('localDirIsAtBase / pruneShas', () => {
     expect(localDirIsAtBase(state, { 'd/note.md': 'A', 'd/s1.md': null })).toBe(false)
     expect(localDirIsAtBase(state, {})).toBe(false)
     expect(localDirIsAtBase(emptySyncState(), { 'd/note.md': 'A' })).toBe(false)
-    expect(localDirIsAtBase(state, { 'd/note.md': 'A', 'd/s1.md': 'C' }, (rel) => (rel === 'd/s1.md' ? 'C' : undefined))).toBe(true)
   })
 
   it('pruneShas keeps what it is told is still needed', () => {

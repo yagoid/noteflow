@@ -1,0 +1,177 @@
+// One base per disk (electron/baseStore.ts), with the REAL app and CLI engines on one
+// disk (harness/sim.ts), on GitHub and on NoteFlow Cloud: the cases of the audit
+// where a computer collided with itself (F6, F7) or forgot what it had sent (F11),
+// and two pulls of the app at once (F15). Each one failed before the store.
+import { describe, it, expect, afterEach } from 'vitest'
+import { Sim, type Backend, type Pc } from './harness/sim'
+import { ROBOT } from './harness/doc'
+import type { DiskNote } from '../../electron/noteFormat'
+
+const DIR = 'plan-abc12345'
+const T0 = '2026-11-20T10:00:00.000Z'
+const S1 = ['- [ ] item k1', `- [ ] item k2 ${ROBOT}aaaaa:queued`, '- [ ] item k3', '- [ ] item k4'].join('\n')
+const S2 = ['nota k7', 'nota k8'].join('\n')
+const note: DiskNote = {
+  id: 'abc12345', title: 'Plan', tags: [], created: T0, updated: T0,
+  sections: [{ id: 's1', name: 'Tasks', content: S1 }, { id: 's2', name: 'Notes', content: S2 }],
+}
+const MARK = /⚠️|Sync conflict|Conflicto/
+
+let sim: Sim
+afterEach(() => sim?.dispose())
+
+async function boot(backend: Backend, b = true): Promise<{ a: Pc; b: Pc }> {
+  sim = new Sim(backend, 11)
+  await sim.seedNote(DIR, note)
+  const a = sim.newPc('A')
+  await a.startApp()
+  await a.cli(['pull'])
+  const other = sim.newPc('B')
+  if (b) {
+    await other.startApp()
+    await other.cli(['pull'])
+  }
+  sim.world.advance(60_000)
+  return { a, b: other }
+}
+const s1 = (pc: Pc) => pc.readFile(`${DIR}/s1.md`) ?? ''
+const remote = async (f = 's1.md') => (await sim.remoteFiles()).get(`${DIR}/${f}`) ?? ''
+/** Lets the app's debounced pushes go and runs `rounds` sync cycles of each computer. */
+async function settle(...pcs: Pc[]): Promise<void> {
+  for (let i = 0; i < 4; i++) {
+    sim.world.advance(30_000)
+    for (const pc of pcs) {
+      if (!pc.appRunning) continue
+      await pc.runAppTimers(6000)
+      await pc.tick()
+      await pc.runAppTimers(6000)
+    }
+  }
+}
+/** What the editor does: saves on top of what is on disk now. */
+const type = (pc: Pc, from: string, to: string) => expect(pc.save(DIR, { 's1.md': s1(pc).replace(from, to) })).toBe(true)
+
+describe.each(['github', 'cloud'] as Backend[])('%s', (backend) => {
+  it('F6a: a save on top of what a command of the CLI uploaded goes up as it is', async () => {
+    const { a, b } = await boot(backend)
+    await a.cli(['task', 'start', 'aaaaa', '--no-pull'])
+    expect(s1(a)).toContain('aaaaa:running')
+    type(a, 'item k3', 'item k3 mine') // the line next to the agent's, before the app's next pull
+    await settle(a, b)
+    expect(await remote()).toBe(S1.replace('aaaaa:queued', 'aaaaa:running').replace('item k3', 'item k3 mine'))
+    expect(s1(b)).toBe(await remote())
+  })
+
+  it("F6b: a save on top of what a pull of the CLI brought (another device's) goes up as it is", async () => {
+    const { a, b } = await boot(backend)
+    expect(b.save(DIR, { 's1.md': S1.replace('item k1', 'item k1 phone') })).toBe(true)
+    await b.runAppTimers(6000)
+    sim.world.advance(5000)
+    await a.cli(['pull'])
+    expect(s1(a)).toContain('item k1 phone')
+    type(a, 'item k1 phone', 'item k1 phone and mine')
+    await settle(a, b)
+    expect(await remote()).toBe(S1.replace('item k1', 'item k1 phone and mine'))
+    expect(await remote()).not.toMatch(MARK)
+  })
+
+  it('F6c: task start in the section being typed: both, no block', async () => {
+    const { a, b } = await boot(backend)
+    type(a, 'item k4', 'item k4 typed') // in the debounce
+    await a.cli(['task', 'start', 'aaaaa', '--no-pull'])
+    type(a, 'item k4 typed', 'item k4 typed more')
+    await settle(a, b)
+    expect(await remote()).toBe(S1.replace('aaaaa:queued', 'aaaaa:running').replace('item k4', 'item k4 typed more'))
+  })
+
+  it('F7: a command over what the app pulled (the CLI never saw it) changes only its line', async () => {
+    const { a, b } = await boot(backend)
+    expect(b.save(DIR, { 's1.md': S1.replace('- [ ] item k1', '- [x] item k1') })).toBe(true)
+    await b.runAppTimers(6000)
+    sim.world.advance(5000)
+    await a.pull() // the app brings it; the CLI has not seen it
+    expect(s1(a)).toContain('[x] item k1')
+    expect(b.save(DIR, { 's1.md': s1(b).replace('item k3', 'item k3 phone') })).toBe(true)
+    await b.runAppTimers(6000)
+    sim.world.advance(5000)
+    await a.cli(['task', 'start', 'aaaaa', '--no-pull'])
+    await settle(a, b)
+    const text = await remote()
+    expect(text).not.toMatch(MARK)
+    expect(text).toContain('[x] item k1')
+    expect(text).toContain('item k3 phone')
+    expect(text).toContain('aaaaa:running')
+    expect(text.match(/aaaaa/g)).toHaveLength(1)
+  })
+
+  it('F11, app: an upload whose answer was lost, then the app restarts and the line is edited: no block', async () => {
+    const { a, b } = await boot(backend)
+    type(a, 'item k1', 'item k1 v1')
+    // The upload of s1.md reaches the server; its answer never comes back.
+    await a.runAppTimers(6000, { faults: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, 'lost' as const])) })
+    type(a, 'item k1 v1', 'item k1 v2') // still in its debounce when the app goes
+    a.killApp()
+    await a.startApp()
+    await settle(a, b)
+    expect(await remote()).toBe(S1.replace('item k1', 'item k1 v2'))
+    expect(s1(b)).toBe(await remote())
+  })
+
+  it('F11, CLI: a command killed after its upload, before it saved its base; the line edited after: no block', async () => {
+    const { a, b } = await boot(backend, false)
+    await a.cli(['add', 'first line', '--title', 'Plan', '--section', 'Notes'])
+    // Killed while the answer of its upload travels: the server has it, the base is not saved.
+    let killed = false
+    for (let n = 1; n < 30 && !killed; n++) {
+      const before = await remote('s2.md')
+      const run = await a.cli(['add', `second ${n}`, '--title', 'Plan', '--section', 'Notes'], { holdRes: [n] })
+      if (run.op.state !== 'running') break
+      killed = (await remote('s2.md')) !== before
+      sim.world.kill(run.proc)
+      await a.cliResume(run)
+    }
+    await a.cli(['add', 'third line', '--title', 'Plan', '--section', 'Notes'])
+    await settle(a)
+    const text = await remote('s2.md')
+    expect(text).not.toMatch(MARK)
+    expect(text).toContain('third line')
+    expect(text.match(/first line/g)).toHaveLength(1)
+    void b
+  })
+
+  it('F11, CLI: the answer of its upload lost, the next command on the same line: no block', async () => {
+    const { a, b } = await boot(backend, false)
+    const faults = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i + 1, 'lost' as const]))
+    await a.cli(['task', 'report', 'aaaaa', 'first progress'], { faults })
+    await a.cli(['task', 'report', 'aaaaa', 'second progress'])
+    await a.cli(['pull'])
+    await settle(a)
+    expect(await remote('agent.md')).not.toMatch(MARK)
+    expect(await remote()).not.toMatch(MARK)
+    void b
+  })
+})
+
+describe('F15: two pulls of the app at once (the conflict one and the manual one)', () => {
+  it.each(['github', 'cloud'] as Backend[])('%s: the second one waits for the first: no request of it meanwhile, and no block', async (backend) => {
+    const { a, b } = await boot(backend)
+    type(a, 'item k4', 'item k4 mine') // a change here, not sent
+    expect(b.save(DIR, { 's1.md': S1.replace('item k1', 'item k1 r1') })).toBe(true)
+    await b.runAppTimers(6000)
+    sim.world.advance(5000)
+    const first = await a.pull({ holdRes: [1] })
+    expect(first?.state).toBe('running')
+    expect(b.save(DIR, { 's1.md': s1(b).replace('item k1 r1', 'item k1 r2') })).toBe(true)
+    await b.runAppTimers(6000)
+    sim.world.advance(5000)
+    const second = await a.pull()
+    expect(second?.state).toBe('running') // waiting for the first one, not reading on its own
+    await sim.world.resume(first!)
+    if (second?.state === 'running') await sim.world.resume(second)
+    await settle(a, b)
+    const text = await remote()
+    expect(text).not.toMatch(MARK)
+    expect(text).toContain('item k1 r2')
+    expect(text).toContain('item k4 mine')
+  })
+})

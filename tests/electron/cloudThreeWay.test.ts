@@ -445,7 +445,7 @@ class Device {
   pullSeq = 0
   copies: Array<Record<string, string>> = []
   lastPlan: ThreeWayDirPlan | null = null
-  /** The base content store (cloudBaseStore.ts): hash → content of section bases. */
+  /** The base content store (baseStore.ts): hash → content of section bases. */
   blobs = new Map<string, string>()
 
   constructor(private server: Server, private nowIso: string) {}

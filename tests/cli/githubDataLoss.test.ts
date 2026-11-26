@@ -269,16 +269,26 @@ describe('cli-github-state.json unreadable', () => {
     before = (method, rel) => {
       if (method !== 'PUT' || rel !== S1) return
       before = null
-      const st = cliState()
-      st.shas['third-yyy/s1.md'] = gitBlobSha('x')
-      st.shas['other-zzz/s1.md'] = gitBlobSha('newer')
-      fs.writeFileSync(statePath(), JSON.stringify(st))
+      for (const [k, dir] of fs.readdirSync(path.join(path.dirname(statePath()), 'sync-bases')).entries()) {
+        if (k > 0) break
+        const file = path.join(path.dirname(statePath()), 'sync-bases', dir, 'state.json')
+        const st = JSON.parse(fs.readFileSync(file, 'utf-8'))
+        st.files['third-yyy/s1.md'] = { sha: gitBlobSha('x') }
+        st.files['other-zzz/s1.md'] = { sha: gitBlobSha('newer') }
+        fs.writeFileSync(file, JSON.stringify(st))
+      }
     }
     await run('add', 'cli line', '--title', 'Plans', '--section', 'S1')
     expect(cliState().shas).toMatchObject({ 'third-yyy/s1.md': gitBlobSha('x'), 'other-zzz/s1.md': gitBlobSha('newer'), [S1]: gitBlobSha(files.get(S1)!) })
     expect(cliState().notesDir).toBe(notesDir)
   })
 })
+
+/** The texts of the bases kept on this computer go: GitHub is asked for them. */
+function forgetTexts(): void {
+  const root = path.join(path.dirname(statePath()), 'sync-bases')
+  for (const dir of fs.readdirSync(root)) fs.rmSync(path.join(root, dir, 'content'), { recursive: true, force: true })
+}
 
 describe('a base whose blob can not be downloaded', () => {
   const base = 'one\ntwo\nthree\nfour\nfive'
@@ -292,6 +302,7 @@ describe('a base whose blob can not be downloaded', () => {
     it(`\`noteflow ${command}\` leaves the folder as it is (disk, base, GitHub) and says so; the next one merges it`, async () => {
       await conflict()
       brokenBlobs.add(gitBlobSha(base))
+      forgetTexts()
       const baseSha = cliState().shas[S1]
       await run(command)
       expect(readLocal(S1)).toBe(base.replace('two\n', ''))

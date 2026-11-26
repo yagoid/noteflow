@@ -70,6 +70,7 @@ const noteFormat = __importStar(require("./noteFormat"));
 const agentTasks = __importStar(require("./agentTasks"));
 const agentTasksFile = __importStar(require("./agentTasksFile"));
 const agentLock = __importStar(require("./agentLock"));
+const diskBases_1 = require("./diskBases");
 const agentRun = __importStar(require("./agentRun"));
 const agentRunIo = __importStar(require("./agentRunIo"));
 const uiSettings_1 = require("./uiSettings");
@@ -2295,13 +2296,13 @@ function toggleWindow() {
     }
 }
 // ── Live catch-up of note files changed outside the app (liveCatchUpLogic.ts) ──
-// The watcher below only reloads the renderers. A process with no sync of its
-// own (the CLI of an agent: `task start` / `task report`…) changing a note
-// folder while the app runs used to reach the server only at the next app
-// start (the post-pull catch-up). Now each external change of a note folder's
-// .md files is collected per folder and, LIVE_CATCH_UP_DELAY_MS after the last
-// one, the files the active backend may lack go up through the normal guarded
-// schedulePush — unless the CLI of this machine syncs that backend itself.
+// The watcher below only reloads the renderers. Another process (an editor, the
+// CLI of an agent: `task start` / `task report`…) changing a note folder while the
+// app runs may have no sync of its own, or not have been able to use it. Each
+// external change of a note folder's .md files is collected per folder and,
+// LIVE_CATCH_UP_DELAY_MS after the last one, the files that differ from their base
+// go up through the normal guarded schedulePush — once no command of the CLI has
+// them on their way.
 const liveCatchUpChanged = new Map(); // note dir → notes-dir-relative paths
 const liveCatchUpTimers = new Map();
 const liveCatchUpRetries = new Map(); // note dir → passes put off since its last external change
@@ -2359,12 +2360,6 @@ function runLiveCatchUp(dir) {
         retryLiveCatchUp(dir);
         return;
     }
-    // The CLI uploads its own edits to this backend: leave them to it.
-    const appIdentity = { cloudUserId: account.getUserId(), githubOwner: githubSync.getSyncStatus().owner, githubRepo: githubSync.getSyncStatus().repo };
-    if ((0, liveCatchUpLogic_1.cliSyncsBackend)(cliConnect.readCliSettingsSnapshot(), sync.id, appIdentity)) {
-        dropLiveCatchUp(dir);
-        return;
-    }
     let plan;
     try {
         plan = sync.planLiveCatchUp(NOTES_DIR, dir, changed);
@@ -2375,7 +2370,7 @@ function runLiveCatchUp(dir) {
         return;
     }
     if (plan.kind === 'retry') {
-        retryLiveCatchUp(dir); // a pull is running (its writes look external too), or GitHub's first one hasn't landed
+        retryLiveCatchUp(dir); // a pull is running (its writes look external too), GitHub's first one hasn't landed, or the CLI is sending them
         return;
     }
     dropLiveCatchUp(dir);
@@ -2936,29 +2931,7 @@ function broadcastAgentTasksChanged(dir) {
 // agent.md, so every write of the app takes the CLI's lock of that note folder
 // around its read → modify → write. It lives in the CLI's settings dir, which
 // is not this app's userData everywhere (and never under `npm run dev`).
-const agentLockEnv = {
-    io: {
-        mkdirp: (dir) => { fs_1.default.mkdirSync(dir, { recursive: true }); },
-        createExclusive: (file, text) => fs_1.default.writeFileSync(file, text, { encoding: 'utf-8', flag: 'wx' }),
-        readText: (file) => fs_1.default.readFileSync(file, 'utf-8'),
-        mtimeMs: (file) => fs_1.default.statSync(file).mtimeMs,
-        unlink: (file) => fs_1.default.unlinkSync(file),
-    },
-    lockDir: agentLock.agentLockDirFor(process.platform, process.env, os_1.default.homedir()),
-    pid: process.pid,
-    host: os_1.default.hostname(),
-    now: () => Date.now(),
-    newToken: () => (0, crypto_1.randomBytes)(8).toString('hex'),
-    pidAlive(pid) {
-        try {
-            process.kill(pid, 0);
-            return true;
-        }
-        catch (err) {
-            return err.code === 'EPERM';
-        }
-    },
-};
+const agentLockEnv = (0, diskBases_1.nodeAgentLockEnv)();
 const agentAtomicIo = {
     writeText: (file, text) => fs_1.default.writeFileSync(file, text, 'utf-8'),
     rename: (from, to) => fs_1.default.renameSync(from, to),

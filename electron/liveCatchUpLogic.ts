@@ -7,7 +7,6 @@
 // debounce/IO lives in main.ts and the backend reads in cloudSync.ts /
 // githubSync.ts (planLiveCatchUp). See sync.md § "Catch-up en vivo".
 
-import { cliStatusFromSettings } from './cliConnectLogic'
 
 /**
  * A backend's answer for one folder (planLiveCatchUp in cloudSync.ts /
@@ -98,54 +97,4 @@ export function selectLiveCatchUpFiles(
     if (matchesBase(f.relPath, f.content) !== true) out.push(f.relPath)
   }
   return out
-}
-
-/** What the app knows of its own sync, to compare with the CLI's. */
-export interface AppSyncIdentity {
-  /** The app's NoteFlow account (Cloud), when known. */
-  cloudUserId?: string | null
-  /** The app's GitHub repo. */
-  githubOwner?: string
-  githubRepo?: string
-}
-
-/**
- * Does the CLI of this machine upload its own edits to `backend` (the app's
- * active one)? Then the app leaves them to it: two uploads of the same edit
- * race (the second goes against an older base — harmless, it reconciles as
- * identical, but it is a stale round trip or an extra request for nothing).
- * `cliSettings` = the CLI's parsed settings.json (on Windows the app's own
- * file; on macOS/Linux its `~/.config/noteflow/settings.json`); null = it
- * could not be read → false (catch up: better twice than never).
- *   - Cloud: the CLI routes to Cloud when `cliCloud.enabled` and it has a
- *     session (`cliAccount` with a refresh token) — cloudActive() in the CLI.
- *     A session of ANOTHER account than the app's does not count (its origin
- *     gate would hold its uploads back).
- *   - GitHub: the CLI routes to GitHub only when it is NOT on Cloud, and syncs
- *     there with `githubSync` enabled + owner/repo + a token it can read (its
- *     own base64 one, or the `cliGithubToken` copy) — the same repo as the app.
- */
-export function cliSyncsBackend(
-  cliSettings: Record<string, unknown> | null,
-  backend: 'cloud' | 'github',
-  app: AppSyncIdentity,
-): boolean {
-  if (!cliSettings) return false
-  const cliCloud = asObject(cliSettings.cliCloud)
-  const cliAccount = asObject(cliSettings.cliAccount)
-  const cliOnCloud = cliCloud?.enabled === true && Boolean(cliAccount?.refreshToken)
-  if (backend === 'cloud') {
-    if (!cliOnCloud) return false
-    const cliUserId = typeof cliAccount?.userId === 'string' && cliAccount.userId ? cliAccount.userId : null
-    return !(cliUserId && app.cloudUserId && cliUserId !== app.cloudUserId)
-  }
-  if (cliOnCloud) return false
-  const gh = cliStatusFromSettings(cliSettings, false).github
-  if (!gh.connected || !gh.owner || !gh.repo) return false
-  if (!app.githubOwner || !app.githubRepo) return false
-  return gh.owner.toLowerCase() === app.githubOwner.toLowerCase() && gh.repo.toLowerCase() === app.githubRepo.toLowerCase()
-}
-
-function asObject(v: unknown): Record<string, unknown> | null {
-  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
 }

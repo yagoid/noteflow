@@ -4,7 +4,8 @@
 //   Pc      a computer: the desktop app's REAL sync engine (electron/githubSync.ts
 //           or electron/cloudSync.ts, one fresh module graph per app run) and the
 //           REAL CLI (cli/noteflow.js, one fresh module instance per command, run
-//           through its main() with a real command line). App and CLI share the
+//           through its main() with a real command line; either may be the files
+//           of an earlier version: startApp / cli take their path). App and CLI share the
 //           notes dir and the settings dir, as on Windows (%APPDATA%\noteflow).
 //   Mobile  a MODEL of the phone (mobile.ts) — not its code.
 //
@@ -43,7 +44,7 @@ const USER_ID = 'user-1'
 type Engine = any
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-const importEngine = (file: string): Promise<Engine> => import(/* @vite-ignore */ pathToFileURL(path.join(ELECTRON_DIR, file)).href)
+const importEngine = (file: string, dir = ELECTRON_DIR): Promise<Engine> => import(/* @vite-ignore */ pathToFileURL(path.join(dir, file)).href)
 
 export class Sim {
   readonly world: World
@@ -160,8 +161,8 @@ export class Pc {
 
   // ── The desktop app ─────────────────────────────────────────────────────────
 
-  /** Starts the app: a fresh module graph of the real engine, then its first pull. */
-  async startApp(): Promise<void> {
+  /** Starts the app: a fresh module graph of the real engine (`electronDir`: of another version), then its first pull. */
+  async startApp(electronDir = ELECTRON_DIR): Promise<void> {
     const { world, backend } = this.sim
     const proc = this.appProc
     const userData = this.userData
@@ -175,14 +176,14 @@ export class Pc {
     }))
     if (backend === 'cloud') {
       const dek = this.sim.cloud.dek
-      vi.doMock(path.join(ELECTRON_DIR, 'account'), () => ({
+      vi.doMock(path.join(electronDir, 'account'), () => ({
         getAccountStatus: () => ({ signedIn: true, entitlementsKnown: true, entitlements: { ai: false, cloud: true } }),
         getUserId: () => USER_ID,
         areEntitlementsFromCache: () => false,
         refreshEntitlements: async () => {},
         getAccessTokenResult: async () => ({ ok: true, token: 't' }),
       }))
-      vi.doMock(path.join(ELECTRON_DIR, 'cloudKeys'), async (importOriginal) => {
+      vi.doMock(path.join(electronDir, 'cloudKeys'), async (importOriginal) => {
         const real = await importOriginal<Record<string, unknown>>()
         return {
           ...real,
@@ -198,11 +199,11 @@ export class Pc {
           },
         }
       })
-      this.app = await importEngine('cloudSync.ts')
-      vi.doUnmock(path.join(ELECTRON_DIR, 'account'))
-      vi.doUnmock(path.join(ELECTRON_DIR, 'cloudKeys'))
+      this.app = await importEngine('cloudSync.ts', electronDir)
+      vi.doUnmock(path.join(electronDir, 'account'))
+      vi.doUnmock(path.join(electronDir, 'cloudKeys'))
     } else {
-      this.app = await importEngine('githubSync.ts')
+      this.app = await importEngine('githubSync.ts', electronDir)
     }
     const op = await world.exec(proc, async () => {
       // main.ts at boot: the notes dir, then (Cloud) the signed-in account owns the sync state.
@@ -222,6 +223,12 @@ export class Pc {
     this.sim.world.kill(this.appProc)
     this.app = null
     this.appProc = this.newAppProc()
+    this.dropDeadLocks()
+  }
+
+  /** A dead holder's lock is taken over at once (its pid is gone); here every "process" shares one pid. */
+  private dropDeadLocks(): void {
+    fs.rmSync(path.join(this.userData, 'agent-locks'), { recursive: true, force: true })
   }
 
   /** After an operation that may have killed the app at a disk step: forget the dead process. */
@@ -229,6 +236,7 @@ export class Pc {
     if (!this.appProc.killed) return false
     this.app = null
     this.appProc = this.newAppProc()
+    this.dropDeadLocks()
     return true
   }
 
@@ -326,16 +334,16 @@ export class Pc {
    * CLI module, through its main()). The returned op is finished unless `arm`
    * parks one of its requests: then the caller interleaves and `world.resume`s it.
    */
-  async cli(args: string[], arm: ArmOptions = {}): Promise<CliRun> {
+  async cli(args: string[], arm: ArmOptions = {}, cliPath = CLI_PATH): Promise<CliRun> {
     const { world } = this.sim
     const proc = world.newProc('cli', `${this.name}.cli${++this.cliSeq}`, this.env, this.notesDir, this.skewMs)
     world.arm(proc, arm)
     const run: CliRun = { proc, args, op: null as unknown as Op, exitCode: 0 }
     run.op = await world.exec(proc, async () => {
-      delete require.cache[CLI_PATH]
-      const mod = require(CLI_PATH) as { main: () => Promise<void> }
+      delete require.cache[cliPath]
+      const mod = require(cliPath) as { main: () => Promise<void> }
       const argv = process.argv
-      process.argv = [argv[0], CLI_PATH, ...args]
+      process.argv = [argv[0], cliPath, ...args]
       try {
         await mod.main()
       } catch (e) {
@@ -372,9 +380,7 @@ export class Pc {
   private cliDone(run: CliRun): void {
     const { world } = this.sim
     if (run.op.state === 'killed' || run.proc.killed) {
-      // A dead holder's lock is taken over at once (its pid is gone); here every
-      // "process" shares one pid, so the harness removes what the dead one held.
-      fs.rmSync(path.join(this.userData, 'agent-locks'), { recursive: true, force: true })
+      this.dropDeadLocks()
     }
     world.exited(run.proc)
     this.cliLogs.push(`$ noteflow ${run.args.join(' ')}  [${run.op.state}${run.exitCode ? ` exit ${run.exitCode}` : ''}]`, ...run.proc.logs.map((l) => `  ${l.trimEnd()}`))

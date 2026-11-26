@@ -4,7 +4,8 @@ import path from 'path'
 import https from 'https'
 import { onlyLastSyncMoved, readSettingsFile, writeSettingsFile } from './settingsFile'
 import { readStateFile, writeStateFile } from './syncStateFile'
-import { cliGithubBaseSha, cliGithubShas } from './cliSyncState'
+import { BaseView, baseStoreIo, cliSending, forgetAppStores, openAppBaseStore, shaBases, withNoteLockNow } from './diskBases'
+import { addSent, dropSent, type BaseState, type GithubFileBase } from './baseStore'
 import {
   NOTE_MD,
   NOTE_FORMAT_VERSION,
@@ -761,18 +762,6 @@ interface MutationOptions {
 }
 
 /**
- * The base of a path for a file this disk holds: the blob this device last
- * reconciled or, when it never did, the one the CLI of this machine did on
- * this same notes dir (cliSyncState.ts) — either way a version this disk held.
- */
-function baseShaOf(relPath: string): string | undefined {
-  const known = getCachedSha(getState(), relPath)
-  const s = syncSettings
-  if (known !== undefined || !s?.owner || !s.repo || !notesDirPath) return known
-  return cliGithubBaseSha(app.getPath('userData'), { owner: s.owner, repo: s.repo, notesDir: notesDirPath }, relPath)
-}
-
-/**
  * Does this mutation go through the three-way check? Note files and root
  * metadata, never forced, and only while GitHub is the ACTIVE provider: with NoteFlow Cloud on
  * (read fail-closed — unreadable settings answer "Cloud on") GitHub is a
@@ -788,6 +777,12 @@ function isConditionalMutation(relPath: string, opts: MutationOptions): boolean 
 async function remoteNoteExists(token: string, owner: string, repo: string, relPath: string): Promise<boolean> {
   const anchorRel = `${relPath.slice(0, relPath.indexOf('/'))}/${NOTE_MD}`
   if (relPath === anchorRel) return false
+  return remoteAnchorExists(token, owner, repo, relPath.slice(0, relPath.indexOf('/')))
+}
+
+/** Does GitHub have the note.md of note folder `dir` right now (not as a listing says)? Throws when it can't be told. */
+async function remoteAnchorExists(token: string, owner: string, repo: string, dir: string): Promise<boolean> {
+  const anchorRel = `${dir}/${NOTE_MD}`
   try {
     await githubRequest(token, 'GET', `/repos/${owner}/${repo}/contents/${encodeRemotePath(anchorRel)}`)
     return true
@@ -852,8 +847,6 @@ async function upsertRemoteFileNow(
     if (hadBase && isNoteFilePath(relPath) && !(await remoteNoteExists(token, owner, repo, relPath))) throw new RemoteChangedError(relPath)
   }
 
-  const readAt = serverNow()
-
   // ⚠️ A PUT only happens when the content actually differs. The Contents API's
   // `sha` IS the git blob sha, so the GET we already need for the concurrency
   // token also answers "would this change anything?" for free. GitHub accepts an
@@ -864,7 +857,7 @@ async function upsertRemoteFileNow(
   // this content, so the intent IS satisfied.
   const localSha = gitBlobSha(content)
   if (sha !== undefined && sha === localSha) {
-    recordPushedBase(relPath, localSha)
+    recordPushedBase(relPath, localSha, content)
     return 'identical'
   }
 
@@ -873,10 +866,10 @@ async function upsertRemoteFileNow(
   // another device uploaded after this device last saw the file. The base is
   // the blob this device last reconciled (sha cache); if the remote moved away
   // from it, the PUT is held back and the pull resolves the folder.
-  if (conditional && sha !== undefined) await adoptOwnVersion(token, owner, repo, relPath, sha)
+  if (conditional && sha !== undefined) await adoptSentVersion(token, owner, repo, relPath, sha)
   let putting = content
   let holds = true
-  if (conditional && planConditionalUpsert(baseShaOf(relPath), sha ?? null, localSha) === 'conflict') {
+  if (conditional && planConditionalUpsert(getCachedSha(getState(), relPath), sha ?? null, localSha) === 'conflict') {
     const settled = sha !== undefined && remoteText !== null && opts.notesDir && isAnchorPath(relPath)
       ? await settleRefusedAnchor(token, owner, repo, relPath, content, remoteText)
       : null
@@ -884,7 +877,7 @@ async function upsertRemoteFileNow(
     if (!settled) throw new RemoteChangedError(relPath)
     if (settled.kind === 'done') {
       if (settled.holds) {
-        recordPushedBase(relPath, sha as string)
+        recordPushedBase(relPath, sha as string, remoteText ?? undefined)
         writeSettledAnchor(opts.notesDir, relPath, content, settled.content)
       }
       return 'identical'
@@ -901,14 +894,18 @@ async function upsertRemoteFileNow(
     throw new RemoteChangedError(relPath)
   }
 
-  // …nor by what happened during the requests above: a pull that wrote another
-  // device's version meanwhile also moved the base, so the check would pass.
+  // …nor by what happened during the requests above: a pull (of this process or
+  // of the CLI) that wrote another device's version meanwhile also moved the base
+  // — disk first — so the check would pass.
   if (superseded()) return 'superseded'
 
   // note.md carries the title; section files fall back to '<dir>/<file>' label
   const titleMatch = content.match(/^title:\s*['"]?(.+?)['"]?\s*$/m)
   const label = titleMatch ? titleMatch[1].trim() : relPath.replace(/\.md$/, '')
-  const base = getCachedSha(getState(), relPath)
+  // Until its answer is seen, what this disk holds and may be there is remembered
+  // (a settled note.md needs no memory of it: read again, only stamps differ).
+  const remembered = conditional && putting === content
+  if (remembered) rememberSent(relPath, localSha)
   try {
     await githubRequest(
       token,
@@ -925,25 +922,15 @@ async function upsertRemoteFileNow(
     // Re-fetch the current SHA and retry (re-evaluating the three-way check):
     // once, a note.md — which every save of every device rewrites — a few times.
     const msg = err instanceof Error ? err.message : String(err)
+    // A 4xx is a definite refusal; no answer, a 5xx or an unreadable one may have been committed.
+    if (remembered && err instanceof GitHubApiError && err.status >= 400 && err.status < 500) forgetSent(relPath, localSha)
     if (attempt < (isAnchorPath(relPath) ? 3 : 1) && isConflictError(msg)) {
       return upsertRemoteFileNow(token, owner, repo, relPath, content, opts, attempt + 1)
     }
     if (putting !== content && isConflictError(msg)) throw new RemoteChangedError(relPath) // it keeps moving: the pull
-    // No answer, a 5xx or an unreadable one: GitHub may have committed it. Not
-    // after a 4xx (a definite refusal). (A settled note.md needs no memory of
-    // it: read again, only stamps differ.)
-    if (conditional && putting === content && !(err instanceof GitHubApiError && err.status >= 400 && err.status < 500)) {
-      rememberUnconfirmedUpload(relPath, {
-        repoKey: repoCacheKey(owner, repo),
-        sha: localSha,
-        base,
-        from: readAt,
-        until: Math.min(serverNow(), readAt + OWN_COMMIT_MAX_MS),
-      })
-    }
     throw err
   }
-  if (holds) recordPushedBase(relPath, gitBlobSha(putting))
+  if (holds) recordPushedBase(relPath, gitBlobSha(putting), putting)
   else noteOwnRemoteMutation(relPath) // the base stays: the pull still has to bring what changed there
   if (conditional) rememberReplacedSha(relPath, sha ?? null)
   if (holds) writeSettledAnchor(opts.notesDir, relPath, content, putting)
@@ -965,9 +952,9 @@ async function settleRefusedAnchor(
 ): Promise<Exclude<AnchorUploadSettlement, { kind: 'conflict' }> | null> {
   const nowIso = new Date().toISOString()
   let settled = planRefusedAnchorUpload({ local, remote, baseHash: null, nowIso })
-  const base = baseShaOf(relPath)
+  const base = getCachedSha(getState(), relPath)
   if (settled.kind === 'conflict' && base !== undefined) {
-    const blob = await readRemoteBlob(token, owner, repo, base)
+    const blob = await readBase(token, owner, repo, base)
     if (blob.kind === 'ok') {
       settled = planRefusedAnchorUpload({ local, remote, baseHash: hashForBase(relPath, blob.content), baseContent: blob.content, nowIso })
     }
@@ -1011,7 +998,11 @@ async function removeRemoteFileNow(
     }
     throw err
   }
-  if (isConditionalMutation(relPath, opts) && typeof sha === 'string') await adoptOwnVersion(token, owner, repo, relPath, sha)
+  if (isConditionalMutation(relPath, opts) && typeof sha === 'string') await adoptSentVersion(token, owner, repo, relPath, sha)
+  // On this disk again (another process of this computer took the remote's version): not deleted any more.
+  if (isConditionalMutation(relPath, opts) && notesDirPath && isNoteFilePath(relPath) && fs.existsSync(path.join(notesDirPath, relPath))) {
+    throw new RemoteChangedError(relPath)
+  }
   // Three-way check (see upsertRemoteFileNow): deleting a file another device
   // changed since this device last saw it would erase that change everywhere.
   if (
@@ -1123,116 +1114,61 @@ function dirMutatedSince(dir: string, seq: number): boolean {
   return (lastMutationByDir.get(dir) ?? 0) > seq
 }
 
-// ── Own versions GitHub may hold without this device knowing ──────────────────
-// A version of THIS device may reach GitHub without its base being recorded
-// here: (a) a save of the app uploaded by another process of this machine — the
-// CLI, resolving a conflict of the folder, uploads every local file GitHub
-// lacks — before the app's own debounce; (b) a PUT whose answer never arrived
-// (reset, timeout, 5xx, unreadable) but was committed. The next pull or push
-// saw "GitHub moved" and merged the next save against the previous one (⚠️
-// block of 2026-11-24). Both are remembered per path, oldest first and since the
-// path's base, in memory only (after a restart, at most one spurious block).
+// ── Versions this disk sent (BaseState.sent) ──────────────────────────────────
+// A PUT whose answer never arrived (reset, timeout, 5xx, unreadable) may have been
+// committed; so may one of a process that died, of this app or of the CLI. Found on
+// GitHub, such a version is this disk's own: the base, without a merge.
 
-interface OwnVersion {
-  repoKey: string
-  sha: string
-  /** Base of the path it was written on: another one now = superseded. */
-  base: string | undefined
-  /** From when GitHub may have it (server clock, ms). */
-  from: number
-  /**
-   * (a) when a newer version replaced it here (undefined = still the last one);
-   * (b) when the request was given up.
-   */
-  until: number | undefined
+function rememberSent(relPath: string, sha: string): void {
+  saveBases((s) => addSent(s, relPath, { hash: sha, at: serverNow() }))
 }
 
-const OWN_VERSIONS_PER_FILE = 64
+function forgetSent(relPath: string, sha: string): void {
+  saveBases((s) => dropSent(s, relPath, sha))
+}
+
 /** Server dates have 1 s, and the clock offset carries the latency of an answer. */
-const OWN_COMMIT_SKEW_MS = 3_000
-/** Another process uploads what it READ a while ago; a commit may land after its request was given up. */
-const OWN_COMMIT_SLACK_MS = 20_000
-/** A request that "took" longer (the PC slept) does not widen the window further. */
-const OWN_COMMIT_MAX_MS = 120_000
-
-const ownVersions = new Map<string, OwnVersion[]>()
-// What planLiveCatchUp handed over to be scheduled (relPath → sha): content
-// another process wrote, which may hold changes of other devices. Never an own version.
-const catchUpHandouts = new Map<string, string>()
-
-/** The path's last own version is no longer what this device has on disk. */
-function closeOwnVersions(relPath: string): void {
-  for (const v of ownVersions.get(relPath) ?? []) v.until ??= serverNow()
-}
+const SENT_COMMIT_SKEW_MS = 3_000
+/** A commit may land after its request was given up. */
+const SENT_COMMIT_MAX_MS = 120_000
 
 /**
- * A save of the app was scheduled: it is written on top of the previous ones
- * (an edit of a note is conditional on the disk files it comes from; the few
- * writes that are not had already replaced the previous one on this disk).
- * Content that came from another process or from a merge is not recorded: the
- * editor's text may lack the other device's change it holds.
+ * If GitHub holds (`remoteSha`) a version this disk sent and has since gone beyond,
+ * it is the base. With the disk back at the base (sent, then undone here) the same
+ * bytes of another device would be reverted by it: then the newest commit of the
+ * path must be of when they were sent (one request; it throws when it fails).
  */
-function noteAppSave(relPath: string, content: string, repoKey: string): void {
-  const sha = gitBlobSha(content)
-  const handedOut = catchUpHandouts.get(relPath) === sha
-  catchUpHandouts.delete(relPath)
-  const list = ownVersions.get(relPath) ?? []
-  const open = list.find((v) => v.until === undefined)
-  if (open && open.sha === sha) return
-  closeOwnVersions(relPath)
-  if (handedOut) return
-  list.push({ repoKey, sha, base: getCachedSha(getState(), relPath), from: serverNow(), until: undefined })
-  ownVersions.set(relPath, list.slice(-OWN_VERSIONS_PER_FILE))
-}
-
-/** Next to the save it uploads, if it was one; otherwise (a merge, a drain) before the newer ones. */
-function rememberUnconfirmedUpload(relPath: string, upload: OwnVersion): void {
-  const list = ownVersions.get(relPath) ?? []
-  list.splice(list.map((v) => v.sha as string | undefined).lastIndexOf(upload.sha) + 1, 0, upload)
-  ownVersions.set(relPath, list.slice(-OWN_VERSIONS_PER_FILE))
-}
-
-/** `sha` is the base now: what came up to it no longer matters, newer saves are on top of it. */
-function rebaseOwnVersions(relPath: string, sha: string): void {
-  const list = ownVersions.get(relPath)
-  if (!list) return
-  const i = list.map((v) => v.sha as string | undefined).lastIndexOf(sha)
-  const newer = i < 0 ? [] : list.slice(i + 1).map((v) => ({ ...v, base: sha }))
-  if (newer.length > 0) ownVersions.set(relPath, newer)
-  else ownVersions.delete(relPath)
-}
-
-/**
- * If `remoteSha` (what GitHub holds at `relPath`) is an own version written
- * since the base and replaced here by a newer one, adopts it as the base and
- * returns true. The same bytes may also come from another device, whose change
- * must never be dropped, so the NEWEST commit of the path must have been made
- * while those bytes were this device's version (plus a margin for what was on
- * its way; without it when the disk is back at the base, where adopting would
- * revert a change made by somebody else). Costs one request, only when the sha
- * matches; a failed one throws (nothing can be decided: the caller retries).
- */
-async function adoptOwnVersion(token: string, owner: string, repo: string, relPath: string, remoteSha: string): Promise<boolean> {
-  const repoKey = repoCacheKey(owner, repo)
-  const candidates = (): OwnVersion[] => {
+async function adoptSentVersion(token: string, owner: string, repo: string, relPath: string, remoteSha: string): Promise<boolean> {
+  const sentAs = (): { at: number } | undefined => {
     const base = getCachedSha(getState(), relPath)
     const local = notesDirPath ? localBlobSha(notesDirPath, relPath) : null
-    if (remoteSha === base || remoteSha === local) return []
-    return (ownVersions.get(relPath) ?? []).filter(
-      (v) => v.repoKey === repoKey && v.sha === remoteSha && v.base === base && v.until !== undefined,
-    )
+    if (remoteSha === base || remoteSha === local) return undefined
+    return (baseView()?.store.read().sent[relPath] ?? []).find((v) => v.hash === remoteSha)
   }
-  if (candidates().length === 0) return false
-  const commits = (await githubRequest(
-    token, 'GET', `/repos/${owner}/${repo}/commits?path=${encodeURIComponent(relPath)}&per_page=1`,
-  )) as Array<{ commit?: { committer?: { date?: string } } }> | null
-  const at = Date.parse(commits?.[0]?.commit?.committer?.date ?? '')
-  const revert = notesDirPath !== null && localBlobSha(notesDirPath, relPath) === getCachedSha(getState(), relPath)
-  const slack = revert ? 0 : OWN_COMMIT_SLACK_MS
-  // Filtered again: the state may have moved during the request.
-  if (!candidates().some((v) => at >= v.from - OWN_COMMIT_SKEW_MS && at <= v.until! + slack)) return false
+  const sent = sentAs()
+  if (!sent) return false
+  if (notesDirPath && localBlobSha(notesDirPath, relPath) === (getCachedSha(getState(), relPath) ?? null)) {
+    const commits = (await githubRequest(
+      token, 'GET', `/repos/${owner}/${repo}/commits?path=${encodeURIComponent(relPath)}&per_page=1`,
+    )) as Array<{ commit?: { committer?: { date?: string } } }> | null
+    const at = Date.parse(commits?.[0]?.commit?.committer?.date ?? '')
+    if (!(at >= sent.at - SENT_COMMIT_SKEW_MS && at <= sent.at + SENT_COMMIT_MAX_MS) || !sentAs()) return false
+  }
   recordPushedBase(relPath, remoteSha)
   return true
+}
+
+/** The text of a base: kept here, or asked to GitHub by its sha (readRemoteBlob). */
+async function readBase(token: string, owner: string, repo: string, sha: string): ReturnType<typeof readRemoteBlob> {
+  const content = baseView()?.store.getContent(sha) ?? null
+  return content !== null ? { kind: 'ok', content } : readRemoteBlob(token, owner, repo, sha)
+}
+
+const KEPT_TEXT_MAX = 2 * 1024 * 1024
+
+/** Keeps the text of a version of a note file that is, or becomes, its base (not a huge one: GitHub has it). */
+function keepBaseText(relPath: string, text: string): void {
+  if (isNoteFilePath(relPath) && text.length <= KEPT_TEXT_MAX) baseView()?.store.putContent(text)
 }
 
 // What each own PUT of the last minute replaced at its path (null = it created
@@ -1264,8 +1200,6 @@ function recentlyCreated(dir?: string): string[] {
 
 /** The notes dir changed remote (or was disconnected): what was sent to the previous one means nothing. */
 function forgetOwnVersions(): void {
-  ownVersions.clear()
-  catchUpHandouts.clear()
   replacedShas.clear()
 }
 
@@ -1275,18 +1209,17 @@ function forgetOwnVersions(): void {
  * conditional push compares against it (see planConditionalUpsert). Cached for
  * every path (metadata too: the pull then skips it without a GET).
  */
-function recordPushedBase(relPath: string, sha: string): void {
+function recordPushedBase(relPath: string, sha: string, text?: string): void {
   noteOwnRemoteMutation(relPath)
-  rebaseOwnVersions(relPath, sha)
+  if (text !== undefined) keepBaseText(relPath, text)
   if (setCachedSha(getState(), relPath, sha)) persistState()
+  else if (baseView()?.store.read().sent[relPath]) saveBases((s) => dropSent(s, relPath, sha))
 }
 
 /** After a DELETE landed (or found the file gone): there is no base any more. */
 function forgetRemoteBase(relPath: string): void {
   noteOwnRemoteMutation(relPath)
-  ownVersions.delete(relPath)
   replacedShas.delete(relPath)
-  catchUpHandouts.delete(relPath)
   const state = getState()
   if (state.shas[relPath] !== undefined) {
     delete state.shas[relPath]
@@ -1349,13 +1282,59 @@ function getSyncStatePath(): string {
 
 function getState(): SyncState {
   if (!syncState) {
-    // Missing or unusable (main file and its copy) → empty: every base unknown.
+    // Missing or unusable (main file and its copy) → no journal; the bases are the store's.
     const { raw, fromCopy } = readStateFile(getSyncStatePath())
     syncState = parseSyncState(raw)
+    const view = baseView()
+    if (view) syncState.shas = view.pull(syncState.shas)
     const dir = notesDirPath
-    if (fromCopy) journalDropDeletes(syncState, (rel) => dir !== null && isEncryptedNoteDir(dir, rel))
+    // (Their bases go with them, in the store too: those files are not on this disk.)
+    if (fromCopy && journalDropDeletes(syncState, (rel) => dir !== null && isEncryptedNoteDir(dir, rel))) saveBases()
+    return syncState
   }
+  const view = baseView()
+  if (view) syncState.shas = view.pull(syncState.shas)
   return syncState
+}
+
+// The bases (SyncState.shas) are the shared store's of this notes dir and repo
+// (baseStore.ts): read again whenever another process moved one. sync-state.json
+// keeps the journal, and a copy of them for an earlier version.
+let view: { name: string; bases: BaseView<string> } | null = null
+let ownStateSig = ''
+
+function baseView(): BaseView<string> | null {
+  const s = syncSettings
+  if (!s?.owner || !s.repo || !notesDirPath) return null
+  const name = JSON.stringify([s.owner, s.repo, s.repoId ?? null, notesDirPath])
+  if (view?.name === name) return view.bases
+  const remote = { ...(typeof s.repoId === 'number' ? { repoId: s.repoId } : {}), owner: s.owner, repo: s.repo }
+  const store = openAppBaseStore({
+    backend: 'github', notesDir: notesDirPath, defaultDir: defaultNotesDir(), remote: `${s.owner}/${s.repo}`,
+    ...(typeof s.repoId === 'number' ? { repoId: s.repoId } : {}),
+    userData: app.getPath('userData'),
+    ownBases: (data) => {
+      const stamp = parseSyncState(JSON.stringify({ ...data, ops: {}, shas: {}, bases: {} })).githubRemote
+      return stamp && !sameIdentity({ kind: 'github', ...stamp }, { kind: 'github', ...remote }) ? null : shaBases(data.shas)
+    },
+    ownSig: () => ownStateSig,
+  })
+  view = { name, bases: new BaseView<string>(store, (sha) => ({ sha }), (base) => (base as GithubFileBase).sha) }
+  return view.bases
+}
+
+/** Saves the bases this process moved (each one only while no other process moved it) and `also` (the sent versions). */
+function saveBases(also?: (state: BaseState) => boolean): boolean {
+  const bases = baseView()
+  if (!bases) return true
+  const state = getState()
+  try {
+    state.shas = bases.push(state.shas, also)
+    return true
+  } catch (err) {
+    console.error('[GitHubSync] failed to save the shared bases:', String(err))
+    return false
+  }
 }
 
 /** The live connection as the repo a sync-state.json belongs to (null when not connected). */
@@ -1388,8 +1367,10 @@ function persistState(): void {
   // discards that state.
   const remote = liveStateRemote()
   if (remote) state.githubRemote = state.githubRemote ? refreshedStamp(state.githubRemote, remote) ?? state.githubRemote : remote
+  const shared = saveBases() && baseView() !== null
   try {
-    writeStateFile(getSyncStatePath(), serializeSyncState(state))
+    writeStateFile(getSyncStatePath(), serializeSyncState(state, shared))
+    ownStateSig = shared ? baseStoreIo.signature(getSyncStatePath()) : ''
   } catch (err) {
     // Never let state persistence block sync itself.
     console.error('[GitHubSync] failed to persist sync-state.json:', String(err))
@@ -1640,7 +1621,7 @@ function adoptGithubOrigin(id: Extract<SyncIdentity, { kind: 'github' }>, resetR
     console.error('[GitHubSync] could not record the notes dir origin (settings.json unreadable)')
     return false
   }
-  if (resetRemote && !resetStateStrict(stateRemoteOf(id))) {
+  if (resetRemote && !resetStateStrict(stateRemoteOf(id), { bases: true })) {
     console.error('[GitHubSync] could not reset sync-state.json — the notes dir origin is not changed')
     return false
   }
@@ -1684,16 +1665,29 @@ function stateRemoteOf(id: Extract<SyncIdentity, { kind: 'github' }>): GithubSta
  * Rewrites sync-state.json empty (journal, shas) stamped with `remote` — a
  * write that must succeed (unlike persistState, which swallows errors) — and
  * only then drops the in-memory state, armed push timers and conflict notices.
+ * `bases`: so is the shared store of `remote`, and any other of this dir goes
+ * (not when another process switched the connection: it did).
  */
-function resetStateStrict(remote: GithubStateRemote | undefined): boolean {
+function resetStateStrict(remote: GithubStateRemote | undefined, opts: { bases: boolean }): boolean {
   const empty: SyncState = { ...emptySyncState(), ...(remote ? { githubRemote: remote } : {}) }
   try {
     writeStateFile(getSyncStatePath(), serializeSyncState(empty), { fresh: true })
+    if (opts.bases && remote && notesDirPath) {
+      const store = openAppBaseStore({
+        backend: 'github', notesDir: notesDirPath, defaultDir: defaultNotesDir(), remote: `${remote.owner}/${remote.repo}`,
+        ...(remote.repoId !== undefined ? { repoId: remote.repoId } : {}),
+        userData: app.getPath('userData'), ownBases: () => null, ownSig: () => '',
+      })
+      store.reset()
+      forgetAppStores('github', notesDirPath, store.key)
+    }
   } catch (err) {
     console.error('[GitHubSync] could not reset sync-state.json:', String(err))
     return false
   }
   syncState = empty
+  view = null
+  ownStateSig = ''
   forgetOwnVersions()
   pushTimers.forEach((t) => clearTimeout(t))
   pushTimers.clear()
@@ -1728,7 +1722,7 @@ function ensureStateOfConnection(identity: Extract<SyncIdentity, { kind: 'github
   console.warn('[GitHubSync] sync-state.json belonged to another repo (switched behind the app) — discarding it')
   const settingsPath = getSettingsPath()
   if (readSettingsStrict(settingsPath) === null) return false
-  if (!resetStateStrict(stamp)) return false
+  if (!resetStateStrict(stamp, { bases: false })) return false
   let fresh: Record<string, unknown>
   try {
     const settings = readSettingsStrict(settingsPath)
@@ -2116,9 +2110,12 @@ export function disconnectGitHub(): void {
   invalidateSeenHead()
   // Drop the journal + SHA cache — they describe the repo we just disconnected from.
   syncState = emptySyncState()
+  view = null
+  ownStateSig = ''
   forgetOwnVersions()
   try {
     writeStateFile(getSyncStatePath(), serializeSyncState(syncState), { fresh: true })
+    if (notesDirPath) forgetAppStores('github', notesDirPath)
   } catch (err) {
     console.error('[GitHubSync] failed to persist sync-state.json:', String(err))
   }
@@ -2148,8 +2145,7 @@ function groupPathsByDir(paths: Iterable<string>): Map<string, string[]> {
 
 /**
  * Every file of a note folder — `knownPaths` (listed remotely / cached as a
- * base) plus the '.md' files on disk — with its three shas: cached base (or
- * the CLI's, for a file on disk this device never reconciled — baseShaOf),
+ * base) plus the '.md' files on disk — with its three shas: cached base,
  * remote (`remoteShaOf`) and local (null = absent / unreadable).
  */
 function dirThreeWayShas(
@@ -2158,7 +2154,6 @@ function dirThreeWayShas(
   remoteShaOf: (relPath: string) => string | null,
   knownPaths: Iterable<string>,
   state: SyncState,
-  listing: ListingBases,
 ): Array<ThreeWayShas & { path: string }> {
   const all = new Set<string>(knownPaths)
   try {
@@ -2166,10 +2161,7 @@ function dirThreeWayShas(
       if (f.endsWith('.md')) all.add(`${dir}/${f}`)
     }
   } catch { /* folder gone locally */ }
-  return [...all].map((p) => {
-    const shas = { path: p, base: getCachedSha(state, p), remote: remoteShaOf(p), local: localBlobSha(notesDir, p) }
-    return isUnknownBaseConflict(shas) ? { ...shas, base: listing.baseOf(p) } : shas
-  })
+  return [...all].map((p) => ({ path: p, base: getCachedSha(state, p), remote: remoteShaOf(p), local: localBlobSha(notesDir, p) }))
 }
 
 /**
@@ -2180,19 +2172,21 @@ function dirThreeWayShas(
  * previous text).
  */
 interface ListingBases {
-  /** The base of a file this disk holds (see baseShaOf). */
+  /** The base of a file then. */
   baseOf(relPath: string): string | undefined
-  /** Has a base of the folder moved since, other than by this pull (`moved`)? */
+  /** Has its base moved since, other than by this pull (`moved`)? */
+  movedFile(relPath: string): boolean
+  /** Has any base of the folder? */
   movedUnder(dir: string): boolean
   /** This pull itself moved a base. */
   moved(relPath: string): void
 }
 
-function readListingBases(notesDir: string, remote: { owner: string; repo: string }): ListingBases {
+function readListingBases(): ListingBases {
   const own = { ...getState().shas }
-  const cli = cliGithubShas(app.getPath('userData'), { ...remote, notesDir })
   return {
-    baseOf: (rel) => own[rel] ?? cli[rel],
+    baseOf: (rel) => own[rel],
+    movedFile: (rel) => own[rel] !== getState().shas[rel],
     movedUnder: (dir) => {
       const prefix = `${dir}/`
       const { shas } = getState()
@@ -2300,19 +2294,10 @@ async function resolveRemoteDirConflict(
     if (!file) return deferred
     remote.set(rel, file)
   }
-  // A lagging read of what this device's own PUT has just replaced, or an own
-  // upload whose answer was lost: not a change of another device. The next pull
-  // decides (with fresh reads / the base just adopted).
-  let adopted = false
-  for (const [rel, file] of remote) {
-    if (maybeLaggingRead(rel, file.sha)) return deferred
-    try {
-      if (await adoptOwnVersion(token, owner, repo, rel, file.sha)) adopted = true
-    } catch {
-      return deferred
-    }
-  }
-  if (adopted) return deferred
+  // A lagging read of what this device's own PUT has just replaced is not a change
+  // of another device: the next pull decides. An own upload whose answer was lost
+  // is its base (below).
+  for (const [rel, file] of remote) if (maybeLaggingRead(rel, file.sha)) return deferred
   // Contents of the bases of the files both sides changed (diff3 of the merge),
   // by blob sha: a base that moves while this one waits is not mistaken for it.
   const baseContents = new Map<string, string>()
@@ -2320,16 +2305,24 @@ async function resolveRemoteDirConflict(
   // Files without a base taken as unchanged here: path → the local blob they had.
   const untouched = new Map<string, string>()
   {
+    for (const [rel, file] of remote) {
+      try {
+        if (!listing.movedFile(rel) && (await adoptSentVersion(token, owner, repo, rel, file.sha))) listing.moved(rel)
+      } catch {
+        return deferred
+      }
+    }
     const state = getState()
     const cachedUnder = Object.keys(state.shas).filter((p) => p.startsWith(`${dir}/`))
-    const pre = dirThreeWayShas(notesDir, dir, (rel) => remote.get(rel)?.sha ?? null, [...remote.keys(), ...cachedUnder], state, listing)
+    const pre = dirThreeWayShas(notesDir, dir, (rel) => remote.get(rel)?.sha ?? null, [...remote.keys(), ...cachedUnder], state)
     const mayBeUntouched = pre.some(isUnknownBaseConflict) && localDirUntouchedSinceSync(notesDir, dir)
     for (const p of pre) {
       if (p.local === null || p.remote === null) continue
       const unknown = isUnknownBaseConflict(p)
       if (unknown ? !mayBeUntouched || hasPendingUpsert(state, p.path) : !isThreeWayConflict(p)) continue
       const sha = unknown ? p.local : p.base!
-      const blob = await readRemoteBlob(token, owner, repo, sha)
+      // (Of an unknown base: was this text ever GITHUB's? Only it can say.)
+      const blob = unknown ? await readRemoteBlob(token, owner, repo, sha) : await readBase(token, owner, repo, sha)
       if (blob.kind === 'failed') return deferred
       if (unknown) {
         if (blob.kind === 'ok') untouched.set(p.path, p.local)
@@ -2338,7 +2331,25 @@ async function resolveRemoteDirConflict(
     }
   }
 
-  // ── Synchronous from here on. ──
+  // ── Synchronous from here on, under the note's lock (I3 of baseStore.ts). ──
+  // Busy: another process is writing the note; the next pull decides.
+  const res = withNoteLockNow(dir, () => applyRemoteDir(notesDir, dir, remote, baseContents, missingBases, untouched, treeSeq, needsFullReconcile, listing))
+  return res ? res.value : deferred
+}
+
+/** The synchronous half of resolveRemoteDirConflict. */
+function applyRemoteDir(
+  notesDir: string,
+  dir: string,
+  remote: ReadonlyMap<string, { content: string; sha: string }>,
+  baseContents: ReadonlyMap<string, string>,
+  missingBases: ReadonlySet<string>,
+  untouched: ReadonlyMap<string, string>,
+  treeSeq: number,
+  needsFullReconcile: boolean,
+  listing: ListingBases,
+): DirConflictResolution {
+  const deferred: DirConflictResolution = { status: 'deferred', filesWritten: 0 }
   if (
     hasPendingRemoteMutations() ||
     dirMutatedSince(dir, treeSeq) ||
@@ -2350,7 +2361,7 @@ async function resolveRemoteDirConflict(
   const state = getState()
   const prefix = `${dir}/`
   const cachedUnder = Object.keys(state.shas).filter((p) => p.startsWith(prefix))
-  const paths = dirThreeWayShas(notesDir, dir, (rel) => remote.get(rel)?.sha ?? null, [...remote.keys(), ...cachedUnder], state, listing)
+  const paths = dirThreeWayShas(notesDir, dir, (rel) => remote.get(rel)?.sha ?? null, [...remote.keys(), ...cachedUnder], state)
     .map((p) => (isUnknownBaseConflict(p) && untouched.get(p.path) === p.local && !hasPendingUpsert(state, p.path)
       ? { ...p, base: untouched.get(p.path) }
       : p))
@@ -2372,7 +2383,10 @@ async function resolveRemoteDirConflict(
 
   if (plan.conflict) {
     const merged = mergeGithubConflictDir(notesDir, dir, paths, remote, baseContents)
-    if (merged) return merged
+    if (merged) {
+      for (const rel of new Set([...remote.keys(), ...cachedUnder])) listing.moved(rel)
+      return merged
+    }
     // Not mergeable → the historical path: remote folder + conflict copy.
   }
 
@@ -2438,8 +2452,8 @@ async function resolveRemoteDirConflict(
 
   // The remote blobs are now this device's bases; sections the remote lacks have none.
   for (const [rel, file] of remote) {
+    keepBaseText(rel, file.content)
     setCachedSha(state, rel, file.sha)
-    ownVersions.delete(rel)
   }
   for (const rel of cachedUnder) if (!remote.has(rel)) delete state.shas[rel]
 
@@ -2452,6 +2466,7 @@ async function resolveRemoteDirConflict(
   }
   journalCompleteDir(state, dir)
   persistState()
+  for (const rel of new Set([...remote.keys(), ...cachedUnder])) listing.moved(rel)
   if (keptAgentFile !== null) {
     // Its op (if any) was just completed with the rest of the folder's.
     try {
@@ -2535,8 +2550,8 @@ function mergeGithubConflictDir(
   // The remote blobs are the bases now (the merged files go up on top of them).
   const cachedUnder = Object.keys(state.shas).filter((p) => p.startsWith(prefix))
   for (const [rel, file] of remote) {
+    keepBaseText(rel, file.content)
     setCachedSha(state, rel, file.sha)
-    ownVersions.delete(rel)
   }
   for (const rel of cachedUnder) if (!remote.has(rel)) delete state.shas[rel]
   for (const key of [...pushTimers.keys()]) {
@@ -2603,7 +2618,6 @@ function restoreRemoteDir(notesDir: string, dir: string, present: ReadonlySet<st
       continue // unreadable now: the next pull schedules it again
     }
     delete state.shas[rel]
-    ownVersions.delete(rel)
     schedulePushUnguarded(rel, content)
   }
   persistState()
@@ -2615,14 +2629,30 @@ type GithubPullResult = Awaited<ReturnType<typeof pullNotesNow>>
 // writes reach the notes watcher as external changes, and their bases land
 // with the pull).
 let pullsInFlight = 0
+// One pull at a time: the one asked for while another runs waits for it (and
+// whoever else asks meanwhile shares it).
+let runningPull: Promise<GithubPullResult> | null = null
+let queuedPull: Promise<GithubPullResult> | null = null
 
 export async function pullNotes(notesDir: string): Promise<GithubPullResult> {
   pullsInFlight++
   try {
-    return await pullNotesNow(notesDir)
+    if (!runningPull) return await (runningPull = startPull(notesDir))
+    queuedPull ??= runningPull.catch(() => undefined).then(() => {
+      queuedPull = null
+      return (runningPull = startPull(notesDir))
+    })
+    return await queuedPull
   } finally {
     pullsInFlight--
   }
+}
+
+function startPull(notesDir: string): Promise<GithubPullResult> {
+  const run = pullNotesNow(notesDir).finally(() => {
+    if (runningPull === run) runningPull = null
+  })
+  return run
 }
 
 // Branch head the last complete AUTO pull reconciled (githubAutoPull.ts). In
@@ -2775,15 +2805,15 @@ async function pullNotesNow(notesDir: string): Promise<{
   // Own pushes that land after the tree listing below must not be compared with
   // (nor cached as) the listed blobs, which are older — see noteOwnRemoteMutation.
   const treeSeq = beginListing()
-  const listing = readListingBases(notesDir, { owner: s.owner, repo: s.repo })
-  const cliBasesAtListing = cliGithubShas(app.getPath('userData'), { owner: s.owner, repo: s.repo })
+  const listing = readListingBases()
   const cachePulled = (relPath: string, sha: string): void => {
-    if (mutatedSince(relPath, treeSeq)) return
+    if (mutatedSince(relPath, treeSeq) || listing.movedFile(relPath)) return
     if (setCachedSha(state, relPath, sha)) stateChanged = true
     listing.moved(relPath)
   }
   let conflictCopiesMade = 0
   let conflictMergesMade = 0
+  let basesSavedAt = 0
 
   try {
     if (repoInfoError !== undefined) throw repoInfoError
@@ -2959,10 +2989,28 @@ async function pullNotesNow(notesDir: string): Promise<{
             incomplete = true
             continue
           }
+          let undecided = false
+          for (const p of [anchorRel, ...sectionBlobs.map((b) => b.path)]) {
+            const sha = treeShaByPath.get(p)
+            try {
+              if (sha !== undefined && !listing.movedFile(p) && (await adoptSentVersion(token, s.owner, s.repo, p, sha))) listing.moved(p)
+            } catch {
+              undecided = true // who wrote it can not be told now: the next pull
+            }
+          }
+          if (undecided) {
+            incomplete = true
+            continue
+          }
           const treeMoved =
             getCachedSha(state, anchorRel) !== anchorTreeSha ||
             sectionBlobs.some((b) => getCachedSha(state, b.path) !== b.sha) ||
             cachedPaths.some((p) => !treeShaByPath.has(p))
+          // A base another process moved meanwhile: what was listed may be older than it.
+          if (treeMoved && listing.movedUnder(dir)) {
+            incomplete = true
+            continue
+          }
           if ((treeMoved || hasStaleOpUnder(state, dir)) && fs.existsSync(localAnchorPath)) {
             const paths = dirThreeWayShas(
               notesDir,
@@ -2970,7 +3018,6 @@ async function pullNotesNow(notesDir: string): Promise<{
               (rel) => treeShaByPath.get(rel) ?? null,
               [anchorRel, ...sectionBlobs.map((b) => b.path), ...cachedPaths],
               state,
-              listing,
             )
             // A file whose local content already IS the listed blob is
             // reconciled whatever the cache said (e.g. an own push of an older
@@ -3070,14 +3117,20 @@ async function pullNotesNow(notesDir: string): Promise<{
             let wrote = 0
             for (const blob of changedSections) {
               const remoteSection = replaceable(blob.path) ? await getRemoteFile(token, s.owner, s.repo, blob.path) : null
-              if (!remoteSection || !replaceable(blob.path)) {
+              const written = remoteSection && withNoteLockNow(dir, () => {
+                if (!replaceable(blob.path) || listing.movedFile(blob.path)) return false
+                fs.writeFileSync(path.join(notesDir, blob.path), remoteSection.content, 'utf-8')
+                keepBaseText(blob.path, remoteSection.content)
+                cachePulled(blob.path, remoteSection.sha)
+                saveBases()
+                return true
+              })
+              if (!written || !written.value) {
                 incomplete = true // not cached → retried on the next pull
                 continue
               }
-              fs.writeFileSync(path.join(notesDir, blob.path), remoteSection.content, 'utf-8')
               filesDown++
               wrote++
-              cachePulled(blob.path, remoteSection.sha)
             }
             if (wrote > 0) {
               updatedFiles.push(localDirPath)
@@ -3128,41 +3181,54 @@ async function pullNotesNow(notesDir: string): Promise<{
         // the listing, or the local anchor changed since the decision (a save
         // landed meanwhile), the decision is stale — write and cache nothing,
         // the next pull decides again.
-        let localAnchorNow: string | null = null
-        try {
-          localAnchorNow = fs.readFileSync(localAnchorPath, 'utf-8')
-        } catch { /* absent */ }
-        if (dirMutatedSince(dir, treeSeq) || listing.movedUnder(dir) || localAnchorNow !== localAnchorRaw || localSectionShas() !== localSectionsRead) {
+        const landed = withNoteLockNow(dir, () => {
+          let localAnchorNow: string | null = null
+          try {
+            localAnchorNow = fs.readFileSync(localAnchorPath, 'utf-8')
+          } catch { /* absent */ }
+          if (dirMutatedSince(dir, treeSeq) || listing.movedUnder(dir) || localAnchorNow !== localAnchorRaw || localSectionShas() !== localSectionsRead) {
+            return false
+          }
+
+          fs.mkdirSync(localDirPath, { recursive: true })
+          fs.writeFileSync(localAnchorPath, remoteAnchor.content, 'utf-8')
+          filesDown++
+          keepBaseText(anchorRel, remoteAnchor.content)
+          for (const [f, remoteSection] of remoteSections) {
+            fs.writeFileSync(path.join(localDirPath, f), remoteSection.content, 'utf-8')
+            filesDown++
+            keepBaseText(`${dir}/${f}`, remoteSection.content)
+            // Reconciled section blob (see planSectionRefresh).
+            cachePulled(`${dir}/${f}`, remoteSection.sha)
+          }
+          // Sections removed remotely → remove their local files
+          try {
+            for (const lf of fs.readdirSync(localDirPath)) {
+              if (!lf.endsWith('.md') || lf === NOTE_MD) continue
+              // agent.md GitHub lacks stays unless it was DELETED there (a base,
+              // unchanged here since) — see resolveRemoteDirConflict.
+              if (
+                lf === AGENT_MD && !remoteFilesInDir.has(lf) &&
+                !agentFileDeletedRemotely(getCachedSha(state, `${dir}/${lf}`), localBlobSha(notesDir, `${dir}/${lf}`))
+              ) continue
+              if (!remoteFilesInDir.has(lf)) {
+                try { fs.unlinkSync(path.join(localDirPath, lf)); filesDown++ } catch { /* ignore */ }
+              }
+            }
+          } catch { /* ignore */ }
+
+          if (anchorTreeSha) cachePulled(anchorRel, anchorTreeSha)
+          // At once; of files this disk had none of (a first pull of thousands), now and then.
+          if (localAnchorRaw !== null || Date.now() - basesSavedAt >= 250) {
+            saveBases()
+            basesSavedAt = Date.now()
+          }
+          return true
+        })
+        if (!landed || !landed.value) {
           incomplete = true
           continue
         }
-
-        fs.mkdirSync(localDirPath, { recursive: true })
-        fs.writeFileSync(localAnchorPath, remoteAnchor.content, 'utf-8')
-        filesDown++
-        for (const [f, remoteSection] of remoteSections) {
-          fs.writeFileSync(path.join(localDirPath, f), remoteSection.content, 'utf-8')
-          filesDown++
-          // Reconciled section blob (see planSectionRefresh).
-          cachePulled(`${dir}/${f}`, remoteSection.sha)
-        }
-        // Sections removed remotely → remove their local files
-        try {
-          for (const lf of fs.readdirSync(localDirPath)) {
-            if (!lf.endsWith('.md') || lf === NOTE_MD) continue
-            // agent.md GitHub lacks stays unless it was DELETED there (a base,
-            // unchanged here since) — see resolveRemoteDirConflict.
-            if (
-              lf === AGENT_MD && !remoteFilesInDir.has(lf) &&
-              !agentFileDeletedRemotely(getCachedSha(state, `${dir}/${lf}`), localBlobSha(notesDir, `${dir}/${lf}`))
-            ) continue
-            if (!remoteFilesInDir.has(lf)) {
-              try { fs.unlinkSync(path.join(localDirPath, lf)); filesDown++ } catch { /* ignore */ }
-            }
-          }
-        } catch { /* ignore */ }
-
-        if (anchorTreeSha) cachePulled(anchorRel, anchorTreeSha)
         updatedFiles.push(localDirPath)
         pulled++
       } catch (err) {
@@ -3237,12 +3303,35 @@ async function pullNotesNow(notesDir: string): Promise<{
           if (!runDeletionRule) continue
           const files = fs.readdirSync(localDirPath).filter((f) => f.endsWith('.md')).map((f) => `${dir}/${f}`)
           const localShas = Object.fromEntries(files.map((rel) => [rel, localBlobSha(notesDir, rel)]))
-          const cliBase = (rel: string) => cliBasesAtListing[rel]
-          if (!localDirIsAtBase(state, localShas, cliBase)) {
+          // Sent or brought by another process since the listing: it says nothing of them.
+          if (listing.movedUnder(dir)) {
+            incomplete = true
+            continue
+          }
+          if (!localDirIsAtBase(getState(), localShas)) {
             restoreRemoteDir(notesDir, dir)
             continue
           }
-          fs.rmSync(localDirPath, { recursive: true, force: true })
+          // A listing may lag behind an upload of a moment ago (of another process
+          // of this computer too): GitHub is asked for its note.md itself.
+          if (await remoteAnchorExists(token, s.owner, s.repo, dir)) {
+            incomplete = true
+            continue
+          }
+          const gone = withNoteLockNow(dir, () => {
+            if (files.some((rel) => localBlobSha(notesDir, rel) !== localShas[rel])) return false
+            fs.rmSync(localDirPath, { recursive: true, force: true })
+            if (dropCachedShasUnder(state, dir)) {
+              for (const rel of files) listing.moved(rel)
+              saveBases()
+              stateChanged = true
+            }
+            return true
+          })
+          if (!gone || !gone.value) {
+            incomplete = true
+            continue
+          }
           deleted++
           filesDown++
         } catch { /* ignore */ }
@@ -3279,7 +3368,7 @@ async function pullNotesNow(notesDir: string): Promise<{
         const localSha = localBlobSha(notesDir, metadataFilename)
         const both = conflictsAllowed && cachedMetadataSha !== undefined && localSha !== null &&
           localSha !== cachedMetadataSha && localSha !== remoteMetadata.sha && remoteMetadata.sha !== cachedMetadataSha
-        const base = both ? await readRemoteBlob(token, s.owner, s.repo, cachedMetadataSha) : null
+        const base = both ? await readBase(token, s.owner, s.repo, cachedMetadataSha) : null
         // An own push, or a save, since: the next pull decides on fresh data.
         if (base?.kind === 'failed' || mutatedSince(metadataFilename, treeSeq) || (both && localBlobSha(notesDir, metadataFilename) !== localSha)) {
           incomplete = true
@@ -3403,7 +3492,11 @@ async function pullNotesNow(notesDir: string): Promise<{
   }
 
   endListing(treeSeq)
-  if (stateChanged) persistState()
+  if (stateChanged) {
+    persistState()
+    const bases = baseView()
+    if (bases && errors.length === 0) bases.store.pruneContent(new Set(Object.values(getState().shas)))
+  }
   // Uploads (incl. the catch-up queued above) are counted as they land, by the
   // mutation wrappers; this entry is the download side of the pull.
   syncHistory.record(filesDown, errors.length === 0)
@@ -3870,7 +3963,6 @@ export function schedulePush(relPath: string, content: string, onStart?: () => v
     return
   }
 
-  if (isNoteFilePath(relPath)) noteAppSave(relPath, content, repoCacheKey(s.owner, s.repo))
   schedulePushUnguarded(relPath, content, onStart, onComplete)
 }
 
@@ -4043,9 +4135,10 @@ export function planLiveCatchUp(notesDir: string, dir: string, changed: Readonly
     const base = getCachedSha(state, relPath)
     return base === undefined ? null : gitBlobSha(content) === base
   }))
-  const handed = files.filter((f) => picked.has(f.relPath))
-  for (const f of handed) catchUpHandouts.set(f.relPath, gitBlobSha(f.content))
-  return { kind: 'push', files: handed }
+  // A command of the CLI has them on their way right now: after it.
+  const sending = cliSending(dir)
+  if ([...picked].some((relPath) => sending.has(relPath.slice(dir.length + 1)))) return { kind: 'retry' }
+  return { kind: 'push', files: files.filter((f) => picked.has(f.relPath)) }
 }
 
 /** Is the note this section belonged to encrypted on disk (its note.md holds everything now)? */
@@ -4075,7 +4168,6 @@ export async function scheduleDelete(relPath: string, contents?: Readonly<Record
   // nothing is deleted there (nor journaled: the resolution resets the journal).
   if (originGateBlocked()) return
 
-  closeOwnVersions(relPath)
   // Cancel any pending push for this file before deleting
   const existing = pushTimers.get(relPath)
   if (existing) {
@@ -4206,9 +4298,7 @@ async function deleteRemoteDirNow(token: string, owner: string, repo: string, di
     const { blobs, truncated } = await fetchRemoteTree(token, owner, repo)
     targets = planRemoteDirDelete(blobs, truncated, dir)
     if (!isCloudSyncEnabledFailClosed()) {
-      for (const t of targets) {
-        if (isNoteFilePath(t.path)) await adoptOwnVersion(token, owner, repo, t.path, t.sha)
-      }
+      for (const t of targets) if (isNoteFilePath(t.path)) await adoptSentVersion(token, owner, repo, t.path, t.sha)
       // Files this device itself pushed after the listing are older in it than
       // their cached base — not a remote change.
       const changed = remoteDirChangesSinceBase(
@@ -4321,7 +4411,6 @@ export async function scheduleDeleteDir(dir: string, contents?: Readonly<Record<
   if (notesDirPath && isLocalOnlyDir(notesDirPath, dir)) return
   if (originGateBlocked()) return // origin choice pending (see scheduleDelete)
 
-  for (const key of ownVersions.keys()) if (key.startsWith(`${dir}/`)) closeOwnVersions(key)
   // Cancel any pending pushes for files inside this dir
   for (const key of [...pushTimers.keys()]) {
     if (key.startsWith(`${dir}/`)) {

@@ -1,6 +1,5 @@
-// What is still wrong because the app and the CLI of one computer keep their bases
-// apart (stage 7 of the sync redesign: one store for both). `it.fails`: a test that
-// starts to pass has to become a plain one.
+// What was wrong while the app and the CLI of one computer kept their bases apart
+// (stage 7 of the sync redesign: one store for both, electron/baseStore.ts).
 import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -43,15 +42,6 @@ async function settleAll(...pcs: Pc[]): Promise<void> {
   }
 }
 const remote = async (f: string) => (await sim.remoteFiles()).get(`${DIR}/${f}`) ?? null
-const json = (pc: Pc, file: string) => JSON.parse(fs.readFileSync(path.join(pc.userData, file), 'utf-8'))
-/** The base of s1.md in the app's state and in the CLI's. */
-const bases = (pc: Pc) => {
-  const rel = `${DIR}/s1.md`
-  return sim.backend === 'github'
-    ? { app: json(pc, 'sync-state.json').shas[rel], cli: json(pc, 'cli-github-state.json').shas[rel] }
-    : { app: json(pc, 'cloud-sync-state.json').bases[rel]?.seq, cli: json(pc, 'cli-cloud-state.json').bases[rel]?.seq }
-}
-
 /** Fuzz seed 90380: a command uploads a line the app then deletes, before the app has pulled. */
 async function deletedAfterCommand(backend: Backend): Promise<{ a: Pc; b: Pc }> {
   const { a, b } = await boot(backend)
@@ -64,15 +54,7 @@ async function deletedAfterCommand(backend: Backend): Promise<{ a: Pc; b: Pc }> 
 }
 
 describe.each(['github', 'cloud'] as Backend[])('%s: a line the app deletes right after a command of the CLI uploaded it', (backend) => {
-  it("the app's base is older than what the disk holds: the CLI's is the one that says so", async () => {
-    const { a } = await deletedAfterCommand(backend)
-    const { app, cli } = bases(a)
-    expect(cli).toBeDefined()
-    expect(app).toBeDefined()
-    expect(app).not.toBe(cli)
-  })
-
-  it.fails('stays deleted', async () => {
+  it('stays deleted', async () => {
     const { a, b } = await deletedAfterCommand(backend)
     await settleAll(a, b)
     expect(await remote('s1.md')).not.toContain('item k3')
@@ -80,7 +62,7 @@ describe.each(['github', 'cloud'] as Backend[])('%s: a line the app deletes righ
 })
 
 describe('cloud: the CLI lost its bases, the app has its own', () => {
-  it.fails('a command that has to reconcile first keeps what the app has not sent', async () => {
+  it('a command that has to reconcile first keeps what the app has not sent', async () => {
     const { a, b } = await boot('cloud')
     for (const f of fs.readdirSync(a.userData)) {
       if (/^cli.*(state|base)/.test(f)) fs.rmSync(path.join(a.userData, f), { recursive: true })

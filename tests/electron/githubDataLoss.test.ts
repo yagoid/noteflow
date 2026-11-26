@@ -192,6 +192,13 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
+/** A state file of the CLI of this computer (its settings dir). */
+function cliStateFile(name: string): string {
+  const dir = path.join(process.env.APPDATA as string, 'noteflow')
+  fs.mkdirSync(dir, { recursive: true })
+  return path.join(dir, name)
+}
+
 describe('unknown base (sync-state.json lost, first connect)', () => {
   it('both sides edited: the remote edit is neither overwritten on GitHub nor lost here', async () => {
     await synced(noteFiles(T1, 'one\ntwo\nthree'))
@@ -294,7 +301,7 @@ describe('unknown base (sync-state.json lost, first connect)', () => {
     const cli = noteFiles(T2, { s1: 'one', s2: 'by the agent' })
     writeLocal(cli)
     remoteSave(cli)
-    fs.writeFileSync(path.join(env.userData, 'cli-github-state.json'), JSON.stringify({
+    fs.writeFileSync(cliStateFile('cli-github-state.json'), JSON.stringify({
       owner: 'me', repo: 'notes', notesDir, shas: Object.fromEntries(Object.entries(cli).map(([f, c]) => [`${DIR}/${f}`, blobSha(c)])),
     }))
     if (process.platform !== 'win32') return // elsewhere the CLI's settings dir is not the app's userData
@@ -388,7 +395,7 @@ describe('the local-deletion rule looks at the bases, not at the dates', () => {
     await synced(noteFiles(T1, 'milk'))
     const cli = noteFiles(T2, 'milk, by the agent')
     writeLocal(cli)
-    fs.writeFileSync(path.join(env.userData, 'cli-github-state.json'), JSON.stringify({
+    fs.writeFileSync(cliStateFile('cli-github-state.json'), JSON.stringify({
       owner: 'me', repo: 'notes', shas: Object.fromEntries(Object.entries(cli).map(([f, c]) => [`${DIR}/${f}`, blobSha(c)])),
     }))
     if (process.platform !== 'win32') return

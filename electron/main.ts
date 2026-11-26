@@ -58,6 +58,7 @@ import * as noteFormat from './noteFormat'
 import * as agentTasks from './agentTasks'
 import * as agentTasksFile from './agentTasksFile'
 import * as agentLock from './agentLock'
+import { nodeAgentLockEnv } from './diskBases'
 import * as agentRun from './agentRun'
 import * as agentRunIo from './agentRunIo'
 import { sanitizeUiSettings, mergeUiSettings, type UiSettings } from './uiSettings'
@@ -133,7 +134,7 @@ import {
 import { placeWindowAtPoint } from './windowPlacement'
 import { sanitizeSnippets } from './snippetsFile'
 import { changedExpectedFiles, isGroupsMetadataFile, isMissingFileError, OwnNoteWrites, settleNoteDirEvents } from './notesWatchFilter'
-import { LIVE_CATCH_UP_DELAY_MS, canRetryLiveCatchUp, cliSyncsBackend, liveCatchUpTarget, type LiveCatchUpPlan } from './liveCatchUpLogic'
+import { LIVE_CATCH_UP_DELAY_MS, canRetryLiveCatchUp, liveCatchUpTarget, type LiveCatchUpPlan } from './liveCatchUpLogic'
 import * as linkedNotes from './linkedNotes'
 import { LINKED_ID_PREFIX, isLinkedNoteId, isMarkdownPath, linkedPathKey } from './linkedNotesLogic'
 
@@ -2410,13 +2411,13 @@ function toggleWindow() {
 }
 
 // ── Live catch-up of note files changed outside the app (liveCatchUpLogic.ts) ──
-// The watcher below only reloads the renderers. A process with no sync of its
-// own (the CLI of an agent: `task start` / `task report`…) changing a note
-// folder while the app runs used to reach the server only at the next app
-// start (the post-pull catch-up). Now each external change of a note folder's
-// .md files is collected per folder and, LIVE_CATCH_UP_DELAY_MS after the last
-// one, the files the active backend may lack go up through the normal guarded
-// schedulePush — unless the CLI of this machine syncs that backend itself.
+// The watcher below only reloads the renderers. Another process (an editor, the
+// CLI of an agent: `task start` / `task report`…) changing a note folder while the
+// app runs may have no sync of its own, or not have been able to use it. Each
+// external change of a note folder's .md files is collected per folder and,
+// LIVE_CATCH_UP_DELAY_MS after the last one, the files that differ from their base
+// go up through the normal guarded schedulePush — once no command of the CLI has
+// them on their way.
 const liveCatchUpChanged = new Map<string, Set<string>>() // note dir → notes-dir-relative paths
 const liveCatchUpTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const liveCatchUpRetries = new Map<string, number>() // note dir → passes put off since its last external change
@@ -2475,12 +2476,6 @@ function runLiveCatchUp(dir: string): void {
     retryLiveCatchUp(dir)
     return
   }
-  // The CLI uploads its own edits to this backend: leave them to it.
-  const appIdentity = { cloudUserId: account.getUserId(), githubOwner: githubSync.getSyncStatus().owner, githubRepo: githubSync.getSyncStatus().repo }
-  if (cliSyncsBackend(cliConnect.readCliSettingsSnapshot(), sync.id, appIdentity)) {
-    dropLiveCatchUp(dir)
-    return
-  }
   let plan: LiveCatchUpPlan
   try {
     plan = sync.planLiveCatchUp(NOTES_DIR, dir, changed)
@@ -2490,7 +2485,7 @@ function runLiveCatchUp(dir: string): void {
     return
   }
   if (plan.kind === 'retry') {
-    retryLiveCatchUp(dir) // a pull is running (its writes look external too), or GitHub's first one hasn't landed
+    retryLiveCatchUp(dir) // a pull is running (its writes look external too), GitHub's first one hasn't landed, or the CLI is sending them
     return
   }
   dropLiveCatchUp(dir)
@@ -3040,28 +3035,7 @@ function broadcastAgentTasksChanged(dir: string): void {
 // agent.md, so every write of the app takes the CLI's lock of that note folder
 // around its read → modify → write. It lives in the CLI's settings dir, which
 // is not this app's userData everywhere (and never under `npm run dev`).
-const agentLockEnv: agentLock.AgentLockEnv = {
-  io: {
-    mkdirp: (dir) => { fs.mkdirSync(dir, { recursive: true }) },
-    createExclusive: (file, text) => fs.writeFileSync(file, text, { encoding: 'utf-8', flag: 'wx' }),
-    readText: (file) => fs.readFileSync(file, 'utf-8'),
-    mtimeMs: (file) => fs.statSync(file).mtimeMs,
-    unlink: (file) => fs.unlinkSync(file),
-  },
-  lockDir: agentLock.agentLockDirFor(process.platform, process.env, os.homedir()),
-  pid: process.pid,
-  host: os.hostname(),
-  now: () => Date.now(),
-  newToken: () => randomBytes(8).toString('hex'),
-  pidAlive(pid) {
-    try {
-      process.kill(pid, 0)
-      return true
-    } catch (err) {
-      return (err as NodeJS.ErrnoException).code === 'EPERM'
-    }
-  },
-}
+const agentLockEnv: agentLock.AgentLockEnv = nodeAgentLockEnv()
 
 const agentAtomicIo: agentLock.AtomicWriteIo = {
   writeText: (file, text) => fs.writeFileSync(file, text, 'utf-8'),

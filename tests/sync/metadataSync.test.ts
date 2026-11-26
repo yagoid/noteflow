@@ -234,6 +234,8 @@ describe('GitHub: root metadata edited on both devices', () => {
     const [A] = t.pcs
     A.killApp()
     fs.rmSync(path.join(A.userData, 'cli-github-state.json'), { force: true })
+    fs.rmSync(path.join(A.userData, 'sync-state.json'), { force: true })
+    fs.rmSync(path.join(A.userData, 'sync-bases'), { recursive: true, force: true }) // nobody on this disk reconciled it
     fs.writeFileSync(path.join(A.notesDir, 'groups.json'), json([{ id: 'l', name: 'L' }]))
     await A.cli(['push'])
     expect(JSON.parse(t.s.gh.files.get('groups.json') as string).map((x: { id: string }) => x.id).sort()).toEqual(['a', 'l'])

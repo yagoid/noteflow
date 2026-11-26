@@ -21,7 +21,6 @@ import {
   hashForBase,
   ownEchoHashes,
   planThreeWayDir,
-  queuedUploadBaseSeq,
   type CloudFileUpsertRow,
 } from '../../electron/cloudSyncLogic'
 import { generateDek, unwrapKey } from '../../electron/cloudCrypto'
@@ -156,24 +155,6 @@ describe('ownEchoHashes', () => {
     const phone = [{ ...remote[0], updatedAtMs: T_MS + 60_000 }]
     const other = planThreeWayDir({ ...input, remote: phone, inFlightHashes: ownEchoHashes(phone, local, none, new Map([[REL, [v(V1)]]])) })
     expect(other.conflictMarkerSections).toEqual(['s1.md'])
-  })
-})
-
-describe('queuedUploadBaseSeq', () => {
-  const b = (seq: number, hash: string) => ({ seq, hash })
-  it('base unchanged while it waited → that seq (none → null)', () => {
-    expect(queuedUploadBaseSeq(b(5, 'a'), b(5, 'a'), undefined)).toBe(5)
-    expect(queuedUploadBaseSeq(undefined, undefined, 3)).toBeNull()
-    expect(queuedUploadBaseSeq(b(5, 'a'), undefined, 5)).toBeNull() // forgotten (upload without a seq)
-  })
-  it('base moved to a version of this device (the upload ahead landed, or the pull adopted an own row) → its seq', () => {
-    expect(queuedUploadBaseSeq(b(5, 'a'), b(6, 'v1'), 6)).toBe(6)
-    expect(queuedUploadBaseSeq(undefined, b(1, 'v1'), 1)).toBe(1) // a new file's first upload
-  })
-  it("base moved to anything else (a pull reconciled another device's version) → stale, not sent", () => {
-    expect(queuedUploadBaseSeq(b(5, 'a'), b(7, 'phone'), 6)).toBe('stale')
-    expect(queuedUploadBaseSeq(b(5, 'a'), b(7, 'phone'), undefined)).toBe('stale')
-    expect(queuedUploadBaseSeq(undefined, b(7, 'phone'), undefined)).toBe('stale')
   })
 })
 
@@ -600,24 +581,6 @@ describe('own uploads through the real engine', () => {
     rows.set(row.path_key, { ...row, seq: lastSeq })
   }
 
-  for (const route of ['pull', 'push'] as const) {
-    it(`the CLI uploads a save before the app does; ${route}: the next save is not merged against it`, async () => {
-      await bootSynced()
-      fakeClock()
-      save(V1)
-      await cliUploads(REL)
-      save(V2)
-      if (route === 'push') await vi.advanceTimersByTimeAsync(6000)
-      await cloud.pullNotes(notesDir)
-      expect(disk(REL)).toBe(V2)
-      await runSyncCycles()
-      expect(disk(REL)).toBe(V2)
-      expect(await serverContent(REL)).toBe(V2)
-      expect(cloud.getCloudSyncStatus().conflictMerges).toBeUndefined()
-      expect(journal()[REL]).toBeUndefined()
-    }, 15_000)
-  }
-
   it('A → B → A scheduled here, another device uploads a byte-identical B (its own time): kept', async () => {
     await bootSynced()
     fakeClock()
@@ -640,40 +603,6 @@ describe('own uploads through the real engine', () => {
     await runSyncCycles()
     expect(disk(REL)).toContain('IAtambién')
     expect(disk(REL)).toContain('IA también')
-  }, 15_000)
-
-  it("the app's upload of B is rejected by the CLI's row of the same B BEFORE C is saved: B is still known as ours", async () => {
-    await bootSynced()
-    fakeClock()
-    save(V1)
-    await cliUploads(REL)
-    await vi.advanceTimersByTimeAsync(6000) // B's timer fires: rejected
-    await until(() => !cloud.hasPendingRemoteMutations())
-    expect(journal()[REL]).toMatchObject({ stale: true })
-    save(V2)
-    await cloud.pullNotes(notesDir)
-    expect(disk(REL)).toBe(V2)
-    await runSyncCycles()
-    expect(disk(REL)).toBe(V2)
-    expect(await serverContent(REL)).toBe(V2)
-    expect(journal()[REL]).toBeUndefined()
-  }, 15_000)
-
-  it('…C is rejected by that row too, and the CLI uploads C: still ours when D is saved', async () => {
-    await bootSynced()
-    fakeClock()
-    const V3 = `${HEAD}- [ ] Que la IA también pueda leer\n`
-    save(V1)
-    await cliUploads(REL)
-    save(V2)
-    await vi.advanceTimersByTimeAsync(6000)
-    await until(() => !cloud.hasPendingRemoteMutations())
-    await cliUploads(REL)
-    save(V3)
-    await cloud.pullNotes(notesDir)
-    expect(disk(REL)).toBe(V3)
-    await runSyncCycles()
-    expect(await serverContent(REL)).toBe(V3)
   }, 15_000)
 
   it('the row can not be read after the rejection: not taken as ours (both versions kept, nothing dropped)', async () => {

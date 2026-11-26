@@ -483,7 +483,7 @@ describe('several processes saving at once', () => {
       child.stderr.on('data', (d) => { text += d })
       child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(text))))
     })))
-    expect(Object.keys(JSON.parse(fs.readFileSync(cli.CLOUD_BASES_PATH, 'utf-8')).bases).filter((k) => /^d\d-/.test(k)).length).toBe(90)
+    expect(Object.keys(cli.cloudStore(cli.getCliCloud().userId).read().files).filter((k) => /^d\d-/.test(k)).length).toBe(90)
     expect(cliCloud().pendingUpserts.length).toBe(90)
   }, 60_000)
 

@@ -219,7 +219,8 @@ export function parseSyncState(raw: string | null | undefined): SyncState {
   return state
 }
 
-export function serializeSyncState(state: SyncState): string {
+/** `shared`: the bases are a copy of the shared store's (baseStore.ts): nothing new in them. */
+export function serializeSyncState(state: SyncState, shared = false): string {
   // `bases` is Cloud-only: omitted while empty, so GitHub's sync-state.json keeps its shape.
   const bases = state.bases ?? {}
   return JSON.stringify({
@@ -229,6 +230,7 @@ export function serializeSyncState(state: SyncState): string {
     ...(Object.keys(bases).length > 0 ? { bases } : {}),
     ...(state.emptyFileRepairDone === true ? { emptyFileRepairDone: true } : {}),
     ...(state.githubRemote ? { githubRemote: state.githubRemote } : {}),
+    ...(shared ? { sharedBases: true } : {}),
   })
 }
 
@@ -972,16 +974,13 @@ export function remoteDirChangesSinceBase(
  * uploaded, or the state was lost) is therefore always kept: in the second
  * case a note deleted on another device meanwhile comes back once.
  * `localShas`: every note file of the folder → blob sha (null = unreadable).
- * `knownElsewhere`: the base of another process of this machine (the CLI's) —
- * what it uploaded, the remote knew too.
  */
 export function localDirIsAtBase(
   state: SyncState,
   localShas: Readonly<Record<string, string | null>>,
-  knownElsewhere: (relPath: string) => string | undefined = () => undefined,
 ): boolean {
   const files = Object.entries(localShas)
-  return files.length > 0 && files.every(([rel, sha]) => sha !== null && (state.shas[rel] === sha || knownElsewhere(rel) === sha))
+  return files.length > 0 && files.every(([rel, sha]) => sha !== null && state.shas[rel] === sha)
 }
 
 /** Is any op under '<dir>/' flagged stale (a rejected conditional mutation)? */
@@ -1024,7 +1023,8 @@ export interface GithubDirConflictPlan {
  * with the app closed) and the "local strictly newer" case, where the
  * historical rule kept the local folder and the next push overwrote the
  * remote edit — OR a file differs on both sides with an unknown base
- * (isUnknownBaseConflict). Without a conflict it may still be a FAST-FORWARD (see
+ * (isUnknownBaseConflict), OR some file moved there while another one changed
+ * here. With nothing changed here it may still be a FAST-FORWARD (see
  * GithubDirConflictPlan.fastForward), applied through the same path with no
  * copy. `paths` carries every file of the folder with its three shas.
  */
@@ -1033,8 +1033,7 @@ export function planGithubDirConflict(
   dir: string,
   paths: ReadonlyArray<ThreeWayShas & { path: string }>,
 ): GithubDirConflictPlan {
-  const conflict = hasStaleOpUnder(state, dir) || paths.some((p) => isThreeWayConflict(p) || isUnknownBaseConflict(p))
-  if (!conflict) {
+  if (!hasStaleOpUnder(state, dir) && !paths.some((p) => isThreeWayConflict(p) || isUnknownBaseConflict(p))) {
     // Fast-forward (QA B3 review): the remote moved for some file whose base is
     // known, and nothing local diverges from its base. The historical rule
     // would keep the local folder when the remote `updated:` is not newer,
@@ -1045,7 +1044,9 @@ export function planGithubDirConflict(
     const clean = paths.every(
       (p) => p.local === p.remote || (p.base !== undefined && p.local === p.base) || (p.base === undefined && p.local === null),
     )
-    return { conflict: false, fastForward: moved && clean, copyCandidates: [] }
+    // Moved there and changed here in DIFFERENT files: merged file by file too. (The
+    // historical rule takes the folder of the newer note.md whole.)
+    if (!moved || clean) return { conflict: false, fastForward: moved, copyCandidates: [] }
   }
   const prefix = `${dir}/`
   // Dedupe of a retried, half-failed apply: skip the copy only while EVERY

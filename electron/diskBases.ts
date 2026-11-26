@@ -1,0 +1,374 @@
+// The app's side of the base store (baseStore.ts): the disk, the locks of the
+// CLI's settings dir, and the copy of the bases each sync engine works with
+// (BaseView). The CLI's counterpart is in cli/noteflow.js ("Shared bases").
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { createHash, randomBytes } from 'crypto'
+import { agentLockDirFor, releaseAgentLock, tryAgentLock, type AgentLockEnv } from './agentLock'
+import { cliSettingsPath } from './cliConnectLogic'
+import { writeFileAtomicSync } from './settingsFile'
+import { gitBlobSha } from './mirrorPlan'
+import { hashForBase } from './cloudSyncLogic'
+import { normalizeNotesDir, sameNotesDir } from './syncOrigin'
+import {
+  applyBaseMoves,
+  forgetStoresOfDir,
+  openBaseStore,
+  parseFileBase,
+  sameFileBase,
+  type BaseMove,
+  type BaseState,
+  type BaseStore,
+  type BaseStoreIo,
+  type FileBase,
+  type LegacySource,
+} from './baseStore'
+
+/** The lock is held for milliseconds and a dead holder's is taken over at once: a longer wait is a computer under load. */
+const STORE_LOCK_WAIT_MS = 2000
+const STORE_LOCK_RETRY_MS = 5
+
+function pause(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+export function nodeAgentLockEnv(): AgentLockEnv {
+  return {
+    io: {
+      mkdirp: (dir) => { fs.mkdirSync(dir, { recursive: true }) },
+      createExclusive: (file, text) => { fs.writeFileSync(file, text, { encoding: 'utf-8', flag: 'wx' }) },
+      readText: (file) => fs.readFileSync(file, 'utf-8'),
+      mtimeMs: (file) => fs.statSync(file).mtimeMs,
+      unlink: (file) => { fs.unlinkSync(file) },
+    },
+    lockDir: agentLockDirFor(process.platform, process.env, os.homedir()),
+    pid: process.pid,
+    host: os.hostname(),
+    now: () => Date.now(),
+    newToken: () => randomBytes(8).toString('hex'),
+    pidAlive: (pid) => {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch (err) {
+        return (err as NodeJS.ErrnoException | null)?.code === 'EPERM'
+      }
+    },
+  }
+}
+
+/**
+ * Runs `work` holding the lock of a note folder, without waiting for it: a pull
+ * plans and applies a folder under it. Null = busy (another process of this
+ * computer is writing that note): the folder is left for the next cycle. With no
+ * folder for the locks nobody holds any: it runs.
+ */
+export function withNoteLockNow<T>(dirname: string, work: () => T): { value: T } | null {
+  const lock = takeNoteLock(dirname)
+  if (!lock) return null
+  try {
+    return { value: work() }
+  } finally {
+    lock.release()
+  }
+}
+
+/** withNoteLockNow for a block that is not one function (synchronous all the same: nothing awaited before release). */
+export function takeNoteLock(dirname: string): { release: () => void } | null {
+  const env = nodeAgentLockEnv()
+  let attempt = tryAgentLock(env, dirname)
+  if (attempt.status === 'busy' && attempt.clearedStale) attempt = tryAgentLock(env, dirname)
+  if (attempt.status === 'busy') return null
+  if (attempt.status === 'unavailable') return { release: () => {} }
+  const { lock } = attempt
+  return { release: () => releaseAgentLock(env, lock) }
+}
+
+function withStoreLock<T>(name: string, fn: (held: boolean) => T): T {
+  const env = nodeAgentLockEnv()
+  const asked = Number(process.env.NOTEFLOW_STATE_LOCK_WAIT_MS) // test hook, the CLI's
+  let sleeps = Math.ceil((asked > 0 ? asked : STORE_LOCK_WAIT_MS) / STORE_LOCK_RETRY_MS)
+  for (;;) {
+    const attempt = tryAgentLock(env, name)
+    if (attempt.status === 'taken') {
+      try {
+        return fn(true)
+      } finally {
+        releaseAgentLock(env, attempt.lock)
+      }
+    }
+    if (attempt.status === 'unavailable' || sleeps-- <= 0) return fn(false)
+    if (!attempt.clearedStale) pause(STORE_LOCK_RETRY_MS)
+  }
+}
+
+export const baseStoreIo: BaseStoreIo = {
+  readText: (file) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return fs.readFileSync(file, 'utf-8')
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return null
+        if (attempt >= 5) throw err
+        pause(STORE_LOCK_RETRY_MS) // Windows, while another process replaces it
+      }
+    }
+  },
+  writeAtomic: writeFileAtomicSync,
+  signature: (file) => {
+    try {
+      const st = fs.statSync(file)
+      return `${st.mtimeMs}:${st.size}:${st.ino}`
+    } catch {
+      return ''
+    }
+  },
+  mtimeMs: (file) => fs.statSync(file).mtimeMs,
+  touch: (file) => {
+    const now = new Date()
+    fs.utimesSync(file, now, now)
+  },
+  mkdirp: (dir) => { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }) },
+  rename: (from, to) => { fs.renameSync(from, to) },
+  remove: (target) => {
+    try {
+      fs.rmSync(target, { recursive: true, force: true })
+    } catch { /* in use: tried again next time */ }
+  },
+  list: (dir) => {
+    try {
+      return fs.readdirSync(dir)
+    } catch {
+      return []
+    }
+  },
+  withLock: withStoreLock,
+  sha256: (text) => createHash('sha256').update(text, 'utf8').digest('hex'),
+  gitBlobSha,
+  now: () => Date.now(),
+  warn: (text) => console.warn(text),
+  caseInsensitive: process.platform === 'win32' || process.platform === 'darwin',
+  sep: path.sep,
+}
+
+function cliSettingsDir(): string {
+  return path.dirname(cliSettingsPath(process.platform, process.env, os.homedir()))
+}
+
+export function syncBasesRoot(): string {
+  return path.join(cliSettingsDir(), 'sync-bases')
+}
+
+const realDirs = new Map<string, string>()
+
+/** The notes dir as the stores name it: the real one (links, drive letters and short names resolved). The CLI does the same. */
+export function storeNotesDir(notesDir: string): string {
+  const known = realDirs.get(notesDir)
+  if (known) return known
+  try {
+    const real = normalizeNotesDir(fs.realpathSync.native(notesDir))
+    realDirs.set(notesDir, real)
+    return real
+  } catch {
+    return normalizeNotesDir(notesDir) // not there (yet): not remembered
+  }
+}
+
+/**
+ * A state file of an earlier version as a source of bases. `ownSig`: its signature
+ * as this process last wrote it (nothing new in it). `here` false = maybe of other
+ * notes: only the bases this disk is exactly are taken.
+ */
+function legacySource(
+  file: string,
+  ownSig: string,
+  isLocal: (rel: string, base: FileBase) => boolean,
+  parse: (data: Record<string, unknown>) => { here: boolean; bases: Record<string, FileBase> } | null,
+): LegacySource {
+  const sig = baseStoreIo.signature(file)
+  return {
+    id: file,
+    sig: sig === ownSig ? '' : sig,
+    read: () => {
+      try {
+        const data = JSON.parse(baseStoreIo.readText(file) ?? 'null') as unknown
+        if (typeof data !== 'object' || data === null || Array.isArray(data)) return null
+        const obj = data as Record<string, unknown>
+        const got = parse(obj)
+        if (!got) return null
+        const entries = got.here ? got.bases : Object.fromEntries(Object.entries(got.bases).filter(([rel, base]) => isLocal(rel, base)))
+        return { entries, shared: obj.sharedBases === true }
+      } catch {
+        return null
+      }
+    },
+  }
+}
+
+/** `shas` of a GitHub state file, as bases. */
+export function shaBases(v: unknown): Record<string, FileBase> {
+  const out: Record<string, FileBase> = {}
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return out
+  for (const [rel, sha] of Object.entries(v)) if (typeof sha === 'string' && sha) out[rel] = { sha }
+  return out
+}
+
+/** `bases` of a Cloud state file. */
+export function cloudBases(v: unknown): Record<string, FileBase> {
+  const out: Record<string, FileBase> = {}
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return out
+  for (const [rel, raw] of Object.entries(v)) {
+    const base = parseFileBase('cloud', raw)
+    if (base) out[rel] = base
+  }
+  return out
+}
+
+/** Was this state file of the CLI written for these notes? One from before it said so: for the default dir. */
+function ofThisDir(data: Record<string, unknown>, notesDir: string, defaultDir: string): boolean {
+  if (typeof data.notesDir === 'string') return sameNotesDir(data.notesDir, notesDir)
+  return data.notesDir === undefined && sameNotesDir(notesDir, defaultDir)
+}
+
+export interface AppStoreOptions {
+  backend: 'github' | 'cloud'
+  notesDir: string
+  defaultDir: string
+  /** GitHub: owner/repo. Cloud: user id. */
+  remote: string
+  repoId?: number
+  userData: string
+  /** The bases of the app's own state file, when it describes this remote (else null). */
+  ownBases: (data: Record<string, unknown>) => Record<string, FileBase> | null
+  /** Its signature as this process last wrote it. */
+  ownSig: () => string
+}
+
+export function openAppBaseStore(o: AppStoreOptions): BaseStore {
+  const ownFile = path.join(o.userData, o.backend === 'github' ? 'sync-state.json' : 'cloud-sync-state.json')
+  const cliFile = path.join(cliSettingsDir(), o.backend === 'github' ? 'cli-github-state.json' : 'cli-cloud-state.json')
+  const ofCli = (data: Record<string, unknown>): { here: boolean; bases: Record<string, FileBase> } | null => {
+    const here = ofThisDir(data, o.notesDir, o.defaultDir)
+    if (o.backend === 'cloud') return data.userId === o.remote ? { here, bases: cloudBases(data.bases) } : null
+    return `${String(data.owner)}/${String(data.repo)}`.toLowerCase() === o.remote.toLowerCase() ? { here, bases: shaBases(data.shas) } : null
+  }
+  const ofApp = (data: Record<string, unknown>): { here: boolean; bases: Record<string, FileBase> } | null => {
+    const bases = o.ownBases(data)
+    return bases && { here: true, bases }
+  }
+  const isLocal = (rel: string, base: FileBase): boolean => {
+    try {
+      const text = fs.readFileSync(path.join(o.notesDir, rel), 'utf-8')
+      return 'sha' in base ? gitBlobSha(text) === base.sha : hashForBase(rel, text) === base.hash
+    } catch {
+      return false
+    }
+  }
+  return openBaseStore(baseStoreIo, {
+    root: syncBasesRoot(),
+    id: {
+      backend: o.backend, notesDir: storeNotesDir(o.notesDir), remote: o.remote, ...(o.repoId !== undefined ? { repoId: o.repoId } : {}),
+    },
+    legacy: () => [legacySource(ownFile, o.ownSig(), isLocal, ofApp), legacySource(cliFile, '', isLocal, ofCli)],
+    isLocal,
+    ...(o.backend === 'cloud'
+      ? { legacyContentDirs: [path.join(o.userData, 'cloud-base-content'), path.join(cliSettingsDir(), 'cli-cloud-base-content')] }
+      : {}),
+  })
+}
+
+/** Every store of this notes dir and backend but `keep`'s: they no longer describe these notes. */
+export function forgetAppStores(backend: 'github' | 'cloud', notesDir: string, keep?: string): void {
+  forgetStoresOfDir(baseStoreIo, syncBasesRoot(), backend, storeNotesDir(notesDir), keep)
+}
+
+/**
+ * The bases an engine works with: a plain record it reads and edits, kept equal
+ * to the store. `pull` brings what other processes moved (its own unsaved edits
+ * stay on top); `push` saves its edits, each one only while nobody moved that
+ * base meanwhile.
+ */
+export class BaseView<T> {
+  private seen: Record<string, FileBase> = {}
+  private from: BaseState | null = null
+
+  constructor(
+    readonly store: BaseStore,
+    private readonly toBase: (value: T) => FileBase,
+    private readonly ofBase: (base: FileBase) => T,
+  ) {}
+
+  private moves(current: Readonly<Record<string, T>>): Array<[string, BaseMove]> {
+    const out: Array<[string, BaseMove]> = []
+    for (const rel of Object.keys(current)) {
+      const to = this.toBase(current[rel])
+      if (!sameFileBase(this.seen[rel], to)) out.push([rel, { from: [this.seen[rel] ?? null], to }])
+    }
+    for (const rel of Object.keys(this.seen)) if (current[rel] === undefined) out.push([rel, { from: [this.seen[rel]], to: null }])
+    return out
+  }
+
+  private taken(state: BaseState, files: Readonly<Record<string, FileBase>> = state.files): Record<string, T> {
+    this.from = state
+    this.seen = state.files
+    const out: Record<string, T> = {}
+    for (const rel of Object.keys(files)) out[rel] = this.ofBase(files[rel])
+    return out
+  }
+
+  pull(current: Record<string, T>): Record<string, T> {
+    const state = this.store.read()
+    if (state === this.from) return current
+    const moves = this.from ? this.moves(current) : []
+    const next: BaseState = { ...state, files: { ...state.files }, sent: {} }
+    applyBaseMoves(next, moves)
+    return this.taken(state, next.files)
+  }
+
+  /** `also`: what else goes in the same write (the sent versions). Throws when it can't be saved (the edits stay here). */
+  push(current: Record<string, T>, also?: (state: BaseState) => boolean): Record<string, T> {
+    const mine = this.from ? current : this.pull(current)
+    const moves = this.moves(mine)
+    if (moves.length === 0 && !also) return mine
+    return this.taken(this.store.update((s) => {
+      const moved = applyBaseMoves(s, moves)
+      return (also?.(s) ?? false) || moved
+    }))
+  }
+}
+
+/** The note files the CLI has not been able to upload to Cloud yet, for this account (cliCloud.pendingUpserts in its settings.json). */
+export function cliCloudPending(userId: string | null): Set<string> {
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(cliSettingsDir(), 'settings.json'), 'utf-8')) as {
+      cliCloud?: { userId?: unknown; pendingUpserts?: unknown } | null
+    }
+    const c = data?.cliCloud
+    if (!c || !userId || c.userId !== userId || !Array.isArray(c.pendingUpserts)) return new Set()
+    return new Set(c.pendingUpserts.filter((rel): rel is string => typeof rel === 'string'))
+  } catch {
+    return new Set()
+  }
+}
+
+/** What the CLI gave up sending is not waited for longer than this (SENDING_STALE_MS in cli/noteflow.js). */
+const CLI_SENDING_STALE_MS = 5 * 60_000
+
+/** The files of a note folder a command of the CLI is sending right now (the '<folder>.<token>.sending' marks next to the locks). */
+export function cliSending(dirname: string): Set<string> {
+  const out = new Set<string>()
+  const { lockDir, host, pidAlive } = nodeAgentLockEnv()
+  const prefix = `${encodeURIComponent(dirname)}.`
+  for (const name of baseStoreIo.list(lockDir)) {
+    if (!name.startsWith(prefix) || !name.endsWith('.sending')) continue
+    try {
+      const info = JSON.parse(fs.readFileSync(path.join(lockDir, name), 'utf-8')) as Record<string, unknown>
+      const age = Date.now() - Date.parse(String(info.at))
+      if (!(age >= -CLI_SENDING_STALE_MS && age <= CLI_SENDING_STALE_MS) || info.unsent === true || !Array.isArray(info.files)) continue
+      if (info.host === host && Number.isInteger(info.pid) && !pidAlive(info.pid as number)) continue
+      for (const f of info.files) if (typeof f === 'string') out.add(f)
+    } catch { /* gone meanwhile */ }
+  }
+  return out
+}

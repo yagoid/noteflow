@@ -227,7 +227,9 @@ const markers = (local: string, remote: string) => {
   return [...(local <= remote ? halves : halves.reverse()).flat(), `> ${LABELS.end}`].join('\n')
 }
 const untimed = (s: string | null | undefined) => (s ?? '').replace(/\(\d{4}-\d\d-\d\d \d\d:\d\d\)/g, '(T)')
-const blobNames = () => (fs.existsSync(cli.CLOUD_BASE_CONTENT_DIR) ? fs.readdirSync(cli.CLOUD_BASE_CONTENT_DIR).sort() : [])
+/** Where the texts of the bases are kept (the shared store of the account). */
+const contentDir = () => path.join(cli.SYNC_BASES_DIR, cli.cloudStore(readSettings().cliCloud.userId).key, 'content')
+const blobNames = () => (fs.existsSync(contentDir()) ? fs.readdirSync(contentDir()).sort() : [])
 const otherDirs = () => fs.readdirSync(notesDir).filter((d) => d !== DIR && fs.statSync(path.join(notesDir, d)).isDirectory())
 
 beforeEach(async () => {
@@ -449,18 +451,18 @@ describe('`noteflow pull` reports the pending local changes it re-uploads', () =
   })
 })
 
-describe('base content store (cli-cloud-base-content/)', () => {
+describe('base content store', () => {
   it('the first pull stores the content of every base (note.md without its stamps, as its hash)', () => {
     const bases = cli.cliCloudBasesSnapshot()
     expect(blobNames()).toEqual(['a.md', 'b.md', 'c.md', NOTE_MD].map((f) => bases[`${DIR}/${f}`].hash).sort())
-    const anchor = fs.readFileSync(path.join(cli.CLOUD_BASE_CONTENT_DIR, bases[ANCHOR].hash), 'utf-8')
+    const anchor = fs.readFileSync(path.join(contentDir(), bases[ANCHOR].hash), 'utf-8')
     expect(cli.hashForBase(ANCHOR, anchor)).toBe(bases[ANCHOR].hash)
     expect(anchor).not.toContain('updated:')
-    expect(fs.readFileSync(path.join(cli.CLOUD_BASE_CONTENT_DIR, bases[`${DIR}/a.md`].hash), 'utf-8')).toBe('a v1')
+    expect(fs.readFileSync(path.join(contentDir(), bases[`${DIR}/a.md`].hash), 'utf-8')).toBe('a v1')
   })
 
   it('a pull prunes the contents no base references (once they are old enough); an account switch drops the store', async () => {
-    const blob = (name: string) => path.join(cli.CLOUD_BASE_CONTENT_DIR, name)
+    const blob = (name: string) => path.join(contentDir(), name)
     const age = (name: string, minutes: number) => {
       const at = new Date(Date.now() - minutes * 60000)
       fs.utimesSync(blob(name), at, at)
@@ -481,11 +483,11 @@ describe('base content store (cli-cloud-base-content/)', () => {
     s.cliAccount.userId = 'user-2'
     fs.writeFileSync(settingsPath(), JSON.stringify(s))
     cli.bindCliCloudToAccount()
-    expect(fs.existsSync(cli.CLOUD_BASE_CONTENT_DIR)).toBe(false)
+    expect(fs.existsSync(contentDir())).toBe(false)
   })
 
   it('a note.md base recorded by a CLI that did not keep its text gets it at the next pull, while the disk still is that base', async () => {
-    const blob = path.join(cli.CLOUD_BASE_CONTENT_DIR, cli.cliCloudBasesSnapshot()[ANCHOR].hash)
+    const blob = path.join(contentDir(), cli.cliCloudBasesSnapshot()[ANCHOR].hash)
     const text = fs.readFileSync(blob, 'utf-8')
     fs.unlinkSync(blob)
     await cli.cloudPullNow()
@@ -581,6 +583,7 @@ describe('one-time bases bootstrap (an install that synced before bases existed)
   /** Forget the bases: the state of a CLI updated from a version without them. */
   function preBasesInstall() {
     for (const f of [cli.CLOUD_BASES_PATH, `${cli.CLOUD_BASES_PATH}.bak`]) fs.rmSync(f, { force: true })
+    fs.rmSync(cli.SYNC_BASES_DIR, { recursive: true, force: true })
     patchCliCloud({ basesBootstrapped: undefined })
     delete require.cache[CLI_PATH]
     cli = require(CLI_PATH)
