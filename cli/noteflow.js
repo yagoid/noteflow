@@ -10609,11 +10609,20 @@ async function takeToRemote(w, remote) {
     try { res = await remote.direct(f, file) } catch (e) { fail(f, e); continue }
     if (!res) break
     if (res.sent) sent++
-    landed.set(f, { rev: res.rev, over: res.over, text: file.written, input: file.whole ? file.written : file.before, exact: !file.virtual })
+    landed.set(f, { rev: res.rev, over: res.over, text: file.written, input: file.whole ? file.written : file.before, exact: false })
     if (!file.virtual) {
       // The disk holds it: its base, at once (a command cut further on knows it as its own).
-      remote.record(f, landed.get(f), snapOf(w, f))
-      saved = remote.save() && saved
+      // Not when another command of this computer wrote the file since (it raced with this
+      // upload): the disk is brought to it at the end, merged (settleNoteWrite) — the
+      // base never set to a version the disk does not hold.
+      const busy = {}
+      const held = withAgentTaskLock([w.dirname], () => {
+        if ((readNoteText(w.dirname, f) ?? null) !== file.written) return false
+        remote.record(f, landed.get(f), snapOf(w, f))
+        saved = remote.save() && saved
+        return true
+      }, { optional: true, busy })
+      if (held === true) landed.get(f).exact = true
     }
   }
   if (left().every(f => failed.has(f)) && !(await anyBack())) return result()
@@ -10626,6 +10635,18 @@ async function takeToRemote(w, remote) {
       there = await remote.readDir(w)
       if (there.gone) return result({ gone: true })
       cameBack(f => there.files[f] && there.files[f].text !== null)
+      // A file of the task this command already put up, changed there since by
+      // another write (a command of this computer that raced with this one): the
+      // operation is done again over it too — it lands after that one whole, never
+      // half (its line one way, its block the other).
+      if (w.redo) {
+        for (const [f, up] of [...landed]) {
+          const cur = there.files[f]
+          if (!up.exact || f === NOTE_MD || !cur || cur.text === undefined || cur.rev === up.rev) continue
+          landed.delete(f)
+          targets.add(f)
+        }
+      }
       const plan = await planNoteWrite(w, remote, there, landed, targets)
       if (plan.rejected) return result({ there, rejected: plan.rejected })
       marked = plan.conflicts > 0
@@ -10676,6 +10697,25 @@ function settledText(w, f, base, disk, up) {
   if (up.text === null) return undefined // deleted there, changed here
   const r = mergeNoteText(f, ancestor, local, up.text)
   if (r.conflicts > 0) return undefined
+  return f === AGENT_MD && sameAgentBlocks(r.content, up.text) ? up.text : r.content
+}
+
+/**
+ * The disk text of one file once it holds what was uploaded, when its base (read now,
+ * under the note's lock) is the very version the upload went over — another command of
+ * this computer synced the file since this one read it. By I1 that version is an
+ * ancestor of the disk: what went up holds it, plus this command's change; the disk
+ * may hold more (the app typed since). So: merge(that version, disk, uploaded) — never
+ * from this command's own reading, where what the other one synced would pass for a
+ * change of the disk and go up over the upload. undefined: not that case (settledText);
+ * null: a conflict (left as it is: the next pull merges it).
+ */
+function settledOverText(w, f, here, disk, up, remote) {
+  if (up.undo || up.held || disk === null || up.text === null || typeof up.input !== 'string' || up.over === undefined) return undefined
+  if (!remote.isAt(here, f, up.over)) return undefined
+  if (disk === up.input || disk === up.text) return up.text
+  const r = mergeNoteText(f, up.input, disk, up.text)
+  if (r.conflicts > 0) return null
   return f === AGENT_MD && sameAgentBlocks(r.content, up.text) ? up.text : r.content
 }
 
@@ -10730,11 +10770,8 @@ async function settleNoteWrite(w, remote, there, landed) {
       if (f === NOTE_MD && !up.exact) continue
       if (up.exact) { settled.set(f, [up, snapOf(w, f)]); continue }
       const now = disk[f] ?? null
-      // Synced here since by another command of this computer, at the very version this
-      // upload went over: what went up holds all the disk has (read from this command's
-      // reading, the disk would pass for a change of its own and go up over it).
-      const atOver = !up.undo && !up.held && now !== null && up.over !== undefined && remote.isBase(here, f, now) && remote.isAt(here, f, up.over)
-      const next = atOver ? up.text : settledText(w, f, bases[f], now, up)
+      const atOver = settledOverText(w, f, here, now, up, remote)
+      const next = atOver === undefined ? settledText(w, f, bases[f], now, up) : atOver ?? undefined
       if (next === undefined) {
         // Not brought here now (the next pull merges it); what a rejected command did goes anyway.
         if (up.undo && w.files[f]) set(f, undoNoteText(f, w.files[f], now))

@@ -114,6 +114,8 @@ class Runner {
   private ideal: { s1: string; s2: string }
   private names: Record<Sec, string> = { s1: 'Tasks', s2: 'Notes' }
   private intents: Intent[] = []
+  /** What was to happen while a command waited, for a command that never waited (see cli). */
+  private afterStep: Array<() => Promise<void>> = []
   private idealBroken = false
   private busy = new Set<Proc>()
   private violations: Violation[] = []
@@ -224,6 +226,15 @@ class Runner {
       this.violations.push({ inv: 'harness', kind: 'cli-hung', detail: `noteflow ${args.join(' ')} never finished` })
       return run
     }
+    // A command that ended before the request to hold was reached: what was to happen
+    // meanwhile happens after it, once it is recorded (it came first).
+    if (run.op.state !== 'running' && step.net?.during?.length) {
+      this.afterStep.push(() => {
+        this.log.push(`${'    '.repeat(depth)}  (the request to hold was never reached: what follows ran after it)`)
+        return this.during(step.net, run.proc, depth)
+      })
+      return run
+    }
     await this.during(step.net, run.proc, depth)
     if (run.op.state === 'running') await pc.cliResume(run)
     if (run.op.state === 'running') this.violations.push({ inv: 'harness', kind: 'cli-hung', detail: `noteflow ${args.join(' ')} never finished` })
@@ -236,6 +247,12 @@ class Runner {
   }
 
   private async step(step: Step, depth: number): Promise<void> {
+    const queued = this.afterStep.length
+    await this.stepItself(step, depth)
+    for (const later of this.afterStep.splice(queued)) await later()
+  }
+
+  private async stepItself(step: Step, depth: number): Promise<void> {
     const { world } = this.sim
     // `fire` IS the passing of the debounce (6 s) for one device: nothing may fire it before, without its network plan.
     if (step.t !== 'fire') world.advance(step.dt ?? 2000)
