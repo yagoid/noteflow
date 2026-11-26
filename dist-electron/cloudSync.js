@@ -1218,7 +1218,10 @@ async function uploadFileRow(relPath, content, force = false) {
         const writtenOn = (0, syncState_1.getCloudBase)(lockedState(), relPath);
         if (!force && !diskHolds(relPath, content))
             return 'superseded';
-        let outcome = await uploadFileRowNow(relPath, content, force, gen, writtenOn?.seq ?? null, {
+        // An agent.md without a base only goes up where there is none (0): one there is merged
+        // block by block by the pull, never replaced for having a later date (another machine's claim).
+        const baseSeq = writtenOn?.seq ?? ((0, agentTasks_1.isAgentFilePath)(relPath) ? 0 : null);
+        let outcome = await uploadFileRowNow(relPath, content, force, gen, baseSeq, {
             sent: (updatedAt) => {
                 const updatedAtMs = Date.parse(updatedAt);
                 if (wire.version || !Number.isFinite(updatedAtMs) || gen !== stateGeneration)

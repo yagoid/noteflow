@@ -630,7 +630,16 @@ sin `agent.md` se sincroniza exactamente igual que antes. Espejo de las reglas d
   en `planThreeWayDir`, la regla histórica sin base (`planLegacySection`: el `updated` local más nuevo →
   `keep`) dejaba el local en pie y su subida sin base pisaba la fila del servidor por la regla de fechas
   (perdía el `startedAt`/`machine` de un claim de otra máquina). Para `agent.md`, `keep` sin base pasa a
-  `conflict`: los bloques de los dos (`mergeAgentDoc(null, …)`) y sube sobre el `seq` del remoto.
+  `conflict`: los bloques de los dos (`mergeAgentDoc(null, …)`) y sube sobre el `seq` del remoto. Y en la
+  **subida** (Cloud, app y CLI: `uploadFileRow` / `cloudPushFile`) un `agent.md` sin base va con
+  `baseSeq` 0 («que no haya ninguno»), no con `null` (regla de fechas): si allí ya hay uno, sale `stale` y el
+  pull lo fusiona bloque a bloque (revisión 2 de P3).
+- **Dos claims de una tarea en una fusión: gana uno entero** (`mergeAgentDoc`, revisión 2 de P3): si los dos
+  lados cambiaron el claim del bloque desde la base (su identidad: token `claim` + `machine`, o `startedAt`
+  + `machine` en bloques sin token), las claves del claim (`CLAIM_KEYS`: `startedAt`, `machine`, `cwd`,
+  `claim`, `agent`, `model`, `effort`, `run`, `desktopSession`, `gitBranch`, `gitStartHead`) salen todas del
+  que empezó más tarde (a igualdad, el token mayor) — igual en la app, el CLI y cualquier orden de los lados.
+  La máquina que pierde lo ve al confirmar su claim leyendo el remoto (`patterns.md` § CLI) y no trabaja.
 - **Pull de Cloud:**
   - Tres vías (`planThreeWayDir`): `agent.md` con `mergeAgentDoc`, las secciones con `mergeSectionText`. Si su fusión **falla** (nota cifrada, error
     del merge) el planificador pide copia de `agent.md`; `reconcileDirThreeWay` la filtra

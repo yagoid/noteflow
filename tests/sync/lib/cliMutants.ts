@@ -28,11 +28,23 @@ export const MUTANTS: Record<string, { what: string; from: string; to: string }>
     from: '  const stateFirst = claimFirst',
     to: '  const stateFirst = false',
   },
-  // A claim the remote did not take (its block, its line) sets its agent to work all the same.
+  // A claim whose state on the remote is not read (claimStateThere) sets its agent to work all the same.
   unconfirmedClaim: {
     what: 'a claim the remote did not get sets its agent to work',
-    from: 'const unconfirmed = !rejected && !claimConfirmed(w)',
-    to: 'const unconfirmed = false',
+    from: "const state = rejected ? 'rejected' : w.claim ? w.claim.state : 'confirmed'",
+    to: "const state = rejected ? 'rejected' : 'confirmed'",
+  },
+  // A command whose redo is refused counts as done once some of it is up, not only when all of it is (M8).
+  doneWholeWithoutAllUp: {
+    what: 'a command refused there counts as done with only some of it up',
+    from: 'if (plan.rejected && !claimFirst && again.size > 0 && Object.keys(w.files).every(f => f === NOTE_MD || landed.has(f) || again.has(f) || upHere.has(f))) {',
+    to: 'if (plan.rejected && !claimFirst && again.size > 0) {',
+  },
+  // A claim told by its startedAt alone (no token, no machine): two claims at the same time are one.
+  claimByStartedAt: {
+    what: 'a claim is told by its startedAt alone',
+    from: "  return `${block.meta.claim || block.meta.startedAt}@${block.meta.machine || ''}`",
+    to: '  return `${block.meta.startedAt}`',
   },
 }
 

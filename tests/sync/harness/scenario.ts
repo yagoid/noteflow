@@ -273,7 +273,9 @@ class Runner {
   /** Tasks a `task start` claimed: note → ids. */
   private started = new Map<string, Set<string>>()
   /** `task start`s that set an agent to work (exit 0), with when they began and ended (world time). */
-  private claims: Array<{ note: string; id: string; dev: Dev; t0: number; t1: number }> = []
+  private claims: Array<{ note: string; id: string; dev: Dev; t0: number; t1: number; key?: string }> = []
+  /** `task start`s that ended with an error (no agent set to work): when they ran (world time, and on that device's clock). */
+  private failedStarts: Array<{ note: string; id: string; key: string; dev: Dev; t1: number; from: string; to: string }> = []
   /** When something let a task go — closed, dismissed, put back, ticked, deleted (key null: the whole note). */
   private releases: Array<{ note: string; key: string | null; t: number }> = []
   /** Task commands (not `report`) that ended well, per note/key: an earlier `finish`'s report is theirs to keep. */
@@ -923,12 +925,21 @@ class Runner {
       const remoteNow = step.cmd === 'start' ? await this.sim.remoteFiles() : null
       const holder = /^machine: (.+)$/m.exec(blockOf(remoteNow?.get(`${dir}/agent.md`) ?? null) ?? '')?.[1]
       const takenOver = step.cmd === 'start' && holder !== undefined && holder !== `sim-${step.dev}` && has(remoteNow?.get(rel) ?? null)
-      if (!takenOver && (there || (reads && !pulled))) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail: `noteflow ${args.slice(0, 3).join(' ')} exited ${run.exitCode} and its "${e.state}" is ${there ? 'on the remote' : 'on disk'}: ${run.proc.logs.join(' ').slice(0, 300)}` })
+      // A start whose task was let go while it ran (its section deleted, the task closed …): what of its claim
+      // was there a moment is not left behind — only what is there still. (Not for the other commands: their
+      // state up a moment is what another device then acted on.)
+      const letGo = step.cmd === 'start' && this.releases.some((r) => r.note === note && (r.key === null || r.key === key) && r.t >= t0)
+      const stays = letGo ? has((await this.sim.remoteFiles()).get(rel) ?? null) || (reads && !pulled) : there || (reads && !pulled)
+      if (!takenOver && stays) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail: `noteflow ${args.slice(0, 3).join(' ')} exited ${run.exitCode} and its "${e.state}" is ${there ? 'on the remote' : 'on disk'}: ${run.proc.logs.join(' ').slice(0, 300)}` })
     }
     if (!ok && !reads) return this.skip(step, `command ${run.op.state} (exit ${run.exitCode})`, depth)
     if (step.cmd === 'start') this.started.set(note, (this.started.get(note) ?? new Set()).add(id))
     if (ok && (step.cmd === 'finish' || step.cmd === 'fail' || step.cmd === 'dismiss')) this.releases.push({ note, key, t: this.sim.world.now })
     if (ok && step.cmd === 'start') this.claimed({ note, id, dev: step.dev, t0, t1: this.sim.world.now }, key)
+    if (step.cmd === 'start' && run.op.state === 'done' && run.exitCode !== 0) {
+      const skew = pc.skewMs ?? 0
+      this.failedStarts.push({ note, id, key, dev: step.dev, t1: this.sim.world.now, from: new Date(t0 + skew).toISOString(), to: new Date(this.sim.world.now + skew).toISOString() })
+    }
     if (ok && step.cmd !== 'report') this.taskCmdsOn.set(`${note}/${key}`, (this.taskCmdsOn.get(`${note}/${key}`) ?? 0) + 1)
     this.intent(step.dev, note, sec, key, 'agent', itemSeen(note, sec, key, 'agent', after, e))
     const s = this.secOf(note, sec) as SecState
@@ -975,7 +986,7 @@ class Runner {
       const let_go = this.releases.some((r) => r.note === c.note && (r.key === null || r.key === key) && r.t >= first.t1 && r.t <= second.t1)
       if (!let_go) this.violations.push({ inv: 'inv10', kind: 'two-agents', detail: `${c.note} ${c.id}: started on ${p.dev} and on ${c.dev}, both told to work` })
     }
-    this.claims.push(c)
+    this.claims.push({ ...c, key })
   }
 
   private async sectionStep(step: Step & { t: 'secAdd' | 'secDel' | 'secOrder' }, depth: number): Promise<boolean> {
@@ -1299,8 +1310,15 @@ class Runner {
     else if (diff.length > 0) this.violations.push({ inv: 'inv2', kind: diff.every((d) => d.endsWith(':groups.json')) ? 'diverged-groups' : 'diverged', detail: diff.join(', ') })
     else if (orphan) this.log.push('(converged only after a manual `noteflow pull` + `noteflow push`)')
     if (stable && diff.length === 0) {
-      // (What a command that died left pending goes with the next command: that is not a write for nothing.)
-      if (this.full && [...this.pcs.values()].some((pc) => pc.journals().cli.length > 0)) await this.round(true)
+      // (What a command that died left pending goes with the next command: that is not a write for nothing.
+      // Nor finishing a claim the CLI could not confirm: its next pull does it, in any mode.)
+      const cliLeft = (pc: Pc) => pc.journals().cli.filter((j) => this.full || j.startsWith('unconfirmedClaim:'))
+      if ([...this.pcs.values()].some((pc) => cliLeft(pc).length > 0)) {
+        const before = this.sim.remoteWrites()
+        await this.round(true)
+        // (What that round put up reaches the apps before the round that must write nothing.)
+        if (this.sim.remoteWrites() > before) await settle(false)
+      }
       // inv3: one more full round, manual commands included, must write nothing.
       const remoteBefore = this.sim.remoteWrites()
       const diskBefore = this.sim.world.diskLog.length
@@ -1577,6 +1595,38 @@ class Runner {
           this.push('inv9', 'agent-block-mismatch', `${key} ${id}: line ${state}, block ${JSON.stringify(block.split('\n').filter((l) => /^(state|startedAt|machine):/.test(l)))}`)
         }
       }
+    }
+    // A task left running / waiting by a `task start` that ended with an error — the last start of
+    // it, nothing that let it go after it —: its block is that start's (its machine, a startedAt
+    // while it ran) or nobody's (no startedAt, no machine: what a half undoing leaves). No agent
+    // was set to work on it, and nobody else can start it while it looks taken.
+    for (const f of this.failedStarts) {
+      const n = this.notes.get(f.note)
+      if (!n?.dir || !n.alive) continue
+      if (this.claims.some((c) => c.note === f.note && c.id === f.id && c.t1 > f.t1) || this.failedStarts.some((g) => g !== f && g.note === f.note && g.id === f.id && g.t1 > f.t1)) continue
+      if (this.releases.some((r) => r.note === f.note && (r.key === null || r.key === f.key) && r.t >= f.t1)) continue
+      const text = [...remote].filter(([rel]) => rel.startsWith(`${n.dir}/`) && !rel.endsWith('/agent.md') && !rel.endsWith('/note.md')).map(([, t]) => t).join('\n')
+      const state = new RegExp(`\u{1F916}${f.id}:(\\w+)`, 'u').exec(text)?.[1]
+      if (state !== 'running' && state !== 'waiting') continue
+      const block = new RegExp(`<!-- task:${f.id} -->\\n([\\s\\S]*?)\\n---`).exec(remote.get(`${n.dir}/agent.md`) ?? '')?.[1] ?? ''
+      const startedAt = /^startedAt: (.+)$/m.exec(block)?.[1] ?? ''
+      const machine = /^machine: (.+)$/m.exec(block)?.[1]
+      if ((machine === `sim-${f.dev}` && startedAt >= f.from && startedAt <= f.to) || (!startedAt && machine === undefined)) {
+        this.push('inv10', 'claim-left-running', `${f.note} ${f.id}: ${state} as the claim of a \`task start\` on ${f.dev} that ended with an error (startedAt ${startedAt})`)
+      }
+    }
+    // The last `task start` of a task that set its agent to work: the task is still taken (running,
+    // waiting) at the end, unless something let it go after it (closed, put back, deleted …) —
+    // an agent told to work on a task nobody holds any more.
+    const lastClaim = new Map<string, { note: string; id: string; dev: Dev; t1: number; key?: string }>()
+    for (const c of this.claims) if ((lastClaim.get(`${c.note}/${c.id}`)?.t1 ?? -1) <= c.t1) lastClaim.set(`${c.note}/${c.id}`, c)
+    for (const c of lastClaim.values()) {
+      const n = this.notes.get(c.note)
+      if (!n?.dir || !n.alive || !oracle.note(c.note)) continue
+      if (this.releases.some((r) => r.note === c.note && (r.key === null || r.key === c.key) && r.t >= c.t1)) continue
+      const text = [...remote].filter(([rel]) => rel.startsWith(`${n.dir}/`) && !rel.endsWith('/agent.md') && !rel.endsWith('/note.md')).map(([, t]) => t).join('\n')
+      const state = new RegExp(`\u{1F916}${c.id}:(\\w+)`, 'u').exec(text)?.[1]
+      if (state !== undefined && state !== 'running' && state !== 'waiting') this.push('inv10', 'claim-undone', `${c.note} ${c.id}: started on ${c.dev} (its agent told to work), ${state} at the end with nothing that let it go`)
     }
     // A task whose state a `task` command set last (no app, no other edit of its line after it): its
     // block says the state its line says. (The app's own changes of a state are left out: the model

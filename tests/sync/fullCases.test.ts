@@ -45,8 +45,12 @@ const DOMINATED: Record<string, Step[]> = {
   ],
 }
 
-/** Two machines start one task (the reviewer's doubleClaim): A's claim is on its way when B's user puts the task back and B starts it. */
-const doubleClaim = (hold: number, cutFrom: number): Case => ({
+/**
+ * Two machines start one task (the reviewer's doubleClaim): A's claim is on its way when B's user puts the task back and B starts it.
+ * `second`: what A does meanwhile on another task of the note — another start, or a report (it moves the base of the note to the
+ * version with B's claim: the claim of A, judged over that base, took B's for nobody's).
+ */
+const doubleClaim = (hold: number, cutFrom: number, second: 'start' | 'report' = 'start'): Case => ({
   why: 'A starts aaaaa (its request HOLD held); meanwhile B pulls, B\'s user puts the task back in the queue, B starts it (3 requests from CUT cut) and another start of A runs. Before: on GitHub A took its own line by its bytes (upOnce) and set its agent to work too; on Cloud the same through doneWhole: two agents on one task',
   devices: ['A', 'B'],
   classic: { s1: `- [ ] item k1 ${ROBOT}aaaaa:queued\n- [ ] item k3 ${ROBOT}ccccc:queued\n- [ ] item k4 ${ROBOT}ddddd:queued\n- [ ] item k5 ${ROBOT}eeeee:queued`, s2: 'nota k8' },
@@ -60,9 +64,24 @@ const doubleClaim = (hold: number, cutFrom: number): Case => ({
       { t: 'sync', dev: 'B', dt: 300 },
       { t: 'fire', dev: 'B', dt: 6000 },
       { t: 'task', dev: 'B', cmd: 'start', id: 'aaaaa', dt: 300, net: { faults: { [cutFrom]: 'cut', [cutFrom + 1]: 'cut', [cutFrom + 2]: 'cut' } } },
-      { t: 'task', dev: 'A', cmd: 'start', id: 'eeeee', dt: 300 },
+      second === 'start' ? { t: 'task', dev: 'A', cmd: 'start', id: 'eeeee', dt: 300 } : { t: 'task', dev: 'A', cmd: 'report', id: 'ddddd', dt: 300 },
     ] } },
   ],
+})
+
+/** A's start of aaaaa waits at its request HOLD while B starts it too; A's clock SKEW ahead (the reviewer's skewClaim). */
+const skewClaim = (hold: number, skew: number): Case => ({
+  why: `GitHub: A starts aaaaa (its request ${hold} held, its clock ${skew / 60_000} min ahead) while B starts it. Before: the claims were told apart by startedAt alone and merged key by key — the later startedAt (A's) with B's machine, B confirmed by its line, A by its startedAt: two agents on one task`,
+  devices: ['A', 'B'],
+  notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: `- [ ] item k11\n- [ ] item k12 ${ROBOT}aaaaa:queued\n- [ ] item k13 ${ROBOT}bbbbb:running` }] }],
+  steps: [
+    { t: 'task', dev: 'A', cmd: 'report', id: 'bbbbb', note: 'plan', sec: 's1', dt: 2000 },
+    ...(skew ? [{ t: 'skew', dev: 'A', ms: skew } as Step] : []),
+    { t: 'task', dev: 'A', cmd: 'start', id: 'aaaaa', note: 'plan', sec: 's1', dt: 2000, net: { hold, during: [
+      { t: 'task', dev: 'B', cmd: 'start', id: 'aaaaa', note: 'plan', sec: 's1', dt: 500 },
+    ] } },
+  ],
+  only: 'github',
 })
 
 interface Case {
@@ -357,6 +376,19 @@ const CASES: Record<string, Case> = {
   },
   'two-agents-on-one-task-github': { ...doubleClaim(12, 17), only: 'github' },
   'two-agents-on-one-task-cloud': { ...doubleClaim(8, 12), only: 'cloud' },
+  // ── Second review of P3 (S1–S5) ──
+  'two-agents-after-a-report-moved-the-base': {
+    ...doubleClaim(12, 17, 'report'), only: 'github',
+    why: 'GitHub (S3a): as two-agents-on-one-task, but A reports another task of the note meanwhile: that report brings B\'s claim here and moves the base of the note to it, so the claim of A, judged over that base, took B\'s running task for nobody\'s change. Now a claim is judged on the remote as it is: a live claim of another one there (or its block on its way) refuses it',
+  },
+  'two-agents-clock-ahead': skewClaim(11, 600_000),
+  'two-agents-claims-merged': { ...skewClaim(5, 0), why: 'GitHub (S3b): A starts aaaaa (its request 5 held) while B starts it. Before: B confirmed by what it had put up, A by its startedAt on a block that the merge of the two claims made of both: two agents on one task' },
+  'fail-held-while-this-computer-dismisses': {
+    why: 'both (S4, open): a fail waits at its request (GitHub 5th, Cloud 7th) while a dismiss of the same computer takes the task out; the dismiss finds no agent.md there yet (nothing to delete) and says Synced, then the fail puts its agent.md up — the dismissed block is back. Two commands of one computer on a file the remote does not have yet; see prod-p3',
+    devices: ['A'],
+    notes: [{ key: 'otra', dir: 'otra-def67890', title: 'Otra', sections: [{ id: 'o1', name: 'Lista', content: `- [ ] item k26 ${ROBOT}cccca:review\n- [ ] item k27 ${ROBOT}ccccb:running` }] }],
+    steps: (b) => [{ t: 'task', dev: 'A', cmd: 'fail', id: '@k27', note: 'otra', sec: 'o1', net: { hold: b === 'github' ? 5 : 7, during: [{ t: 'task', dev: 'A', cmd: 'dismiss', id: '@k27', note: 'otra', sec: 'o1', dt: 500 }] } }],
+  },
   'cli-state-lost-loses-an-app-line': {
     why: 'Cloud: the CLI of B lost its sync state; the app of B adds a line; the next command of the CLI (without bases) writes the remote over it',
     devices: ['A', 'B'],
@@ -397,6 +429,7 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'cli-settle-over-an-app-move': { github: ['content/order'], cloud: ['content/order'] },
   'table-two-way-without-a-base': { github: [], cloud: ['falseConflict/markers-by-app', 'inv6/broken-table'] },
   'ask-half-up-then-finished-elsewhere': { github: ['inv10/failed-but-applied'], cloud: ['inv10/failed-but-applied'] },
+  'fail-held-while-this-computer-dismisses': { github: ['inv10/false-synced'], cloud: ['inv10/false-synced'] },
 }
 
 const scenario = (c: Case, backend: Backend): Scenario => (c.classic

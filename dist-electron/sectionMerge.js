@@ -3861,12 +3861,31 @@ function unionLines(x, y) {
     return out;
 }
 const signalOf = (b) => b.meta.get('lastSignal') ?? '';
+/** The keys that say who claimed a task and how it runs: of one claim, never a mix of two. */
+const CLAIM_KEYS = new Set([
+    'startedAt', 'machine', 'cwd', 'claim', 'agent', 'model', 'effort', 'run', 'desktopSession', 'gitBranch', 'gitStartHead',
+]);
+/** Who claimed a task (the CLI's claimIdOf): its claim token — before tokens its startedAt — and its machine. */
+const claimOf = (t) => (t.meta.get('startedAt') ? `${t.meta.get('claim') || t.meta.get('startedAt')}@${t.meta.get('machine') ?? ''}` : '');
+/** Of two claims, the one that stands: the later start, then the larger token — the same on every device. */
+const claimRank = (t) => `${t.meta.get('startedAt') ?? ''}\u0000${t.meta.get('claim') ?? ''}\u0000${t.meta.get('machine') ?? ''}`;
 function mergeTask(b, x, y) {
     const meta = new Map();
     const later = signalOf(x) === signalOf(y) ? null : signalOf(x) > signalOf(y) ? 'x' : 'y';
+    // Two claims of the task since the base (two machines started it at once): one of them
+    // stands whole — the other one's machine finds it is not its own and does not work on it.
+    const [cx, cy] = [claimOf(x), claimOf(y)];
+    const cb = b ? claimOf(b) : undefined;
+    const rival = cx && cy && cx !== cy && cx !== cb && cy !== cb ? (claimRank(x) >= claimRank(y) ? x : y) : null;
     // Keys this version does not know follow the known ones in an order of their own (not the sides').
     for (const k of [...new Set([...x.meta.keys(), ...y.meta.keys()])].sort()) {
         const [vx, vy] = [x.meta.get(k) ?? '', y.meta.get(k) ?? ''];
+        if (rival && CLAIM_KEYS.has(k)) {
+            const v = rival.meta.get(k) ?? '';
+            if (v !== '')
+                meta.set(k, v);
+            continue;
+        }
         // A signal only moves forward, whatever the clock of a device says.
         const value = k === 'lastSignal' ? (vx > vy ? vx : vy) : three(b ? b.meta.get(k) ?? '' : undefined, vx, vy, () => {
             if (!b && (!vx || !vy))

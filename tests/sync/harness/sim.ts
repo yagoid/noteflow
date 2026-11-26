@@ -405,9 +405,15 @@ export class Pc {
     const github = this.sim.backend === 'github'
     const app = names(read(github ? 'sync-state.json' : 'cloud-sync-state.json').ops)
     const cli = github ? read('cli-github-state.json') : ((read('settings.json').cliCloud ?? {}) as Record<string, unknown>)
+    // A claim of the CLI whose upload could not be confirmed, still to be finished by its next pull or push.
+    let claims: string[] = []
+    try { claims = fs.readdirSync(path.join(this.userData, 'agent-locks')).filter((n) => n.endsWith('.claim')) } catch { /* none */ }
     return {
       app,
-      cli: ['pendingUpserts', 'forceUpserts', 'heldUpserts', 'pendingDeletes', 'pendingDirDeletes'].flatMap((k) => names(cli[k]).map((n) => `${k}:${n}`)),
+      cli: [
+        ...['pendingUpserts', 'forceUpserts', 'heldUpserts', 'pendingDeletes', 'pendingDirDeletes'].flatMap((k) => names(cli[k]).map((n) => `${k}:${n}`)),
+        ...claims.map((n) => `unconfirmedClaim:${n}`),
+      ],
     }
   }
 
