@@ -209,25 +209,25 @@ const CASES: Record<string, Case> = {
 
 /** `<case> <backend>` → the signatures today. */
 const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
-  'report-overwritten-by-a-restart': { github: [], cloud: ['inv1/lost-report'] },
-  'section-text-overwritten-by-a-restart': { github: [], cloud: ['inv1/lost-line'] },
+  'report-overwritten-by-a-restart': { github: [], cloud: [] },
+  'section-text-overwritten-by-a-restart': { github: [], cloud: [] },
   'section-deleted-against-an-edit-ends-unlisted': { github: ['inv9/file-unlisted'], cloud: ['inv9/file-unlisted'] },
   'note-deletion-cut-half-way': { github: ['inv9/listed-without-file'], cloud: [] },
   'groups-of-two-devices': { github: [], cloud: ['inv1/lost-group'] },
   'group-created-by-the-cli': { github: [], cloud: ['inv1/lost-group'] },
   'push-brings-a-deleted-note-back': { github: ['inv5/note-resurrected'], cloud: [] },
-  'remote-folder-over-an-unsent-cli-edit': { github: ['content/lost-change', 'inv1/lost-text'], cloud: [] },
+  'remote-folder-over-an-unsent-cli-edit': { github: [], cloud: [] },
   'cli-section-delete-lost-answer': { github: [], cloud: ['inv2/diverged', 'inv5/section-resurrected', 'inv9/file-unlisted'] },
-  'app-state-lost-after-a-rejection': { github: [], cloud: ['content/lost-change', 'inv1/lost-text'] },
-  'one-pc-pull-while-typing': { github: ['inv4/duplicated-line'], cloud: ['inv4/duplicated-line'] },
-  'one-pc-queue-then-check': { github: ['content/lost-change'], cloud: ['content/lost-change'] },
+  'app-state-lost-after-a-rejection': { github: [], cloud: [] },
+  'one-pc-pull-while-typing': { github: [], cloud: [] },
+  'one-pc-queue-then-check': { github: [], cloud: [] },
   'push-brings-back-a-note-deleted-after-seeing-it': { github: ['inv5/note-resurrected'], cloud: [] },
   ...Object.fromEntries(Object.keys(DOMINATED).map((name) => [`push-brings-back-a-note-deleted-after-seeing-it-${name}`, { github: ['inv5/note-resurrected'], cloud: [] }])),
   'push-brings-back-a-note-deleted-after-seeing-it-moved-then-another-moved': { github: ['inv5/note-resurrected'], cloud: [] },
-  'push-brings-back-a-section-deleted-after-seeing-it': { github: ['inv5/section-resurrected', 'inv9/file-unlisted'], cloud: ['inv5/section-resurrected', 'inv9/file-unlisted'] },
+  'push-brings-back-a-section-deleted-after-seeing-it': { github: ['inv2/diverged', 'inv5/section-resurrected', 'inv9/file-unlisted'], cloud: [] },
   'claim-undone-by-another-cli': { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
   'offline-dismiss-undoes-a-claim': { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
-  'cli-state-lost-loses-an-app-line': { github: [], cloud: ['inv1/lost-line'] },
+  'cli-state-lost-loses-an-app-line': { github: [], cloud: [] },
 }
 
 const scenario = (c: Case, backend: Backend): Scenario => ({ backend, seed: 1, devices: c.devices, init: { s1: '', s2: '' }, notes: c.notes ?? [PLAN], steps: c.steps })
