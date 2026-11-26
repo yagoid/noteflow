@@ -738,6 +738,28 @@ describe('own uploads through the real engine', () => {
       await clean(C(true))
     }, 15_000)
 
+    it('the store can not be read while a command syncs (EBUSY, a fresh process): nothing goes up merged without its bases', async () => {
+      await bothSynced(false)
+      // A new process of the CLI: nothing of the store read before.
+      delete nodeRequire.cache[CLI_PATH]
+      cli = nodeRequire(CLI_PATH)
+      fs.writeFileSync(path.join(notesDir, REL), V1, 'utf-8')
+      fs.writeFileSync(path.join(notesDir, ANCHOR), withUpdated(disk(ANCHOR), t(3)), 'utf-8')
+      await otherDeviceWrites(REL, V2) // what would be merged two-way with it
+      const read = fs.readFileSync
+      const busy = vi.spyOn(fs, 'readFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, o?: unknown) => {
+        if (String(p).includes('sync-bases') && path.basename(String(p)) === 'state.json') throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+        return read(p, o as never)
+      }) as typeof fs.readFileSync)
+      try {
+        await cli.syncPushNoteFiles(DIR, ['note.md', 's1.md'])
+      } finally {
+        busy.mockRestore()
+      }
+      expect(await serverContent(REL)).toBe(V2)
+      expect(disk(REL)).toBe(V1)
+    }, 30_000)
+
     // The CLI of this computer uploads a save of the app before the app does. The
     // CLI of now remembers what it sends (BaseState.sent) and moves the shared base:
     // the next save of the app is not merged against its own text. An earlier CLI —

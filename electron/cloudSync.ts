@@ -532,7 +532,16 @@ function yieldToEvents(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve))
 }
 
-/** getState with the bases as they are now: at the start of every section under a note's lock (I3). */
+/**
+ * The store could be read by the last lockedState()? When it can't (EBUSY, another
+ * process replacing it) the bases are an earlier reading: a deletion or an overwrite
+ * of the disk decided on them waits for the next pull.
+ */
+function basesFresh(): boolean {
+  return !baseView()?.stale
+}
+
+/** getState with the bases as they are now: at the start of every section under a note's lock (I3). See basesFresh. */
 function lockedState(): SyncState {
   const state = getState()
   const bases = baseView()
@@ -2839,6 +2848,8 @@ async function reconcileDirThreeWay(
   const lock = takeNoteLock(dir)
   if (!lock) return null
   try {
+    lockedState()
+    if (!basesFresh()) return null // (as a busy lock: the next pull)
     return applyRowsThreeWay(notesDir, dir, [...group, ...fetched.entries], bootstrap)
   } finally {
     lock.release()
@@ -3241,7 +3252,7 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
           // computer that wrote it since keeps it (I3) — the next pull decides again.
           const lock = takeNoteLock(dir)
           lockedState()
-          if (!lock || JSON.stringify(readLocalNoteFiles(localDirPath, dir)) + dirBases() !== decidedOn) {
+          if (!lock || !basesFresh() || JSON.stringify(readLocalNoteFiles(localDirPath, dir)) + dirBases() !== decidedOn) {
             lock?.release()
             for (const e of group) pullAgain.set(e.pathKey, e.relPath)
             continue
@@ -3355,7 +3366,7 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
             return now !== localRead || (getCloudBase(getState(), `${dir}/${NOTE_MD}`)?.seq ?? -1) > (anchorSeq ?? Infinity)
           }
           const anchorSeq = anchor.seq
-          if (!lock || changedHere()) {
+          if (!lock || !basesFresh() || changedHere()) {
             lock?.release()
             for (const e of [...group, ...fetchedForDir]) pullAgain.set(e.pathKey, e.relPath)
             continue
@@ -3441,7 +3452,8 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
           // upload coming back → no copy). Throws → retry set, nothing written.
           const lock = takeNoteLock(dir)
           lockedState()
-          if (!lock) {
+          if (!lock || !basesFresh()) {
+            lock?.release()
             for (const e of group) pullAgain.set(e.pathKey, e.relPath)
             continue
           }

@@ -32,6 +32,9 @@ import {
  * written, the caller keeps its changes and tries again a moment later.
  */
 const STORE_LOCK_WAIT_MS = 60
+
+/** At most this many writes of the sent versions wait for the lock (the oldest go first). */
+const MAX_QUEUED_ALSO = 500
 const STORE_LOCK_RETRY_MS = 5
 
 function pause(ms: number): void {
@@ -328,6 +331,8 @@ export function forgetAppStores(backend: 'github' | 'cloud', notesDir: string, k
 export class BaseView<T> {
   private seen: Record<string, FileBase> = {}
   private from: BaseState | null = null
+  /** What else went with a push that could not be saved (the sent versions): it goes with the next one, in order. */
+  private queued: Array<(state: BaseState) => boolean> = []
 
   constructor(
     readonly store: BaseStore,
@@ -353,9 +358,14 @@ export class BaseView<T> {
     return out
   }
 
+  /** The last pull could not read the store (what the view has is of before): nothing destructive is decided on it. */
+  get stale(): boolean {
+    return this.store.stale
+  }
+
   /**
    * `maxAgeMs`: a reading this recent is good enough — never inside a note's lock.
-   * The store unreadable for a moment: what this view has.
+   * The store unreadable for a moment: what this view has (and `stale`).
    */
   pull(current: Record<string, T>, maxAgeMs = 0): Record<string, T> {
     let state: BaseState
@@ -374,16 +384,23 @@ export class BaseView<T> {
 
   /**
    * `also`: what else goes in the same write (the sent versions). Throws when it can't
-   * be saved — BaseStoreBusyError without the lock (the edits stay here, for the next push).
+   * be saved — BaseStoreBusyError without the lock: the edits stay here, and `also`
+   * goes with the next push (the changes of the sent versions are idempotent).
    */
   push(current: Record<string, T>, also?: (state: BaseState) => boolean): Record<string, T> {
+    if (also) this.queued = [...this.queued, also].slice(-MAX_QUEUED_ALSO)
     const mine = this.from ? current : this.pull(current)
     const moves = this.moves(mine)
-    if (moves.length === 0 && !also) return mine
-    return this.taken(this.store.update((s) => {
+    const extra = this.queued
+    if (moves.length === 0 && extra.length === 0) return mine
+    const next = this.taken(this.store.update((s) => {
       const moved = applyBaseMoves(s, moves)
-      return (also?.(s) ?? false) || moved
+      let changed = false
+      for (const change of extra) changed = change(s) || changed
+      return changed || moved
     }))
+    this.queued = this.queued.slice(extra.length)
+    return next
   }
 }
 

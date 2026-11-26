@@ -293,7 +293,7 @@ function removeStateFile(file) {
 }
 
 // <generated electron/baseStore.ts — edit that file and run: node scripts/gen-cli-section-merge.cjs>
-const { openBaseStore, forgetStoresOfDir, applyBaseMoves, addSent, dropSent, parseFileBase } = (() => {
+const { openBaseStore, forgetStoresOfDir, applyBaseMoves, addSent, dropSent, parseFileBase, BaseStoreUnavailableError } = (() => {
 const SENT_PER_FILE = 16;
 const SENT_TTL_MS = 7 * 24 * 3600000;
 const CONTENT_GRACE_MS = 10 * 60000;
@@ -501,6 +501,7 @@ function openBaseStore(io, opts) {
     let legacyAt = -Infinity;
     let lastBak = 0;
     let contentDirMade = false;
+    let stale = false;
     const textOf = (f) => {
         try {
             return io.readText(f);
@@ -611,8 +612,10 @@ function openBaseStore(io, opts) {
         let loaded;
         try {
             loaded = load();
+            stale = false;
         }
         catch (e) {
+            stale = true;
             if (cached)
                 return cached.state;
             throw e;
@@ -666,6 +669,9 @@ function openBaseStore(io, opts) {
         key,
         id,
         read,
+        get stale() {
+            return stale;
+        },
         update,
         reset: () => {
             const state = emptyBaseState(id);
@@ -751,7 +757,7 @@ function forgetStoresOfDir(io, root, backend, notesDir, keep) {
         }
     }
 }
-return { openBaseStore, forgetStoresOfDir, applyBaseMoves, addSent, dropSent, parseFileBase };
+return { openBaseStore, forgetStoresOfDir, applyBaseMoves, addSent, dropSent, parseFileBase, BaseStoreUnavailableError };
 })()
 // </generated>
 
@@ -9479,6 +9485,13 @@ function noteFromTexts(dirname, texts) {
 }
 
 /** The bases of the note's files on this disk and what this CLI has pending of it. null = not synced from here. */
+/** The store as it is now: an earlier reading of it (the file busy) is not what a write is decided on. */
+function freshStoreState(store) {
+  const state = store.read()
+  if (store.stale) throw new BaseStoreUnavailableError('an earlier reading only')
+  return state
+}
+
 function readNoteBases(dirname) {
   const backend = noteWriteBackend(dirname)
   if (!backend) return null
@@ -9486,14 +9499,15 @@ function readNoteBases(dirname) {
   const pick = map => Object.fromEntries(Object.entries(map).filter(([rel]) => rel === dirname || rel.startsWith(prefix)))
   if (backend.cloud) {
     const c = getCliCloud()
-    const state = c.userId ? cloudStore(c.userId).read() : { files: {}, sent: {} }
+    const store = c.userId ? cloudStore(c.userId) : null
+    const state = store ? freshStoreState(store) : { files: {}, sent: {} }
     return {
       cloud: true, userId: c.userId, bases: pick(state.files), sent: pick(state.sent),
       pending: [...stringList(c.pendingUpserts), ...stringList(c.forceUpserts)].filter(rel => rel.startsWith(prefix)),
     }
   }
   const saved = readGithubState(backend.sync)
-  const state = githubStore(backend.sync).read()
+  const state = freshStoreState(githubStore(backend.sync))
   return {
     owner: backend.sync.owner, repo: backend.sync.repo, bases: shasOf(pick(state.files)), sent: pick(state.sent),
     pending: saved.pendingUpserts.filter(rel => rel.startsWith(prefix)),
@@ -9506,9 +9520,23 @@ function readNoteBases(dirname) {
  * lock: the bases are the ones read BEFORE the texts, and it is done again while
  * they move. A base may be older than its text, never newer.
  */
+const SNAP_UNAVAILABLE_TRIES = 8
+const SNAP_UNAVAILABLE_PAUSE_MS = 100
+
 function snapNote(dirname) {
   return withAgentTaskLock([dirname], () => {
-    const bases = () => { try { return readNoteBases(dirname) } catch { return null } }
+    // Bases that can't be read now (another process replacing the file) are not "none":
+    // a reading without them would merge two-way. Waited for a moment, else the command
+    // stops here — what it wrote stays pending.
+    const bases = () => {
+      for (let tries = 0; ; tries++) {
+        try { return readNoteBases(dirname) } catch (e) {
+          if (!(e instanceof BaseStoreUnavailableError)) return null
+          if (tries >= SNAP_UNAVAILABLE_TRIES) throw e
+          sleepSync(SNAP_UNAVAILABLE_PAUSE_MS)
+        }
+      }
+    }
     let at = bases()
     for (let tries = 0; ; tries++) {
       const texts = Object.freeze(readNoteTexts(dirname))
@@ -10702,7 +10730,11 @@ async function settleNoteWrite(w, remote, there, landed) {
       if (f === NOTE_MD && !up.exact) continue
       if (up.exact) { settled.set(f, [up, snapOf(w, f)]); continue }
       const now = disk[f] ?? null
-      const next = settledText(w, f, bases[f], now, up)
+      // Synced here since by another command of this computer, at the very version this
+      // upload went over: what went up holds all the disk has (read from this command's
+      // reading, the disk would pass for a change of its own and go up over it).
+      const atOver = !up.undo && !up.held && now !== null && up.over !== undefined && remote.isBase(here, f, now) && remote.isAt(here, f, up.over)
+      const next = atOver ? up.text : settledText(w, f, bases[f], now, up)
       if (next === undefined) {
         // Not brought here now (the next pull merges it); what a rejected command did goes anyway.
         if (up.undo && w.files[f]) set(f, undoNoteText(f, w.files[f], now))
@@ -10970,7 +11002,14 @@ async function pushUnconditionally(w, sync, token) {
  * syncNoteWrite). `asIs`: only over the version they come from, never merged.
  */
 async function syncPushNoteFiles(dirname, files, { asIs = false } = {}) {
-  return syncNoteWrite(journalNoteWrite({ ...wholeNoteWrite(dirname, files), asIs }))
+  let write
+  try { write = wholeNoteWrite(dirname, files) } catch (e) {
+    // The bases can't be read now: nothing is decided without them (what is on disk stays a change).
+    if (!(e instanceof BaseStoreUnavailableError)) throw e
+    err(`Sync postponed: ${e.message} — run 'noteflow push' to retry`)
+    return {}
+  }
+  return syncNoteWrite(journalNoteWrite({ ...write, asIs }))
 }
 
 /** The end of a pull: what an earlier command could not upload of this note (syncNoteWrite adds it). */

@@ -35,6 +35,8 @@ const baseStore_1 = require("./baseStore");
  * written, the caller keeps its changes and tries again a moment later.
  */
 const STORE_LOCK_WAIT_MS = 60;
+/** At most this many writes of the sent versions wait for the lock (the oldest go first). */
+const MAX_QUEUED_ALSO = 500;
 const STORE_LOCK_RETRY_MS = 5;
 function pause(ms) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -332,6 +334,8 @@ class BaseView {
         this.ofBase = ofBase;
         this.seen = {};
         this.from = null;
+        /** What else went with a push that could not be saved (the sent versions): it goes with the next one, in order. */
+        this.queued = [];
     }
     moves(current) {
         const out = [];
@@ -353,9 +357,13 @@ class BaseView {
             out[rel] = this.ofBase(files[rel]);
         return out;
     }
+    /** The last pull could not read the store (what the view has is of before): nothing destructive is decided on it. */
+    get stale() {
+        return this.store.stale;
+    }
     /**
      * `maxAgeMs`: a reading this recent is good enough — never inside a note's lock.
-     * The store unreadable for a moment: what this view has.
+     * The store unreadable for a moment: what this view has (and `stale`).
      */
     pull(current, maxAgeMs = 0) {
         let state;
@@ -376,17 +384,26 @@ class BaseView {
     }
     /**
      * `also`: what else goes in the same write (the sent versions). Throws when it can't
-     * be saved — BaseStoreBusyError without the lock (the edits stay here, for the next push).
+     * be saved — BaseStoreBusyError without the lock: the edits stay here, and `also`
+     * goes with the next push (the changes of the sent versions are idempotent).
      */
     push(current, also) {
+        if (also)
+            this.queued = [...this.queued, also].slice(-MAX_QUEUED_ALSO);
         const mine = this.from ? current : this.pull(current);
         const moves = this.moves(mine);
-        if (moves.length === 0 && !also)
+        const extra = this.queued;
+        if (moves.length === 0 && extra.length === 0)
             return mine;
-        return this.taken(this.store.update((s) => {
+        const next = this.taken(this.store.update((s) => {
             const moved = (0, baseStore_1.applyBaseMoves)(s, moves);
-            return (also?.(s) ?? false) || moved;
+            let changed = false;
+            for (const change of extra)
+                changed = change(s) || changed;
+            return changed || moved;
         }));
+        this.queued = this.queued.slice(extra.length);
+        return next;
     }
 }
 exports.BaseView = BaseView;

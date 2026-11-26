@@ -1324,7 +1324,16 @@ function yieldToEvents(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve))
 }
 
-/** getState with the bases as they are now: at the start of every section under a note's lock (I3). */
+/**
+ * The store could be read by the last lockedState()? When it can't (EBUSY, another
+ * process replacing it) the bases are an earlier reading: a deletion or an overwrite
+ * of the disk decided on them waits for the next pull.
+ */
+function basesFresh(): boolean {
+  return !baseView()?.stale
+}
+
+/** getState with the bases as they are now: at the start of every section under a note's lock (I3). See basesFresh. */
 function lockedState(): SyncState {
   const state = getState()
   const view = baseView()
@@ -1372,6 +1381,7 @@ function saveBases(also?: (state: BaseState) => boolean): boolean {
     state.shas = bases.push(state.shas, also)
     return true
   } catch (err) {
+    // (`also` waits in the view: the retry takes it.)
     if (err instanceof BaseStoreBusyError) {
       basesRetry ??= setTimeout(() => {
         basesRetry = null
@@ -2411,6 +2421,7 @@ function applyRemoteDir(
   const deferred: DirConflictResolution = { status: 'deferred', filesWritten: 0 }
   lockedState()
   if (
+    !basesFresh() ||
     hasPendingRemoteMutations() ||
     dirMutatedSince(dir, treeSeq) ||
     listing.movedUnder(dir) ||
@@ -3186,7 +3197,7 @@ async function pullNotesNow(notesDir: string): Promise<{
               const remoteSection = replaceable(blob.path) ? await getRemoteFile(token, s.owner, s.repo, blob.path) : null
               const written = remoteSection && withNoteLockNow(dir, () => {
                 lockedState()
-                if (!replaceable(blob.path) || listing.movedFile(blob.path)) return false
+                if (!basesFresh() || !replaceable(blob.path) || listing.movedFile(blob.path)) return false
                 fs.writeFileSync(path.join(notesDir, blob.path), remoteSection.content, 'utf-8')
                 keepBaseText(blob.path, remoteSection.content)
                 cachePulled(blob.path, remoteSection.sha)
@@ -3257,7 +3268,7 @@ async function pullNotesNow(notesDir: string): Promise<{
           try {
             localAnchorNow = fs.readFileSync(localAnchorPath, 'utf-8')
           } catch { /* absent */ }
-          if (dirMutatedSince(dir, treeSeq) || listing.movedUnder(dir) || localAnchorNow !== localAnchorRaw || localSectionShas() !== localSectionsRead) {
+          if (!basesFresh() || dirMutatedSince(dir, treeSeq) || listing.movedUnder(dir) || localAnchorNow !== localAnchorRaw || localSectionShas() !== localSectionsRead) {
             return false
           }
 
@@ -3392,7 +3403,7 @@ async function pullNotesNow(notesDir: string): Promise<{
           }
           const gone = withNoteLockNow(dir, () => {
             lockedState()
-            if (listing.movedUnder(dir) || files.some((rel) => localBlobSha(notesDir, rel) !== localShas[rel])) return false
+            if (!basesFresh() || listing.movedUnder(dir) || files.some((rel) => localBlobSha(notesDir, rel) !== localShas[rel])) return false
             fs.rmSync(localDirPath, { recursive: true, force: true })
             if (dropCachedShasUnder(state, dir)) {
               for (const rel of files) listing.moved(rel)

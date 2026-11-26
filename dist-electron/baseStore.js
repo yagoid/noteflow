@@ -268,6 +268,7 @@ function openBaseStore(io, opts) {
     let legacyAt = -Infinity;
     let lastBak = 0;
     let contentDirMade = false; // (the folder of the texts, made by this process)
+    let stale = false; // the last read could not read the file
     /** null = not there; throws BaseStoreUnavailableError when it is there and can't be read. */
     const textOf = (f) => {
         try {
@@ -390,8 +391,10 @@ function openBaseStore(io, opts) {
         let loaded;
         try {
             loaded = load();
+            stale = false;
         }
         catch (e) {
+            stale = true;
             if (cached)
                 return cached.state;
             throw e;
@@ -448,6 +451,9 @@ function openBaseStore(io, opts) {
         key,
         id,
         read,
+        get stale() {
+            return stale;
+        },
         update,
         reset: () => {
             const state = emptyBaseState(id);

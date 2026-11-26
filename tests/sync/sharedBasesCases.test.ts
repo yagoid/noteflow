@@ -2,7 +2,7 @@
 // disk (harness/sim.ts), on GitHub and on NoteFlow Cloud: the cases of the audit
 // where a computer collided with itself (F6, F7) or forgot what it had sent (F11),
 // and two pulls of the app at once (F15). Each one failed before the store.
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Sim, type Backend, type Pc } from './harness/sim'
@@ -225,4 +225,72 @@ describe('Cloud: a note deleted there is removed here only as it was when that w
     }
     expect(checked).toBeGreaterThan(0)
   }, 300_000)
+})
+
+describe.each(['github', 'cloud'] as Backend[])('%s: the bases can not be read while a command runs (R2-3)', (backend) => {
+  it('a command of a new process with the state file busy stops before writing: nothing merged without the bases', async () => {
+    const { a, b } = await boot(backend)
+    expect(b.save(DIR, { 's1.md': S1.replace('- [ ] item k1', '- [x] item k1') })).toBe(true)
+    await b.runAppTimers(6000)
+    sim.world.advance(5000)
+    await a.pull()
+    expect(b.save(DIR, { 's1.md': s1(b).replace('item k3', 'item k3 phone') })).toBe(true)
+    await b.runAppTimers(6000)
+    sim.world.advance(5000)
+    const read = fs.readFileSync
+    const busy = vi.spyOn(fs, 'readFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, o?: unknown) => {
+      if (String(p).includes('sync-bases') && path.basename(String(p)) === 'state.json') throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+      return read(p, o as never)
+    }) as typeof fs.readFileSync)
+    let run
+    try {
+      run = await a.cli(['task', 'start', 'aaaaa', '--no-pull'])
+    } finally {
+      busy.mockRestore()
+    }
+    // (I5) Bases that can not be read are not "none": the command stops before it writes
+    // anything — never a reading of the note without them, merged two-way.
+    expect(run!.exitCode, a.cliLogs.join('\n')).not.toBe(0)
+    expect(a.cliLogs.at(-1)).toContain("can't be read now")
+    expect(s1(a)).not.toContain('aaaaa:running')
+    expect(await remote()).not.toContain('aaaaa:running')
+    // Readable again: the command goes through, merged with its bases.
+    await a.cli(['task', 'start', 'aaaaa', '--no-pull'])
+    await settle(a, b)
+    const text = await remote()
+    expect(text).not.toMatch(MARK)
+    expect(text).toContain('[x] item k1')
+    expect(text).toContain('item k3 phone')
+    expect(text).toContain('aaaaa:running')
+  })
+})
+
+describe.each(['github', 'cloud'] as Backend[])('%s: the store can not be read during a pull (R2-4)', (backend) => {
+  it('a note deleted there is not removed here on an earlier reading of the bases: it waits until they can be read', async () => {
+    const { a, b } = await boot(backend)
+    const files = Object.fromEntries(['note.md', 's1.md', 's2.md'].map((f) => [`${DIR}/${f}`, b.readFile(`${DIR}/${f}`) as string]))
+    fs.rmSync(path.join(b.notesDir, DIR), { recursive: true, force: true })
+    await sim.world.exec(b.appProc, () => b.app.scheduleDeleteDir(DIR, files))
+    sim.world.advance(5000)
+    const read = fs.readFileSync
+    const busy = vi.spyOn(fs, 'readFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, o?: unknown) => {
+      if (String(p).includes('sync-bases') && path.basename(String(p)) === 'state.json') throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+      return read(p, o as never)
+    }) as typeof fs.readFileSync)
+    // Another process replaces the file meanwhile (what it wrote can't be read yet).
+    const root = path.join(a.userData, 'sync-bases')
+    const later = new Date(Date.now() + 60_000)
+    for (const key of fs.readdirSync(root)) fs.utimesSync(path.join(root, key, 'state.json'), later, later)
+    try {
+      for (let i = 0; i < 3; i++) {
+        await a.pull()
+        sim.world.advance(30_000)
+      }
+    } finally {
+      busy.mockRestore()
+    }
+    expect(a.readFile(`${DIR}/s1.md`)).toBe(S1)
+    await settle(a)
+    expect(a.readFile(`${DIR}/s1.md`)).toBeNull()
+  })
 })

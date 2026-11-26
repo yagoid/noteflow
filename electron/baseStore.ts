@@ -310,9 +310,12 @@ export interface BaseStore {
   /**
    * The state as it is on disk (read again only when it changed). `maxAgeMs`: a
    * reading this recent is good enough (no stat) — never inside a note's lock.
-   * Throws BaseStoreUnavailableError when it can't be read and nothing was read before.
+   * Throws BaseStoreUnavailableError when it can't be read and nothing was read before;
+   * with a reading of before, that one — and `stale` says so.
    */
   read(maxAgeMs?: number): BaseState
+  /** The last read could not read the file (what it gave is an earlier reading): nothing destructive is decided on it. */
+  readonly stale: boolean
   /** Read-modify-write under the lock; `change` answers whether it changed anything. Throws BaseStoreBusyError without it. */
   update(change: (state: BaseState) => boolean): BaseState
   /** Starts over with no base: another remote or account, or the notes replaced. Throws when it can't be written. */
@@ -344,6 +347,7 @@ export function openBaseStore(io: BaseStoreIo, opts: BaseStoreOptions): BaseStor
   let legacyAt = -Infinity
   let lastBak = 0
   let contentDirMade = false // (the folder of the texts, made by this process)
+  let stale = false // the last read could not read the file
 
   /** null = not there; throws BaseStoreUnavailableError when it is there and can't be read. */
   const textOf = (f: string): string | null => {
@@ -451,7 +455,9 @@ export function openBaseStore(io: BaseStoreIo, opts: BaseStoreOptions): BaseStor
     let loaded: ReturnType<typeof load>
     try {
       loaded = load()
+      stale = false
     } catch (e) {
+      stale = true
       if (cached) return cached.state
       throw e
     }
@@ -502,6 +508,9 @@ export function openBaseStore(io: BaseStoreIo, opts: BaseStoreOptions): BaseStor
     key,
     id,
     read,
+    get stale() {
+      return stale
+    },
     update,
     reset: () => {
       const state = emptyBaseState(id)

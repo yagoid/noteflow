@@ -12,7 +12,7 @@ import {
   addSent, applyBaseMoves, dropSent, emptyBaseState, importLegacy, openBaseStore, parseBaseState,
   type BaseState, type BaseStoreId, type FileBase,
 } from '../../electron/baseStore'
-import { baseStoreIo, openAppBaseStore, storeNotesDir } from '../../electron/diskBases'
+import { BaseView, baseStoreIo, openAppBaseStore, storeNotesDir } from '../../electron/diskBases'
 
 const require = createRequire(import.meta.url)
 const CLI_PATH = require.resolve('../../cli/noteflow.js')
@@ -253,6 +253,28 @@ describe('never written without the lock', () => {
   }, 30_000)
 })
 
+describe('the sent versions of a write that met the lock busy (R2-2)', () => {
+  it('go with the next push of the view (the app retries with no `also`), in order', () => {
+    let busy = true
+    const store = openBaseStore({ ...baseStoreIo, withLock: (n, fn) => (busy ? fn(false) : baseStoreIo.withLock(n, fn)) }, {
+      root: path.join(tmp, 'config', 'noteflow', 'sync-bases'), id: { ...ID, notesDir }, legacy: () => [], isLocal: () => false,
+    })
+    const view = new BaseView<string>(store, (sha) => ({ sha }), (b) => (b as { sha: string }).sha)
+    let cur = view.pull({})
+    // Before a PUT (rememberSent), and a version refused (forgetSent) — both while another process holds the lock.
+    expect(() => view.push(cur, (s) => addSent(s, 'd/s1.md', { hash: 'S1', at: 1 }))).toThrow(BaseStoreBusyError)
+    expect(() => view.push(cur, (s) => addSent(s, 'd/s2.md', { hash: 'S2', at: 1 }))).toThrow(BaseStoreBusyError)
+    expect(() => view.push(cur, (s) => dropSent(s, 'd/s2.md', 'S2'))).toThrow(BaseStoreBusyError)
+    busy = false
+    cur = view.push(cur) // the retry: saveBases() with no `also`
+    expect(storeOf().read().sent).toEqual({ 'd/s1.md': [{ hash: 'S1', at: 1 }] })
+    // Once saved, not applied again.
+    store.update((s) => dropSent(s, 'd/s1.md', 'S1'))
+    view.push({ 'd/x.md': 'x1' })
+    expect(storeOf().read().sent).toEqual({})
+  })
+})
+
 describe('a state file that can not be read for a moment is not a corrupt one', () => {
   it('EBUSY: the reading of before is used, nothing is written, nothing kept aside, the copy not restored', () => {
     const store = storeOf()
@@ -273,6 +295,27 @@ describe('a state file that can not be read for a moment is not a corrupt one', 
     flaky.update((st) => applyBaseMoves(st, [['d/b.md', { from: [null], to: gh('b1') }]]))
     expect(storeOf().read()).toMatchObject({ files: { 'd/a.md': gh('v2'), 'd/b.md': gh('b1') } })
     expect(storeOf().read().restored).toBeUndefined()
+  })
+  it('EBUSY with a reading of before: that one, said to be stale (R2-4); readable again, fresh', () => {
+    const store = storeOf()
+    store.update((st) => applyBaseMoves(st, [['d/a.md', { from: [null], to: gh('v1') }]]))
+    let busy = false
+    const flaky = openBaseStore({
+      ...baseStoreIo,
+      readText: (f) => {
+        if (f.endsWith('state.json') && busy) throw Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' })
+        return baseStoreIo.readText(f)
+      },
+    }, { root: path.join(tmp, 'config', 'noteflow', 'sync-bases'), id: { ...ID, notesDir }, legacy: () => [], isLocal: () => false })
+    expect(flaky.read().files['d/a.md']).toEqual(gh('v1'))
+    expect(flaky.stale).toBe(false)
+    store.update((st) => applyBaseMoves(st, [['d/a.md', { from: [gh('v1')], to: gh('v2') }]]))
+    busy = true
+    expect(flaky.read().files['d/a.md']).toEqual(gh('v1')) // the reading of before…
+    expect(flaky.stale).toBe(true) // …and it says so
+    busy = false
+    expect(flaky.read().files['d/a.md']).toEqual(gh('v2'))
+    expect(flaky.stale).toBe(false)
   })
 })
 
