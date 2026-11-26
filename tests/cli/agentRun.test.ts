@@ -1376,20 +1376,21 @@ describe('task start / next pull first (GitHub)', () => {
     expect(local('st.md')).toBe('- [ ] Fix it\n- [ ] Other')
   })
 
-  it('a pull that fails does not stop the command: one warning line, then the local notes', async () => {
+  it('a pull that fails does not stop the command: one warning line, then the local notes — and a claim GitHub can not get is taken back', async () => {
     queuedElsewhere()
     await mod.cmdPull() // the task is here…
     stderr = []
     offline = true // …and the network goes away
-    await mod.cmdTask(['start', 'k3f9a'], {})
-    expect(local('st.md')).toBe(`- [ ] Fix it ${ROBOT}k3f9a:running\n- [ ] Other`)
+    // The claim is made on the local notes, but nobody else could see it: no agent is set to work (two agents on one task).
+    await expect(mod.cmdTask(['start', 'k3f9a'], {})).rejects.toThrow('exit 1')
+    expect(local('st.md')).toBe(`- [ ] Fix it ${ROBOT}k3f9a:queued\n- [ ] Other`)
     const warnings = stderr.filter((l) => l.includes('Warning: could not pull before looking for the task'))
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toContain('ENOTFOUND')
     expect(warnings[0]).toContain('going on with the local notes')
     expect(warnings[0]).not.toContain('\n')
-    expect(stdout.join('\n')).toContain('TASK k3f9a')
-    expect(process.exitCode ?? 0).toBe(0)
+    expect(stderr.join('\n')).toContain('Not started: the claim of k3f9a could not be put on GitHub')
+    expect(stdout.join('\n')).not.toContain('TASK k3f9a')
   })
 
   it('a pull that ends in an exit() does not end the command, and its exit code is not the command\'s', async () => {
@@ -1607,13 +1608,13 @@ describe('task start pulls first (NoteFlow Cloud, private encryption, no termina
     fs.rmSync(tmp, { recursive: true, force: true })
   })
 
-  it('the pull cannot unlock the account: one warning, the task is claimed from the local notes, the exit code stays clean', async () => {
-    await mod.cmdTask(['start', 'k3f9a'], {})
+  it('the pull cannot unlock the account: one warning, the task is claimed from the local notes — and, not reaching NoteFlow Cloud either, taken back', async () => {
+    await expect(mod.cmdTask(['start', 'k3f9a'], {})).rejects.toThrow('exit 1')
     const warnings = stderr.filter((l) => l.includes('Warning: could not pull before looking for the task'))
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toContain('private (e2ee) encryption')
-    expect(fs.readFileSync(path.join(notesDir, DIR, 'st.md'), 'utf-8')).toBe(`- [ ] Fix it ${ROBOT}k3f9a:running`)
-    expect(stdout.join('\n')).toContain('TASK k3f9a')
-    expect(process.exitCode ?? 0).toBe(0)
+    expect(fs.readFileSync(path.join(notesDir, DIR, 'st.md'), 'utf-8')).toBe(`- [ ] Fix it ${ROBOT}k3f9a:queued`)
+    expect(stderr.join('\n')).toContain('Not started: the claim of k3f9a could not be put on NoteFlow Cloud')
+    expect(stdout.join('\n')).not.toContain('TASK k3f9a')
   })
 })

@@ -192,6 +192,27 @@ for (const [name, mod] of [['electron', main], ['renderer', renderer]] as const)
       expect(mod.maintainAgentBlocks([{ id: 'aaaa1', meta: {}, body: '' }], new Set(['aaaa1']), NOW).changed).toBe(false)
     })
 
+    it('agentDocWithLineStates: each block takes the state of the first task line with its id; nothing else moves', () => {
+      const doc = mod.serializeAgentDoc([
+        { id: 'aaaa1', meta: { title: 'A', state: 'review', startedAt: '2026-11-20T10:00:00.000Z' }, body: 'report' },
+        { id: 'bbbb2', meta: { title: 'B', state: 'queued' }, body: '' },
+        { id: 'cccc3', meta: { title: 'gone', state: 'done' }, body: '' },
+      ])
+      const sections = [
+        `- [ ] A ${ROBOT}aaaa1:running\n\`\`\`\n- [ ] in a fence ${ROBOT}bbbb2:failed\n\`\`\``,
+        null,
+        `- [x] B ${ROBOT}bbbb2:done\n- [ ] A again ${ROBOT}aaaa1:waiting`,
+      ]
+      const out = mod.agentDocWithLineStates(doc, sections)
+      expect(out).toBe(cli.agentDocWithLineStates(doc, sections))
+      expect(mod.parseAgentDoc(out).map((b) => [b.id, b.meta.state])).toEqual([['aaaa1', 'running'], ['bbbb2', 'done'], ['cccc3', 'done']])
+      expect(mod.parseAgentDoc(out)[0]).toMatchObject({ meta: { startedAt: '2026-11-20T10:00:00.000Z' }, body: 'report' })
+      // Already in line: the very same string (not rewritten).
+      const crlf = doc.replace(/\n/g, '\r\n')
+      expect(mod.agentDocWithLineStates(crlf, [`- [ ] A ${ROBOT}aaaa1:review`])).toBe(crlf)
+      expect(cli.agentDocWithLineStates(crlf, [`- [ ] A ${ROBOT}aaaa1:review`])).toBe(crlf)
+    })
+
     it('agentTaskText: what people see — no marker, no annotations', () => {
       for (const line of TASK_LINES) {
         const parsed = mod.parseAgentTaskLine(line)

@@ -43,6 +43,7 @@ exports.serializeAgentDoc = serializeAgentDoc;
 exports.agentDocHasConflictMarks = agentDocHasConflictMarks;
 exports.maintainAgentBlocks = maintainAgentBlocks;
 exports.agentIdsIn = agentIdsIn;
+exports.agentDocWithLineStates = agentDocWithLineStates;
 exports.discardableAgentIds = discardableAgentIds;
 exports.maintainAgentDoc = maintainAgentDoc;
 exports.planAgentFileWrite = planAgentFileWrite;
@@ -411,6 +412,41 @@ function agentIdsIn(sections) {
             ids.add(m[1]);
     }
     return ids;
+}
+/**
+ * `doc` (an agent.md) with the `state` of each block set to the state on its
+ * task's LINE — the first task line that carries its id, in the order of
+ * `sections` (strict reading: agentTaskLines). The line is the source of truth
+ * for a task's state (reconcileAgentBlocks writes it into the block on every
+ * write); a merge of a note's files ends with this, so that the two never
+ * disagree because each was merged on its own (a block without a base, made
+ * from an older line, is no vote on the state). A block without a line keeps
+ * its own. Returns `doc` itself when nothing changes — and when it holds what
+ * a rewrite would lose: the ⚠️ marks of an old line merge or one id in two
+ * blocks (parseAgentDoc keeps the first; the other one's report would go).
+ */
+function agentDocWithLineStates(doc, sections) {
+    if (agentDocHasConflictMarks(doc))
+        return doc;
+    const ids = String(doc || '').split(/\r?\n/).map((l) => AGENT_BLOCK_OPEN_RE.exec(l)?.[1]).filter((id) => !!id);
+    if (new Set(ids).size !== ids.length)
+        return doc;
+    const states = new Map();
+    for (const content of sections) {
+        for (const t of agentTaskLines(content ?? ''))
+            if (t.marker && !states.has(t.marker.id))
+                states.set(t.marker.id, t.marker.state);
+    }
+    const blocks = parseAgentDoc(doc);
+    let changed = false;
+    for (const b of blocks) {
+        const state = states.get(b.id);
+        if (state === undefined || b.meta.state === state)
+            continue;
+        b.meta.state = state;
+        changed = true;
+    }
+    return changed ? serializeAgentDoc(blocks) : doc;
 }
 /**
  * The ids of the FINISHED blocks ('done' / 'failed', by the block's `state`)

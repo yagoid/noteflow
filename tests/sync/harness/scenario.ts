@@ -272,6 +272,18 @@ class Runner {
   private lastSync = new Map<Dev, number>()
   /** Tasks a `task start` claimed: note → ids. */
   private started = new Map<string, Set<string>>()
+  /** `task start`s that set an agent to work (exit 0), with when they began and ended (world time). */
+  private claims: Array<{ note: string; id: string; dev: Dev; t0: number; t1: number; key?: string }> = []
+  /** `task start`s that ended with an error (no agent set to work): when they ran (world time, and on that device's clock). */
+  private failedStarts: Array<{ note: string; id: string; key: string; dev: Dev; t1: number; from: string; to: string }> = []
+  /** When something let a task go — closed, dismissed, put back, ticked, deleted (key null: the whole note). */
+  private releases: Array<{ note: string; key: string | null; t: number }> = []
+  /** Task commands (not `report`) that ended well, per note/key: an earlier `finish`'s report is theirs to keep. */
+  private taskCmdsOn = new Map<string, number>()
+  /** Tasks (note/key → id) whose state a `task` command set last: nothing but the CLI's own changes after it. */
+  private cliLast = new Map<string, { note: string; id: string }>()
+  /** The question of the last `ask` of a task (note/key), while nothing after it has answered or dropped it. */
+  private questions = new Map<string, { note: string; sec: Sec; key: string; id: string }>()
   private readonly full: boolean
 
   constructor(private sim: Sim, private sc: Scenario) {
@@ -460,6 +472,9 @@ class Runner {
   /** What the device of the step being run held when the step started. */
   private preView: View | null = null
 
+  /** A command parked at its held request while other steps ran: how long the disk log was then. */
+  private readonly heldAt = new WeakMap<CliRun, number>()
+
   private snapshotView(dev: Dev): View {
     const texts = new Map<string, string | null>()
     const anchors = new Map<string, AnchorData | null>()
@@ -495,6 +510,11 @@ class Runner {
 
   private record(dev: Dev, note: string, sec: Sec, text: string, e: Edit): void {
     const after = applyEdit(text, e) ?? text
+    if (['agent', 'check', 'checkMove', 'uncheck', 'delete', 'queue', 'resolve'].includes(e.k)) {
+      this.releases.push({ note, key: 'key' in e ? e.key : null, t: this.sim.world.now })
+      for (const k of [...this.cliLast.keys()]) if (k.startsWith(`${note}/`) && (!('key' in e) || k === `${note}/${e.key}`)) this.cliLast.delete(k)
+      for (const [k, q] of this.questions) if (q.note === note && (!('key' in e) || q.key === e.key)) this.questions.delete(k)
+    }
     for (const a of attrsOf(text, e) ?? []) this.intent(dev, note, sec, a.key, a.attr, itemSeen(note, sec, a.key, a.attr, after, e))
     if (e.k === 'text') this.words.set(e.word, { note, sec, key: e.key })
     if (e.k === 'add') this.expectedKeys.add(e.key)
@@ -551,7 +571,10 @@ class Runner {
         return this.during(step.net, run.proc, depth)
       })
     } else {
-      if (run.op.state === 'running') parked?.()
+      if (run.op.state === 'running') {
+        parked?.()
+        this.heldAt.set(run, this.sim.world.diskLog.length)
+      }
       await this.during(step.net, run.proc, depth)
     }
     if (run.op.state === 'running') await pc.cliResume(run)
@@ -569,6 +592,13 @@ class Runner {
       if (w.before === w.after) continue
       if (w.after === null && run.proc.logs.some((l) => /not deleted/.test(l))) continue // it said so
       const versions = await this.sim.versionsSince(w.rel, mark)
+      // Held while another command of this computer wrote the same file over it (under the note's
+      // lock, after this one's write: it read this one's change and went on from it — an ask the
+      // finish answered, a line it closed): what this one wrote there may have been replaced by it.
+      const held = this.heldAt.get(run)
+      const pcName = run.proc.id.slice(0, run.proc.id.indexOf('.'))
+      const overWritten = held !== undefined && this.sim.world.diskLog.slice(held).some((l) => l.startsWith(`${pcName}.cli`) && !l.startsWith(`${run.proc.id} `) && l.endsWith(`noteflow-notes/${w.rel}`))
+      if (overWritten) continue
       const why = versions.map((v) => notThere(w.rel, w.before, w.after, v))
       if (why.every((x) => x !== null)) missing.push(`${w.rel}: ${why[why.length - 1] as string}`)
     }
@@ -576,7 +606,20 @@ class Runner {
     if (this.full && !run.proc.killed && this.busy.size === 0) {
       const pc = [...this.pcs.values()].find((p) => run.proc.id.startsWith(`${p.name}.`))
       const wrote = new Set(run.proc.noteWrites.map((w) => w.rel))
-      const left = (pc?.journals().cli ?? []).filter((j) => wrote.has(j.slice(j.indexOf(':') + 1)))
+      const remote = await this.sim.remoteFiles()
+      // An agent.md stays pending, by design, while this disk holds MORE than the remote that is not this
+      // command's (settledPending): bookkeeping the CLI never sends without its line (an orphan kept for its
+      // week, the block of a task the app queued and has not uploaded), or a block the app changed and has
+      // not uploaded yet. Not when the disk is what the remote has (nothing to send: a stale entry), nor
+      // when what this command wrote is not there (false-synced says so).
+      const withheld = (rel: string): boolean => {
+        if (!pc || !rel.endsWith('/agent.md')) return false
+        const disk = pc.readFile(rel)
+        const now = remote.get(rel) ?? null
+        const own = run.proc.noteWrites.filter((w) => w.rel === rel)
+        return disk !== null && disk !== now && own.every((w) => notThere(w.rel, w.before, w.after, now) === null)
+      }
+      const left = (pc?.journals().cli ?? []).filter((j) => wrote.has(j.slice(j.indexOf(':') + 1)) && !withheld(j.slice(j.indexOf(':') + 1)))
       if (left.length) this.violations.push({ inv: 'inv11', kind: 'pending-after-synced', detail: `noteflow ${run.args.slice(0, 3).join(' ')} — ${left.join(', ')}` })
     }
     if (missing.length) this.violations.push({ inv: 'inv10', kind: 'false-synced', detail: `noteflow ${run.args.slice(0, 3).join(' ')} — ${[...new Set(missing)].join(' | ')}` })
@@ -732,12 +775,14 @@ class Runner {
       case 'secDel':
       case 'secOrder':
         if (!(await this.sectionStep(step, depth))) return
+        if (step.t === 'secDel') this.releases.push({ note: step.note, key: null, t: this.sim.world.now })
         break
       case 'noteAdd':
       case 'noteDel':
       case 'noteMeta':
       case 'encrypt':
         if (!(await this.noteStep(step, depth))) return
+        if (step.t === 'noteDel' || step.t === 'encrypt') this.releases.push({ note: step.note, key: null, t: this.sim.world.now })
         break
       case 'group':
         if (!(await this.groupStep(step, depth))) return
@@ -844,6 +889,14 @@ class Runner {
     const before = markerOf(lineIn(text, key) ?? '')?.state ?? null
     const rel = this.relOf(note, sec) as string
     const mark = this.sim.remoteMark()
+    const s0 = this.secOf(note, sec)
+    const taskOf = (t: string | undefined) => {
+      const l = t === undefined ? undefined : lineIn(t, key)
+      return l === undefined ? 'gone' : `${markerOf(l)?.id ?? ''}:${markerOf(l)?.state ?? ''}:${/^\s*[-*+] \[[xX]\]/.test(l)}`
+    }
+    const taskBefore = taskOf(s0?.ideal)
+    const cmdsBefore = this.taskCmdsOn.get(`${note}/${key}`) ?? 0
+    const t0 = this.sim.world.now
     const run = await this.cli(pc, args, step, depth)
     const e: Edit = { k: 'agent', key, state: TASK_STATE[step.cmd] }
     const ok = run.op.state === 'done' && run.exitCode === 0
@@ -856,19 +909,84 @@ class Runner {
     // A command that ended with an error by itself (no fault of the network, not killed) leaves nothing of it on the remote.
     const clean = !step.net?.faults && !step.net?.kill
     if (!ok && run.op.state === 'done' && clean && e.state !== null && e.state !== before) {
-      const there = (await this.sim.versionsSince(rel, mark)).slice(1).some((v) => lines(v ?? '').some((l) => keyOf(l) === key && l.includes(`${id}:${e.state}`)))
-      if (there || reads) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail: `noteflow ${args.slice(0, 3).join(' ')} exited ${run.exitCode} and its "${e.state}" is ${there ? 'on the remote' : 'on disk'}: ${run.proc.logs.join(' ').slice(0, 300)}` })
+      const has = (v: string | null) => lines(v ?? '').some((l) => keyOf(l) === key && l.includes(`${id}:${e.state}`))
+      const versions = await this.sim.versionsSince(rel, mark)
+      const there = versions.slice(1).some(has)
+      // On disk as the remote had it when the command started (its pull brought it — another
+      // device did that): not its effect, unless its block is not that one.
+      const blockOf = (agent: string | null) => {
+        const from = (agent ?? '').indexOf(`<!-- task:${id} -->`)
+        return from < 0 ? null : (agent as string).slice(from, (agent as string).indexOf(`<!-- /task:${id} -->`, from) + 1 || undefined)
+      }
+      const pulled = has(versions[0]) && blockOf(pc.readFile(`${dir}/agent.md`)) === blockOf((await this.sim.versionsSince(`${dir}/agent.md`, mark))[0])
+      // A claim refused because another device holds the task now (its block, its machine, on the
+      // remote): it did not set its agent to work, which is the point — whatever of it got there
+      // before the other one took the task (a user put it back meanwhile) is not left half done.
+      const remoteNow = step.cmd === 'start' ? await this.sim.remoteFiles() : null
+      const holder = /^machine: (.+)$/m.exec(blockOf(remoteNow?.get(`${dir}/agent.md`) ?? null) ?? '')?.[1]
+      const takenOver = step.cmd === 'start' && holder !== undefined && holder !== `sim-${step.dev}` && has(remoteNow?.get(rel) ?? null)
+      // A start whose task was let go while it ran (its section deleted, the task closed …): what of its claim
+      // was there a moment is not left behind — only what is there still. (Not for the other commands: their
+      // state up a moment is what another device then acted on.)
+      const letGo = step.cmd === 'start' && this.releases.some((r) => r.note === note && (r.key === null || r.key === key) && r.t >= t0)
+      const stays = letGo ? has((await this.sim.remoteFiles()).get(rel) ?? null) || (reads && !pulled) : there || (reads && !pulled)
+      if (!takenOver && stays) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail: `noteflow ${args.slice(0, 3).join(' ')} exited ${run.exitCode} and its "${e.state}" is ${there ? 'on the remote' : 'on disk'}: ${run.proc.logs.join(' ').slice(0, 300)}` })
     }
     if (!ok && !reads) return this.skip(step, `command ${run.op.state} (exit ${run.exitCode})`, depth)
     if (step.cmd === 'start') this.started.set(note, (this.started.get(note) ?? new Set()).add(id))
+    if (ok && (step.cmd === 'finish' || step.cmd === 'fail' || step.cmd === 'dismiss')) this.releases.push({ note, key, t: this.sim.world.now })
+    if (ok && step.cmd === 'start') this.claimed({ note, id, dev: step.dev, t0, t1: this.sim.world.now }, key)
+    if (step.cmd === 'start' && run.op.state === 'done' && run.exitCode !== 0) {
+      const skew = pc.skewMs ?? 0
+      this.failedStarts.push({ note, id, key, dev: step.dev, t1: this.sim.world.now, from: new Date(t0 + skew).toISOString(), to: new Date(this.sim.world.now + skew).toISOString() })
+    }
+    if (ok && step.cmd !== 'report') this.taskCmdsOn.set(`${note}/${key}`, (this.taskCmdsOn.get(`${note}/${key}`) ?? 0) + 1)
     this.intent(step.dev, note, sec, key, 'agent', itemSeen(note, sec, key, 'agent', after, e))
     const s = this.secOf(note, sec) as SecState
+    // Held while other steps ran (one computer: they read the disk it had written), and not
+    // written again after them: it came BEFORE them. When one of them changed this task's
+    // state, that one is the last word (and the report it had is theirs to keep or drop).
+    const held = this.heldAt.get(run)
+    const wroteAfter = held !== undefined && this.sim.world.diskLog.slice(held).some((l) => l.startsWith(`${run.proc.id} `) && l.includes(`noteflow-notes/${dir}/`) && !l.endsWith('/note.md') && !l.endsWith('.tmp'))
+    const overtaken = held !== undefined && !wroteAfter && s === s0 && taskOf(s.ideal) !== taskBefore
+    if (overtaken) {
+      this.log.push(`${'    '.repeat(depth)}  (it landed before the steps that ran meanwhile, which changed the task: theirs is the last word)`)
+      // Its report is still its own to keep, unless a task command of the same task came after it
+      // (that one replaces or drops it, as always).
+      if (step.cmd === 'finish' && step.token && ok && (this.taskCmdsOn.get(`${note}/${key}`) ?? 0) === cmdsBefore + 1) this.reports.set(step.token, { note, sec, key })
+      if (step.cmd === 'ask' && ok && (this.taskCmdsOn.get(`${note}/${key}`) ?? 0) === cmdsBefore + 1) this.questions.set(`${note}/${key}`, { note, sec, key, id })
+      return
+    }
     const next = applyEdit(s.ideal, e)
     // `report` on a running task changes nothing: fine. A task the ideal no longer has: not comparable.
     if (next !== null) s.ideal = next
     else if (keyOfAgent(s.ideal, id) === null) s.broken = true
     for (const [token, r] of this.reports) if (r.key === key && r.note === note && step.cmd !== 'report') this.reports.delete(token)
     if (step.cmd === 'finish' && step.token && ok) this.reports.set(step.token, { note, sec, key })
+    if (ok) this.questions.delete(`${note}/${key}`)
+    // (Not when something else changed the task while this one ran: which of the two came last is
+    // not known — and the app's model does not write agent.md when it changes a state.)
+    const editedMeanwhile = this.releases.some((r) => r.note === note && (r.key === null || r.key === key) && r.t >= t0 && r.t < this.sim.world.now)
+    if (ok && step.cmd !== 'dismiss' && !editedMeanwhile) this.cliLast.set(`${note}/${key}`, { note, id })
+    else if (ok) this.cliLast.delete(`${note}/${key}`)
+    if (step.cmd === 'ask' && ok) this.questions.set(`${note}/${key}`, { note, sec, key, id })
+  }
+
+  /**
+   * Two agents on one task: two `task start`s of different devices that both set their agent to
+   * work, with nothing that let the task go (closed, dismissed, put back, ticked, deleted) after
+   * the first of them was through and before the second one was. (A device starting the task
+   * again is its own business: same machine. A claim without network sets no agent to work
+   * (claimConfirmed): it is not one.)
+   */
+  private claimed(c: { note: string; id: string; dev: Dev; t0: number; t1: number }, key: string): void {
+    for (const p of this.claims) {
+      if (p.note !== c.note || p.id !== c.id || p.dev === c.dev) continue
+      const [first, second] = p.t1 <= c.t1 ? [p, c] : [c, p]
+      const let_go = this.releases.some((r) => r.note === c.note && (r.key === null || r.key === key) && r.t >= first.t1 && r.t <= second.t1)
+      if (!let_go) this.violations.push({ inv: 'inv10', kind: 'two-agents', detail: `${c.note} ${c.id}: started on ${p.dev} and on ${c.dev}, both told to work` })
+    }
+    this.claims.push({ ...c, key })
   }
 
   private async sectionStep(step: Step & { t: 'secAdd' | 'secDel' | 'secOrder' }, depth: number): Promise<boolean> {
@@ -1192,8 +1310,15 @@ class Runner {
     else if (diff.length > 0) this.violations.push({ inv: 'inv2', kind: diff.every((d) => d.endsWith(':groups.json')) ? 'diverged-groups' : 'diverged', detail: diff.join(', ') })
     else if (orphan) this.log.push('(converged only after a manual `noteflow pull` + `noteflow push`)')
     if (stable && diff.length === 0) {
-      // (What a command that died left pending goes with the next command: that is not a write for nothing.)
-      if (this.full && [...this.pcs.values()].some((pc) => pc.journals().cli.length > 0)) await this.round(true)
+      // (What a command that died left pending goes with the next command: that is not a write for nothing.
+      // Nor finishing a claim the CLI could not confirm: its next pull does it, in any mode.)
+      const cliLeft = (pc: Pc) => pc.journals().cli.filter((j) => this.full || j.startsWith('unconfirmedClaim:'))
+      if ([...this.pcs.values()].some((pc) => cliLeft(pc).length > 0)) {
+        const before = this.sim.remoteWrites()
+        await this.round(true)
+        // (What that round put up reaches the apps before the round that must write nothing.)
+        if (this.sim.remoteWrites() > before) await settle(false)
+      }
       // inv3: one more full round, manual commands included, must write nothing.
       const remoteBefore = this.sim.remoteWrites()
       const diskBefore = this.sim.world.diskLog.length
@@ -1471,6 +1596,50 @@ class Runner {
         }
       }
     }
+    // A task left running / waiting by a `task start` that ended with an error — the last start of
+    // it, nothing that let it go after it —: its block is that start's (its machine, a startedAt
+    // while it ran) or nobody's (no startedAt, no machine: what a half undoing leaves). No agent
+    // was set to work on it, and nobody else can start it while it looks taken.
+    for (const f of this.failedStarts) {
+      const n = this.notes.get(f.note)
+      if (!n?.dir || !n.alive) continue
+      if (this.claims.some((c) => c.note === f.note && c.id === f.id && c.t1 > f.t1) || this.failedStarts.some((g) => g !== f && g.note === f.note && g.id === f.id && g.t1 > f.t1)) continue
+      if (this.releases.some((r) => r.note === f.note && (r.key === null || r.key === f.key) && r.t >= f.t1)) continue
+      const text = [...remote].filter(([rel]) => rel.startsWith(`${n.dir}/`) && !rel.endsWith('/agent.md') && !rel.endsWith('/note.md')).map(([, t]) => t).join('\n')
+      const state = new RegExp(`\u{1F916}${f.id}:(\\w+)`, 'u').exec(text)?.[1]
+      if (state !== 'running' && state !== 'waiting') continue
+      const block = new RegExp(`<!-- task:${f.id} -->\\n([\\s\\S]*?)\\n---`).exec(remote.get(`${n.dir}/agent.md`) ?? '')?.[1] ?? ''
+      const startedAt = /^startedAt: (.+)$/m.exec(block)?.[1] ?? ''
+      const machine = /^machine: (.+)$/m.exec(block)?.[1]
+      if ((machine === `sim-${f.dev}` && startedAt >= f.from && startedAt <= f.to) || (!startedAt && machine === undefined)) {
+        this.push('inv10', 'claim-left-running', `${f.note} ${f.id}: ${state} as the claim of a \`task start\` on ${f.dev} that ended with an error (startedAt ${startedAt})`)
+      }
+    }
+    // The last `task start` of a task that set its agent to work: the task is still taken (running,
+    // waiting) at the end, unless something let it go after it (closed, put back, deleted …) —
+    // an agent told to work on a task nobody holds any more.
+    const lastClaim = new Map<string, { note: string; id: string; dev: Dev; t1: number; key?: string }>()
+    for (const c of this.claims) if ((lastClaim.get(`${c.note}/${c.id}`)?.t1 ?? -1) <= c.t1) lastClaim.set(`${c.note}/${c.id}`, c)
+    for (const c of lastClaim.values()) {
+      const n = this.notes.get(c.note)
+      if (!n?.dir || !n.alive || !oracle.note(c.note)) continue
+      if (this.releases.some((r) => r.note === c.note && (r.key === null || r.key === c.key) && r.t >= c.t1)) continue
+      const text = [...remote].filter(([rel]) => rel.startsWith(`${n.dir}/`) && !rel.endsWith('/agent.md') && !rel.endsWith('/note.md')).map(([, t]) => t).join('\n')
+      const state = new RegExp(`\u{1F916}${c.id}:(\\w+)`, 'u').exec(text)?.[1]
+      if (state !== undefined && state !== 'running' && state !== 'waiting') this.push('inv10', 'claim-undone', `${c.note} ${c.id}: started on ${c.dev} (its agent told to work), ${state} at the end with nothing that let it go`)
+    }
+    // A task whose state a `task` command set last (no app, no other edit of its line after it): its
+    // block says the state its line says. (The app's own changes of a state are left out: the model
+    // of the app does not write agent.md.)
+    for (const { note, id } of this.cliLast.values()) {
+      const n = this.notes.get(note)
+      if (!n?.dir || !n.alive || !oracle.note(note)) continue
+      const agent = remote.get(`${n.dir}/agent.md`)
+      const text = [...remote].filter(([rel]) => rel.startsWith(`${n.dir}/`) && !rel.endsWith('/agent.md') && !rel.endsWith('/note.md')).map(([, t]) => t).join('\n')
+      const line = new RegExp(`\u{1F916}${id}:(\\w+)`, 'u').exec(text)?.[1]
+      const block = agent === undefined ? undefined : new RegExp(`<!-- task:${id} -->\\n(?:[^\\n]*\\n)*?state: (\\w+)`).exec(agent)?.[1]
+      if (line !== undefined && block !== undefined && line !== block) this.push('inv9', 'agent-block-mismatch', `${note} ${id}: line ${line}, block ${block} (a task command was the last to set it)`)
+    }
     for (const n of this.notes.values()) {
       if (!n.dir) continue
       const text = remote.get(`${n.dir}/note.md`)
@@ -1513,6 +1682,18 @@ class Runner {
       return oracle.sec(r.note, r.sec) && this.notes.get(r.note)?.alive && s.alive && lines(s.ideal).some((l) => keyOf(l) === r.key) && !new RegExp(`\\b${token}\\b`).test(all)
     })
     if (lost.length) this.push('inv1', 'lost-report', lost.map(([t, r]) => `${t} (${r.note}/${r.sec} ${r.key})`).join(', '))
+    // The question of an ask nothing answered or dropped afterwards is in the block of its task.
+    const unasked = [...this.questions.values()].filter((q) => {
+      const s = this.secOf(q.note, q.sec) as SecState
+      const n = this.notes.get(q.note)
+      // (An encrypted note has no agent.md: its reports and questions go with the encryption, on purpose.)
+      if (!oracle.sec(q.note, q.sec) || oracle.encrypted.has(q.note) || !n?.alive || !n.dir || !s.alive || !lines(s.ideal).some((l) => keyOf(l) === q.key)) return false
+      const agent = remote.get(`${n.dir}/agent.md`) ?? ''
+      const from = agent.indexOf(`<!-- task:${q.id} -->`)
+      const block = from < 0 ? '' : agent.slice(from, agent.indexOf(`<!-- /task:${q.id} -->`, from))
+      return !/^question: una duda$/m.test(block)
+    })
+    if (unasked.length) this.push('inv1', 'lost-question', unasked.map((q) => `${q.note}/${q.sec} ${q.key} (${q.id})`).join(', '))
   }
 
   /** inv9: note.md and the files next to it say the same. */
@@ -1612,7 +1793,7 @@ interface Oracle {
 }
 
 /** Is the change `before` → `after` of a note file in `remote`? null = yes, else what is missing. */
-function notThere(rel: string, before: string | null, after: string | null, remote: string | null): string | null {
+function notThere(rel: string, before: string | null, after: string | null, remote: string | null, said = true): string | null {
   if (remote === after) return null
   const name = path.posix.basename(rel)
   // (agent.md also carries bookkeeping of other tasks, which need not go up: only what an agent said counts.)
@@ -1638,7 +1819,9 @@ function notThere(rel: string, before: string | null, after: string | null, remo
   if (name === 'agent.md') {
     const tokens = added.filter((l) => !/^\w+:/.test(l)).flatMap((l) => l.match(/\br\d+\b/g) ?? [])
     const missing = tokens.filter((t) => !new RegExp(`\\b${t}\\b`).test(remote ?? ''))
-    return missing.length ? `report ${missing.join(', ')}` : null
+    // …and what an agent asked or why it gave up (`question`, `failReason`): what it said, not bookkeeping.
+    const lost = said ? added.filter((l) => /^(question|failReason): \S/.test(l) && !there.includes(l)) : []
+    return missing.length ? `report ${missing.join(', ')}` : lost.length ? lost.join(' / ') : null
   }
   const words = (l: string): string[] => l.match(WORD_ALL_RE) ?? []
   const box = (l: string) => /^\s*[-*+] \[[xX]\]/.test(l)
@@ -1647,12 +1830,20 @@ function notThere(rel: string, before: string | null, after: string | null, remo
     const key = keyOf(l)
     const same = key ? there.filter((x) => keyOf(x) === key) : []
     if (!key || same.length === 0) return `line "${l}"`
-    const was = lines(before ?? '').find((x) => keyOf(x) === key)
+    // (Of two versions of the line — a ⚠️ block on this disk —, the one it changed.)
+    const bare = (x: string) => x.replace(/[ \t]\u{1F916}[a-z0-9]{5}:\S+/gu, '').trimEnd()
+    const twins = lines(before ?? '').filter((x) => keyOf(x) === key)
+    const was = twins.find((x) => bare(x) === bare(l)) ?? twins[0]
     if (was === undefined) continue
     const typed = words(l).filter((w) => !words(was).includes(w))
+    // The task of another version of this line written here (a ⚠️ block: the two versions of a merge).
+    const other = lines(after ?? '').filter((y) => y !== l && keyOf(y) === key).map(markerOf).find((m) => !!m)
     const ok = same.some((x) => typed.every((w) => words(x).includes(w)) && (box(l) === box(was) || box(x) === box(l)) &&
       // (A marker it put there may have moved on since: a later command of the task.)
-      ((markerOf(l)?.state ?? '') === (markerOf(was)?.state ?? '') || markerOf(x)?.state === markerOf(l)?.state || (!!markerOf(l) && markerOf(x)?.id === markerOf(l)?.id && markerOf(was)?.id !== markerOf(l)?.id)))
+      ((markerOf(l)?.state ?? '') === (markerOf(was)?.state ?? '') || markerOf(x)?.state === markerOf(l)?.state || (!!markerOf(l) && markerOf(x)?.id === markerOf(l)?.id && markerOf(was)?.id !== markerOf(l)?.id) ||
+        // (Its marker taken off one of two versions of the line, the task staying on the other: one id, one line. The
+        // remote, which has one version of the line, holds the task on it.)
+        (!markerOf(l) && !!other && markerOf(x)?.id === other.id && markerOf(x)?.state === other.state)))
     if (!ok) return `line "${l}" (there: "${same.join('" / "')}")`
   }
   return null

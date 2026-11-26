@@ -183,6 +183,43 @@ describe('section merge — cost', () => {
     expect(best, `merge ${best.toFixed(0)} ms, reference ${ref.toFixed(0)} ms`).toBeLessThan(Math.max(300, 6 * ref))
   })
 
+  // How it grows, not how fast it is: both sizes are measured in the same process, taking turns, so a
+  // machine busy with other work slows both alike. Linear (n log n) work makes 6000 lines cost about twice
+  // 3000; one pass that is quadratic in the lines — an indexOf per line — makes it about four times.
+  it('twice the lines, about twice the time (no quadratic pass)', () => {
+    const sides = (n: number) => {
+      const rows = Array.from({ length: n }, (_, i) => (i % 7 === 0 ? `Loose text number ${i}` : T(`task number ${i} of the list`, ' ', i % 5 === 0 ? `k${String(i).padStart(5, '0')}:queued` : '')))
+      const l = rows.map((x, i) => (i % 97 === 10 ? x.replace('- [ ]', '- [x]') : x))
+      for (let at = 500; at < n; at += 1500) l.push(l.splice(at, 1)[0])
+      const r = rows.map((x, i) => (i % 89 === 11 ? `${x} touched` : x))
+      for (let at = 1200; at < n; at += 1500) r.splice(at, 0, T(`new there ${at}`))
+      return [rows.join('\n'), l.join('\n'), r.join('\n')] as const
+    }
+    const inputs = new Map([3000, 6000].map((n) => [n, sides(n)]))
+    for (const [b, l, r] of inputs.values()) expect(appMerge(b, l, r).conflicts).toBe(0) // (and warm)
+    // The best of 6 runs of each size (noise only ever adds time), and up to three such measurements:
+    // a machine busy for a moment does not make a red, a pass that is really quadratic is red every time.
+    const measure = () => {
+      const best = new Map([[3000, Infinity], [6000, Infinity]])
+      for (let round = 0; round < 6; round++) {
+        for (const [n, [b, l, r]] of inputs) {
+          const t0 = performance.now()
+          appMerge(b, l, r)
+          best.set(n, Math.min(best.get(n) as number, performance.now() - t0))
+        }
+      }
+      return { small: best.get(3000) as number, large: best.get(6000) as number }
+    }
+    const seen: string[] = []
+    let ratio = Infinity
+    for (let attempt = 0; attempt < 3 && ratio >= 3; attempt++) {
+      const { small, large } = measure()
+      ratio = Math.min(ratio, large / small)
+      seen.push(`3000 lines ${small.toFixed(0)} ms, 6000 lines ${large.toFixed(0)} ms`)
+    }
+    expect(ratio, seen.join('; ')).toBeLessThan(3)
+  }, 120_000)
+
   it('3000 lines, all of them changed on both sides', () => {
     const all = [
       time(base, lines.map((x) => x.replace('[ ]', '[x]')).join('\n'), lines.map((x) => `${x} more`).join('\n')),

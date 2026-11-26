@@ -256,7 +256,13 @@ informe en el fichero reservado `agent.md` de la carpeta de la nota.
    solos antes de buscar la tarea, para que encuentres la que el usuario acaba de apuntar en otro
    dispositivo. Lo que imprime ese pull va a stderr. Si falla (sin red, sesión caducada, sync en
    espera) verás una línea `Warning: could not pull before looking for the task (…)` y el comando
-   sigue con lo que hay en local: si entonces no encuentra la tarea, díselo al usuario.
+   sigue con lo que hay en local: si entonces no encuentra la tarea, díselo al usuario. Con sync,
+   **la reclamación tiene que estar en el remoto**: el comando la comprueba leyéndolo después de
+   subirla. Si no lo está, sale con error y un mensaje `Not started: …` — no empieces a trabajar en
+   ella, aunque veas el encargo en otro sitio: sin red (`could not be put on …` o `could not be read
+   to tell whether the claim … got there`), la tarea vuelve a como estaba y el siguiente `noteflow
+   pull`/`push` la devuelve también allí si llegó — repite el `task start` cuando haya red; si otra
+   máquina la empezó a la vez (`was started on … at the same time`), es suya.
 2. **`noteflow task start <id> [<id>…] [--agent <tu nombre>]`** reclama la tarea e imprime el
    **encargo** (nota, sección, texto de la tarea —todas sus líneas si tiene saltos de línea— y las
    líneas indentadas debajo, que son parte de ella) y las **reglas**, con el id ya puesto: síguelas al pie de la letra. Con varios ids solo

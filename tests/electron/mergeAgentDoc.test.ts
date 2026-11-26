@@ -111,6 +111,27 @@ for (const [name, merge] of [['app', mergeAgentDoc], ['CLI', cli.mergeAgentDoc]]
       expect(parseAgentDoc(out)[0].meta).toMatchObject({ run: '0123', desktopSession: 'local_x', progress: 'p', lastSignal: T1 })
       expect(out).toBe(serializeAgentDoc(parseAgentDoc(out)))
     })
+
+    it('two claims of one task since the base: one of them stands whole — the later start, then the larger token — never a block of both', () => {
+      const queued = block('aaaaa', { state: 'queued' })
+      const x = block('aaaaa', { startedAt: T1, lastSignal: T2, machine: 'pc-x', cwd: '/x', claim: '111111aaaaaa', agent: 'codex', gitStartHead: 'abc' })
+      const y = block('aaaaa', { startedAt: T2, lastSignal: T1, machine: 'pc-y', cwd: '/y', claim: '222222bbbbbb', desktopSession: 'local_y' })
+      for (const base of [doc(queued), null]) {
+        const meta = parseAgentDoc(both(base, doc(x), doc(y)))[0].meta
+        // y started later: its claim, whole — even with x's later signal (a clock ahead makes no mix).
+        expect(meta).toMatchObject({ startedAt: T2, machine: 'pc-y', cwd: '/y', claim: '222222bbbbbb', desktopSession: 'local_y', lastSignal: T2 })
+        expect(meta.agent).toBeUndefined()
+        expect(meta.gitStartHead).toBeUndefined()
+      }
+      // The same start on both clocks: the larger token stands.
+      const z = block('aaaaa', { ...x.meta, startedAt: T2, claim: '999999cccccc' })
+      expect(parseAgentDoc(both(doc(queued), doc(z), doc(y)))[0].meta).toMatchObject({ machine: 'pc-x', claim: '999999cccccc' })
+      // A claim and a report over it (the same claim on both sides): no rivals, key by key as ever.
+      const reported = block('aaaaa', { ...y.meta, lastSignal: T2, progress: 'half' })
+      expect(parseAgentDoc(both(doc(y), doc(reported), doc(y)))[0].meta).toMatchObject({ machine: 'pc-y', progress: 'half' })
+      // A takeover (--force) over a claim of the base: the new claim, as any change of one side.
+      expect(parseAgentDoc(both(doc(x), doc(x), doc(y)))[0].meta).toMatchObject({ machine: 'pc-y', claim: '222222bbbbbb' })
+    })
   })
 }
 

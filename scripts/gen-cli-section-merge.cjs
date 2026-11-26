@@ -12,7 +12,7 @@ const ROOT = path.resolve(__dirname, '..')
 const CLI = path.join(ROOT, 'cli', 'noteflow.js')
 const CLOSE = '// </generated>'
 const MODULES = [
-  { source: 'electron/sectionMerge.ts', names: ['mergeSectionText', 'mergeAgentDoc', 'DEFAULT_SECTION_CONFLICT_LABELS'] },
+  { source: 'electron/sectionMerge.ts', names: ['mergeSectionText', 'mergeAgentDoc', 'DEFAULT_SECTION_CONFLICT_LABELS', 'agentClaimToken', 'agentClaimId'] },
   {
     source: 'electron/anchorMerge.ts',
     names: ['mergeAnchorTexts', 'anchorsUnmergeable', 'anchorOnlyStamps', 'relistAnchorSections', 'settleAnchorUpload'],

@@ -1387,6 +1387,9 @@ function planThreeWayDir(input) {
         // (agent.md: a report of the CLI) is merged, or beats the deletion — never replaced.
         if (action === 'apply' && base === undefined && local !== null && input.keepUnknown)
             action = row.content === null ? 'keep-local' : 'conflict';
+        // agent.md without a base that differs there: the blocks of both, never one over the other by dates.
+        if (action === 'keep' && base === undefined && (0, agentTasks_1.isAgentFilePath)(rel) && local !== null && row.content !== null && local !== row.content)
+            action = 'conflict';
         if (whole && action !== 'outdated')
             action = local === row.content ? 'adopt' : 'apply';
         // A section deleted there (its note alive) while what is here is exactly its base
@@ -1435,10 +1438,12 @@ function planThreeWayDir(input) {
                 // tombstone newer than the local version would reject an updated_at
                 // (0011) upload — the legacy rule and the fallback of a server without
                 // 0014 — so that one is FORCED, as before; otherwise it goes up on top
-                // of the tombstone's seq (its new base, with the tombstone's empty hash).
+                // of the tombstone's seq (its new base, with the tombstone's empty hash) — also without a base of
+                // its own: the tombstone is the row there, and an upload over "no row" (an agent.md without a base
+                // goes up with seq 0) would be refused on every pull.
                 const tombstoneNewer = shouldApplyRemoteSection(row.updatedAtMs, localUpdatedMs);
                 keptLocal.add(fileName(rel));
-                if (base !== undefined && row.seq !== null)
+                if (row.seq !== null)
                     plan.bases[rel] = { seq: row.seq, hash: exports.TOMBSTONE_BASE_HASH };
                 if (tombstoneNewer || base !== undefined || input.staleUpserts.has(rel))
                     plan.upload.push(rel);
@@ -1553,6 +1558,10 @@ function planThreeWayDir(input) {
             plan.upload.push(anchorRel);
         }
     }
+    // 3b. agent.md ends with the states of the task lines the folder ends with: a
+    // task's state is its line's, and the two files were merged each on its own.
+    if (!whole)
+        agentStatesOfLines(plan, input, after, prefix, anchorRel);
     // 4. Conflict copy.
     if (whole) {
         // The remote folder wins wholesale: every pending upload under it is moot.
@@ -1568,6 +1577,30 @@ function planThreeWayDir(input) {
         plan.copySections = conflicts.filter((rel) => !input.copiedUpserts.has(rel)).map(fileName);
     }
     return plan;
+}
+/** Step 3b of planThreeWayDir: agent.md as it ends, with the states of the lines (agentDocWithLineStates); it goes up when that changes it. */
+function agentStatesOfLines(plan, input, after, prefix, anchorRel) {
+    const agentRel = `${prefix}${agentTasks_1.AGENT_MD}`;
+    const written = (rel) => plan.writes.filter((w) => w.relPath === rel).pop()?.content;
+    const finalOf = (rel) => written(rel) ?? (after.has(rel) ? after.get(rel) ?? null : input.local[rel] ?? null);
+    const doc = finalOf(agentRel);
+    if (doc === null)
+        return;
+    const anchor = finalOf(anchorRel) ?? '';
+    const files = new Set([...Object.keys(input.local), ...after.keys()].filter((rel) => rel.startsWith(prefix) && rel !== anchorRel && rel !== agentRel));
+    const listed = listAnchorSectionFiles(anchor).map((f) => `${prefix}${f}`);
+    const order = [...listed.filter((rel) => files.has(rel)), ...[...files].filter((rel) => !listed.includes(rel)).sort()];
+    const next = (0, agentTasks_1.agentDocWithLineStates)(doc, order.map(finalOf));
+    if (next === doc)
+        return;
+    plan.writes = plan.writes.filter((w) => w.relPath !== agentRel);
+    const at = plan.writes.findIndex((w) => w.relPath === anchorRel);
+    plan.writes.splice(at < 0 ? plan.writes.length : at, 0, { relPath: agentRel, content: next });
+    plan.settle = plan.settle.filter((rel) => rel !== agentRel);
+    if (!plan.upload.includes(agentRel)) {
+        const up = plan.upload.indexOf(anchorRel);
+        plan.upload.splice(up < 0 ? plan.upload.length : up, 0, agentRel);
+    }
 }
 /**
  * The first-sync / gate-reopened catch-up (flushPendingLocalChanges): which

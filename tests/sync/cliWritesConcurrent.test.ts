@@ -376,21 +376,23 @@ describe.each(['github', 'cloud'] as Backend[])('%s: what a command has on its w
     expect(await remote('agent.md')).toContain('LONG REPORT')
   })
 
-  it('a claim that could not go up is not "queued" for the next command of its agent', async () => {
+  it('a claim that could not go up is taken back, not left for the next command of its agent', async () => {
     const s1 = `${THREE}\n- [ ] task 3 ${ROBOT}ddddd:queued`
     const { a, b } = await boot(backend, { app: false, s1 })
     const other = await a.cli(['task', 'finish', 'aaaaa', '--summary', 'REPORT-A'], { holdReq: [1] })
-    await a.cli(['task', 'start', 'ddddd', '--no-pull'], { faults: cutAll })
+    const claim = await a.cli(['task', 'start', 'ddddd', '--no-pull'], { faults: cutAll })
+    expect(claim.exitCode).toBe(1) // nobody else could see it: no agent set to work
+    expect(disk(a, 's1.md')).toContain(`${ROBOT}ddddd:queued`)
     await a.cli(['task', 'report', 'ccccc', 'PROG-C'])
     await elsewhere(b, { 's2.md': `${S2}\nphone` })
     const run = await a.cli(['task', 'report', 'ddddd', 'PROG-D'])
-    expect(run.exitCode).toBe(0)
-    expect(disk(a, 's1.md')).toContain(`${ROBOT}ddddd:running`)
+    expect(run.exitCode).toBe(1) // (not running: nothing to report)
     await a.cliResume(other)
     await a.cli(['push'])
     await settleAll(b)
-    expect(await remote('s1.md')).toBe(st('aaaaa', 'review', st('ddddd', 'running', s1)))
-    for (const t of ['PROG-D', 'PROG-C', 'REPORT-A']) expect(await remote('agent.md')).toContain(t)
+    expect(await remote('s1.md')).toBe(st('aaaaa', 'review', s1))
+    for (const t of ['PROG-C', 'REPORT-A']) expect(await remote('agent.md')).toContain(t)
+    expect(await remote('agent.md')).not.toContain('PROG-D')
   })
 
   it('…and its upload failing, the one that went on does not drop it from what is pending', async () => {

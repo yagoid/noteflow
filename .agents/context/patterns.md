@@ -6153,7 +6153,9 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
   depender de acordarse de `noteflow pull`. Reglas: (1) **nunca aborta** — sin red, sesión caducada, origen
   del directorio en espera (`evaluateCloudOrigin` ≠ `clear`, o el `throw` de `cmdPull`) o un `CliExit` de
   dentro del pull (se restaura `process.exitCode`) → **una línea** en stderr (`Warning: could not pull
-  before looking for the task (<motivo>) — going on with the local notes`) y el comando sigue con lo local;
+  before looking for the task (<motivo>) — going on with the local notes`) y el comando sigue con lo local
+  (pero un `start` cuya reclamación tampoco llega al remoto se deshace y sale con error: ver "La línea y el
+  bloque, una sola operación");
   (2) **lo que imprime el pull va a stderr** (`infoToStderr`, el mismo desvío que `--json`): stdout es del
   encargo o del JSON; (3) `--no-pull` lo salta; (4) sin sync no cambia nada. `report`/`ask`/`finish`/`fail`
   **no** hacen pull (salvo con su id en dos líneas de una nota, ver abajo): ya suben por la tubería de
@@ -6266,6 +6268,117 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
       2.24.1 el pull decide fichero a fichero: cambió en GitHub desde su base); antes había que esperar a
       que el `note.md` remoto fuera más nuevo. Sus bloques, si sus tareas ya no existen, caducan como
       huérfanos en la máquina que lo tenga.
+  - **La línea y el bloque, una sola operación** (pasada de producción P3, 2026-11-26, y sus dos revisiones):
+    - **En un claim, el bloque sube antes que la línea** (`takeToRemote`: `claimFirst`, `isClaimWrite`), y
+      la línea **nunca** sube sin él: si `agent.md` falla o se mueve, la línea se queda pendiente. Así una
+      línea `running` allí siempre tiene el bloque que dice **quién** la tiene (su identidad, abajo). Los
+      demás comandos siguen subiendo la línea primero (el estado es de la línea, y una tarea que otro movió
+      de sección allí se trae aquí con ella). Límite que queda: un `ask`/`report` cuya línea sube y cuyo
+      bloque espera, mientras otra máquina cierra la tarea sobre esa línea, sale con error sin poder
+      deshacer la línea ya pisada (caso fijo `ask-half-up-then-finished-elsewhere`).
+    - **La identidad de un claim es su bloque: su token y su máquina** (`claimIdOf`), nunca los bytes de la
+      línea ni el `startedAt` solo (dos máquinas pueden dar el mismo, o una ir con el reloj adelantado).
+      Cada claim graba en su bloque `claim: <aleatorio>.<comprobación>` (`agentClaimToken`; lo aleatorio,
+      `claimStamp`, decidido **una vez por comando**: rehacer el claim sobre la versión del remoto no cambia
+      ni el token ni el `startedAt`). La comprobación ata el token a su `startedAt` y su `machine`: un cliente
+      que no conoce la clave y vuelve a reclamar la tarea los reescribe y deja el token, que ya no casa, y el
+      bloque se identifica entonces como uno de cliente anterior, por `startedAt` + `machine`, igual que un
+      bloque sin token (`agentClaimId`, `electron/sectionMerge.ts`, generado en el CLI; formato en
+      `note-format.md`). `ownLineAt`, `ownClaimThere` y `unclaimRunBatch` exigen esa identidad. (Una primera versión, `upOnce`, aceptaba la
+      línea por sus bytes: otra máquina que la hubiera empezado igual pasaba por ella; la segunda, el
+      `startedAt` solo: con un reloj 10 min adelantado, dos agentes en una tarea.)
+    - **Un claim se juzga sobre el remoto tal como está** (`claimRefusedThere`, en `planNoteWrite`), no solo
+      sobre su base: otro comando de este equipo (un `report`) puede haber movido la base de la nota a la
+      versión con el claim de otra máquina, y entonces la regla de tres vías tomaba ese claim por un no-cambio
+      y lo pisaba. Si allí hay un claim vivo de otro (línea `running`/`waiting` con un bloque que no es el que
+      el comando leyó) — o el bloque de un claim **en camino** (`claimInFlight`: su bloque subió, su línea aún
+      no; `lastSignal` de hace menos de `CLAIM_IN_FLIGHT_MS`, 2 min) — se rechaza («already running on …»).
+      El claim que el comando leyó (un `--force`, uno sin señal) no cuenta: tomarlo era su intención.
+      También se rechaza si allí la línea está viva y no lo estaba cuando el comando la leyó, sin el bloque de
+      este claim: otro la empezó entretanto — quizá un CLI anterior, que sube la línea antes que el bloque.
+      La misma comprobación de «en camino» la hace `claimAgentTasks` sobre el disco. «En camino» es un
+      bloque `running`/`waiting` sin `finishedAt` posterior a su `startedAt`, con señal de hace menos de
+      2 min. (No `queued`: también lo es una tarea que el usuario devolvió a la cola, y otra máquina puede
+      empezarla ya. Por eso en Cloud, cuyo pull da al bloque el estado de su línea, un claim en camino no se
+      retiene tras un pull: su línea se juzga al llegar y su máquina ve entonces de quién es la tarea.) Una
+      señal más de `CLAIM_CLOCK_SLACK_MS` (5 min) por delante del reloj local no cuenta (un reloj una hora
+      adelantado retendría la tarea una hora; si ese claim sigue en marcha, su línea se juzga allí cuando
+      llegue).
+    - **Una línea viva sin claim en su bloque** (sin `startedAt`: un CLI anterior subió su línea y su bloque
+      se cortó, con su agente trabajando) **no se da por abandonada** mientras su sección se editó hace menos
+      de `staleMinutes`: esa fecha hace de señal (`claimAgentTasks`). Antes no tenía señal y cualquiera la
+      podía empezar al momento: dos agentes.
+    - **Dos claims del mismo id fusionados: gana uno entero** (`mergeAgentDoc`, `CLAIM_KEYS`): si los dos lados
+      cambiaron el claim desde la base, las claves del claim (`startedAt`, `machine`, `cwd`, `claim`, `agent`,
+      `model`, `effort`, `run`, `desktopSession`, `gitBranch`, `gitStartHead`) salen todas del mismo lado — el
+      `startedAt` mayor y, a igualdad, el token mayor —, igual en todos los dispositivos. Antes se fusionaban
+      clave a clave (el `startedAt` de uno con la `machine` del otro). El perdedor se entera al confirmar.
+    - **Un claim se confirma leyendo el remoto, no contando lo que subió** (`claimStateThere`, al acabar la
+      subida; `syncAgentClaim` decide). Está confirmado si allí su línea está `running` **en la sección que
+      sea** (otra máquina pudo moverla; o `waiting`: su propio agente ya preguntó, sobre este mismo claim) y su
+      bloque lleva su identidad. Si no, el `start` (o `run`) sale con
+      error y no pone a trabajar a nadie:
+      - `taken` — allí hay el claim vivo de otro: es suyo, no se toca nada («… was started on X at the same
+        time … it is theirs»).
+      - `absent` — allí no está (o nada suyo llegó a subir: ni una petición propia, `w.claim.tried`, ni un
+        fichero que otro comando de este equipo subiera por él): se deshace aquí, **como un claim rechazado**
+        (lo que hizo aquí, fusionado con lo que hay allí: si la tarea se movió de sección allí, aquí queda
+        donde allí) y, si su bloque llegó, `unclaimRunBatch` lo devuelve también allí. Si allí la tarea ya no
+        está (borrada o cerrada entretanto) lo dice así («is no longer on …»).
+      - `unknown` — no se pudo leer el remoto (sin red, respuestas perdidas): no se puede saber si llegó.
+        Se deshace aquí **ya**, sin dejar nada de él por subir (`takeBackUnknownClaim`): cada fichero suyo
+        cuya base no es la versión que envió vuelve a como estaba (lo que otros cambiaron entretanto se
+        queda) y deja de estar pendiente; uno cuya base **es** su versión llegó, respuesta incluida, y se
+        queda, con la identidad del claim dentro. Un `agent.md` que creó el claim se queda sin los bloques del
+        claim (vacío si no tenía otros): borrado aquí, el pull de GitHub no lo volvería a traer (un fichero sin
+        base que falta aquí se toma por no sincronizado nunca) y lo que llegó no se retiraría. (Pendiente, subiría más tarde como un cambio cualquiera:
+        se fusionaría con el claim que otra máquina hiciera entretanto — con su agente trabajando — o subiría
+        a medias, la línea cuya respuesta se perdió sin moverse y el bloque sí: una tarea `running` sin el
+        claim de nadie.) Se apunta en `<carpeta>.<token>.claim` junto a los locks (`keepUnconfirmedClaim`), y
+        el siguiente `pull` (o `push`, que entonces también hace un pull) de este equipo, con la nota sin
+        pendientes, trae lo que llegó y lo **termina** (`retireUnconfirmedClaims`): una escritura de la tarea
+        juzgada sobre el remoto que solo devuelve una tarea con **este** claim (su token) — nunca una `running`
+        sin bloque, que puede ser el claim de un CLI anterior (línea primero) con su agente trabajando. Peor
+        caso, si este equipo no vuelve a sincronizar: la tarea queda `running` con su bloque y sin agente, y
+        otra máquina la puede empezar en cuanto pasa `staleMinutes` sin señal (o con `--force`).
+      - Escrituras que **deshacen** un claim (`unclaimRunBatch`, `takesBack`): si sobre el remoto no hay
+        nada que deshacer, queda lo de allí — nunca su propio «deshacer», que volvería a poner el claim aquí.
+      Sin sync configurado (o nota local), el claim es local y vale. **Cambio de comportamiento** (revisión de
+      P3, aprobado por el usuario): con sync configurado, `task start`/`run` sin red ya no arranca; antes
+      reclamaba en local y ponía al agente a trabajar («Sync failed — run 'noteflow push'»). Lo demás
+      (report, ask, finish…) sigue funcionando sin red y queda pendiente.
+    - **Un `agent.md` sin base en Cloud solo sube donde no hay ninguno** (`cloudPushFile` del CLI y
+      `uploadFileRow` de la app: `baseSeq` 0 en vez de `null`). Con `null` el servidor aplica la regla de
+      fechas de la 0011 y un `agent.md` de aquí más reciente pisaba entero el de allí — con el claim de otra
+      máquina dentro —; así queda `stale` y el pull lo fusiona bloque a bloque. Si lo que hay es una
+      **lápida** (la última tarea de la nota se descartó), sube encima de ella, sobre su `seq`
+      (`settleAgentOverTombstone` en la app; lo mismo en `cloudPushFile`), y el plan de tres vías
+      (`keep-local` sobre una lápida) le da esa `seq` como base aunque no tuviera ninguna: si no, la subida
+      con 0 se rechazaba en cada pull, porque un pull sin nada nuevo de esa nota nunca le daba base.
+    - Al subir una escritura (`planNoteWrite`), un bloque toma el estado de la línea de su tarea cuando
+      **solo el remoto** cambió esa línea desde la base (otra máquina la empezó o la cerró): un bloque de
+      aquí hecho desde una línea vieja no vota. Si la cambió este lado (el comando, o la app sin subir),
+      se queda el del bloque — la regla de tres vías de la línea (66041). En las fusiones de carpeta
+      (`planThreeWayDir`) todo bloque acaba con el estado de su línea (`sync.md` § "`agent.md` en el sync").
+    - **Lo que ya subió entero no se deshace ni da error** (`doneWhole`), salvo un claim. Un comando de
+      tarea cuyo `note.md` choca y que vuelve a juzgarse sobre lo que hay (los ficheros ya subidos y
+      cambiados después se rehacen) puede quedar rechazado allí (la tarea ya se cerró, se descartó…). Si cada
+      fichero suyo está arriba —subido por él, o por otro comando de **este** equipo que lo leyó (la base del
+      disco es la versión de allí y el disco la tiene, escrita después que la suya: bajo el lock de la nota,
+      así que ese otro leyó su cambio)—, el comando **se hizo**: lo que vino después es de otro, sobre su
+      versión. Solo sube su `note.md`. Un **claim** no: tiene que seguir siendo suyo al acabar, o su agente
+      trabajaría en una tarea que ya es de otro (el usuario la devolvió a la cola y otra máquina la empezó).
+  - **`noteflow push` deja lo que otro comando está enviando** (`sayInFlightElsewhere`, GitHub y Cloud):
+    los ficheros que un comando vivo de este equipo tiene en camino (sus `.sending`, `filesBeingSent`)
+    no los sube el push — lo dice («left to another noteflow command…») y siguen pendientes. Antes los
+    subía: el cambio del otro llegaba antes de que él lo juzgara y, si luego lo rechazaba (tarea cerrada
+    entretanto), salía con error con su efecto ya arriba. Misma regla que `withPendingFiles`.
+  - **Copia de conflicto del pull de GitHub del CLI:** se sube al momento (sección primero, `note.md` al
+    final), como hacen el pull de Cloud y la app; antes se quedaba local hasta el siguiente `push` y un
+    comando con pull previo decía «Synced» con la copia solo aquí.
+  - **Nota borrada aquí mientras subía una edición** (`restoreDeletedNote`): si el disco ya no tiene la
+    nota, no hay nada que reponer — se limpian sus pendientes y lo dice («deleted meanwhile, here and
+    on …: nothing left to upload»); antes decía «uploaded again, whole» y «Synced» sin subir nada.
   - **Pull de GitHub** (`cmdPull`) y la vía histórica de `githubResolveConflictDir` (el remoto gana la
     carpeta): no borran un `agent.md` local que GitHub no tiene **salvo** que se hubiera borrado allí
     (`agentFileDeletedOnGithub`: tenía base y el local no ha cambiado desde ella).
@@ -6273,31 +6386,25 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
     trata como nuevo aquí (se queda y vuelve a subir); la regla de las secciones (borrado + copia de
     conflicto solo de ese fichero) crearía una nota-copia sin secciones.
   - **Pull de Cloud** (`cloudReconcileDirThreeWay`): `agent.md` nunca va a una copia de conflicto "solo de
-    estas secciones" (se filtra de `copySections`: sería una nota-copia sin secciones). Consecuencia,
-    dicho claro: **si la fusión por líneas de `agent.md` falla, la versión local de `agent.md` se pisa con
-    la del servidor, sin copia.** Se acepta porque el estado de cada tarea vive en su línea y los bloques
-    se reconstruyen desde las líneas; lo que se pierde es el informe/progreso local no subido de ese
-    fichero.
-  - **Conflictos dentro de `agent.md` — no se anuncian.** Dos máquinas que escriben la misma línea de una
-    cabecera (típico: cada una sella `orphanedAt` con su hora, o dos `progress`) dejan marcas `> ⚠️ Sync
-    conflict` dentro del fichero. El aviso `Merged with conflicts: "<nota>" … look for the ⚠️ markers` se
-    suprime cuando el único fichero con marcas es `agent.md` (GitHub: `githubMergeConflictDir`; Cloud:
-    `cloudReconcileDirThreeWay`): el usuario no ve ese fichero. El lector las resuelve solo y de forma
-    determinista (`parseAgentDoc`: las líneas que no son `clave: valor` se saltan y de una clave repetida
-    gana la **última**; el fichero fusionado es el mismo texto en todas las máquinas, así que todas leen lo
-    mismo: en un conflicto con marcas gana la versión "already synced", y cuando los dos lados **insertaron**
-    la misma clave —unión sin marcas, remoto primero— gana la local de quien fusionó). Las marcas se limpian
-    en la siguiente escritura del CLI sobre la nota (`maintainAgentFile` reescribe el fichero canónico si ve
-    `> ⚠`; cualquier comando `task` también). **Límite:** un conflicto dentro del **informe** (cuerpo) deja
-    las dos versiones con sus marcas en el informe, sin aviso.
-  - **Límites conocidos:** (1) el pull de GitHub sigue siendo *último en escribir gana* por carpeta: si el
-    `note.md` remoto es más nuevo, su `agent.md` pisa el local entero (como las secciones); el camino con
-    fusión por líneas es el push condicionado y el pull de Cloud. (2) Dos máquinas que editan el mismo
-    bloque a la vez pueden dejar marcas `> ⚠️ Sync conflict` dentro de `agent.md` (ver "Conflictos dentro
-    de `agent.md`" arriba); si es la **línea de la tarea** la que entra en conflicto, el id queda en dos
-    líneas (ver "Id repetido"). (3) Una copia de conflicto de carpeta entera duplica los ids (ídem).
-    (4) El escritorio conoce y protege el fichero desde la fase 2a (`note-format.md` § "En la app de
-    escritorio", `sync.md` § "`agent.md` en el sync"); el **móvil** todavía no.
+    estas secciones" (se filtra de `copySections`: sería una nota-copia sin secciones). Se fusiona por bloques
+    (`mergeAgentDoc`), que no falla con un texto cualquiera; si aun así la fusión lanzara una excepción, la
+    versión local de `agent.md` se pisa con la del servidor, sin copia (se pierde el informe local no subido).
+  - **La fusión de `agent.md` es por bloques, sin marcas** (`mergeAgentDoc`, `electron/sectionMerge.ts`, igual
+    en el CLI): bloque a bloque por id, clave a clave (de dos cambios de una clave, la fecha más tardía, el
+    estado más avanzado o lo que dice el lado de `lastSignal` más reciente), y el informe por líneas con
+    todas las de los dos. **Nunca escribe marcas `> ⚠`** dentro de `agent.md`.
+  - **Marcas `> ⚠` en un `agent.md`** solo las hay de antes (una fusión por líneas de un cliente anterior, o
+    del móvil viejo). No se anuncian (el aviso `Merged with conflicts` se suprime cuando el único fichero con
+    marcas es `agent.md`: `userFacingSectionFiles`). El lector las resuelve solo (`parseAgentDoc`: las líneas
+    que no son `clave: valor` se saltan, de una clave repetida gana la **última**, de un id repetido el
+    **primer** bloque). La siguiente escritura del CLI (`maintainedAgentText` al reescribir la nota, cualquier comando `task`) deja el
+    fichero canónico. El paso 3b de las fusiones **no** reescribe un fichero así (perdería el otro gemelo).
+  - **Límites conocidos:** (1) el pull de GitHub decide fichero a fichero con bases (desde CLI 2.24.1); sin
+    bases (primera conexión al repo) sigue la regla histórica de la carpeta: si el `note.md` remoto es más
+    nuevo, su `agent.md` pisa el local entero. (2) Si la **línea de la tarea** entra en conflicto en una
+    fusión, el id queda en dos líneas (ver "Id repetido"). (3) Una copia de conflicto de carpeta entera duplica
+    los ids (ídem). (4) El escritorio conoce y protege el fichero desde la fase 2a (`note-format.md` § "En la
+    app de escritorio", `sync.md` § "`agent.md` en el sync"); el **móvil** todavía no.
 - **Web y README: documentados (2026-11-20, al cerrar la feature completa).** Se esperó a propósito a
   tener las fases 3 y 4 (copiar el encargo y ejecutar el agente desde la app): antes el flujo de cara al
   usuario estaba a medias y anunciarlo habría obligado a reescribirlo. Dónde está:

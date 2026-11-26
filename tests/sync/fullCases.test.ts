@@ -49,16 +49,61 @@ const DOMINATED: Record<string, Step[]> = {
   ],
 }
 
+/**
+ * Two machines start one task (the reviewer's doubleClaim): A's claim is on its way when B's user puts the task back and B starts it.
+ * `second`: what A does meanwhile on another task of the note — another start, or a report (it moves the base of the note to the
+ * version with B's claim: the claim of A, judged over that base, took B's for nobody's).
+ */
+const doubleClaim = (hold: number, cutFrom: number, second: 'start' | 'report' = 'start'): Case => ({
+  why: 'A starts aaaaa (its request HOLD held); meanwhile B pulls, B\'s user puts the task back in the queue, B starts it (3 requests from CUT cut) and another start of A runs. Before: on GitHub A took its own line by its bytes (upOnce) and set its agent to work too; on Cloud the same through doneWhole: two agents on one task',
+  devices: ['A', 'B'],
+  classic: { s1: `- [ ] item k1 ${ROBOT}aaaaa:queued\n- [ ] item k3 ${ROBOT}ccccc:queued\n- [ ] item k4 ${ROBOT}ddddd:queued\n- [ ] item k5 ${ROBOT}eeeee:queued`, s2: 'nota k8' },
+  steps: [
+    { t: 'task', dev: 'A', cmd: 'start', id: 'ccccc', dt: 6000 },
+    { t: 'task', dev: 'A', cmd: 'finish', id: 'ccccc', dt: 6000 },
+    { t: 'task', dev: 'A', cmd: 'start', id: 'ddddd', dt: 6000 },
+    { t: 'task', dev: 'A', cmd: 'start', id: 'aaaaa', dt: 6000, net: { hold, during: [
+      { t: 'cli', dev: 'B', cmd: 'pull', dt: 300 },
+      { t: 'edit', dev: 'B', via: 'app', sec: 's1', e: { k: 'agent', key: 'k1', state: 'queued' }, dt: 300 },
+      { t: 'sync', dev: 'B', dt: 300 },
+      { t: 'fire', dev: 'B', dt: 6000 },
+      { t: 'task', dev: 'B', cmd: 'start', id: 'aaaaa', dt: 300, net: { faults: { [cutFrom]: 'cut', [cutFrom + 1]: 'cut', [cutFrom + 2]: 'cut' } } },
+      second === 'start' ? { t: 'task', dev: 'A', cmd: 'start', id: 'eeeee', dt: 300 } : { t: 'task', dev: 'A', cmd: 'report', id: 'ddddd', dt: 300 },
+    ] } },
+  ],
+})
+
+/** A's start of aaaaa waits at its request HOLD while B starts it too; A's clock SKEW ahead (the reviewer's skewClaim). */
+const skewClaim = (hold: number, skew: number): Case => ({
+  why: `GitHub: A starts aaaaa (its request ${hold} held, its clock ${skew / 60_000} min ahead) while B starts it. Before: the claims were told apart by startedAt alone and merged key by key — the later startedAt (A's) with B's machine, B confirmed by its line, A by its startedAt: two agents on one task`,
+  devices: ['A', 'B'],
+  notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: `- [ ] item k11\n- [ ] item k12 ${ROBOT}aaaaa:queued\n- [ ] item k13 ${ROBOT}bbbbb:running` }] }],
+  steps: [
+    { t: 'task', dev: 'A', cmd: 'report', id: 'bbbbb', note: 'plan', sec: 's1', dt: 2000 },
+    ...(skew ? [{ t: 'skew', dev: 'A', ms: skew } as Step] : []),
+    { t: 'task', dev: 'A', cmd: 'start', id: 'aaaaa', note: 'plan', sec: 's1', dt: 2000, net: { hold, during: [
+      { t: 'task', dev: 'B', cmd: 'start', id: 'aaaaa', note: 'plan', sec: 's1', dt: 500 },
+    ] } },
+  ],
+  only: 'github',
+})
+
 interface Case {
   /** Why it fails, in a line. */
   why: string
   devices: Dev[]
-  steps: Step[]
+  steps: Step[] | ((backend: Backend) => Step[])
   notes?: NoteInit[]
   /** It converges on its own, without the manual `noteflow pull` + `push` the harness tries last. */
   settles?: true
   /** Which phone M is (default: today's). */
   phone?: 'old' | 'new'
+  /** Only on this backend (a held request whose number is the other one's on the other). */
+  only?: Backend
+  /** Steps that end refused, rightly (by default every step runs). */
+  skips?: number
+  /** The classic shape (one note, sections s1/s2 from these texts) instead of `notes`. */
+  classic?: { s1: string; s2: string }
 }
 
 const CASES: Record<string, Case> = {
@@ -279,6 +324,159 @@ const CASES: Record<string, Case> = {
       { t: 'task', dev: 'B', cmd: 'start', id: '@k29', note: 'otra', sec: 'o1' },
     ],
   },
+  // ── Production pass, front P3 (seeds of the 63000 campaign, reduced) ──
+  'claim-under-an-old-block-by-dates': {
+    why: 'Cloud: B starts k11; A dismisses k14 and its answer is lost; the pull of A takes its agent.md (no base, newer note.md) over the claim of B by the dates rule: line running, block failed without startedAt (63021)',
+    devices: ['A', 'B'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: `- [ ] item k11 ${ROBOT}aaaaa:failed\n- [ ] item k14 ${ROBOT}aaaad:review` }] }],
+    steps: [
+      { t: 'task', dev: 'B', cmd: 'start', id: '@k11', note: 'plan', sec: 's1' },
+      { t: 'task', dev: 'A', cmd: 'dismiss', id: '@k14', note: 'plan', sec: 's1', net: { faults: { 4: 'lost' } } },
+    ],
+  },
+  'finish-up-whole-then-dismissed-elsewhere': {
+    why: 'both: the finish put its line and block up, B dismissed the task over them; the finish, redone for its note.md, said it failed (63096; the held request is the 6th on GitHub, the 7th on Cloud)',
+    devices: ['A', 'B'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: `- [ ] item k14 ${ROBOT}aaaad:running` }] }],
+    steps: (b) => [{ t: 'task', dev: 'A', cmd: 'finish', id: '@k14', note: 'plan', sec: 's1', token: 'r1', net: { hold: b === 'github' ? 6 : 8, during: [{ t: 'task', dev: 'B', cmd: 'dismiss', id: '@k14', note: 'plan', sec: 's1', dt: 500 }] } }],
+  },
+  'ask-up-whole-then-finished-here': {
+    why: 'both: the ask put its line up (GitHub: and its block; Cloud: its block went up in the write of the finish, which read it), a finish of this computer closed the task; the ask, redone for its note.md, said "Not saved" (63491, 69130; the held request is the 6th on GitHub, the 7th on Cloud)',
+    devices: ['A'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: `- [ ] item k12 ${ROBOT}aaaab:running` }] }],
+    steps: (b) => [{ t: 'task', dev: 'A', cmd: 'ask', id: '@k12', note: 'plan', sec: 's1', net: { hold: b === 'github' ? 6 : 7, during: [{ t: 'task', dev: 'A', cmd: 'finish', id: '@k12', note: 'plan', sec: 's1', token: 'r1', dt: 500 }] } }],
+  },
+  'start-refused-after-pulling-the-claim': {
+    why: 'oracle: B is refused (A started it); its pull brought the claim of A to its disk, which is not its effect (63454)',
+    devices: ['A', 'B'],
+    notes: [{ key: 'otra', dir: 'otra-def67890', title: 'Otra', sections: [{ id: 'o1', name: 'Lista', content: `- [ ] item k29 ${ROBOT}ccccb:queued` }] }],
+    steps: [{ t: 'task', dev: 'A', cmd: 'start', id: '@k29', note: 'otra', sec: 'o1' }, { t: 'task', dev: 'B', cmd: 'start', id: '@k29', note: 'otra', sec: 'o1' }],
+  },
+  'claim-own-line-taken-for-another': {
+    only: 'github', // (on Cloud no held request makes it: the start in between pulls first, and its upload carries the first one's agent.md whole, claim included)
+    why: 'GitHub: a start put its line up; another start of this computer sent agent.md without its claim (the remote had none) before its own agent.md; redone, the first start took its own line for somebody else\'s claim and refused itself (the run with real processes)',
+    devices: ['A'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: `- [ ] item k1 ${ROBOT}aaaaa:queued\n- [ ] item k2 ${ROBOT}bbbbb:queued\n- [ ] item k3 ${ROBOT}ccccc:queued` }] }],
+    steps: [
+      { t: 'task', dev: 'A', cmd: 'start', id: 'ccccc', note: 'plan', sec: 's1', dt: 6000 },
+      { t: 'task', dev: 'A', cmd: 'finish', id: 'ccccc', note: 'plan', sec: 's1', dt: 6000 },
+      { t: 'task', dev: 'A', cmd: 'start', id: 'aaaaa', note: 'plan', sec: 's1', dt: 6000, net: { hold: 11, during: [{ t: 'task', dev: 'A', cmd: 'start', id: 'bbbbb', note: 'plan', sec: 's1', dt: 300 }] } },
+    ],
+  },
+  'claim-over-a-merge-with-two-versions-of-the-line': {
+    why: 'oracle: the pull of the start left the two versions of the line here (⚠️); the marker it took off the second one is no change of the remote, which has one version, claimed (63339)',
+    devices: ['A', 'B'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: `- [ ] item k13 ${ROBOT}aaaac:queued` }] }],
+    steps: [
+      { t: 'edit', dev: 'A', via: 'app', note: 'plan', sec: 's1', e: { k: 'text', key: 'k13', word: 'w1' } },
+      { t: 'edit', dev: 'B', via: 'cli', note: 'plan', sec: 's1', e: { k: 'text', key: 'k13', word: 'w3' } },
+      { t: 'task', dev: 'A', cmd: 'start', id: '@k13', note: 'plan', sec: 's1' },
+    ],
+  },
+  'start-pulls-a-conflict-copy-and-says-synced': {
+    why: 'GitHub: the pull of a start makes a conflict copy (a section deleted there, edited here) and leaves it unsent: the start said "Synced" with the copy only here (63504)',
+    devices: ['A', 'B'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: '- [ ] item k11' }, { id: 's4', name: 'Agents', content: `- [ ] item k23 ${ROBOT}bbbba:review` }] }],
+    steps: [
+      { t: 'edit', dev: 'A', via: 'cli', note: 'plan', sec: 's1', e: { k: 'text', key: 'k11', word: 'w1' }, net: { faults: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 'cut' as const])) } },
+      { t: 'secDel', dev: 'B', via: 'app', note: 'plan', sec: 's1' },
+      { t: 'task', dev: 'A', cmd: 'start', id: '@k23', note: 'plan', sec: 's4' },
+    ],
+  },
+  'edit-held-then-note-deleted-here': {
+    why: 'Cloud: an edit put its section up; `noteflow delete` of this computer deleted the note meanwhile; the edit said "uploaded again, whole" (nothing was) and left its files pending (63571)',
+    devices: ['A'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: '- [ ] item k12' }] }],
+    steps: [{ t: 'edit', dev: 'A', via: 'cli', note: 'plan', sec: 's1', e: { k: 'add', key: 'k27', after: 'k12', task: true }, net: { hold: 7, during: [{ t: 'noteDel', dev: 'A', via: 'cli', note: 'plan', dt: 500 }] } }],
+  },
+  'cli-settle-over-an-app-move': {
+    why: 'both: the app moves a line while the upload of a CLI edit of the same section is held; the CLI brings its disk to what it uploaded and the move is lost (63187)',
+    devices: ['A'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's4', name: 'Agents', content: '- [ ] item k22' }] }],
+    steps: [
+      { t: 'edit', dev: 'A', via: 'app', note: 'plan', sec: 's4', e: { k: 'add', key: '\u{1F4C5}2026-12-04', after: 'k22', task: true } },
+      { t: 'edit', dev: 'A', via: 'cli', note: 'plan', sec: 's4', e: { k: 'check', key: '\u{1F4C5}2026-12-04' }, net: { hold: 7, during: [{ t: 'edit', dev: 'A', via: 'app', note: 'plan', sec: 's4', e: { k: 'move', key: 'k22', to: 'down' }, dt: 500 }] } },
+    ],
+  },
+  'agent-md-pending-for-a-change-of-the-app': {
+    why: 'oracle: the app ticked another task and its sync put that state in the block too (agentDocWithLineStates; not uploaded yet); a finish went up: agent.md stays pending for the change of the app, not for the finish (66246; the oracle used to count it)',
+    devices: ['A'],
+    notes: [{ key: 'otra', dir: 'otra-def67890', title: 'Otra', sections: [{ id: 'o1', name: 'Lista', content: `- [ ] item k23 ${ROBOT}cccca:queued\n- [ ] item k24 ${ROBOT}ccccb:failed` }] }],
+    steps: [
+      { t: 'task', dev: 'A', cmd: 'start', id: '@k23', note: 'otra', sec: 'o1', dt: 500 },
+      { t: 'edit', dev: 'A', via: 'app', note: 'otra', sec: 'o1', e: { k: 'checkMove', key: 'k24' }, dt: 20_000 },
+      { t: 'sync', dev: 'A' },
+      { t: 'task', dev: 'A', cmd: 'finish', id: '@k23', note: 'otra', sec: 'o1', token: 'r1', dt: 1000 },
+    ],
+  },
+  'push-takes-a-held-finish-along': {
+    why: 'Cloud: a finish waits at its request 6; `noteflow push` of this computer sent its files (the finish had them on their way), a dismiss here then removed the task; the finish, refused, said nothing was uploaded (61018)',
+    only: 'cloud',
+    skips: 1, // the finish: the task is gone when its turn comes, and nothing of it went up
+    devices: ['A'],
+    notes: [{ key: 'otra', dir: 'otra-def67890', title: 'Otra', sections: [{ id: 'o1', name: 'Lista', content: `- [ ] item k26 ${ROBOT}ccccb:running` }] }],
+    steps: [{ t: 'task', dev: 'A', cmd: 'finish', id: '@k26', note: 'otra', sec: 'o1', token: 'r1', net: { hold: 6, during: [{ t: 'cli', dev: 'A', cmd: 'push', dt: 500 }, { t: 'task', dev: 'A', cmd: 'dismiss', id: '@k26', note: 'otra', sec: 'o1', dt: 500 }] } }],
+  },
+  'table-two-way-without-a-base': {
+    why: 'Cloud: B lost its sync state and adds a row; A types in another row; without a base the table is not merged row by row (mergeRow needs the base row): whole into a ⚠️ block (63487)',
+    devices: ['A', 'B'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's3', name: 'Datos', content: '\n| fila | dato |\n| --- | --- |\n| fila k20 | uno |\n| fila k22 | tres |' }] }],
+    steps: [
+      { t: 'lose', dev: 'B', who: 'app' },
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's3', e: { k: 'add', key: 'k27', after: 'k20', task: false } },
+      { t: 'edit', dev: 'A', via: 'app', note: 'plan', sec: 's3', e: { k: 'text', key: 'k22', word: 'w2' } },
+    ],
+  },
+  'offline-claim-sets-no-agent': {
+    why: 'A starts the task; B, without network, starts it too (its pull and its upload never get there): a claim nobody else can see must not set an agent to work',
+    skips: 1, // B's start: refused, rightly
+    devices: ['A', 'B'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: `- [ ] item k11 ${ROBOT}aaaaa:queued` }] }],
+    steps: [
+      { t: 'task', dev: 'A', cmd: 'start', id: '@k11', note: 'plan', sec: 's1' },
+      { t: 'task', dev: 'B', cmd: 'start', id: '@k11', note: 'plan', sec: 's1', net: { faults: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 'cut' as const])) } },
+    ],
+  },
+  'start-held-then-ask-here': {
+    why: 'both: a start waits at its request (GitHub 8th, Cloud 6th) and the agent asks meanwhile (an ask of this computer, over the claim on disk); the start, redone, claimed again over the ask: the question gone, its block running under a waiting line (the reviewer\'s startAsk)',
+    devices: ['A'],
+    notes: [{ key: 'otra', dir: 'otra-def67890', title: 'Otra', sections: [{ id: 'o1', name: 'Lista', content: `- [ ] item k18 ${ROBOT}cccca:failed` }] }],
+    steps: (b) => [{ t: 'task', dev: 'A', cmd: 'start', id: '@k18', note: 'otra', sec: 'o1', net: { hold: b === 'github' ? 8 : 6, during: [{ t: 'task', dev: 'A', cmd: 'ask', id: '@k18', note: 'otra', sec: 'o1', dt: 500 }] } }],
+  },
+  'finish-held-while-the-app-puts-the-task-back': {
+    why: 'both: a finish waits at its request (GitHub 6th, Cloud 8th) while the app puts the task back in the queue; the app has the last word on the state, and the report of the finish is still watched (mechanismMutants: lostReport)',
+    devices: ['A', 'B'],
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: `- [ ] item k11\n- [ ] item k12 ${ROBOT}aaaaa:running` }] }],
+    steps: (b) => [{ t: 'task', dev: 'A', cmd: 'finish', id: 'aaaaa', note: 'plan', sec: 's1', token: 'r1', dt: 6000, net: { hold: b === 'github' ? 6 : 8, during: [
+      { t: 'edit', dev: 'A', via: 'app', note: 'plan', sec: 's1', e: { k: 'agent', key: 'k12', state: 'queued' }, dt: 300 },
+      { t: 'fire', dev: 'A', dt: 6000 },
+    ] } }],
+  },
+  'ask-half-up-then-finished-elsewhere': {
+    why: 'both: an ask put its line up (waiting) and waits to send its block; meanwhile B pulls and finishes the task over that line; the ask, refused, can not take back a line B already wrote over (open: only a block-first order for every task command would avoid it, and that moves a task brought from another section later; see prod-p3)',
+    devices: ['A', 'B'],
+    skips: 1,
+    notes: [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: `- [ ] item k12 ${ROBOT}aaaab:running` }] }],
+    steps: (b) => [{ t: 'task', dev: 'A', cmd: 'ask', id: '@k12', note: 'plan', sec: 's1', net: { hold: b === 'github' ? 5 : 7, during: [
+      { t: 'cli', dev: 'B', cmd: 'pull', dt: 300 },
+      { t: 'task', dev: 'B', cmd: 'finish', id: '@k12', note: 'plan', sec: 's1', token: 'r1', dt: 500 },
+    ] } }],
+  },
+  'two-agents-on-one-task-github': { ...doubleClaim(12, 17), only: 'github' },
+  'two-agents-on-one-task-cloud': { ...doubleClaim(8, 12), only: 'cloud' },
+  // ── Second review of P3 (S1–S5) ──
+  'two-agents-after-a-report-moved-the-base': {
+    ...doubleClaim(12, 17, 'report'), only: 'github',
+    why: 'GitHub (S3a): as two-agents-on-one-task, but A reports another task of the note meanwhile: that report brings B\'s claim here and moves the base of the note to it, so the claim of A, judged over that base, took B\'s running task for nobody\'s change. Now a claim is judged on the remote as it is: a live claim of another one there (or its block on its way) refuses it',
+  },
+  'two-agents-clock-ahead': skewClaim(11, 600_000),
+  'two-agents-claims-merged': { ...skewClaim(5, 0), why: 'GitHub (S3b): A starts aaaaa (its request 5 held) while B starts it. Before: B confirmed by what it had put up, A by its startedAt on a block that the merge of the two claims made of both: two agents on one task' },
+  'fail-held-while-this-computer-dismisses': {
+    why: 'both (S4, open): a fail waits at its request (GitHub 5th, Cloud 7th) while a dismiss of the same computer takes the task out; the dismiss finds no agent.md there yet (nothing to delete) and says Synced, then the fail puts its agent.md up — the dismissed block is back. Two commands of one computer on a file the remote does not have yet; see prod-p3',
+    devices: ['A'],
+    notes: [{ key: 'otra', dir: 'otra-def67890', title: 'Otra', sections: [{ id: 'o1', name: 'Lista', content: `- [ ] item k26 ${ROBOT}cccca:review\n- [ ] item k27 ${ROBOT}ccccb:running` }] }],
+    steps: (b) => [{ t: 'task', dev: 'A', cmd: 'fail', id: '@k27', note: 'otra', sec: 'o1', net: { hold: b === 'github' ? 5 : 7, during: [{ t: 'task', dev: 'A', cmd: 'dismiss', id: '@k27', note: 'otra', sec: 'o1', dt: 500 }] } }],
+  },
   'cli-state-lost-loses-an-app-line': {
     why: 'Cloud: the CLI of B lost its sync state; the app of B adds a line; the next command of the CLI (without bases) writes the remote over it',
     devices: ['A', 'B'],
@@ -462,8 +660,8 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   ...Object.fromEntries(Object.keys(DOMINATED).map((name) => [`push-brings-back-a-note-deleted-after-seeing-it-${name}`, { github: [], cloud: [] }])),
   'push-brings-back-a-note-deleted-after-seeing-it-moved-then-another-moved': { github: [], cloud: [] },
   'push-brings-back-a-section-deleted-after-seeing-it': { github: [], cloud: [] },
-  'claim-undone-by-another-cli': { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
-  'offline-dismiss-undoes-a-claim': { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
+  'claim-undone-by-another-cli': { github: [], cloud: [] },
+  'offline-dismiss-undoes-a-claim': { github: [], cloud: [] },
   'cli-state-lost-loses-an-app-line': { github: [], cloud: [] },
   'section-deleted-on-an-older-note-md': { github: [], cloud: [] },
   'section-edited-after-its-deletion-went-up': { github: [], cloud: [] },
@@ -482,13 +680,23 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'cli-deleted-note-edited-elsewhere': { github: [], cloud: [] },
   ...Object.fromEntries([3, 4, 'restart'].map((h) => [`revived-section-deleted-again-later-${h}`, { github: [], cloud: [] }])),
   ...Object.fromEntries([1, 8].map((h) => [`edit-kept-over-a-deletion-then-app-state-lost-${h}`, { github: [], cloud: [] }])),
+  'cli-settle-over-an-app-move': { github: ['content/order'], cloud: ['content/order'] },
+  'table-two-way-without-a-base': { github: [], cloud: ['falseConflict/markers-by-app', 'inv6/broken-table'] },
+  'ask-half-up-then-finished-elsewhere': { github: ['inv10/failed-but-applied'], cloud: ['inv10/failed-but-applied'] },
+  'fail-held-while-this-computer-dismisses': { github: ['inv10/false-synced'], cloud: ['inv10/false-synced'] },
 }
 
-const scenario = (c: Case, backend: Backend): Scenario => ({ backend, seed: 1, devices: c.devices, init: { s1: '', s2: '' }, notes: c.notes ?? [PLAN], steps: c.steps, ...(c.phone ? { phone: c.phone } : {}) })
+const scenario = (c: Case, backend: Backend): Scenario => {
+  const steps = typeof c.steps === 'function' ? c.steps(backend) : c.steps
+  const phone = c.phone ? { phone: c.phone } : {}
+  return c.classic
+    ? { backend, seed: 1, devices: c.devices, init: c.classic, steps, ...phone }
+    : { backend, seed: 1, devices: c.devices, init: { s1: '', s2: '' }, notes: c.notes ?? [PLAN], steps, ...phone }
+}
 
 describe('production failures found by the full generator', () => {
   for (const [name, c] of Object.entries(CASES)) {
-    for (const backend of ['github', 'cloud'] as Backend[]) {
+    for (const backend of c.only ? [c.only] : ['github', 'cloud'] as Backend[]) {
       const want = KNOWN[name]?.[backend] ?? []
       it(`${name} on ${backend}: ${want.length ? `known [${want.join(', ')}] — ${c.why}` : 'no violation'}`, async () => {
         const o = await runScenario(scenario(c, backend))
@@ -497,7 +705,7 @@ describe('production failures found by the full generator', () => {
           fs.mkdirSync(path.dirname(out), { recursive: true })
           fs.appendFileSync(out, `${name} ${backend} ${JSON.stringify(signatures(o))} skipped ${o.skipped} orphan ${o.orphan}\n`)
         }
-        expect(o.skipped, o.report).toBe(0)
+        expect(o.skipped, o.report).toBe(c.skips ?? 0)
         expect(signatures(o), o.report).toEqual(want)
         if (c.settles) expect(o.orphan, `${o.report}\nconverged only after a manual pull + push`).toBe(false)
         // Converged by the automatic sync alone (no manual `noteflow pull` + `push`).

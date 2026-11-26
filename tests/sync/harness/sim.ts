@@ -38,6 +38,8 @@ const require = createRequire(import.meta.url)
 // would run the module of the first one (another notes dir, another settings dir).
 export const ELECTRON_DIR = path.resolve(process.env.SYNC_HARNESS_ELECTRON || path.join(__dirname, '../../../electron'))
 export const CLI_PATH = path.resolve(process.env.SYNC_HARNESS_CLI || path.join(__dirname, '../../../cli/noteflow.js'))
+/** The CLI as SYNC_HARNESS_CLI says right now (a test may point it at a mutant for one scenario). */
+export const cliPathNow = (): string => path.resolve(process.env.SYNC_HARNESS_CLI || path.join(__dirname, '../../../cli/noteflow.js'))
 
 export type Backend = 'github' | 'cloud'
 const USER_ID = 'user-1'
@@ -403,9 +405,15 @@ export class Pc {
     const github = this.sim.backend === 'github'
     const app = names(read(github ? 'sync-state.json' : 'cloud-sync-state.json').ops)
     const cli = github ? read('cli-github-state.json') : ((read('settings.json').cliCloud ?? {}) as Record<string, unknown>)
+    // A claim of the CLI whose upload could not be confirmed, still to be finished by its next pull or push.
+    let claims: string[] = []
+    try { claims = fs.readdirSync(path.join(this.userData, 'agent-locks')).filter((n) => n.endsWith('.claim')) } catch { /* none */ }
     return {
       app,
-      cli: ['pendingUpserts', 'forceUpserts', 'heldUpserts', 'pendingDeletes', 'pendingDirDeletes'].flatMap((k) => names(cli[k]).map((n) => `${k}:${n}`)),
+      cli: [
+        ...['pendingUpserts', 'forceUpserts', 'heldUpserts', 'pendingDeletes', 'pendingDirDeletes'].flatMap((k) => names(cli[k]).map((n) => `${k}:${n}`)),
+        ...claims.map((n) => `unconfirmedClaim:${n}`),
+      ],
     }
   }
 
@@ -461,7 +469,7 @@ export class Pc {
    * CLI module, through its main()). The returned op is finished unless `arm`
    * parks one of its requests: then the caller interleaves and `world.resume`s it.
    */
-  async cli(args: string[], arm: ArmOptions = {}, cliPath = CLI_PATH): Promise<CliRun> {
+  async cli(args: string[], arm: ArmOptions = {}, cliPath = cliPathNow()): Promise<CliRun> {
     const { world } = this.sim
     const proc = world.newProc('cli', `${this.name}.cli${++this.cliSeq}`, this.env, this.notesDir, this.skewMs)
     world.arm(proc, arm)
@@ -492,9 +500,10 @@ export class Pc {
   async call(fn: (cli: Engine) => Promise<unknown>): Promise<void> {
     const proc = this.sim.world.newProc('cli', `${this.name}.cli${++this.cliSeq}`, this.env, this.notesDir, this.skewMs)
     const op = await this.sim.world.exec(proc, () => {
-      delete require.cache[require.resolve(CLI_PATH)]
-      if (require.cache[require.resolve(CLI_PATH)]) throw new Error('the CLI module is still cached')
-      return fn(require(CLI_PATH) as Engine)
+      const cliPath = cliPathNow()
+      delete require.cache[require.resolve(cliPath)]
+      if (require.cache[require.resolve(cliPath)]) throw new Error('the CLI module is still cached')
+      return fn(require(cliPath) as Engine)
     })
     this.sim.world.exited(proc)
     if (op.state === 'failed') throw op.error

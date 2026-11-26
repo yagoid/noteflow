@@ -1489,7 +1489,9 @@ async function uploadFileRow(relPath: string, content: string, force = false): P
     // A root metadata JSON without a base goes up only where there is none (0):
     // a row this disk never reconciled is read and merged first (the pull's
     // `unbased` rows), never overwritten — two devices connecting at once both keep theirs.
-    const baseSeq = writtenOn?.seq ?? (isRootMetadata(relPath) ? 0 : null)
+    // An agent.md without a base only goes up where there is none (0) too: one there is merged
+    // block by block by the pull, never replaced for having a later date (another machine's claim).
+    const baseSeq = writtenOn?.seq ?? (isRootMetadata(relPath) || isAgentFilePath(relPath) ? 0 : null)
     let outcome: UploadOutcome = await uploadFileRowNow(relPath, content, force, gen, baseSeq, {
       sent: (updatedAt) => {
         const updatedAtMs = Date.parse(updatedAt)
@@ -1501,6 +1503,7 @@ async function uploadFileRow(relPath: string, content: string, force = false): P
       doubtful: () => { doubtful = true },
     })
     if (outcome === 'stale' && !force && isAnchorPath(relPath) && !baseUpsertMissing) outcome = await settleStaleAnchor(relPath, content, gen, writtenOn)
+    if (outcome === 'stale' && !force && baseSeq === 0 && isAgentFilePath(relPath) && !baseUpsertMissing) outcome = await settleAgentOverTombstone(relPath, content, gen)
     if (outcome === 'stale') notifyStaleUpload(gen)
     confirmed = outcome === 'uploaded'
     if (confirmed && isAnchorPath(relPath)) {
@@ -1583,6 +1586,25 @@ async function dropsSectionBackThere(anchorRel: string, content: string, written
   if (back.length === 0) return false
   await requestRows([...back, anchorRel])
   return true
+}
+
+/**
+ * An agent.md without a base went up over "no row" (seq 0) and was refused: there is a
+ * row. A tombstone (the note's last task dismissed there) holds nobody's blocks: it goes up
+ * on top of it (its seq), and that seq is its base. A live row stays 'stale': the pull
+ * merges the two block by block. (Without this, a pull that has nothing new of the note
+ * never gives it a base, and it would be refused for ever.)
+ */
+async function settleAgentOverTombstone(relPath: string, content: string, gen: number): Promise<UploadOutcome> {
+  let row: PulledEntry | undefined
+  try {
+    row = (await fetchRemoteRows(requireDek(), [relPath])).entries[0]
+  } catch {
+    return 'stale' // it can't be told now: the pull will
+  }
+  assertGeneration(gen)
+  if (!row || !row.deleted || row.seq === null || getCloudBase(getState(), relPath) !== undefined) return 'stale'
+  return uploadFileRowNow(relPath, content, false, gen, row.seq)
 }
 
 const ANCHOR_SETTLE_ATTEMPTS = 3

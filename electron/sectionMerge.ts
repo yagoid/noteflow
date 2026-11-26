@@ -3684,12 +3684,67 @@ function unionLines(x: readonly string[], y: readonly string[]): string[] {
 
 const signalOf = (b: TaskBlock) => b.meta.get('lastSignal') ?? ''
 
+/** The keys that say who claimed a task and how it runs: of one claim, never a mix of two. */
+const CLAIM_KEYS = new Set([
+  'startedAt', 'machine', 'cwd', 'claim', 'agent', 'model', 'effort', 'run', 'desktopSession', 'gitBranch', 'gitStartHead',
+])
+/** FNV-1a of a text, 8 hex digits: the check of a claim token. */
+function claimCheck(text: string): string {
+  let h = 0x811c9dc5
+  for (const ch of text) {
+    h ^= ch.codePointAt(0) as number
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h.toString(16).padStart(8, '0')
+}
+
+/**
+ * The `claim` token of an agent-task claim: a random part and a check of it with the claim's
+ * `startedAt` and `machine`. A client that does not know the key (an older CLI, the phone) and
+ * claims the task again rewrites those two and keeps the key: the check no longer fits, and the
+ * token is not taken for this claim's (agentClaimId).
+ */
+export function agentClaimToken(random: string, startedAt: string, machine: string): string {
+  return `${random}.${claimCheck(`${random}|${startedAt}|${machine}`)}`
+}
+
+/**
+ * Who claimed a task, from the keys of its block (`get`): its token and its machine. A token whose
+ * check does not fit its startedAt and machine is another claim's, left behind: the block is told
+ * then as one of an older client, by its startedAt and machine (as a block with no token).
+ * '' = nobody's (no startedAt). The same in the app, the CLI (claimIdOf) and the merge.
+ */
+export function agentClaimId(get: (key: string) => string | undefined): string {
+  const startedAt = get('startedAt')
+  if (!startedAt) return ''
+  const machine = get('machine') ?? ''
+  const token = get('claim') ?? ''
+  const dot = token.lastIndexOf('.')
+  const fits = token !== '' && (dot < 0 || claimCheck(`${token.slice(0, dot)}|${startedAt}|${machine}`) === token.slice(dot + 1))
+  return `${fits ? token : startedAt}@${machine}`
+}
+
+/** Who claimed a task (agentClaimId). */
+const claimOf = (t: TaskBlock) => agentClaimId((k) => t.meta.get(k))
+/** Of two claims, the one that stands: the later start, then the larger token — the same on every device. */
+const claimRank = (t: TaskBlock) => `${t.meta.get('startedAt') ?? ''}\u0000${t.meta.get('claim') ?? ''}\u0000${t.meta.get('machine') ?? ''}`
+
 function mergeTask(b: TaskBlock | undefined, x: TaskBlock, y: TaskBlock): TaskBlock {
   const meta = new Map<string, string>()
   const later = signalOf(x) === signalOf(y) ? null : signalOf(x) > signalOf(y) ? 'x' : 'y'
+  // Two claims of the task since the base (two machines started it at once): one of them
+  // stands whole — the other one's machine finds it is not its own and does not work on it.
+  const [cx, cy] = [claimOf(x), claimOf(y)]
+  const cb = b ? claimOf(b) : undefined
+  const rival = cx && cy && cx !== cy && cx !== cb && cy !== cb ? (claimRank(x) >= claimRank(y) ? x : y) : null
   // Keys this version does not know follow the known ones in an order of their own (not the sides').
   for (const k of [...new Set([...x.meta.keys(), ...y.meta.keys()])].sort()) {
     const [vx, vy] = [x.meta.get(k) ?? '', y.meta.get(k) ?? '']
+    if (rival && CLAIM_KEYS.has(k)) {
+      const v = rival.meta.get(k) ?? ''
+      if (v !== '') meta.set(k, v)
+      continue
+    }
     // A signal only moves forward, whatever the clock of a device says.
     const value = k === 'lastSignal' ? (vx > vy ? vx : vy) : three(b ? b.meta.get(k) ?? '' : undefined, vx, vy, () => {
       if (!b && (!vx || !vy)) return vx || vy
