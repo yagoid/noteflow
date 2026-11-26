@@ -56,7 +56,7 @@ La **documentación del proyecto** vive en `.agents/context/*.md` (abajo el mapa
 |---|---|---|
 | Estructura de dirs · Arquitectura IPC (handlers/eventos) · modelo de almacenamiento (`settings.json`, dir de notas) | `.agents/context/architecture.md` | Tocar/añadir IPC, ubicar un archivo o dato |
 | Formato v2 (carpeta por nota) · migración v1→v2 · cifrado · ancho de columna de tablas (guiones del separador) · tareas para agentes (marcador 🤖 en la línea, fichero reservado `agent.md`) | `.agents/context/note-format.md` | Tocar el formato de nota (3 espejos), migración, cifrado, cómo se guarda una tabla o las tareas para agentes |
-| GitHub Sync (push/pull, cola de mutaciones, invariantes) | `.agents/context/sync.md` | Tocar la sincronización con GitHub |
+| Sync (GitHub y lo común con NoteFlow Cloud): base única por disco compartida por la app y el CLI · fusión por ítems · la edición gana al borrado · coordinación app ↔ CLI · GitHub (push/pull, cola de mutaciones, invariantes) · arnés de pruebas | `.agents/context/sync.md` | Tocar la sincronización (de cualquier backend, en la app o en el CLI) |
 | "El Cerebro": índice semántico · vista cerebro · LLM/chat agéntico · segundo cerebro · secciones ocultas a la IA | `.agents/context/ai.md` | Tocar embeddings, grafo, chat, tools del agente o perfil |
 | Patrones y decisiones (perf sidebar/búsqueda, imports, overviews, hover, relaciones, editor/markdown, sticky, alarmas, auto-update, macOS, CLI, temas, historial atrás/adelante, bloque de dibujo con Excalidraw, interfaz de las tareas con agentes) | `.agents/context/patterns.md` | Entender una decisión de diseño o tocar uno de esos subsistemas |
 | Release · electron-builder · CI/CD · artefactos · tareas frecuentes | `.agents/context/release.md` | Hacer un release, tocar build/CI o tareas de mantenimiento |
@@ -92,6 +92,7 @@ npm run dist           # build + electron-builder (genera instaladores en releas
 npm run lint           # eslint
 npm test               # vitest run — batería de tests de lógica pura (tests/)
 npm run test:watch     # vitest en modo watch
+npm run test:sync:long -- --seeds N --from S --jobs 8   # campaña larga del arnés de sync (fuzz)
 ```
 
 ## Flujo para editar código

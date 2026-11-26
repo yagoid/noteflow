@@ -198,7 +198,7 @@ export interface SyncStatus {
   /** Edits of another device to a note encrypted here, kept as notes that are NOT encrypted (same dismissal). Same notice as NoteFlow Cloud. */
   unencryptedCopies?: ConflictCopiesNotice
   /**
-   * Notes the pull merged line by line WITH conflict blocks this session (both
+   * Notes the pull merged item by item WITH conflict blocks this session (both
    * versions kept in the note, between ⚠️ markers) — same shape and lifetime as
    * `conflictCopies`, dismissed together. Same notice as NoteFlow Cloud.
    */
@@ -1308,8 +1308,8 @@ function forgetRemoteBase(relPath: string): void {
  * A conditional push/delete of `relPath` was held back (RemoteChangedError):
  * the op stays journaled flagged `stale` — still a local change the remote
  * lacks (the deletion guards keep seeing it), but the drain skips it — and a
- * pull is requested, whose conflict path applies the remote folder and keeps
- * the local version as a conflict copy. Not an error: no syncError.
+ * pull is requested, whose conflict path merges the folder (a conflict copy
+ * only when it can't be merged). Not an error: no syncError.
  */
 function holdBackForRemoteChange(relPath: string, op: 'upsert' | 'delete'): void {
   const state = getState()
@@ -2359,10 +2359,10 @@ interface DirConflictResolution {
 /**
  * Conflict path of the GitHub pull for the note folder '<dir>' (see
  * planGithubDirConflict). A CONFLICT is merged file by file
- * (mergeGithubConflictDir → planGithubDirMerge, the same planner and line
- * merge as the Cloud pull): sections both sides changed are merged line by
- * line in the note (both versions between ⚠️ markers where the same lines
- * changed), note.md's frontmatter with mergeAnchors, and whatever ends
+ * (mergeGithubConflictDir → planGithubDirMerge, the same planner and merges
+ * as the Cloud pull): sections both sides changed are merged item by item in
+ * the note (both versions between ⚠️ markers where the same item was written
+ * differently), note.md field by field with mergeAnchors, and whatever ends
  * different from GitHub goes up through the normal conditional push. Only
  * when it can't be merged (encrypted / unreadable anchor, missing anchor,
  * merge failure) the historical path below runs: the REMOTE version wins the
@@ -2374,8 +2374,9 @@ interface DirConflictResolution {
  *   0. Own remote mutations queued/in flight → deferred (they would land
  *      between the GETs and the writes).
  *   1. GET the remote anchor + every remote section — any failure → deferred.
- *      So is a version of this device itself: a lagging read (maybeLaggingRead)
- *      or an upload whose answer was lost, adopted as the base (adoptOwnVersion).
+ *      So is a lagging read of what an own PUT replaced (maybeLaggingRead), and a
+ *      version this disk sent whose author can't be told now; one that is its own
+ *      (BaseState.sent) is adopted as the base (adoptSentVersion).
  *      And a base of a file both sides changed whose blob can't be read now:
  *      merging without it would bring deleted lines back for good. Only a blob
  *      GitHub does not have (404) counts as an unknown base (two-way union).
@@ -2427,7 +2428,7 @@ async function resolveRemoteDirConflict(
   // of another device: the next pull decides. An own upload whose answer was lost
   // is its base (below).
   for (const [rel, file] of remote) if (maybeLaggingRead(rel, file.sha)) return deferred
-  // Contents of the bases of the files both sides changed (diff3 of the merge),
+  // Contents of the bases of the files both sides changed (the three-way merge),
   // by blob sha: a base that moves while this one waits is not mistaken for it.
   const baseContents = new Map<string, string>()
   const missingBases = new Set<string>()
@@ -3105,9 +3106,10 @@ async function pullNotesNow(notesDir: string): Promise<{
       }
     }
 
-    // Pull each remote note directory. The note dir is the unit of conflict
-    // resolution: note.md's `updated:` decides, and a newer remote wins
-    // WHOLESALE (all its section files mirrored, stale local sections removed).
+    // Pull each remote note directory: by file against the bases (conflict path
+    // below); without a base of its note.md, the note dir is the unit: note.md's
+    // `updated:` decides, and a newer remote wins WHOLESALE (all its section
+    // files mirrored, stale local sections removed).
     const sent = sentVersions() // (read once: a version sent since only waits for the next pull)
     // Folders `noteflow delete` removed here and has not deleted on GitHub yet: not brought back.
     const cliDeleting = cliPendingDirDeletes({ backend: 'github', owner: s.owner, repo: s.repo, notesDir })
@@ -4475,8 +4477,8 @@ async function recoverSectionOfEncryptedNote(token: string, owner: string, repo:
 
 /**
  * The journaled `delete` of one file, now. A version of it this disk never held
- * is not deleted: held back (stale) — the pull this requests restores the remote
- * folder (local version kept as a conflict copy) — unless it has no note to go
+ * is not deleted: held back (stale) — the pull this requests brings that version
+ * back (an edit beats a deletion) — unless it has no note to go
  * back to (recoverSectionOfEncryptedNote). Throws on any other failure.
  */
 async function deleteJournaledFile(token: string, owner: string, repo: string, relPath: string): Promise<void> {

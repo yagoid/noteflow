@@ -32,8 +32,9 @@ el JSON (y, si la nota o la sección no existe, el error también en JSON: `{ er
    para lo que de verdad es nuevo. Escribe solo lo que te pidieron y con el formato que ya tiene la
    nota ([Estilo del contenido](#estilo-del-contenido)). Relee con `read` lo que escribiste.
 4. **Mira la línea de sync de cada escritura.** Si todas mostraron `Synced to GitHub` / `Synced
-   to NoteFlow Cloud` **y ninguna mostró `Conflict`, `not uploaded` ni `Error:`**, no hace falta
-   nada más. Si no (con sync): `noteflow pull`, luego `noteflow push`, y comprueba `Done: … 0 errors` (ver
+   to NoteFlow Cloud` (o `… still on its way from another noteflow command`) **y ninguna mostró
+   `Conflict`, `not uploaded`, `run 'noteflow push'` ni `Error:`**, no hace falta nada más. Si no
+   (con sync): `noteflow pull`, luego `noteflow push`, y comprueba `Done: … 0 errors` (ver
    [Sincroniza y verifica](#sincroniza-y-verifica)).
 5. **Sin sync → haz la tarea igualmente y, en esa misma respuesta, ofrécete UNA vez a activarlo**
    (lo haces tú; el usuario solo autoriza o te da un código). No esperes su respuesta para trabajar:
@@ -86,10 +87,10 @@ el JSON (y, si la nota o la sección no existe, el error también en JSON: `{ er
   con él, las rutas de `--file` tienen que ser de Windows (`pwd -W`).
 - **Tras editar un `.md` obtenido con `path`, `noteflow touch "<título>"` es obligatorio**: sin él
   el cambio queda solo en local y no se sincroniza.
-- **`touch` y cualquier escritura borran los `.md` sueltos** de la carpeta de la nota (todo lo que
-  no sea `note.md`, una sección del índice ni el fichero reservado `agent.md`, que guarda los
-  informes de las [tareas para agentes](#tareas-para-agentes) y no se toca a mano). No dejes ahí
-  temporales ni copias.
+- **No dejes `.md` sueltos en la carpeta de una nota** (temporales, copias): ninguna escritura los
+  borra, pero el sync los sube como ficheros de la nota sin que ninguna sección los muestre. Lo único
+  ahí, además de `note.md` y las secciones, es el fichero reservado `agent.md`, que guarda los informes
+  de las [tareas para agentes](#tareas-para-agentes) y no se toca a mano.
 - **`--raw` / `--markdown` sobre una sección existente no hacen nada**, y `section add` crea
   siempre una sección nueva aunque ya exista una con ese nombre (queda duplicada).
 - **App de escritorio abierta en v2.1.0 o anterior ⇒ se pierden los grupos y carpetas creados,
@@ -116,8 +117,9 @@ el JSON (y, si la nota o la sección no existe, el error también en JSON: `{ er
   nunca tuvo: `Not deleted on …: the note changed there …` (la nota vuelve con `noteflow pull`) o
   `Section "…" not deleted: it changed …` (la sección sigue aquí). Haz `noteflow pull`, mira el
   cambio y, si aún procede, repite el borrado. Si el borrado remoto falló (sin red…) y el aviso dice
-  `run 'noteflow push'…`, queda pendiente y lo completa el siguiente `push`; si entretanto la nota
-  volvió o cambió allí, no borra nada y lo dice.
+  `run 'noteflow push'…`, queda pendiente y lo completa el siguiente `push` (o `pull`); si entretanto la
+  nota volvió o cambió allí, no borra nada y lo dice. Un `push` nunca vuelve a subir una nota o una
+  sección que se borró en otro dispositivo y que aquí no cambió.
 - **Las notas con `localOnly: true` en su `note.md` nunca se sincronizan** (hoy solo la nota de
   bienvenida que crea la app de escritorio en la primera ejecución): escribir en ellas imprime
   `Local-only note — not synced`, `push` no las sube y `delete` no las borra del remoto. Lo que tenga que
@@ -218,6 +220,9 @@ en `list`, `get`, `read`, `path`, `sections`, `new`, `add`, `set`, `delete`, `hi
 - `noteflow folders [--group g] [--json]` · `folder create "<nombre>" --group g` · `folder rename
   "<nombre>" "<nuevo>" [--group g]` · `folder delete "<nombre>" [--group g] --yes` (sus notas
   vuelven a la raíz del grupo).
+- `group …` y `folder …` **sincronizan al momento**, como las escrituras de notas: mira su línea de sync
+  (si otro dispositivo cambió los grupos entretanto, se fusionan; si no se pudo subir, queda pendiente para
+  `noteflow push`).
 
 **Sync y mantenimiento**
 - `noteflow status [--json]` — notas, directorio de notas y estado del sync.
@@ -297,16 +302,20 @@ toques `agent.md`; todo cambio de estado es un comando `task`. Si editas la secc
 otro motivo, conserva su línea tal cual, marcador incluido. Cada comando `task` es una escritura
 más: mira su línea de sync como en el resto ([Sincroniza y verifica](#sincroniza-y-verifica)).
 
-**Con NoteFlow Cloud, un comando `task` resuelve él solo una subida rechazada** (otro dispositivo —o
-la app de escritorio abierta en esta misma máquina— sincronizó entre medias): hace el `pull`, fusiona
-y vuelve a subir, y lo que imprima ese pull va a stderr. Si acaba en `Synced to NoteFlow Cloud`, el
-estado de la tarea llegó: **no hagas `pull` + `push` por tu cuenta**. Solo si aun así imprime
-`N file(s) not uploaded: …` (lo intenta una vez, sin bucles) haz `noteflow pull` y luego `noteflow
-push` al terminar, como con cualquier otra escritura. Si dos dispositivos cambiaron el estado de la
-misma tarea, la fusión se queda con el más avanzado (p. ej. `done` frente a `running`), sin marcas ⚠️;
-si el usuario cambió el **texto** de la tarea mientras tú cambiabas su estado, queda una línea con su
-texto y tu estado. Si aun así un comando dice `Task id … is on 2 lines`, con sync ya hizo un `pull`
-por si el otro dispositivo lo había resuelto: díselo al usuario y sigue las instrucciones del error.
+**Un comando `task` resuelve él solo una subida rechazada** (otro dispositivo —o la app de escritorio
+abierta en esta misma máquina— sincronizó entre medias), con GitHub y con Cloud: vuelve a hacer su
+cambio sobre la versión del remoto y lo sube, varias veces si hace falta. Si acaba en `Synced to …`, el
+estado de la tarea llegó: **no hagas `pull` + `push` por tu cuenta**. Si allí la tarea ya no se puede
+hacer (se cerró, se devolvió a la cola, se borró), el comando falla y deshace lo suyo aquí: díselo al
+usuario. Si un `finish` se rechaza, **tu informe no se pierde**: se guarda en el bloque de la tarea o en
+un fichero (`A copy of the report was saved to …/agent-reports/…`): díselo al usuario con esa ruta. Solo
+si imprime `N file(s) not uploaded: …` o `run 'noteflow push' to retry` haz `noteflow pull` y luego
+`noteflow push` al terminar, como con cualquier otra escritura. Si dos dispositivos cambiaron el estado
+de la misma tarea, la fusión se queda con el más avanzado (p. ej. `done` frente a `running`), sin marcas
+⚠️; si el usuario cambió el **texto** de la tarea mientras tú cambiabas su estado, queda una línea con su
+texto y tu estado. Si aun así un comando dice `Task id … is on 2 lines` (lo deja un cliente anterior o una
+edición a mano), con sync ya hizo un `pull` por si el otro dispositivo lo había resuelto: díselo al
+usuario y sigue las instrucciones del error.
 
 ### `noteflow run` (lo lanza el usuario, no tú)
 
@@ -405,16 +414,28 @@ flowchart TD
 ## Sincroniza y verifica
 
 Las escrituras (`new`, `add`, `set`, `touch`, `section …`, `rename`, `move`, `favorite`/`pin`,
-`archive`, `delete`, `group …`, `folder …`, `task …` salvo `list`/`show`) suben la nota solas al backend activo, pero **el exit
-code no dice si subió**. Tras cada una, busca la línea de sync en stdout y stderr:
+`archive`, `delete`, `group …`, `folder …`, `task …` salvo `list`/`show`) suben solas al backend activo
+**solo lo que cambiaron** (si el remoto se movió, rehacen su cambio encima), pero **el exit code no dice si
+subió**. Tras cada una, busca la línea de sync en stdout y stderr:
 
 - `Synced to GitHub` / `Synced to NoteFlow Cloud` → bien. **Si todas tus escrituras la mostraron y
   ninguna mostró `Conflict`, `not uploaded` ni `Error:`, no hace falta nada más** (ni `pull` ni
   `push` al terminar). Ojo: con Cloud una misma escritura puede dar `Conflict: local changes kept
   as …` y después `Synced to NoteFlow Cloud`; eso es un conflicto (ver abajo).
-- `Sync failed: …`, `Cloud sync failed: …`, `changed on GitHub since your last pull — not
-  uploaded`, `not uploaded: a newer version is on NoteFlow Cloud` o `Conflict: local changes kept
-  as "…"` → al terminar, `noteflow pull` y luego `noteflow push`.
+- `Uploaded to … — still on its way from another noteflow command: <ficheros>` (o `Nothing sent to … —
+  still on its way…`) → otro comando `noteflow` de este equipo (otro agente, el envoltorio `run`) está
+  subiendo esos ficheros de la misma nota y lo hará él: **no hagas nada**. Lo mismo con `… deleted here
+  meanwhile by another noteflow command, not sent: …`. Si al terminar tu trabajo no ves que llegara,
+  `noteflow push`.
+- `Sync failed: … — run 'noteflow push' to retry`, `Cloud sync failed: …`, `Sync postponed: … — run
+  'noteflow push' to retry` (no pudo leer su estado de sync: suele ser otro proceso escribiéndolo),
+  `… it waits for the deletion of a section that could not be done`, `changed on GitHub since your last
+  pull — not uploaded`, `not uploaded: a newer version is on NoteFlow Cloud`, `N file(s) not uploaded:
+  they keep changing on GitHub` o `Conflict: local changes kept as "…"` → el cambio quedó guardado en local
+  y pendiente: al terminar, `noteflow pull` y luego `noteflow push`.
+- En `noteflow push`, `<carpeta>/: deleting what was deleted here first` y `N file(s) left to another
+  noteflow command that is sending them now` son informativos (borra primero lo que se borró aquí; deja lo
+  que otro comando está subiendo).
 - `Not synced to GitHub: the notes here belong to …` / `Not synced to NoteFlow Cloud: …` (o
   `Not deleted on …`) → el sync de ese backend está **en espera** por el origen de las notas: el
   cambio quedó en local y no sirve `pull`/`push` (salen con exit 1). Ver [Notas de otro repo o
@@ -439,15 +460,16 @@ mensaje de error literal y el comando para reintentar (`noteflow pull` / `notefl
 iniciar sesión). Si hubo conflicto, di el título de la copia de conflicto creada (`<título> (conflict
 copy …)`).
 
-**Conflictos al sincronizar** (el `pull` con Cloud; con GitHub, el `push` y la subida automática de
+**Conflictos al sincronizar** (el `pull`; con GitHub, también el `push` y la subida automática de
 cada escritura, cuando la nota cambió en GitHub desde tu último `pull`): si los dos lados editaron la
-misma sección, el CLI la **fusiona línea a línea** dentro de la nota y sube el resultado, sin copia
-(p. ej. una línea añadida aquí y otra allí → quedan las dos; con GitHub verás `Synced to GitHub`).
-Solo si tocaron **las mismas líneas** guarda las dos versiones entre marcas `> ⚠️ Sync conflict …` /
-`> ⚠️ End of sync conflict` e imprime `Merged with conflicts: "<título>" — both versions kept, look
-for the ⚠️ markers`: dile al usuario qué nota es (o deja tú la versión buena y borra las marcas si te
-lo pidió) y sincroniza. Solo las notas **cifradas** (y pocos casos más) siguen creando una copia de
-conflicto. **Nunca** des el trabajo por sincronizado sin ver la confirmación, no reintentes en bucle
+misma sección, el CLI la **fusiona ítem a ítem** (cada línea de lista o tarea con sus atributos, cada
+párrafo, cada fila de tabla…) dentro de la nota y sube el resultado, sin copia (p. ej. una tarea añadida
+aquí y otra allí → quedan las dos; una marcada aquí y editada allí → una, marcada y editada). Solo si los
+dos escribieron **distinto el mismo texto** guarda las dos versiones de ese ítem entre marcas `> ⚠️ Sync
+conflict …` / `> ⚠️ End of sync conflict` e imprime `Merged with conflicts: "<título>" — both versions
+kept, look for the ⚠️ markers`: dile al usuario qué nota es (o deja tú la versión buena y borra las marcas
+si te lo pidió) y sincroniza. Si se borró en un lado algo que el otro editó, **gana la edición** (vuelve y
+se queda). Solo las notas **cifradas** (y pocos casos más) siguen creando una copia de conflicto. **Nunca** des el trabajo por sincronizado sin ver la confirmación, no reintentes en bucle
 y no uses `--force`.
 
 ## Notas de otro repo o cuenta (sync en espera)

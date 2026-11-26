@@ -1260,7 +1260,7 @@ export function hashForBase(relPath: string, content: string): string {
  *   - 'keep-local' → remote tombstone over a changed local file: keep it and
  *                    re-upload it (its base becomes the tombstone's seq);
  *   - 'conflict'   → both changed, to different contents (a section is then
- *                    merged line by line — planThreeWayDir).
+ *                    merged item by item — planThreeWayDir).
  * `localChanged` = local hash ≠ base hash OR a pending upsert in the journal.
  * Hashes are hashForBase (null = file missing locally / remote tombstone).
  */
@@ -1499,7 +1499,7 @@ export interface ThreeWayDirPlan {
   copySections: string[]
   /** The anchors could not be merged: the WHOLE local folder goes to a conflict copy. */
   copyWhole: boolean
-  /** Section FILENAMES merged line by line WITH conflict blocks (both versions kept in the note, between markers). */
+  /** Section FILENAMES merged WITH conflict blocks (both versions of an item kept in the note, between markers). */
   conflictMarkerSections: string[]
   /** relPath → content of each new base the plan records (the caller stores it in its base store — baseStoreText). */
   baseContents: Record<string, string>
@@ -1585,10 +1585,11 @@ function planLegacySection(
  * then the writes, the bases, the settles and the uploads) and handles the
  * anchor tombstone before (historical rule). Per remote section row:
  * planFileReconcile (rows without a base → planLegacySection, the historical
- * per-section rule). A section both sides changed differently is MERGED line
- * by line (mergeSectionText: diff3 with the base content from
- * `baseContent`, else a two-way union); overlapping edits keep both versions
- * in the note between markers (`conflictMarkerSections`). Its base becomes
+ * per-section rule). A section both sides changed differently is MERGED item
+ * by item (mergeSectionText, sectionMerge.ts: three-way with the base content
+ * from `baseContent`, else two-way); the same item written differently on
+ * both sides keeps both versions in the note between markers
+ * (`conflictMarkerSections`). Its base becomes
  * the remote and the merged file goes up on top of that seq. Only when it
  * can't be merged (encrypted note, the merge failed) the remote goes into the
  * note and the local version into a copy holding ONLY those sections

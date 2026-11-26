@@ -1212,10 +1212,11 @@ function planLegacySection(row, local, pending, localUpdatedMs) {
  * then the writes, the bases, the settles and the uploads) and handles the
  * anchor tombstone before (historical rule). Per remote section row:
  * planFileReconcile (rows without a base → planLegacySection, the historical
- * per-section rule). A section both sides changed differently is MERGED line
- * by line (mergeSectionText: diff3 with the base content from
- * `baseContent`, else a two-way union); overlapping edits keep both versions
- * in the note between markers (`conflictMarkerSections`). Its base becomes
+ * per-section rule). A section both sides changed differently is MERGED item
+ * by item (mergeSectionText, sectionMerge.ts: three-way with the base content
+ * from `baseContent`, else two-way); the same item written differently on
+ * both sides keeps both versions in the note between markers
+ * (`conflictMarkerSections`). Its base becomes
  * the remote and the merged file goes up on top of that seq. Only when it
  * can't be merged (encrypted note, the merge failed) the remote goes into the
  * note and the local version into a copy holding ONLY those sections

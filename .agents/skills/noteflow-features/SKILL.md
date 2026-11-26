@@ -251,7 +251,10 @@ Iconos del TitleBar:
   bloque ámbar de **copias de conflicto** (NoteFlow Cloud o GitHub, el backend activo: "Your edits to
   N note(s) conflicted with changes made on another device and were kept as conflict copies:" + hasta 3
   títulos y "+N more", botón *Dismiss*; mientras no se descarta, el botón muestra un **punto ámbar**
-  y su `aria-label` lo menciona) y, en el mismo bloque, el de **notas fusionadas con conflictos**
+  y su `aria-label` lo menciona), en el mismo bloque el de **copias sin cifrar** (una nota que cifraste
+  aquí mientras otro dispositivo la editaba: "N edit(s) made on another device to a note you encrypted
+  here was kept as a separate note. That copy is NOT encrypted:" + títulos — la copia se llama
+  "<título> (unencrypted copy …)") y el de **notas fusionadas con conflictos**
   (NoteFlow Cloud o GitHub: "N note(s) were changed on the same lines here and on another device. Both
   versions were kept in the note — look for the ⚠️ markers:" + títulos; mismo *Dismiss* y punto); y pie compacto de **iconos con tooltip**:
   candado (Cloud: cifrado Standard / Private E2EE), rayo (Cloud: verde si Real-time conectado),
@@ -2402,33 +2405,40 @@ una línea y el botón); el flujo se despliega en la misma fila:
 > los datos de la nota (lo normal en cuanto cambian etiquetas, que salen del contenido), el título, el
 > grupo/carpeta y los nombres de sección los decide el otro dispositivo; las etiquetas se suman, y una
 > sección **oculta a la IA** o una nota **favorita** en cualquiera de los dos lados sigue oculta/favorita.
-> Si los dos cambiasteis **la misma sección**, se **fusiona línea a línea** dentro de la nota (sin
-> nota aparte): lo que cada uno añadió o cambió en líneas distintas se combina (p. ej. una tarea
-> añadida al final aquí y otra allí → quedan las dos). Solo si tocasteis **las mismas líneas** de
-> forma distinta, la sección guarda **las dos versiones** entre marcas legibles (`> ⚠️ Sync conflict
+> Si los dos cambiasteis **la misma sección**, se **fusiona ítem a ítem** dentro de la nota (sin
+> nota aparte): lo que cada uno añadió o cambió en ítems distintos se combina (p. ej. una tarea
+> añadida al final aquí y otra allí → quedan las dos; una tarea marcada aquí y editada allí → una,
+> marcada y con el texto nuevo; filas de una tabla, elementos de un dibujo). Si uno borró algo que el
+> otro editó, **gana la edición**. Solo si escribisteis **el mismo texto** de forma distinta, ese ítem
+> guarda **las dos versiones** entre marcas legibles (`> ⚠️ Sync conflict
 > (2026-11-06 09:38) — version from <nombre del equipo que fusionó>:` / `> ⚠️ Sync conflict — version
 > already synced:` / `> ⚠️ End of sync conflict`, en español si la app está en español; nombran al
 > equipo y la hora, no "este dispositivo", porque el texto se sincroniza a todos) y la tarjeta del botón de sync lo avisa
 > ("look for the ⚠️ markers"): te quedas con la buena y borras las marcas. Si un dispositivo no
 > conoce la versión anterior de la sección (notas sincronizadas antes de esta versión), la fusión
-> es una unión: no se pierde ninguna línea, pero una línea que el otro borró puede volver. Una nota
+> es una unión: no se pierde nada, pero algo que el otro borró puede volver. Una nota
 > **cifrada** no se puede combinar: gana la del servidor y tu versión entera va a una copia de
 > conflicto "<título> (conflict copy AAAA-MM-DD HH:mm)" (sigue cifrada con la misma contraseña). Eso es
 > cuando tu versión ya estaba guardada antes de que llegara la otra; si la otra llega mientras escribes
 > en la nota desbloqueada, tu siguiente guardado se monta encima de ella (su título, grupo, favorito y
-> secciones se conservan; una sección cambiada en los dos lados se combina por líneas), sin copia. Si
-> los dos cambiasteis las mismas líneas, quedan las dos versiones seguidas (primero la tuya), **sin** las
-> marcas ⚠️ ni el aviso de la tarjeta de sync de la fusión de arriba: revisa esa sección. Si en el otro
+> secciones se conservan; una sección cambiada en los dos lados se combina ítem a ítem), sin copia. Si
+> los dos escribisteis lo mismo de forma distinta, quedan las dos versiones entre marcas ⚠️ ("version that
+> was being edited" / "version already saved"), sin el aviso de la tarjeta de sync: revisa esa sección. Lo
+> mismo pasa en cualquier nota si escribes mientras el CLI o un agente cambian esa misma sección. Si en el otro
 > dispositivo le cambiaron la contraseña, tu guardado no se escribe encima: la nota se vuelve a bloquear
 > (pide la contraseña nueva) y lo que escribiste en ese último segundo se pierde. Si la borran (la nota o una sección) en otro dispositivo mientras
-> tú la editabas, tu versión se conserva y sigue visible en la nota (o va a una copia). La copia se sube como cualquier nota y se avisa en la
+> tú la editabas, tu versión se conserva y sigue visible en la nota. Si **cifras** aquí una nota que otro
+> dispositivo estaba editando, la nota queda cifrada y lo que escribieron allí se guarda en una nota aparte
+> **sin cifrar** ("<título> (unencrypted copy …)"), con su propio aviso en la tarjeta. La copia se sube como cualquier nota y se avisa en la
 > tarjeta del botón de sync del titlebar. El primer sync tras actualizar la app relee toda la nube una
 > vez para aplicar ya esta regla a todas las notas (también a ediciones offline hechas antes de ese
 > primer sync). **El CLI con Cloud hace lo mismo** (`noteflow pull`/`push` y la subida tras cada
 > comando): fusiona por secciones, sus subidas llevan la versión sobre la que se editó, la primera
 > ejecución tras actualizarlo relee la nube una vez, y fusiona igual las secciones que cambiaron los
 > dos (si quedan marcas imprime `Merged with conflicts: "<título>" — both versions kept, look for the
-> ⚠️ markers`). **No cubre:** notas que ese
+> ⚠️ markers`). Con el rediseño del sync (CLI 2.27.0) la app y el CLI del mismo equipo comparten lo que saben de
+> la nube, así que lo que sube uno no le parece al otro un cambio de otro dispositivo, y un comando del CLI
+> sube solo lo que escribió. **No cubre:** notas que ese
 > cliente aún no tiene sincronizadas con la regla nueva (sin base: rigen las reglas de antes); un
 > `noteflow touch` del CLI hecho antes de esa primera relectura (no sabe qué secciones cambiaste, así
 > que una sección que el otro dispositivo tocó puede quedar con marcas de conflicto de más); y un `noteflow cloud pull`
@@ -2583,13 +2593,14 @@ Settings → Sync ("Connect with GitHub" en la elección inicial; conectado, su 
 - **Al borrar**: el archivo se elimina también del repo remoto.
 - **Si otro dispositivo cambió la nota** en GitHub desde la última vez que este la sincronizó (y
   aquí también se editó), el push **no la pisa**: la app hace un sync enseguida y **fusiona** las dos
-  versiones como NoteFlow Cloud — por secciones y, dentro de una sección que cambiasteis los dos, por
-  líneas (las dos versiones entre marcas ⚠️ solo si tocasteis las mismas líneas, con el aviso ámbar
-  de la tarjeta del botón de sync) — y sube el resultado. Solo si no se puede fusionar (nota cifrada,
-  `note.md` ilegible) se queda con la versión de GitHub y guarda la tuya como nota nueva "<título>
-  (conflict copy AAAA-MM-DD HH:mm)"; una sección que se borró en GitHub mientras la editabas aquí se
-  borra y tu texto va a una copia con solo esa sección. Lo mismo si borras una nota (o una sección) que
-  cambió en GitHub: no se borra allí y vuelve en el siguiente sync. Si solo cambió el otro lado, todo
+  versiones como NoteFlow Cloud — por secciones y, dentro de una sección que cambiasteis los dos, ítem a
+  ítem (las dos versiones entre marcas ⚠️ solo si escribisteis distinto el mismo texto, con el aviso
+  ámbar de la tarjeta del botón de sync) — y sube el resultado. Solo si no se puede fusionar (nota
+  cifrada, `note.md` ilegible) se queda con la versión de GitHub y guarda la tuya como nota nueva
+  "<título> (conflict copy AAAA-MM-DD HH:mm)". Una sección que se borró en GitHub mientras la editabas
+  aquí **ya no va a una copia**: se queda en la nota con tu texto (gana la edición, como en Cloud). Lo
+  mismo si borras una nota (o una sección) que cambió en GitHub: no se borra allí y vuelve en el
+  siguiente sync. Si solo cambió el otro lado, todo
   sigue como siempre. Con NoteFlow Cloud activado GitHub es un espejo y no hace esto. El CLI
   (`noteflow push` y el push de cada comando) tampoco pisa y **fusiona igual** (con marcas imprime
   `Merged with conflicts: "…"`); solo lo que no se puede fusionar acaba en copia de conflicto

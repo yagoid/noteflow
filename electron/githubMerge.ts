@@ -3,9 +3,10 @@
 // remote version winning the folder and the local one going to a conflict
 // copy, each file is reconciled against its base (the git blob sha this device
 // last reconciled, SyncState.shas): a section both sides changed is merged
-// line by line (mergeSectionText — diff3 with the base blob's content, fetched
-// by sha from GitHub, else a two-way union; overlapping edits keep both
-// versions between ⚠️ markers) and note.md's frontmatter with mergeAnchors.
+// item by item (mergeSectionText — three-way with the base blob's content, kept
+// in the base store or fetched by sha from GitHub, else two-way; the same item
+// written differently on both sides keeps both versions between ⚠️ markers)
+// and note.md field by field with mergeAnchors.
 // Pure: it adapts the git-sha view to Cloud's planThreeWayDir (synthetic seqs:
 // 1 = "still the base", 2 = "moved") so both backends share ONE planner.
 
@@ -93,8 +94,8 @@ export function planGithubDirMerge(o: {
   const prefix = `${o.dir}/`
   // agent.md (the reserved agent-task file — not a section) deleted on GitHub
   // but changed here since its base: seen as NEW here (no base) — it stays and
-  // goes up again. The rule for a section in that case (deletion applied + a
-  // conflict copy of only that file) would create a copy note with no sections.
+  // goes up again (an edit beats a deletion, as for a section; agent.md is never
+  // listed by note.md).
   const agentRel = `${prefix}${AGENT_MD}`
   const files = o.files
     .filter((f) => f.path.startsWith(prefix) && f.path.endsWith('.md'))

@@ -279,7 +279,7 @@ export interface CloudSyncStatus {
   /** Edits of another device to a note encrypted here, kept as notes that are NOT encrypted (same dismissal). */
   unencryptedCopies?: ConflictCopiesNotice
   /**
-   * Notes the pull merged line by line WITH conflict blocks this session (both
+   * Notes the pull merged item by item WITH conflict blocks this session (both
    * versions kept in the note, between ⚠️ markers), same shape and lifetime as
    * `conflictCopies` (dismissed together).
    */

@@ -1,5 +1,10 @@
 # NoteFlow — GitHub Sync
 
+> Lo común a GitHub y NoteFlow Cloud, a la app y al CLI — la base única por disco, la fusión por ítems, la
+> regla «la edición gana al borrado», los metadatos de raíz, la coordinación app ↔ CLI, lo que es distinto a
+> propósito, lo que queda sin cubrir y el arnés de pruebas — está en § "Modelo del sync: una base por disco,
+> fusión por ítems". El motor de Cloud, en `monetization.md` § 4.
+
 ### Interfaz `SyncProvider` (`electron/syncProvider.ts`) — fase 4.2, tramo 2
 
 `main.ts` **no llama a `githubSync` en duro** en el flujo de escritura de notas: enruta por
@@ -80,9 +85,13 @@ del botón; la tarjeta ya no la muestra.
 **Aviso de copias de conflicto:** `ActiveSyncStatus.conflictCopies` (`{count, titles, at}`, de nivel
 superior — no dentro de `cloud`) lleva el aviso del backend **activo**, sea Cloud
 (`CloudSyncStatus.conflictCopies`) o GitHub (`SyncStatus.conflictCopies` de `githubSync.ts`): punto
-ámbar en el botón + bloque con los títulos y *Dismiss* en la tarjeta, igual para los dos. *Dismiss*
-llama a `sync:dismiss-conflict-copies`, que limpia el aviso de **ambos** backends. El tipo y el lado
-disco de la copia son compartidos (`electron/conflictCopy.ts`).
+ámbar en el botón + bloque con los títulos y *Dismiss* en la tarjeta, igual para los dos. En el mismo
+bloque van `conflictMerges` (notas fusionadas con marcas ⚠️) y, desde 2026-11, **`unencryptedCopies`**:
+la edición que otro dispositivo hizo en claro a una nota que se cifró aquí se guarda como nota aparte
+**sin cifrar** («<título> (unencrypted copy …)» / «copia sin cifrar», `sync.unencryptedCopy` de
+`electron/i18n.ts`), y el aviso lo dice ("… That copy is NOT encrypted"; ver "La edición gana al
+borrado" → cifrar). *Dismiss* llama a `sync:dismiss-conflict-copies`, que limpia los tres avisos de
+**ambos** backends. El tipo y el lado disco de la copia son compartidos (`electron/conflictCopy.ts`).
 **Historial de actividad (`history`, mini gráfica de barras de la tarjeta):** buffer circular
 **solo en memoria** (no se persiste; vacío en cada arranque) de hasta 24 `{at, files, ok}`, uno
 **por backend** (`getSyncHistory()` en `githubSync.ts`/`cloudSync.ts`; el status lleva el del
@@ -127,72 +136,57 @@ misma ruta.
 **Cloud Sync** (`electron/cloudSync.ts`, mismo modelo que GitHub pero contra Supabase con E2EE,
 tombstones en vez de borrado por ausencia, sin cola de mutaciones y con pull incremental por `seq`, un
 número de cambio que asigna el servidor — migración 0008; ya no por `updated_at`, que es la hora de
-edición): detalle completo en `monetization.md` § 4 (modos de reconciliación y regla de secciones
-sueltas). **Conflictos:** desde la migración 0014, **fusión en tres vías por fichero** (base = `seq`
-del servidor + hash del contenido que este dispositivo reconcilió por última vez, `SyncState.bases`)
-en cuanto el ancla de la carpeta tiene base — el análogo de la caché de shas de GitHub en QA B3 —;
-sin base, la regla histórica compartida con GitHub (carpeta como unidad, decide el `updated:` del
-ancla). Su journal (y las bases) reutiliza las transiciones puras de `syncState.ts` en un fichero
-PROPIO (`userData/cloud-sync-state.json`) — nunca el `sync-state.json` de GitHub.
-📌 **Borrados de Cloud (arreglado):** el listado que usa borrar una nota entera pagina por keyset
-sobre `seq` (antes un GET capado a 1.000 filas dejaba la nota sin tombstone y el `deleteDir` se daba
-por hecho), y el pull **no aplica** el tombstone de una nota con un `upsert` pendiente bajo su
-carpeta (`shouldDeletionRuleSkipDir`, el mismo guard que aquí abajo usa la regla de borrado de
-GitHub) ni el de una sección con upsert pendiente de ese fichero (`hasPendingUpsert`): gana la
-edición local y la nota se re-sube entera con subida **forzada** (resurrección intencionada: el
-tombstone es más nuevo por diseño y una subida condicionada se rechazaría) — salvo que **todas** sus
-subidas pendientes sean `stale` (el servidor ya rechazó esa versión local) y el `updated` local no
-sea posterior al borrado: entonces se borra en local (`planAnchorTombstone`). Detalle en `monetization.md`
-§ 4 "Deletes = tombstones".
+edición): detalle del motor en `monetization.md` § 4. Las **bases** de los dos backends (de qué versión
+del remoto desciende cada fichero del disco), la **fusión** de un fichero cambiado en los dos lados, la
+regla de los **borrados** y la coordinación con el CLI son comunes y están en "Modelo del sync: una base
+por disco, fusión por ítems" (abajo). Su diario reutiliza las transiciones puras de `syncState.ts` en un
+fichero PROPIO (`userData/cloud-sync-state.json`) — nunca el `sync-state.json` de GitHub.
+📌 **Borrados de Cloud:** el listado que usa borrar una nota entera pagina por keyset sobre `seq`
+(antes un GET capado a 1.000 filas dejaba la nota sin tombstone y el `deleteDir` se daba por hecho).
+La lápida de un `note.md` borra la carpeta local **solo si todos sus ficheros siguen en su base**
+(`tombstonedDirState` = `at-base`), bajo el lock de la nota y comprobando que nada cambió desde la
+decisión. Si algo de la carpeta es solo de aquí (apuntado en el journal o no: el CLI, la app cerrada) o
+alguna sección se escribió allí después de la lápida, **la nota vuelve entera**: se sube encima de sus
+lápidas. Si todas sus subidas pendientes son `stale` y el `updated` local no es posterior al borrado
+(`planAnchorTombstone` → `lost`), se borra en local guardando antes una copia de conflicto. Detalle en
+`monetization.md` § 4 "Deletes = tombstones".
 📌 **Integridad del pull incremental de Cloud:** `pullNotes` avanza el watermark con
 `nextPullSeq(s.pullSeq, rows)` (`cloudSyncLogic.ts`) = máxima `seq` de **todas** las filas de la
 consulta incremental. Las filas que **fallan al aplicarse** (error de disco en su carpeta o en un json
-de metadatos) o **no descifran** no se pierden: entran en el **retry set**
-`settings.cloudSync.pullRetry` (path_key → `{relPath?, attempts}`), escrito en el **mismo**
-`patchSettings` que avanza `pullSeq`, y cada pull las vuelve a pedir por `path_key` y las mezcla en
-su lote (`mergeRetryRows`/`nextPullRetry`, puros). Las indescifrables se abandonan tras 5 intentos y
-las que fallan al aplicarse tras 50 (error local permanente); las de ruta insegura nunca se reintentan. Mientras el retry set no esté vacío el estado de Cloud
-muestra un error ("Some remote changes could not be applied…") aunque un push posterior limpie
-`syncError`, y el espejo a GitHub se bloquea (`hasPendingPullRetries`). Detalle en
-`monetization.md` § 4 "Pull incremental".
-📌 **Subidas condicionadas de Cloud (migraciones 0014 y 0011):** las filas de nota se suben por la
-RPC `cloud_upsert_file_v2`, que rechaza ("stale") la subida si la fila del servidor ya no está en la
-`seq` base del fichero (sin base: la regla de `updated_at` de la 0011; servidor sin la 0014 → fallback
-a `cloud_upsert_file`). El ciclo de Cloud hace **pull (y emite su resultado) antes de drenar el
-journal**, y el pull **fusiona por fichero**: una edición offline de una sección y una remota de otras
-se combinan; si ambos tocaron la misma sección, se **fusiona por líneas** dentro de la nota (diff3 con
-el contenido de la base guardado en local, o unión de dos vías; si tocaron las mismas líneas, las dos
-versiones entre marcas `> ⚠️ Sync conflict …`, sin nota aparte). Detalle (stale/force, metadatos, cambio de cuenta, bases, residuales) en
-`monetization.md` § 4 "Subidas condicionadas" y "Fusión en tres vías".
-Las subidas de **un mismo fichero van en serie** y el pull reconoce como propias **todas** las versiones
-que este dispositivo mandó y aún no tienen base confirmada (en vuelo, en cola, o con la respuesta
-perdida): nunca se fusionan contra un guardado local posterior — `monetization.md` § 4 "Versiones propias
-en el pull y subidas en serie por fichero".
-📌 **Copias de conflicto y fusión (los dos backends):** desde el 2026-11-06 ni Cloud ni el GitHub
-Sync de la app crean nota aparte cuando una sección cambió en los dos lados: la **fusionan por líneas**
-(`mergeSectionText`, mismo planificador `planThreeWayDir`; GitHub vía `electron/githubMerge.ts`, con el
-contenido de la base pedido por sha a la API de git blobs) y dejan las dos versiones entre marcas ⚠️
-solo si chocan las mismas líneas (aviso `conflictMerges`). Las copias quedan para lo que no se fusiona
-(notas cifradas, ancla ilegible, borrado remoto de una sección editada aquí en GitHub, el tombstone
-`'lost'` y las carpetas sin base de ancla en Cloud, la red de seguridad). El CLI hace lo mismo en los dos
-backends (GitHub: `githubResolveConflictDir`, ver "El CLI con GitHub" abajo). Lo
-que sigue describe esas copias. Cuando el pull de Cloud (carpetas sin base de ancla; con
-base, ver "Fusión en tres vías" en `monetization.md`: una sección que cambiaron los dos se **fusiona por
-líneas** en la nota — marcas ⚠️ si chocan las mismas líneas, aviso `conflictMerges` —, y solo una nota
-cifrada o una fusión fallida acaba en copia de esas secciones) va a
-sobrescribir (ancla remota más
-nueva, o una sección remota suelta) o borrar (tombstone `'lost'`) una carpeta con una edición local
-**apuntada en el journal** que difiere de la versión del servidor, antes guarda la versión local
-como **nota nueva** ("<título> (conflict copy fecha)") y avisa en la tarjeta del botón de sync. Por
-eso, con Cloud, las ediciones hechas con la **puerta de push cerrada** se apuntan en el journal (sin
-subirse) en lugar de descartarse; en GitHub la puerta sigue sin apuntar nada (allí la detección no
-depende del journal: es la comprobación de tres vías contra la caché de shas). Residuales de Cloud
-(Cloud desactivado, CLI, formato YAML, alarmas duplicadas…) y detalle en `monetization.md` § 4
-"Subidas condicionadas" → "Copias de conflicto". El **GitHub Sync** hace lo mismo desde QA B3 con su
-propia regla (subida condicionada de tres vías + "camino de conflicto" del pull): ver "Subida
-condicionada (QA B3)" abajo (allí, con base, **fusiona** en vez de copiar). Mismos helpers (`planConflictCopy`/`buildConflictCopy` de
-`cloudSyncLogic.ts`, `writeConflictCopy` de `conflictCopy.ts`), misma etiqueta i18n
-(`sync.conflictCopy`, inyectada con `githubSync.setConflictCopyLabel`) y mismo aviso.
+de metadatos), **no descifran** o se **aplazan** (carpeta con el lock de nota ocupado, almacén de bases
+ilegible en ese momento, un JSON de raíz que espera a que se reconstruyan sus bases) no se pierden:
+entran en el **retry set** `settings.cloudSync.pullRetry` (path_key → `{relPath?, attempts}`), escrito
+en el **mismo** `patchSettings` que avanza `pullSeq`, y cada pull las vuelve a pedir por `path_key` y las
+mezcla en su lote (`mergeRetryRows`/`nextPullRetry`, puros). Las indescifrables se abandonan tras 5
+intentos y las que fallan al aplicarse tras 50 (error local permanente); las de ruta insegura nunca se
+reintentan. Mientras el retry set no esté vacío el estado de Cloud muestra un error ("Some remote
+changes could not be applied…") aunque un push posterior limpie `syncError`, y el espejo a GitHub se
+bloquea (`hasPendingPullRetries`). Detalle en `monetization.md` § 4 "Pull incremental".
+📌 **Subidas condicionadas de Cloud (migraciones 0014 y 0011):** las filas de nota **y los JSON de raíz**
+(desde P1) se suben por la RPC `cloud_upsert_file_v2`, que rechaza ("stale") la subida si la fila del
+servidor ya no está en la `seq` base del fichero. Sin base, un JSON de raíz o un `agent.md` suben con
+`p_base_seq = 0` («que no haya ninguno»: si lo hay, `stale`, y el pull los fusiona); una sección o un
+`note.md` sin base, con la regla de `updated_at` de la 0011. Servidor sin la 0014 → `cloud_upsert_file`
+el resto de la sesión. El ciclo de Cloud hace **pull (y emite su resultado) antes de drenar el
+journal**, y el pull **fusiona por fichero**: lo que cambió un solo lado se toma de ese lado y un fichero
+cambiado en los dos se fusiona (secciones por ítems, `note.md` por campos, JSON de raíz por entradas).
+Las subidas de **un mismo fichero van en serie** y el pull reconoce como propias las versiones que este
+disco mandó sin ver la respuesta (registro `sent`): nunca se fusionan contra un guardado local posterior.
+📌 **Copias de conflicto (los dos backends):** con base, nada que cambien los dos lados acaba en nota
+aparte: se fusiona dentro de la nota, y solo el mismo texto escrito distinto en los dos lados queda entre
+marcas ⚠️ (aviso `conflictMerges`). La copia («<título> (conflict copy fecha)», nota nueva con la versión
+local) queda para lo que no se puede fusionar: una nota **cifrada** cambiada en los dos lados, un
+`note.md` ilegible o ausente en un lado (`whole`), un fichero local ilegible, una fusión que lanza (red de
+seguridad), la lápida `'lost'` de Cloud y, en Cloud, las carpetas **sin base de ancla** (camino
+histórico: el ancla remota más nueva gana la carpeta y una edición local **apuntada en el journal** que
+difiere se guarda antes como copia). Por eso, con Cloud, las ediciones hechas con la **puerta de push
+cerrada** se apuntan en el journal (sin subirse) en lugar de descartarse; en GitHub la puerta sigue sin
+apuntar nada (allí la detección es la comprobación de tres vías contra las bases). **Ya no** hay copia de
+una sección borrada en GitHub y editada aquí: la edición gana y la sección vuelve a listarse (§ "La
+edición gana al borrado"). Mismos helpers en los dos backends (`planConflictCopy`/`buildConflictCopy` de
+`cloudSyncLogic.ts`, `writeConflictCopy` de `conflictCopy.ts`), misma etiqueta i18n (`sync.conflictCopy`,
+inyectada con `setConflictCopyLabel`) y mismo aviso. Residuales de Cloud (Cloud desactivado, formato YAML,
+alarmas duplicadas…) en `monetization.md` § 4 "Subidas condicionadas" → "Copias de conflicto".
 
 📌 **Subir lo pendiente antes de una captura del historial (`flushPathForSnapshot`).** Antes de
 restaurar una versión, el panel de historial pide guardar en el historial el texto **actual** de la
@@ -311,10 +305,11 @@ tiene **todo** lo que hay en disco (`nextGithubLastSync`/`writeGithubLastSync`).
   simulados): `tests/cli/originGate.test.ts`.
   **En Windows** `origin merge` / `login --merge` escriben el origen en el `settings.json` compartido, así
   que resuelven **también** la elección pendiente de la app. El CLI no resetea el `sync-state.json` de la
-  app (journal y shas del repo anterior); lo descarta la propia app: ese estado va estampado con su repo
+  app (su journal del repo anterior); lo descarta la propia app: ese estado va estampado con su repo
   (`githubRemote`) y, si no coincide con la conexión viva, `ensureStateOfConnection` lo vacía antes de
-  drenar nada (§ "Origen del dir de notas" → "El estado es de un repo"). Al revés no hace falta: el
-  `cli-github-state.json` del CLI ya va por `owner`/`repo` (`loadGithubBases` ignora el de otro repo).
+  drenar nada (§ "Origen del dir de notas" → "El estado es de un repo"). Las bases no necesitan nada: el
+  almacén compartido va por repo (otro repo, otro almacén), y la adopción con reseteo del CLI vacía el del
+  repo nuevo y su `cli-github-state.json` (que también va por `owner`/`repo`).
 - `login` **no** escribe `lastSync` (re-login al mismo repo conserva el estado previo; otro repo
   empieza limpio) y hace un primer `pull` automático (salvo `--no-pull` o Cloud activo en el CLI).
 - **Todo** `pull` de GitHub (`pull`, su alias `update`, `--force` y el de tras el login) lo escribe
@@ -333,155 +328,464 @@ tiene **todo** lo que hay en disco (`nextGithubLastSync`/`writeGithubLastSync`).
   reescribía la foto leída al empezar y deshacía ese cambio (incluido el token `safe:` en Windows).
   `push` avisa entonces `Last sync not updated (the GitHub connection changed while pushing)`.
 - El push automático por comando (`syncPushNoteFiles`) **no** toca `lastSync`.
-- **Subida condicionada (QA B3, espejo de la app):** `noteflow push` y el push automático de cada
-  comando que edita (`syncPushNoteFiles`) hacen la misma comprobación de tres vías por fichero de
-  nota (`planConditionalUpsert`), con una caché de bases **propia** del CLI
-  (`cli-github-state.json` junto a su `settings.json`, `{owner, repo, shas}`; otra cuenta/repo ⇒
-  vacía; `logout` y `login` a otro repo la borran). El `sync-state.json` de la app
-  solo se **lee**, y solo para la base adoptada de abajo. Sin caché (primera ejecución, otro repo) ⇒
-  comportamiento histórico. Tampoco hace PUTs idénticos (antes sí: commits vacíos).
-  Un fichero cuya copia en GitHub cambió desde su base **no se sube**: la carpeta se resuelve al final (`githubResolveConflictDir`), **con las mismas reglas que el
-  camino de conflicto del pull de la app** (2026-11-06): baja la carpeta remota y la **fusiona fichero a
-  fichero** (`githubMergeConflictDir` → `planGithubDirMerge`, espejo puro de `electron/githubMerge.ts`
-  sobre el `planThreeWayDir`/`mergeSectionText`/`mergeAnchors` del CLI; base = la caché de shas del CLI,
-  con el contenido de la base pedido por sha a `GET /repos/{o}/{r}/git/blobs/{sha}` solo para los
-  ficheros en conflicto de tres vías y verificado con `gitBlobSha` — si falla, unión de dos vías). Las
-  marcas ⚠️ nombran `os.hostname() + " (CLI)"` (`conflictMarkerLabels`). Escribe el resultado, toma los
-  shas remotos como base y **sube por el camino normal** (`upsertRemoteFile` condicionado contra el sha
-  remoto; secciones antes que el `note.md`; un fichero remoto que la fusión dejó borrado aquí se borra con
-  `removeRemoteFile` condicionado, **solo si el `note.md` fusionado subió** — si no, el ancla recupera su
-  base previa para que el siguiente push vuelva a encontrar el conflicto, refusione y borre entonces).
-  ⚠️ **La misma regla que el pull y `planGithubPushDeletions`** (CLI 2.24.2, QA aj6g1): la fusión del
-  push deja fuera un `.md` de GitHub sin base que no lista ni el `note.md` de GitHub ni el local (no lo
-  baja, no le da base), tras la fusión quita la base **nueva** de todo fichero remoto que el `note.md`
-  fusionado no lista (dentro de `githubMergeConflictDir`, para los dos caminos), y de la lista de
-  borrados (`dropped`) solo borra en GitHub las **retiradas reales**: secciones que el `note.md` **de la
-  base de antes de este push** listaba y el fusionado ya no (`anchorBase`, que `pushNoteFiles`/`cmdPush`
-  capturan antes de subir: el `note.md` de la carpeta sube antes que la sección cuyo conflicto la manda a
-  la fusión y movería la base). `note.md` de la base ilegible o no fiable → no borra secciones. `agent.md`
-  sigue su camino de siempre. Antes daba base a todo fichero remoto y `dropped` podía borrar en GitHub la
-  sección que otro dispositivo subió antes que su `note.md`. Con marcas avisa `Merged with conflicts: "<título>" — both versions
-  kept, look for the ⚠️ markers` (como el pull de Cloud del CLI); una fusión limpia no avisa (el push
-  automático imprime `Synced to GitHub`; `noteflow push` la cuenta como `N merged with GitHub`, no como
-  `changed on GitHub`). Sección borrada en GitHub y editada aquí → se aplica el borrado
-  y la versión local va a una copia **con solo esas secciones** (`writeConflictCopyDir` con
-  `onlySections`). **Copia de la carpeta entera** (camino histórico: `preserveConflictCopy`, escribe la
-  remota encima, sube la copia, `Conflict: local changes kept as "…"`) solo donde no se fusiona: nota
-  cifrada, ancla ilegible o ausente en un lado, un fichero local ilegible o fusión que lanza (red de
-  seguridad). Paridad con la app fijada en `tests/cli/githubMerge.test.ts` (también e2e contra un GitHub
-  simulado con `https.request` mockeado).
-  **Base adoptada de la app** (`adoptAppBases` / `githubEffectiveBases`, CLI 2.25.2). Caso: el móvil sube
-  R1, la app lo baja, el móvil sube R2, y la base del CLI sigue siendo O: local = R1 ≠ O y remoto R2 ≠ O, y
-  el diff3 contra O veía las mismas ediciones en los dos lados (marcas ⚠️, líneas duplicadas). Si el
-  fichero local **es exactamente** el blob que la app sincronizó por última vez (`shas` de su
-  `sync-state.json`, mismo repo), no hay cambio local: la base de ese fichero pasa a ser ese blob y entra
-  R2. Solo se decide en `githubMergeConflictDir` (punto común de pull y push) y en los candidatos a copia
-  de su vía de respaldo: con O ≠ remoto y local ≠ remoto, `planGithubPullDir` y `planConditionalUpsert`
-  dan lo mismo con O que con R1. Las bases guardadas no cambian por adoptar (solo valen para esa fusión).
-  ⚠️ **La app puede ir por detrás del CLI** (el CLI subió B, la app sigue en A, el usuario revierte a A):
-  adoptar A descartaría la reversión. Por eso `cli-github-state.json` guarda en `appShas` el sha que tenía
-  la app para cada ruta **al fijar o confirmar** el CLI su base (`nextAppShaStamps`; `null` = la app no
-  tenía; leído al guardar, después de la red: un sello más tardío solo adopta menos) y solo se adopta si
-  el de la app **ha cambiado** desde entonces. ⚠️ Ese «solo adopta menos» no cubre los shas que la app ya
-  tiene en memoria y persiste **después** del sello (los del pull, al final): la app baja A sin persistir,
-  el CLI sube B con sello O, la app persiste A y se cierra, y el local vuelve a A ⇒ A parece posterior a B
-  y se adopta; ventana de segundos, conocida y sin resolver.
-  Los sellos (nunca la base) se **renuevan en disco antes** de escribir una carpeta y antes de cada PUT
-  (`renewGithubStamps`): un proceso matado antes de `saveGithubBases` deja la base vieja, que el
-  siguiente push necesita para refusionar y para los borrados, pero con un sello que ya no adopta.
-  `cmdPush` guarda además las bases de cada carpeta al resolverla, solo las suyas
-  (`saveGithubDirBases`). El fichero se escribe de forma atómica. Sin sello (estado anterior a 2.25.2, o app ilegible al
-  guardar) no se adopta: el siguiente guardado lo rellena. Nunca se adopta: ruta sin base en el CLI;
-  ausente aquí o en GitHub (los borrados siguen decidiendo con la base propia); mutación pendiente en el
-  journal de la app; el `note.md` si falta aquí una sección con base que GitHub tiene (su retirada se
-  juzga con la base propia). `sync-state.json` ausente, ilegible, con `version` ≠ 1, sin `githubRemote` o
-  de otro repo (owner/repo y, si ambos lo tienen, `repoId`) ⇒ como antes. Igual si el `settings.json` **de
-  la app** (en macOS/Linux no es el del CLI) no se puede leer, no tiene `githubSync`, tiene Cloud activo
-  (sus shas están congelados) o `githubSync.needsFullReconcile` (Cloud apagado y aún sin reconciliar). La app escribe los ficheros
-  antes que su sha (que persiste al final del pull): en esa ventana tampoco se adopta. No cubre un fichero
-  editado encima de lo que bajó la app, ni una sección que el CLI nunca sincronizó. Tests:
-  `tests/cli/githubAppBases.test.ts`. NoteFlow Cloud tiene el equivalente, sin sellos (decide la `seq`):
-  `monetization.md` § "Cliente CLI (headless)" → "Base adoptada de la app (Cloud)".
-  **`noteflow pull` decide fichero a fichero** (desde CLI 2.24.1; antes era LWW por el `updated:` del
-  `note.md` y no bajaba nunca una sección que la app sube **sin tocar el `note.md`** — los ficheros
-  cambiados por otro proceso, 85bb74a —: con sellos iguales decía `skipped (local is newer)`).
-  `planGithubPullDir` (puro) mira cada fichero de la carpeta (tree ∪ con base ∪ locales) con sus tres
-  shas: **`merge`** si alguno cambió en GitHub desde su base y no es ya ese blob aquí (el
-  fast-forward y el conflicto de la app en uno, sin exigir que lo local esté limpio) →
-  `githubPullMergeDir` = la fusión del push (`githubMergeConflictDir`) con `{ upload: false }`: baja
-  solo los ficheros que no son ya idénticos aquí (uno que no se puede bajar → error de esa nota, nada
-  escrito), escribe el resultado y toma los shas remotos como bases; lo que queda distinto de GitHub
-  sube con el siguiente `push` (avisa `N note(s) … merged with local changes GitHub does not have yet —
-  run 'noteflow push'`; un fichero que la fusión dejó borrado aquí —borrado aquí, sin cambios allí—
-  conserva su base y lo borra en GitHub el `push`, ver abajo); además borra los `.md` locales que el
-  `note.md` fusionado no lista y GitHub no tiene (huérfanos; `agent.md` aparte), como hacía la vía
-  histórica. ⚠️ **Nunca trae ni da base a una sección remota que ningún `note.md` lista** (como la app:
-  "unlisted remote sections are never refreshed"): un `.md` de GitHub sin base, que no lista ni el
-  `note.md` de GitHub ni el local, se deja fuera de la fusión, y tras ella se quita la base **nueva** de
-  todo fichero remoto que el `note.md` fusionado no lista. Es lo que deja el push a medias de otro
-  dispositivo (la app sube las secciones primero y el `note.md` al final): bajada con base, la siguiente
-  escritura de la carpeta aquí la quitaría por no listada y el `push` la borraría en GitHub — perdida en
-  todos los dispositivos. Baja cuando llega su `note.md` (el ancla se mueve → `merge`).
-  **`identical`** (todo lo que GitHub tiene o tenía en la base es igual aquí; no cuentan los ficheros
-  sin base que solo están en un lado) → nada, **no** cuenta como `skipped`. **`local-ahead`** (el
-  `note.md` tiene base y nada se movió en GitHub) → `skipped (local is newer…)`; el `push` deja la
-  carpeta idéntica (sube todo lo local y borra lo borrado aquí), así que no se queda atascado.
-  **`unknown`** (sin base del ancla: primera conexión al repo; o `cloudSync.enabled`, donde GitHub es
-  espejo y las bases no se fían) → la regla histórica LWW por `updated:`; también si la fusión devuelve
-  null (nota cifrada cambiada en los dos lados, fichero local ilegible). `--force` sigue siendo la vía
-  histórica que pisa todo. La reparación única de ficheros vaciados (`repairEmptiedFiles`) corre
-  **antes** del bucle de carpetas, como en la app. Tests: `tests/cli/githubMerge.test.ts` § "noteflow
-  pull: file by file against the bases".
-  **`noteflow push` borra en GitHub las secciones retiradas aquí** (`planGithubPushDeletions` +
-  `githubPushLocalDeletions`, CLI 2.24.1; solo con GitHub como backend activo). Solo una **retirada
-  real**: el fichero tiene base, ya no está en la carpeta local, la carpeta sigue aquí con su `note.md`,
-  el `note.md` **de la base** lo listaba y el local ya no. Una base sola no basta: las fusiones dan base
-  a todo fichero remoto, también a una sección subida antes que el `note.md` que la lista. El `note.md`
-  de la base se lee por su sha (el de **antes** de que este push subiera nada; `getRemoteBlobContent`,
-  o el local si es ese blob) solo para las carpetas con candidatos; ilegible, cifrado o sin frontmatter
-  (`trustedAnchorSections`) en cualquiera de los dos → nada de esa carpeta. `agent.md` nunca (no es
-  sección; lo quita su propio camino). Va después de subir los ficheros y se salta las carpetas que
-  resuelve la fusión del push o con alguna subida fallida (el `note.md` de GitHub aún podría
-  listarlas). Cada borrado es condicional (`removeRemoteFile`: si GitHub ya no tiene el blob de la base
-  no se borra, avisa `… not deleted on GitHub: it changed there since your last pull` y el siguiente
-  pull lo vuelve a bajar). Una nota entera borrada aquí nunca se borra en GitHub desde el `push`.
-  Antes, un borrado de sección que no llegó a subir por el comando que lo hizo se quedaba en GitHub
-  para siempre (y con el pull fichero a fichero, el ancla fusionada ya no lo listaba).
-  `noteflow pull` registra como base cada blob del tree **solo donde el fichero local ya es ese blob**
-  tras el pull (`nextPulledBases`: una carpeta saltada por "local más nuevo" conserva su base vieja,
-  para que el siguiente push vea el cambio remoto) y, en las carpetas fusionadas, los shas remotos que
-  dejó la fusión. Borrados: `noteflow delete` no borra nada en
-  GitHub si algún fichero de la nota cambió allí desde su base (`remoteDirChangesSinceBase`; el
-  siguiente `pull` la vuelve a bajar), y `noteflow section delete` no borra una sección cambiada en
-  GitHub (ni ninguna si el push del ancla acaba de resolver un conflicto). Con `cloudSync.enabled` en
-  el `settings.json` (la app usa Cloud) todo es incondicional, como en la app.
-- **Metadatos en `noteflow pull`** (`METADATA_FILES`; desde CLI 2.11.0 — antes se sobrescribían
-  siempre, también en el pull de tras el `login` a un repo con sus propios grupos/carpetas): con base
-  en `cli-github-state.json` igual al sha del tree → **no se toca** si existe (puede llevar una edición
-  local sin subir, como el skip por caché de la app; `--force` lo desactiva y vuelve a pisar) y se
-  **restaura** del remoto si falta en local; con base distinta
-  → gana el remoto; **sin base** → `planGithubMetadataPull` (espejo del de la app, paridad en
-  `tests/electron/githubMetadata.test.ts`): copia de lo local en
-  `<dir de ajustes del CLI>/github-metadata-backups/<ISO>/` y unión por `id` de groups/folders. El
-  pull del CLI **no sube nada**: si lo local queda distinto del remoto avisa
-  `<fichero> has local entries not on GitHub — run 'noteflow push' to upload` (el `push` sube todos los
-  `METADATA_FILES`). Como la unión no es "el blob listado", la base no se fija hasta el `push`; un pull
-  intermedio vuelve a unir, pero es idempotente (sale igual a lo local → sin escribir ni copiar).
+- **Subida condicionada (espejo de la app):** las escrituras de cada comando y `noteflow push` suben
+  fichero a fichero con la comprobación de tres vías de la app (`planConditionalUpsert`: base = la del
+  **almacén de bases compartido** con la app, ver "Modelo del sync" abajo; remoto = el sha de GitHub
+  ahora; local = el del disco). Base desconocida y un fichero distinto en GitHub = conflicto (nada dice
+  que este disco tuviera esa versión; antes subía encima). Desde P1 también los JSON de raíz
+  (`githubSendMetadata`: fusiona, sube condicionado y, si GitHub se movió, vuelve a fusionar, hasta 3
+  rondas). Nunca un PUT idéntico (commits vacíos). Las escrituras de los comandos pasan por el ciclo de
+  escritura del CLI (`patterns.md` § CLI "Escrituras del CLI: NoteWrite"): suben **solo** los ficheros que
+  el comando escribió y, si GitHub se movió, rehacen la operación sobre la versión de allí. Con
+  `cloudSync.enabled` en el `settings.json` (la app usa Cloud) GitHub es espejo y todo es incondicional
+  (`pushUnconditionally`), como en la app.
+- **Fusión de una carpeta cambiada en los dos lados** (`githubResolveConflictDir` → `githubMergeConflictDir`
+  → `planGithubDirMerge`, espejo puro de `electron/githubMerge.ts` sobre el `planThreeWayDir` del CLI):
+  secciones por ítems (`mergeSectionText`), `note.md` por campos (`mergeAnchorTexts`), `agent.md` por
+  bloques (`mergeAgentDoc`) — los tres, código generado desde `electron/` —, con el texto de la base del
+  almacén o pedido por sha a `GET /repos/{o}/{r}/git/blobs/{sha}` y verificado (si no lo hay → dos vías).
+  Las marcas ⚠️ nombran `os.hostname() + " (CLI)"`. Escribe el resultado bajo el lock de la nota, toma los
+  shas remotos como base y sube lo que acaba distinto de GitHub (secciones antes que el `note.md`); un
+  fichero remoto que la fusión dejó borrado aquí se borra condicionado, solo si el `note.md` fusionado
+  subió. Un `.md` de GitHub sin base que no lista ningún `note.md` (el push a medias de otro dispositivo)
+  se deja fuera: ni se baja ni recibe base. Con marcas avisa `Merged with conflicts: "<título>" — both
+  versions kept, look for the ⚠️ markers`; una fusión limpia no avisa (`Synced to GitHub`, o en `push`
+  `N merged with GitHub`). Una sección borrada en GitHub y editada aquí **ya no** va a una copia: se
+  conserva y se vuelve a listar (§ "La edición gana al borrado"). **Copia de la carpeta entera**
+  (`preserveConflictCopy`: escribe la remota encima y guarda la local como nota nueva, `Conflict: local
+  changes kept as "…"`) solo donde no se fusiona: nota cifrada, `note.md` ilegible o ausente en un lado,
+  un fichero local ilegible o una fusión que lanza; la copia se sube al momento (también desde el pull,
+  P3). Paridad con la app: `tests/cli/githubMerge.test.ts` (también e2e contra un GitHub simulado).
+- **`noteflow pull` decide fichero a fichero** (`planGithubPullDir`, puro; desde CLI 2.24.1): **`merge`**
+  si algún fichero cambió en GitHub desde su base y no es ya ese blob aquí, o difiere en los dos lados sin
+  base → `githubPullMergeDir` = la fusión de arriba sin subir nada (baja solo lo que no es idéntico aquí; un
+  fichero que no se puede bajar → error de esa nota, nada escrito; avisa `N note(s) … merged with local
+  changes GitHub does not have yet — run 'noteflow push'`); **`identical`** → nada (no cuenta como
+  `skipped`); **`local-ahead`** (el `note.md` tiene base y nada se movió en GitHub) → `skipped (local is
+  newer…)`, lo sube el `push`; **`unknown`** (sin base del ancla: primera conexión al repo, o
+  `cloudSync.enabled`) → la regla histórica LWW por el `updated:` del `note.md`. `--force` pisa todo. Una
+  sección remota que ningún `note.md` lista nunca se baja ni recibe base (baja cuando llega su `note.md`).
+  Bases tras el pull: cada blob del tree solo donde el fichero local ya es ese blob (`nextPulledBases`), los
+  shas remotos en las carpetas fusionadas, y una nota borrada en GitHub que sigue aquí conserva las suyas.
+  El pull **no aplica borrados** remotos: avisa `N local notes not on GitHub (new here, or deleted on
+  another device)`. Sí retoma los borrados que dejó a medias un `noteflow delete` de este equipo
+  (`drainGithubDeletes`) y, antes del bucle de carpetas, la reparación única de ficheros vaciados
+  (`repairEmptiedFiles`). Tests: `tests/cli/githubMerge.test.ts` § "noteflow pull: file by file against
+  the bases".
+- **`noteflow push`:** sube todo lo local (`N pushed`), salvo los ficheros que otro comando vivo de este
+  equipo está enviando (`sayInFlightElsewhere`: `N file(s) left to another noteflow command that is
+  sending them now`). Las carpetas con una sección borrada aquí cuyo borrado GitHub no ha confirmado van
+  como escritura de la nota, **el borrado primero** (`foldersAwaitingDeletes` → `pushNoteFoldersAsWrites`,
+  `<dir>/: deleting what was deleted here first`). Borra en GitHub las secciones **retiradas** aquí
+  (`planGithubPushDeletions`: tenía base, ya no está, la carpeta sigue y el `note.md` de la base la listaba
+  y el local no; condicionado a su base) y retoma los borrados apuntados (`drainGithubDeletes`: una nota
+  entera, todo o nada y solo si GitHub tiene exactamente lo que quedaba por borrar; si allí cambió o volvió,
+  se suelta y lo dice: `… not deleted on GitHub: it changed or came back there meanwhile — 'noteflow pull'
+  brings it back`). Un fichero borrado allí y sin cambios aquí no se sube (`goneThere`: el borrado de otro
+  se respeta); una nota borrada allí con algún fichero cambiado aquí vuelve entera (`noteGone`). Una nota
+  borrada aquí por otro medio (la app, a mano) nunca se borra en GitHub desde el `push`.
+- **Borrados desde comandos:** `noteflow delete` apunta el borrado en `cli-github-state.json` →
+  `pendingDirDeletes` (`{ruta: blob}` de lo que va a borrar) **antes** de borrar la carpeta, y no borra
+  nada en GitHub si algún fichero de la nota cambió allí desde su base (`remoteDirChangesSinceBase`; el
+  siguiente `pull` la vuelve a bajar). La app de este equipo lee esa entrada y no vuelve a bajar la carpeta
+  mientras GitHub siga en esas versiones (§ "Coordinación app ↔ CLI"). `noteflow section delete` no borra
+  una sección cambiada en GitHub. Un borrado que falla (red) queda en `pendingDeletes`/`pendingDirDeletes`
+  para el siguiente `push`/`pull` (`run 'noteflow push' to retry`).
+- **Metadatos en `noteflow pull`** (`METADATA_FILES`; el `push` sube todos): con base igual al sha del tree
+  → no se toca (si difiere de la base, lo apunta para el `push`); si no, `planGithubMetadataPull` (el de la
+  app, paridad en `tests/electron/githubMetadata.test.ts`): con base y editado aquí también → fusión a tres
+  vías con el texto de la base (`mergeMetadata`); con base y solo cambiado allí → el remoto; **sin base** →
+  copia de lo local en `<dir de ajustes del CLI>/github-metadata-backups/<ISO>/` y unión por `id` de
+  groups/folders. Si lo local gana un choque sin texto de base, la versión de GitHub se guarda también ahí
+  (`<fichero>.remote.json`). El pull no sube nada: si lo local queda distinto avisa `<fichero> has local
+  entries not on GitHub — run 'noteflow push' to upload`. Los comandos `group …`/`folder …` sí suben al
+  momento (`syncMetadataWrite`, P1), bajo el lock del fichero.
 
-⚠️ **Pendiente — CLI con Cloud + app con GitHub sobre el mismo `settings.json`:** un pull de Cloud
-del CLI deja en disco notas con su `updated` original (antiguo) que no están en el repo de GitHub.
-La app solo desactiva la regla de borrado si `cloudSync.enabled` (`isCloudSyncEnabledFailClosed` en
-`electron/githubSync.ts`); no mira `cliCloud`, así que su siguiente pull de GitHub puede borrarlas
-("ausente del remoto + `updated <= lastSync`"). Arreglo sugerido (no implementado):
-`isCloudSyncEnabledFailClosed` devuelve true también con `cliCloud.enabled === true`, y el CLI marca
-`githubSync.needsFullReconcile` en `cloud login` y `cloud logout` (espejo de
-`enableCloudSync`/`disableCloudSync`).
+⚠️ **CLI con Cloud + app con GitHub sobre el mismo `settings.json`:** un pull de Cloud del CLI deja en
+disco notas que no están en el repo de GitHub, y la app solo desactiva su regla de borrado si
+`cloudSync.enabled` (`isCloudSyncEnabledFailClosed` no mira `cliCloud`). Desde la etapa 1 eso ya no borra
+nada: la regla solo borra una carpeta ausente del remoto si **todos** sus ficheros siguen en su base de
+GitHub, y esas notas no tienen base, así que la app las **sube** al repo (`restoreRemoteDir`). Efecto que
+queda: el repo de GitHub recibe notas que el usuario sincroniza por Cloud. Arreglo sugerido (no
+implementado): `isCloudSyncEnabledFailClosed` devuelve true también con `cliCloud.enabled === true`, y
+el CLI marca `githubSync.needsFullReconcile` en `cloud login` y `cloud logout`.
+
+### Modelo del sync: una base por disco, fusión por ítems (CLI 2.27.0, 2026-11)
+
+Rediseño de la auditoría de sync de 2026-11 (etapas 1–8 y pasada de producción P1–P3). Vale igual para
+GitHub y NoteFlow Cloud, para la app y para el CLI, salvo donde se dice. Sustituye a lo de antes, que ya
+**no existe**: bases separadas por proceso (el CLI con sus propias cachés y los parches para adoptar las
+de la app: `adoptAppBases`/`appShas`, `adoptAppCloudBases`/`floors`, `holdAppSyncedUploads`,
+`readDesktopCloudState`, `cliSyncState.ts`, `electron/cloudBaseStore.ts`), versiones propias en memoria
+(`ownVersions`/`adoptOwnVersion`, `scheduledSaves`, `unconfirmedUploads`, `catchUpHandouts`), el salto del
+catch-up en vivo cuando el CLI sincronizaba solo (`cliSyncsBackend`), la fusión por líneas (diff3 en
+`mergeSectionText`, `merge3` en el renderer, `pickAgentTaskLine`/`settleAgentTaskHunk`/`settleAgentTaskEdit`
+para las líneas de tarea) y la copia de conflicto de GitHub para una sección borrada allí y editada aquí.
+
+#### La base y el almacén compartido (`electron/baseStore.ts`, `electron/diskBases.ts`)
+
+- **Qué es una base.** `base[rel]` = la versión del remoto de la que **desciende el fichero de este
+  disco** (GitHub: `{sha}` del blob; Cloud: `{seq, hash}`, con `hash` = `hashForBase`, que en un `note.md`
+  ignora los `updated`). Es un hecho del disco, no de cada proceso: la app, cada comando del CLI y un build
+  de desarrollo sobre el mismo dir de notas leen y mueven **la misma**. `baseStore.ts` es lógica pura sin
+  imports, generada también dentro de `cli/noteflow.js` (`scripts/gen-cli-section-merge.cjs`); el lado de
+  disco es `diskBases.ts` en la app y la sección "Shared bases" del CLI.
+- **Dónde.** `<dir de ajustes del CLI>/sync-bases/<clave>/state.json` (+ `.bak`). El dir de ajustes del CLI
+  es `%APPDATA%\noteflow` o `$XDG_CONFIG_HOME|~/.config/noteflow`, **también para la app** (incluido macOS y
+  `npm run dev`; `syncBasesRoot()`). `<clave>` = 32 hex del sha-256 de `[dir de notas, backend, owner/repo
+  en minúsculas | userId]` (`baseStoreKeyText`; el dir, sin mayúsculas en win32/darwin). El dir de notas es
+  el real (`storeNotesDir`: `realpath` del dir o, si aún no existe, de su antecesor más cercano más el
+  resto tal cual, para que la clave no cambie al crearlo; igual en el CLI). Otro `NOTEFLOW_NOTES_DIR` →
+  otro almacén. Un repo renombrado o transferido con el mismo `repoId` encuentra el almacén de su nombre
+  anterior.
+- **Formato** (`BaseState`, `version: 1`): `{backend, notesDir, remote, repoId?, files: {rel: base},
+  sent: {rel: [{hash, at, stamp?}]}, legacy: {fichero: {sig, entries?}}, restored?: true, revived?: {rel:
+  {at, anchor}}}`.
+- **Textos de las bases** (para fusionar a tres vías). GitHub: `sync-bases/<clave>/content/<sha del blob>`,
+  solo de ficheros de nota de ≤ 2 MB que ya tenían base; si falta, se pide el blob por sha a GitHub (es
+  inmutable). Cloud: `userData/cloud-base-content/<sha-256>` (la app) y
+  `<dir de ajustes del CLI>/cli-cloud-base-content/<sha-256>` (el CLI); cada proceso escribe en el suyo y lee
+  los dos (`contentDirs`). Desde P1 se guardan también los de `note.md` (sin los sellos `updated`) y los de
+  los JSON de raíz. La poda (`pruneContent`) solo quita lo que ninguna base referencia, nunca un texto de
+  menos de 10 min (un proceso guarda el texto **antes** que la base que lo apunta) ni nada si no se conoce
+  ninguna base.
+- **Invariantes** (cabecera de `baseStore.ts`):
+  - **I1** La base se mueve solo cuando el disco ya tiene esa versión (o una descendiente): tras escribir
+    el disco en un pull o una fusión, o al confirmarse la subida de lo que el disco tenía.
+  - **I2** Fichero a fichero, al confirmarse **cada** subida (no al final del comando ni del pull).
+  - **I3** Planificar (leer disco + base) y aplicar (escribir disco, después mover la base) van bajo el
+    **lock de la nota** (`agentLock.ts`, el mismo que usa el CLI), en todos los procesos. Nunca se espera
+    red con el lock: se lee la red fuera y se replanifica dentro.
+  - **I4** Una base que se movió después de leer un listado no se usa con ese listado (la carpeta se
+    aplaza: `readListingBases`/`listing.movedUnder` en el pull de GitHub de la app; en el CLI la base viaja
+    con el texto que leyó, `snap.at`). Caso real F17: una sección que el CLI aún subía volvía a su texto
+    anterior.
+  - **I5** Base conocida cuyo texto no se puede leer → aplazar. Sin base → dos vías (se conserva todo).
+- **Escrituras.** Solo leer-modificar-escribir bajo el lock del almacén (`:sync-bases-<clave>` en
+  `agent-locks/`); sin él, `update`/`reset` lanzan **`BaseStoreBusyError`** y no escriben nada. La app espera
+  el lock 60 ms (`STORE_LOCK_WAIT_MS`); si no lo tiene, conserva sus cambios en su vista (`BaseView`) y
+  reintenta cada 300 ms sin bloquear (`saveBases`): como mucho queda por detrás del disco — eso se fusiona,
+  nunca se pisa. El CLI espera hasta 30 s (`STATE_LOCK_WAIT_MS`). Cada movimiento es condicional
+  (`applyBaseMoves`: solo si la base sigue siendo la que el proceso vio; si otro proceso la movió, la suya
+  es más nueva y se queda; en Cloud una `seq` mayor gana siempre). Escritura atómica, con `.bak` como
+  mucho una vez por minuto. Coste: cada movimiento reescribe el `state.json` entero (~12–14 ms con 6.000
+  bases; dos escrituras por fichero subido).
+- **Lecturas.** `read()` relee el fichero solo si cambió (firma mtime + tamaño + inodo). Fuera del lock de
+  nota vale una lectura de hace ≤ 50 ms (`RECENT_READ_MS`); dentro, siempre en fresco (`lockedState()`).
+  Los ficheros de versiones anteriores se vuelven a mirar como mucho cada 2 s. Un error de E/S (el EBUSY
+  de Windows mientras otro proceso reemplaza el fichero) es **`BaseStoreUnavailableError`**, no corrupción:
+  se usa la lectura anterior, marcada `stale` (`basesFresh()` false), y con ella **no se decide nada
+  destructivo** (ni borrar ni pisar el disco: esa carpeta espera al siguiente pull); sin lectura anterior,
+  el error sube. El CLI (`snapNote`) reintenta 8 × 100 ms y, si sigue sin poder leer, no sube nada (lo
+  escrito queda pendiente): `Sync postponed: … — run 'noteflow push' to retry`. Solo «se leyó y no es un
+  estado» es corrupto: se aparta como `state.json.corrupt-<ms>` y se usa el `.bak`, con `restored: true`.
+- **`restored`** (bases sacadas del `.bak`, que puede no tener las últimas): no autorizan borrados locales
+  (GitHub: una carpeta ausente del remoto vuelve a subir, `restoreRemoteDir`); en Cloud obligan a
+  reconstruir las bases por contenido (bootstrap) antes de subir; un JSON de raíz con base sin texto se
+  aplaza hasta 3 pulls. La marca se quita tras un pull completo sin errores.
+- **`sent`** (registro persistente de envíos). Antes de cada PUT/RPC de una versión que el disco tiene se
+  apunta `{hash, at, stamp?}` (`stamp` = `updated_at` de la fila de Cloud). Confirmada → base, y sale con
+  las anteriores. Rechazo limpio (4xx, `stale`) → sale. Duda (corte, timeout, 5xx, respuesta ilegible,
+  proceso muerto) → se queda (hasta 16 por fichero, 7 días). Una versión del remoto que está en `sent` es
+  **propia**: pasa a ser la base sin fusión (I1: el disco desciende de ella). Si el almacén está ocupado,
+  los cambios de `sent` esperan en la vista y van con el siguiente guardado (`BaseView.push`, hasta 500).
+  Por cliente:
+  - **App, GitHub** (`adoptSentVersion`): solo para ficheros cuyo blob listado no es su base y que tienen
+    algo en `sent` (lectura de `sent` una vez por pull). Si el disco no es ni esa versión ni la base,
+    adopta. Si el disco **volvió a la base** (A → B enviado → A otra vez aquí), esos bytes pueden ser el
+    cambio de otro dispositivo: solo adopta si el commit más reciente de la ruta
+    (`GET /commits?path=…&per_page=1`, la única petición extra, solo entonces) cae entre 3 s antes y 120 s
+    después del envío, en hora del servidor (cabecera `Date`); si no se puede preguntar, la carpeta se
+    aplaza.
+  - **CLI, GitHub** (`adoptGithubSent`): en el caso A → B → A **no** adopta (lo toma por un cambio de otro:
+    a lo sumo una fusión de más). Diferencia consciente con la app.
+  - **Cloud, app y CLI** (`ownEchoHashes`): una fila propia se reconoce por hash **y** `updated_at`: las
+    subidas en la red ahora mismo (en memoria) y las de `sent` con `stamp`; una de `sent` no cuenta si el
+    disco ya es esa versión.
+- **`revived`** (desde P2). Secciones que este disco **volvió a escribir sobre un borrado** hecho en otro
+  sitio (la edición ganó: `keep-local`), con la base del `note.md` de la carpeta en ese momento (`anchor`:
+  su sha o su `seq`). Es la prueba de que la edición ganó: una vez subida, su versión es una base normal y
+  un `note.md` que la deja de listar pasaría por un borrado en camino. Se pone al reconciliar la carpeta
+  (`revivedChanges`); se quita cuando se reconcilia **o aterriza la subida propia** de un `note.md`
+  posterior (otra base que `anchor`) que la lista (`revivedSettledBy`, nunca con un `note.md` cifrado),
+  cuando el fichero ya no está, o a los 30 días. Un cliente anterior que reescriba el almacén la pierde
+  (solo se pierde la prueba).
+- **Los ficheros de estado de antes** (`sync-state.json` y `cloud-sync-state.json` de la app,
+  `cli-github-state.json` y `cli-cloud-state.json` del CLI) **se siguen escribiendo**, cada uno por su
+  proceso, con una copia de las bases y `sharedBases: true` (espejo para una app o un CLI anteriores) y con
+  el diario de ese proceso. **Importación** (`importLegacy`): en el primer uso, y cada vez que uno cambia
+  sin nosotros (una versión vieja escribió y su escritura quitó `sharedBases`), por fichero: si coinciden →
+  esa; una sola fuente → esa; si difieren → la que el disco es exactamente; si no, en Cloud la `seq` menor
+  (a lo sumo una fusión) y en GitHub ninguna. Lo que escribió esta versión (`sharedBases`) no es fuente
+  fiable: tras perder el almacén solo cuentan sus entradas que el disco es exactamente. Un fichero del CLI
+  sin `notesDir` es del dir por defecto; de otro dir, solo lo que coincide con el disco.
+- **Reset.** Otra cuenta, otro repo o notas sustituidas (adopción de origen con reseteo, cambio de
+  cuenta): `reset()` + `forgetStoresOfDir` (los almacenes de ese dir y backend, salvo el vivo).
+  Desconectar GitHub (app: `disconnectGitHub`; CLI: `logout`, o `login` a otro repo) olvida los de GitHub
+  de ese dir. Cerrar sesión de Cloud **no** los borra (apagar Cloud conserva el estado para la misma
+  cuenta); los vacía el primer uso con **otra** cuenta (`resetCloudSyncState` en la app,
+  `clearCliCloudBases` en el CLI).
+
+#### El diario de pendientes (uno por proceso)
+
+- **App:** `ops` de `sync-state.json` / `cloud-sync-state.json` (`upsert`, `delete`, `deleteDir`; flags
+  `stale`, `force` — solo Cloud —, `conflictCopied`, `recovered`). Ficheros atómicos con `.bak`
+  (`electron/syncStateFile.ts`, igual en el CLI); un estado leído del `.bak` no aporta borrados pendientes
+  (`journalDropDeletes`: pudieron hacerse y deshacerse en otro sitio) y en Cloud quita
+  `basesBootstrapped` (se reconstruyen las bases por contenido).
+- **CLI con Cloud:** `cliCloud.pendingUpserts` / `forceUpserts` / `pendingDirDeletes` de su `settings.json`.
+- **CLI con GitHub** (desde la etapa 3): `cli-github-state.json` → `pendingUpserts`, `pendingDeletes`
+  (sección → blob que se puede borrar) y `pendingDirDeletes` (nota → `{ruta: blob}` de lo que queda por
+  borrar). Los drena el siguiente comando que escriba esa nota (`withPendingFiles`), `noteflow push` y
+  `noteflow pull`.
+- `noteflow delete` apunta el borrado remoto **antes** de borrar la carpeta (`pendingDirDeletes`, los dos
+  backends): la app lo lee (abajo) y el siguiente `push`/`pull` lo retoma.
+
+#### La fusión de una sección, por ítems (`electron/sectionMerge.ts`)
+
+- **Una sola fuente**, pura y sin imports: la usan el proceso main (pull de Cloud, fusión de GitHub), el
+  renderer (`src/lib/contentMerge.ts`) y el CLI, que la lleva transpilada entre
+  `// <generated electron/sectionMerge.ts …>` y `// </generated>`. El mismo script
+  (`scripts/gen-cli-section-merge.cjs`; `--check` y `tests/cli/sectionMergeGenerated.test.ts` fallan si el
+  bloque del CLI no es el de la fuente) genera también `anchorMerge.ts`, `metadataMerge.ts` y
+  `baseStore.ts`. Vectores para validar el port del móvil: `tests/sync/vectors/section-merge.json`.
+- **Modelo:** una sección es una secuencia de bloques (un ítem de lista con sus líneas de continuación,
+  una línea suelta, un título, una tabla, una valla de código, un dibujo, un bloque ⚠️ existente)
+  separados por líneas en blanco. Cada bloque de la base se busca en los dos lados (por su id 🤖, su
+  texto o una edición clara de él) y entonces: **pertenencia** (añadido en un lado → se queda; borrado en
+  uno → se va, salvo que el otro lo cambiara: la edición gana al borrado); **atributos** de un ítem
+  (sangría, viñeta, casilla, marcador y texto, cinco fusiones de tres vías: marcar una tarea y editarla en
+  el otro lado nunca chocan); **orden** a tres vías por cada par de bloques. Solo el mismo texto escrito
+  distinto en los dos lados es conflicto, y entre marcas ⚠️ va **solo ese bloque**, con el id 🤖 en su
+  primera versión.
+- **Garantías** (tests en `tests/sync/sectionMerge*.test.ts`): no se pierde texto de ningún lado (hay
+  además una red detrás del algoritmo); mismo resultado con los lados intercambiados, salvo las
+  etiquetas; volver a fusionar el resultado con cualquiera de los lados da el resultado. Coste acotado
+  (más de 1.000 diferencias en el centro de un diff: no se alinea).
+- **Un bloque ⚠️ existente es opaco**: ni se parte ni se anida; si un lado lo resolvió y el otro no lo
+  tocó, gana la resolución. Se reconocen las marcas EN/ES y las de clientes viejos, y se toleran bloques
+  anidados o sueltos heredados sin perder texto.
+- **Etiquetas de las marcas:** las de main (`sync.conflictMarkers` de `electron/i18n.ts`, con el equipo
+  que fusiona y la hora; el CLI nombra `hostname (CLI)`) o, en el renderer, las de
+  `editor.conflictMarkers` («version that was being edited» / «version already saved», sin hora). La
+  línea de cierre es la misma en los dos.
+- **Tablas:** fila a fila por su texto; una fila editada en los dos lados, celda a celda; nunca marcas
+  dentro de una tabla (el conflicto envuelve la tabla entera). Sin base, una tabla cambiada en los dos
+  lados no se fusiona por filas (caso abierto `table-two-way-without-a-base`). **Vallas de código:** por
+  líneas, y solo si el resultado sigue siendo una valla cerrada. **Dibujos** (`note-format.md` § dibujo):
+  atributos del marcador; escena elemento a elemento por `id`; fuente Mermaid por líneas; un choque deja
+  **las dos versiones enteras** del dibujo entre marcas (cada una sigue siendo un dibujo). Dos dibujos
+  creados en el mismo punto quedan como dos bloques. **Kanban**: por sus marcadores, con pruebas.
+- **Línea de una tarea de agente:** el marcador 🤖 es un atributo más del ítem. Dos estados distintos
+  del mismo id → el más avanzado (`queued` < `running` < `waiting` < `interrupted` < `review` < `failed`
+  < `done`, `tieMarker`); marcador frente a ninguno → gana el marcador, salvo que la base diga que un lado
+  lo quitó (un `task dismiss` con base se respeta); texto cambiado en un lado y estado en el otro → una
+  línea con los dos. Ya no hay reglas aparte para la línea de una tarea.
+- **`agent.md`** se fusiona por bloques con `mergeAgentDoc` (§ "`agent.md` en el sync").
+
+#### `note.md`, por campos (`electron/anchorMerge.ts`)
+
+- **`mergeAnchorTexts`** (lo llama `mergeAnchors` de `cloudSyncLogic.ts`, que le pasa el texto de la base
+  comprobado contra su hash). Con base, campo a campo: título, grupo, carpeta, favorito, archivado, caducidad,
+  `localOnly`, cifrado, etiquetas como conjunto, secciones por fichero (nombre, modo, `aiHidden`, sus
+  campos y el orden), claves desconocidas a tres vías (una que la versión no conoce nunca se quita). Choque
+  real de un campo: gana el lado con `updated` mayor (empate: un orden propio, el mismo en todos los
+  dispositivos). Sin base y cambiados los dos: el remoto más lo que solo tiene lo local (secciones en disco,
+  etiquetas, favorito, `aiHidden`). Un resultado que no es exactamente un lado lleva el `updated` mayor
+  + 1 ms: cualquier dispositivo que fusione esos dos escribe los mismos bytes, y fusionar otra vez no
+  cambia nada. `whole` = no se puede fusionar (ilegible, o cifrado con contenidos distintos en los dos
+  lados) → copia de la carpeta entera.
+- Lee el frontmatter como bloques de texto, sin librería YAML: lo que nadie tocó conserva su texto exacto
+  (una fusión nunca reformatea la nota) y lo que no entiende con seguridad es ilegible, nunca mal leído. Va
+  generado en el CLI: app y CLI escriben los mismos bytes.
+- **Solo sellos** (`anchorOnlyStamps`): todo guardado reescribe `updated`, así que dos dispositivos que
+  tocan secciones distintas siempre tienen dos `note.md` distintos. Si el único cambio son los `updated`, un
+  rechazo **no** dispara la resolución de la carpeta: `settleAnchorUpload` dice `done` (el remoto ya es lo
+  que debe haber) o `upload` (el `updated` máximo, encima de la versión recién leída); `holds` false = el
+  remoto cambió otra cosa, así que el disco se queda como está, con su base, y lo trae el siguiente pull.
+  Nunca es «solo sellos» un `note.md` que deja una sección que este disco borró mientras el `note.md`
+  remoto se movió (`ownSectionDeletions`: va a la fusión), ni uno que cifra o deja de listar una sección
+  editada allí — salvo cifrar sobre un `note.md` que allí solo cambió sellos (abajo).
+- **Ninguna sección con fichero queda sin listar** (una huérfana que la siguiente escritura de la carpeta
+  borraría): una sección que lista un solo lado sigue listada mientras su fichero esté en disco (o sea una
+  adición en camino), y las que el plan deja en disco (`keptLocalSectionFiles`) o vuelve a escribir desde
+  el remoto (`restoredRemoteSectionFiles`) se listan siempre; `relistAnchorSections` lo garantiza al final.
+
+#### La edición gana al borrado (P2)
+
+Una regla única en GitHub y Cloud, app y CLI: se conserva lo que quien borra no había visto, y una sección
+conservada sigue listada.
+
+1. **Borrar primero, `note.md` después.** Un `note.md` que deja de listar una sección no sube mientras esa
+   sección tenga base en este disco y falte de él (`sectionDeletesAwaited`, `cloudSyncLogic.ts`, espejo a
+   mano en el CLI): antes va el borrado del fichero, condicionado a su base. **La base hace de diario**: si
+   no hay borrado apuntado (lo hizo otro proceso, se perdió la respuesta o el diario) se apunta entonces.
+   App: la subida del `note.md` devuelve `'held'` y su op espera al drain. CLI: `withPendingFiles` añade
+   esos borrados a la escritura y `takeToRemote` borra/sube las secciones antes que el `note.md`; si un
+   borrado falla, el `note.md` espera (`it waits for the deletion of a section that could not be done`).
+   El orden inverso (`sectionDeleteWaitsForAnchor`) queda solo para notas cifradas.
+2. **Una sección viva sigue listada.** Si el `note.md` remoto deja de listar una sección que aquí está en
+   disco y listada, y su fichero sigue vivo allí **con prueba de que una edición ganó** (su versión allí no
+   es la base de aquí, o tiene marca `revived`), la fusión la mantiene listada (`keepAliveSections`; en el
+   fast-forward de GitHub, `dropsLiveSection` manda la carpeta a la fusión). Sin prueba, una sección sin
+   cambios junto a un `note.md` que la quita es un borrado en camino y se borra.
+3. **Quien borra comprueba** (`dropsSectionBackThere`, app y CLI): antes de subir un `note.md` que deja
+   una sección que listaba el `note.md` de su base, mira si su fichero volvió a existir allí (una edición
+   le ganó al borrado ya confirmado). Entonces no sube (`stale` / `RemoteChangedError`): el pull trae la
+   sección y la vuelve a listar.
+4. **GitHub hace lo mismo que Cloud:** una sección borrada en GitHub y editada aquí ya no va a una copia;
+   se conserva (`keep-local`) y se vuelve a listar. Una subida de la app de un fichero con base que GitHub
+   ya no tiene (404) se retiene para el pull (antes lo recreaba sin listar). En el CLI, `upsertRemoteFile`
+   distingue `goneThere` (borrado allí y sin cambios aquí: el borrado se respeta, `noteflow push` ya no
+   resucita notas ni secciones borradas en otro lado) de `conflict` / `noteGone` (cambiado aquí: la
+   edición gana; si se borró la nota entera, vuelve entera).
+5. **Cloud:** un borrado de sección rechazado (`remoteEditBeatsDelete`) queda `stale` en el diario hasta
+   el pull, que lo completa al aplicar la fila (cada pull decide los borrados `stale`,
+   `settleStaleDeletes`). La puesta al día (`flushPendingLocalChanges`) sube un fichero conservado sobre una
+   lápida si ningún diario (de la app o del CLI, `cliCloudPending`) tiene su subida: un diario perdido.
+6. **Borrar una nota: todo o nada.** GitHub no sigue borrando secciones si falla el DELETE del `note.md`;
+   si alguien repone el `note.md` a mitad, se reponen las secciones ya borradas (con el texto leído antes
+   de borrar y, en Cloud, condicionado a la lápida). Un `deleteDir` sobre una nota cambiada allí no borra
+   nada y la nota vuelve en el siguiente pull.
+7. **Cifrar contra una edición:** la nota queda cifrada (un `note.md` cifrado aquí sube sobre uno que allí
+   solo cambió sellos) y lo que se editó allí en claro se guarda como nota aparte **sin cifrar**
+   («(unencrypted copy …)», aviso `unencryptedCopies` en la tarjeta del botón de sync;
+   `recoverSectionOfEncryptedNote`, con el borrado condicionado de esas secciones). El CLI no toca una nota
+   cifrada aquí que aún no ha subido (`cloudApplyThreeWay`).
+
+#### Metadatos de raíz con base (P1)
+
+`groups.json`, `folders.json`, `note-order.json`, `section-colors.json`, `templates.json`,
+`snippets.json`, `ui-settings.json`:
+- **Base y tres vías en los dos backends.** GitHub los condiciona desde la etapa 4 y Cloud desde P1: la
+  base va en el almacén compartido (sha, o `seq` + hash, y su texto), la subida va condicionada a ella
+  (sin base, en Cloud, `p_base_seq = 0`) y un cambio de los dos lados se fusiona con `mergeMetadata`
+  (`electron/metadataMerge.ts`, generado en el CLI): por `id` en los arrays de entradas, por clave en los
+  mapas, `note-order.json` por contexto; de un choque real gana el remoto, y una edición gana a un
+  borrado. Una entrada borrada en un lado no resucita.
+- **Decisión de una fila** (`planCloudMetadataRow` en Cloud, `planGithubMetadataPull` en los dos;
+  `electron/githubMetadata.ts`, espejos en el CLI): fila no más nueva que la base → nada (un eco propio);
+  igual al disco o versión propia (`sent`) → base; con base y editado aquí → tres vías con el texto de la
+  base; base sin texto y fichero distinto de ella: con una subida pendiente, unión **ganando lo local** en
+  los choques; con el almacén restaurado, aplazar (hasta `METADATA_DEFER_PULLS` = 3 pulls, luego la regla
+  sin base); si no, la regla sin base. **Sin base**: el primer reconcile de siempre (copia de lo local en
+  los backups de metadatos y unión por `id` prefiriendo el remoto), salvo que haya una subida pendiente
+  (una edición de antes de tener bases): unión ganando lo local. Cuando lo local gana un choque sin texto
+  de base, o se pierde un reordenado remoto, la versión remota se guarda también en los backups
+  (`<fichero>.remote.json`): `userData/github-metadata-backups/<ISO>/`,
+  `userData/cloud-metadata-backups/<ISO>/` o los del dir de ajustes del CLI.
+- **Lo que otro proceso cambió** (el CLI sin red, un editor) y no está en camino lo sube el pull de la
+  app sobre su base, en los dos backends; el pull de GitHub del CLI lo deja para el `push` (lo avisa).
+- **Escrituras.** Los comandos `group create/delete` y `folder create/rename/delete` del CLI suben **al
+  momento** (`syncMetadataWrite`; antes solo escribían el disco) y, si no pueden, lo dejan pendiente con
+  `run 'noteflow push' to retry`; leen, cambian y escriben bajo el lock de cada fichero
+  (`withMetadataFiles`), de forma atómica. La app escribe `groups.json`, `folders.json` y `note-order.json`
+  con `writeRootMetadata` (`main.ts`): atómico, bajo el lock del fichero (espera asíncrona en orden, hasta
+  10 s; si sigue ocupado, escribe sin él y lo avisa en consola) y apuntando el hash para el watcher.
+- **El watcher distingue el eco por contenido** (`groupsMetadataChanged`, `notesWatchFilter.ts`): una
+  escritura del CLI en esos tres ficheros siempre llega al renderer (`groups-updated`), por pronto que caiga
+  tras un guardado de la app; antes una ventana ciega de 1,5 s la tiraba y la siguiente acción de grupos de
+  la app la deshacía.
+
+#### Coordinación de la app y el CLI en el mismo equipo
+
+- **Lock de nota.** La app toma el lock por carpeta (`withNoteLockNow`/`takeNoteLock` de `diskBases.ts`,
+  sobre `agentLock.ts`) en la parte síncrona de cada pull y fusión, **sin esperar**: ocupado → la carpeta
+  queda para el siguiente ciclo (`incomplete`; en Cloud, al retry set). Una carpeta nueva en local (un primer
+  pull de miles) no lo toma: se recomprueba antes de escribir. El CLI lo toma al leer una nota
+  (`snapNote`), al escribirla y al asentar el disco tras subir (`settleNoteWrite`).
+- **Un pull a la vez en la app**, por backend (`runningPull`/`queuedPull`: el manual o el de conflicto que
+  llega mientras corre otro espera a que acabe, y quien pida entretanto comparte el siguiente). Cada 25
+  carpetas el pull cede el turno al bucle de eventos (`setImmediate`): un pull de GitHub de 300 notas sin
+  cambios bloquea ~10 ms (`tests/sync/pullCost.test.ts` lo vigila por llamadas a disco).
+- **Envíos en curso del CLI** (`<agent-locks>/<carpeta>.<token>.sending`, `{pid, host, at, files,
+  unsent?}`): cada comando que escribe una nota lo crea antes de escribir y lo quita al acabar su sync. No es
+  un lock (nadie espera): la app no sube en vivo esos ficheros mientras tanto (`cliSending` → `retry`), y
+  `noteflow push` y los demás comandos no los drenan por él. Caduca a los 5 min o si su proceso murió.
+- **Diario del CLI que lee la app:** `cliPendingDirDeletes` (borrados de nota que `noteflow delete` dejó a
+  medias): el pull de la app no vuelve a bajar esa carpeta mientras el remoto siga **exactamente** en las
+  versiones que el CLI borra (`cliDeletionStands`); con cualquier otra versión allí, alguien la escribió
+  después: la edición gana y la nota vuelve. `cliCloudPending`: la puesta al día de Cloud no sube por el CLI
+  lo que el CLI tiene pendiente.
+- **Catch-up en vivo** (abajo): ya no depende de que el CLI sincronice solo; con la base compartida, lo que
+  el CLI ya subió es igual a su base y no sube otra vez.
+
+#### Las escrituras del CLI
+
+Cada comando del CLI sube **solo los ficheros que escribió** y, si el remoto se movió, rehace su
+operación sobre la versión de allí (ítem a ítem, campo a campo, o la operación de la tarea); después asienta
+el disco bajo el lock de la nota sin pisar lo que la app escribió entretanto. Ciclo, reglas y mensajes en
+`patterns.md` § CLI "Escrituras del CLI: NoteWrite".
+
+#### Lo que es distinto a propósito
+
+- **App y CLI:**
+  - Reversión A → B → A con una versión enviada sin respuesta: la app adopta con la ventana de fechas del
+    commit; el CLI no adopta nunca (arriba, `sent`).
+  - El pull de GitHub del CLI no aplica borrados remotos (avisa); el de la app sí, con la regla de las bases.
+  - El CLI añade los borrados de sección a la escritura en vez de retener el `note.md` (mismo efecto:
+    borrado primero).
+  - Esperas: la app espera 60 ms el lock del almacén y nunca el de una nota (salta la carpeta); el CLI, 30 s
+    y 10 s (y falla sin escribir).
+  - Solo el CLI: `goneThere`, el borrado de nota apuntado antes de borrar, los `.sending`, el claim de una
+    tarea confirmado leyendo el remoto.
+- **GitHub y Cloud:**
+  - GitHub mantiene el camino histórico de la carpeta sin base (LWW por `updated:` del `note.md`); Cloud,
+    las ramas sin base de ancla y el bootstrap de bases por contenido.
+  - Cloud borra con lápidas y resucita subiendo encima de ellas; GitHub, por ausencia del tree con la regla
+    de las bases y aplazando una carpeta que el tree trae a medias (60 s sin cambios → vuelve a subir lo que
+    falta).
+  - Textos de base: GitHub puede pedir el blob por sha; Cloud solo tiene los guardados.
+  - `dropsLiveSection` (fast-forward) y el corte tras fallar el DELETE de `note.md` son de GitHub; la
+    reposición de secciones de una nota repuesta a mitad de su borrado es igual en los dos.
+  - `agent.md` sin base sube con `p_base_seq = 0` solo en Cloud (en GitHub una subida sin base ya no pisa un
+    fichero que existe).
+
+#### Lo que queda sin cubrir
+
+- **Casos fijados abiertos** (`tests/sync/fullCases.test.ts`, `KNOWN`): `cli-settle-over-an-app-move` (la
+  app mueve una línea mientras está retenida la subida de una edición del CLI de esa sección; al asentar su
+  disco el CLI pierde el movimiento), `table-two-way-without-a-base` (Cloud: tabla sin base entera a un
+  bloque ⚠️), `ask-half-up-then-finished-elsewhere` (un `ask` cuya línea subió y cuyo bloque espera, con
+  la tarea cerrada en otra máquina: error sin poder deshacer la línea) y
+  `fail-held-while-this-computer-dismisses` («Synced» de más).
+- `restore()` del CLI (reponer una nota borrada en el remoto) sube sin `sent`: a lo sumo un bloque ⚠️ de
+  más.
+- El coste de mover una base (reescribe el `state.json` entero).
+- Metadatos: entre una escritura del CLI y la recarga del renderer quedan ~150 ms + IPC en los que una
+  acción de grupos de la app parte del array viejo; el pull de metadatos de GitHub de la app escribe sin
+  lock ni atomicidad; `writeRootMetadata` escribe sin lock si sigue ocupado a los 10 s.
+- Un CLI anterior a 2.27.0 que reclame una tarea cuyo bloque ya lleva `claim` deja una identidad mezclada
+  (`note-format.md` § `claim`); con CLIs viejos no hay dos agentes, pero esa identidad no sirve.
+- Casos sin estado o compartidos aplazados por decisión del usuario: configuración de solo lectura,
+  contenedor sin estado, dir de notas en red, dos usuarios del sistema sobre el mismo dir.
+- **El móvil** (`yagoid/noteflow-mobile`) sigue con su motor (fusión por líneas, sin bases compartidas):
+  lo que firma con él el arnés cuenta aparte (`phone-model`). Lo que tendrá que portar: `sectionMerge` (con
+  los vectores), `mergeAgentDoc` con la regla «de dos claims, uno entero», `agentDocWithLineStates` al
+  terminar sus fusiones de carpeta y la regla de los borrados.
+- No probado: la app Electron real con procesos reales del CLI y el lock ocupado (los tests lo simulan en
+  el mismo proceso), y la prueba real con la cuenta de pruebas tras P1–P3.
+
+#### Pruebas: el arnés de sync (`tests/sync/`)
+
+- **Qué es:** procesos simulados con su disco, reloj y red (compuertas y fallos por petición, cortes de
+  disco), GitHub y Cloud simulados, un PC = el motor real de la app + el CLI real por `main()` sobre el
+  mismo disco, y dos modelos del móvil (el de hoy y «con el motor nuevo»). Un oráculo comprueba tras cada
+  secuencia que nada que nadie borró a propósito se pierde, que no hay resurrecciones, duplicados,
+  secciones sin listar, «Synced» falsos ni pendientes en reposo, y que GitHub y Cloud acaban igual.
+- **Corto** (con `npm test`): casos fijos (`cases.test.ts`, `fullCases.test.ts` con su `KNOWN`: al
+  arreglarse uno su test falla hasta poner `[]`), semillas fijadas, procesos reales del CLI
+  (`cliProcesses.test.ts`, contra un servidor local), coste del pull (`pullCost.test.ts`), almacén de bases
+  (`baseStore.test.ts`, `sharedBases*.test.ts`, también con estados reales de versiones anteriores).
+- **Largo:** `npm run test:sync:long -- --seeds N --from S --jobs 8 [--gen classic|full]
+  [--phone old|new|none] [--strict]` (`scripts/sync-fuzz.cjs`; informe en el temporal). `--strict` falla
+  también con una diferencia entre GitHub y Cloud.
 
 ### Catch-up en vivo de cambios externos (el CLI con la app abierta)
 
 Ficheros de una carpeta de nota que **otro proceso** cambia en disco mientras la app corre — el CLI
-`noteflow` sin sync propio: `task start` escribe `🤖id:running` en una sección, `task report` escribe
-`agent.md`, `add`/`edit`… —. El watcher del dir de notas (`startNotesWatcher`, `main.ts`) solo recarga los
+`noteflow` (con o sin sync propio): `task start` escribe `🤖id:running` en una sección, `task report`
+escribe `agent.md`, `add`/`edit`…; un editor externo —. El watcher del dir de notas (`startNotesWatcher`, `main.ts`) solo recarga los
 renderers; la subida la hace el catch-up en vivo. Lógica pura en `electron/liveCatchUpLogic.ts` (tests:
 `tests/electron/liveCatchUp.test.ts`); E/S en `main.ts` (`noteExternalChange` / `runLiveCatchUp`) y en
 cada backend (`planLiveCatchUp` de `cloudSync.ts` / `githubSync.ts`, expuesto en `SyncProvider`).
@@ -524,41 +828,28 @@ cada backend (`planLiveCatchUp` de `cloudSync.ts` / `githubSync.ts`, expuesto en
   el contenido de disco (lo último escrito gana; las subidas de un fichero van en serie y la segunda va
   contra la base que dejó la primera). Un editor con cambios aún no guardados no es asunto de main: su
   guardado posterior se sube por el camino normal.
-- **Si el CLI sincroniza solo, no se hace** (`cliSyncsBackend`): evita subir dos veces lo mismo y la
-  carrera entre las dos subidas. Se lee el `settings.json` **del CLI** (`cliConnect.readCliSettingsSnapshot`,
-  ruta `cliSettingsPath`: en Windows `%APPDATA%\noteflow\settings.json`, que es el de la app instalada; en
-  macOS/Linux `$XDG_CONFIG_HOME|~/.config/noteflow/settings.json`, distinto del de la app — se lee igual,
-  es barato y así la regla es la misma en las tres plataformas). Espejo de cómo enruta el CLI:
-  - **Cloud** = `cliCloud.enabled === true` + `cliAccount.refreshToken` (`cloudActive()` del CLI). Una
-    sesión de **otra** cuenta (`cliAccount.userId` ≠ la cuenta de la app) no cuenta: su puerta de origen
-    retendría las subidas.
-  - **GitHub** = el CLI **no** está en Cloud y tiene `githubSync` habilitado con owner/repo y un token que
-    puede leer (`resolveCliGithubToken`: su base64, o la copia `cliGithubToken` del mismo owner — el
-    `safe:` de la app en el `settings.json` compartido de Windows no cuenta), y es el **mismo repo** que el
-    de la app (sin distinguir mayúsculas).
-  - Fichero ilegible ⇒ no se salta (mejor dos veces que ninguna).
-- **Por qué la subida doble sería inocua de todos modos** (si el CLI subió primero y la base de la app
-  sigue vieja): Cloud rechaza la subida como `stale` (base antigua), la op queda marcada y el pull la
-  resuelve con `planFileReconcile` → `adopt` (local == remoto: se adopta como base, sin bloque ⚠️ ni
-  copia); GitHub no hace el PUT (`upsertRemoteFileNow` → `identical`, mismo blob). Se salta igualmente
-  para no generar esa ida y vuelta.
+- **Comandos del CLI en curso:** si alguno de los ficheros elegidos lo está enviando ahora mismo un comando
+  del CLI (sus marcas `<carpeta>.<token>.sending` junto a los locks, `cliSending` de `diskBases.ts`), la
+  pasada devuelve `retry`: va después de él. Ya **no** se salta el catch-up cuando el CLI sincroniza por su
+  cuenta (`cliSyncsBackend`, retirado con la base única): app y CLI comparten las bases, así que lo que el
+  CLI ya subió es igual a su base y no sube otra vez, y lo que no pudo subir (sin red, su puerta de origen
+  cerrada, un CLI sin sync) lo sube la app — una sola vez, condicionado, sin bloque ⚠️.
 - **Límites:** (1) los **borrados** hechos por otro proceso (una sección borrada, `agent.md` quitado) no
-  se propagan en vivo — la reescritura de `note.md` sí sube; el fichero huérfano remoto sigue las reglas
-  de siempre. (2) Los **json de la raíz** escritos por el CLI (`groups.json`…) tampoco: solo recargan
-  (`groups-updated`). (3) Los guardados de nota ya no ciegan la carpeta (el watcher compara contenido;
-  ver `patterns.md` § "fs.watch de cambios externos"), pero un cambio externo dentro de la ventana de
-  1,5 s de los otros escritores de la app (borrar, importar, archivar, `agent.md` propio) se ignora (ni
-  recarga ni sube); sube en el siguiente cambio externo o en el catch-up del próximo arranque. (4) Si el CLI
-  tiene sync configurado pero su propia puerta (origen, sesión caducada) le impide subir, la app tampoco
-  sube: queda para el CLI (`noteflow push`). (5) El latido local de `noteflow task run` (cada 5 min solo
-  `lastSignal` en `agent.md`, `patterns.md` § CLI) es un cambio externo más: con un CLI sin sync, la app lo
-  sube también, así que `agent.md` sube cada ~5 min en vez de cada 10 mientras corre un agente.
-  (6) **Linux:** no hay `fs.watch` recursivo; el watcher de una carpeta de nota recién creada (p. ej. por
-  el CLI) se monta ~200 ms después del evento de la raíz (`refreshDirWatchers` en `main.ts`), así que las
-  primeras escrituras de esa nota nueva pueden escaparse del catch-up en vivo: suben en el siguiente
-  arranque de la app o con el siguiente guardado/cambio externo de la nota. (7) Cloud contra un servidor
-  **sin la migración 0014** (filas sin `seq` ⇒ el pull no registra base): cada fichero que baja un pull
-  sale "sin base" en el watcher y se vuelve a subir una vez.
+  se propagan en vivo — la reescritura de `note.md` sí sube, y el borrado lo hace entonces la regla «borrar
+  primero» (§ "La edición gana al borrado"). (2) Los **json de la raíz** escritos por otro proceso no entran
+  aquí: recargan (`groups-updated`) y, si siguen distintos de su base, los sube el siguiente pull de la app;
+  los comandos `group …`/`folder …` del CLI ya suben solos. (3) Los guardados de nota no ciegan la carpeta
+  (el watcher compara contenido; ver `patterns.md` § "fs.watch de cambios externos"), pero un cambio externo
+  dentro de la ventana de 1,5 s de los otros escritores de la app (borrar, importar, archivar, `agent.md`
+  propio) se ignora (ni recarga ni sube); sube en el siguiente cambio externo o en el catch-up del próximo
+  arranque. (4) El latido local de `noteflow run` (cada 5 min solo `lastSignal` en `agent.md`,
+  `patterns.md` § CLI) es un cambio externo más: la app lo sube, así que `agent.md` sube cada ~5 min en vez
+  de cada 10 mientras corre un agente. (5) **Linux:** no hay `fs.watch` recursivo; el watcher de una
+  carpeta de nota recién creada (p. ej. por el CLI) se monta ~200 ms después del evento de la raíz
+  (`refreshDirWatchers` en `main.ts`), así que las primeras escrituras de esa nota nueva pueden escaparse
+  del catch-up en vivo: suben en el siguiente arranque de la app o con el siguiente guardado/cambio externo
+  de la nota. (6) Cloud contra un servidor **sin la migración 0014** (filas sin `seq` ⇒ el pull no registra
+  base): cada fichero que baja un pull sale "sin base" en el watcher y se vuelve a subir una vez.
 
 ### `agent.md` en el sync (tareas para agentes)
 
@@ -571,7 +862,7 @@ excepción cortocircuita por nombre** (`isAgentFilePath` / `AGENT_MD`, `electron
 sin `agent.md` se sincroniza exactamente igual que antes. Espejo de las reglas del CLI (`patterns.md`
 § CLI). Tests: `tests/electron/agentTasksSync.test.ts` (planificadores puros).
 
-- **Nunca entra en el índice.** `mergeAnchors` / `withKeptLocalSections` / `relistAnchorSections` solo
+- **Nunca entra en el índice.** `mergeAnchorTexts` (y su `withKeptSections`) / `relistAnchorSections` solo
   añaden entradas que **ya lista** alguno de los dos anchors: aunque `agent.md` esté en disco, "conservado
   local" o "restaurado", no aparece en `sections:` (fijado con tests). El lector tampoco lo sintetiza como
   sección (`note-format.md`).
@@ -580,8 +871,9 @@ sin `agent.md` se sincroniza exactamente igual que antes. Espejo de las reglas d
   `.md`.
 - **Un `agent.md` (o una sección) que escribió otro proceso** — el CLI de un agente en esta máquina —
   sube con el **catch-up en vivo** (§ "Catch-up en vivo de cambios externos", arriba) unos segundos
-  después, si el sync de la app está activo y el CLI no sincroniza por su cuenta (si sincroniza, lo sube
-  él). Sin base (`agent.md` nuevo) sube igual: no depende de la compuerta de carpeta. Con la app
+  después, si el sync de la app está activo y difiere de su base (lo que el CLI ya subió es igual a su
+  base, que es la misma para los dos; lo que un comando está enviando espera a que acabe). Sin base
+  (`agent.md` nuevo) sube igual: no depende de la compuerta de carpeta. Con la app
   **cerrada**, lo sube el catch-up de después del primer pull al arrancar (`flushPendingLocalChanges`):
   con base, si difiere de ella; sin base, solo si el `updated` de `note.md` es posterior al último sync
   (un cambio que solo toca `agent.md` no abre esa compuerta: espera a la siguiente escritura de la nota).
@@ -603,10 +895,9 @@ sin `agent.md` se sincroniza exactamente igual que antes. Espejo de las reglas d
   - *Fusión de un conflicto* (`planGithubDirMerge`): `agent.md` se fusiona **por bloques** (`mergeAgentDoc`,
     `electron/sectionMerge.ts`: bloque a bloque por id y clave a clave, nunca con marcas ⚠️) — no línea a
     línea como una sección (eso era antes de la fusión por ítems).
-    **Borrado en GitHub y cambiado aquí** → se trata como nuevo aquí (se queda y vuelve a subir); la regla
-    de una sección en ese caso (borrado + copia de conflicto solo de ese fichero) crearía una nota-copia
-    sin secciones. Borrado en GitHub y sin tocar aquí → se borra. Borrado aquí y cambiado en GitHub → vuelve
-    la versión remota.
+    **Borrado en GitHub y cambiado aquí** → se queda y vuelve a subir (la edición gana, como con una
+    sección; `agent.md` nunca se lista en el `note.md`). Borrado en GitHub y sin tocar aquí → se borra.
+    Borrado aquí y cambiado en GitHub → vuelve la versión remota.
   - *Camino histórico (no fusionable)*: `agent.md` no cuenta como candidato a copia de conflicto.
 - **El estado de un bloque es el de su línea, también al fusionar** (2026-11-26). La línea y el bloque se
   fusionan cada uno por su lado (la sección con su base; `agent.md` con la suya, que a menudo no existe: un
@@ -660,21 +951,24 @@ sin `agent.md` se sincroniza exactamente igual que antes. Espejo de las reglas d
   único fichero con marcas `> ⚠` es `agent.md`, no hay aviso (el usuario no ve ese fichero). El lector
   las resuelve solo y de forma determinista (`parseAgentDoc`: clave repetida → gana la última, la versión
   ya sincronizada) y se limpian en la siguiente escritura canónica (CLI, o `agent-tasks:maintain`).
-- **Borrado remoto — nunca a ciegas** (otra máquina puede haber subido un `agent.md` con más bloques):
-  - **Cloud** (`removeRemoteAgentFile`, usado por `scheduleDelete` y por el drenaje del journal cuando la
-    ruta es un `agent.md`; las secciones siguen con el tombstone de siempre): compare-and-swap sobre el
-    `seq` de la base — `PATCH files?path_key=eq.<k>&seq=eq.<seq>` con `Prefer: return=representation`
-    (`conditionalDeleteQuery` / `conditionalDeleteOutcome`), mismo fallback 403 → `DELETE` físico **con la
-    misma condición** y las mismas reglas de entitlement (`planRemoteDelete`). Fila devuelta → `deleted`
-    (y se olvida la base: el nombre puede volver). Ninguna → `changed`: no se borra nada. **Sin base** →
-    no se envía nada. En los tres casos la op del journal se completa.
+- **Borrado remoto — nunca a ciegas** (otra máquina puede haber subido un `agent.md` con más bloques). Es la
+  regla de todo fichero de nota desde las etapas 1 y P2, no algo propio de `agent.md`:
+  - **Cloud** (`removeRemoteNoteFile` → `deleteRowIfHeldHere`, para secciones y `agent.md`, desde
+    `scheduleDelete` y desde el drenaje del journal): solo se borra una fila que este disco tuvo
+    (`deletableRow`: la de la `seq` de la base, una con el contenido de la base o de lo que el disco tenía
+    al borrar — `SyncJournalOp.disk` —, o una versión propia), con compare-and-swap sobre su `seq`
+    (`PATCH files?path_key=eq.<k>&seq=eq.<seq>` con `Prefer: return=representation`; mismo fallback 403 →
+    `DELETE` físico **con la misma condición** y las mismas reglas de entitlement, `planRemoteDelete`).
+    Borrada → se olvida la base (el nombre puede volver). Si el fichero volvió a este disco, o allí hay otra
+    versión → `changed`: no se borra nada y la op queda `stale` (`remoteEditBeatsDelete`) hasta que el pull
+    trae esa versión.
   - Para que un borrado pendiente no esconda la fila que no pudo borrar: en el pull, si hay un `delete`
     pendiente de `agent.md` y llega una fila suya que el borrado condicionado no habría podido quitar
     (`agentDeleteYieldsToRow`: tombstone, sin base, o `seq` mayor que la base), la op **se retira** y la
     fila se aplica como cualquiera — una edición remota gana a un borrado local.
-  - **GitHub**: el borrado de un fichero de nota ya era condicionado (`planConditionalDelete`): si cambió
-    allí la op queda `stale` y el pull restaura la versión remota. Con base desconocida borra (regla
-    histórica, igual que el CLI).
+  - **GitHub**: `planConditionalDelete` — se borra si GitHub sigue en la base o en lo que el disco tenía
+    al borrar; si no (cambió allí, o la base es desconocida y no es lo que había aquí) la op queda `stale` y
+    el pull restaura la versión remota.
 - **Espejo a GitHub con Cloud activo** (`mirrorPlan.ts`): `agent.md` es un fichero más de la carpeta — se
   sube si cambió y se borra del espejo si la nota ya no lo tiene (`isMirrorDeletable`).
 - **Límites conocidos:** (1) una copia de conflicto de **carpeta entera** copia `agent.md` y las secciones
@@ -687,119 +981,37 @@ sin `agent.md` se sincroniza exactamente igual que antes. Espejo de las reglas d
   (4) Los caminos de `githubSync.ts`/`cloudSync.ts` que ejecutan estos planes (disco + red) no tienen test
   propio: están cubiertos por lectura; lo testeado son los planificadores y los helpers puros.
 
-### La línea de una tarea de agente en la fusión (`mergeSectionText`) y la subida de `noteflow task`
+### La línea de una tarea de agente en la fusión, y las escrituras de `noteflow task`
 
-Caso real (2026-11-21): un agente hizo `task start` → `report` → `finish` con Cloud mientras la app de
-escritorio, abierta sobre el mismo dir de notas, sincronizaba por su cuenta (su propio almacén de bases).
-Varias subidas salieron `stale` y el `pull` tras el `finish` dejó la línea de la tarea **dos veces**
-entre marcas ⚠️ (`- [x] … 🤖id:done` local, `- [ ] … 🤖id:running` remoto), con lo que
-`resolveAgentTask` fallaba ("Task id … is on 2 lines"). Desde CLI v2.18.2:
+Caso que lo motivó (2026-11-21): un agente hizo `task start` → `report` → `finish` con Cloud mientras la
+app, abierta sobre el mismo dir de notas, sincronizaba con su propio almacén de bases; varias subidas
+salieron `stale` y la fusión por líneas dejó la línea de la tarea **dos veces** entre marcas ⚠️, con lo
+que `resolveAgentTask` fallaba ("Task id … is on 2 lines"). Desde la etapa 2 eso no puede pasar por la
+fusión: la línea es un ítem con su marcador como atributo (§ "La fusión de una sección, por ítems"), así
+que dos estados de la misma tarea dan **una** línea (el estado más avanzado si los dos lo cambiaron, el
+del lado que lo cambió si solo uno), y el texto editado en un lado con el estado cambiado en el otro dan
+una línea con los dos. Las reglas aparte que había para esto (`pickAgentTaskLine`, `settleAgentTaskHunk`,
+`settleAgentTaskEdit`, `AGENT_STATE_RANK`) se retiraron. Y desde la etapa 7 la app y el CLI tienen una
+sola base, así que una subida del CLI ya no deja a la app con una base vieja.
 
-- **Regla de fusión** (`unionPieces` → `settleAgentTaskHunk` → `pickAgentTaskLine`; fuente
-  `electron/cloudSyncLogic.ts` + `electron/agentTasks.ts` ≡ `src/lib/agentTasks.ts`, espejo en
-  `cli/noteflow.js`; vale para Cloud y para la fusión de GitHub, que reutilizan `mergeSectionText`): un
-  trozo con líneas de los dos lados **no es conflicto** si empareja línea a línea (mismo nº de líneas) y
-  cada par es idéntico o **la misma tarea de agente** — las dos son ítems de tarea, marcador con el
-  mismo id, e iguales quitando el estado de la casilla y el del marcador (sangría, viñeta, texto y
-  anotaciones cuentan). De cada par gana la **línea entera** (casilla incluida), en este orden:
-  **(1) la base manda** — en el camino diff3, si una de las dos líneas es literalmente una línea de la
-  base de ese trozo y la otra no, ese lado **no tocó** la tarea y gana la **otra**, sean cuales sean los
-  estados (bajar de rango es normal: `task start` reinicia una tarea `interrupted`/`failed`/`review`,
-  y el rango nunca debe deshacerlo); **(2) el rango**, solo si los dos lados la cambiaron respecto a la
-  base o no hay contenido de base: `queued` < `running` = `waiting` < `interrupted` < `review` <
-  `done` = `failed` (`AGENT_STATE_RANK`; `interrupted` lo escribe el envoltorio de `run` sobre una
-  tarea viva cuando su agente ya salió, por eso va después); **(3) empate** de rango (o mismo estado con
-  otra casilla) → la línea **local** (el dispositivo que fusiona). Un estado que esta versión no conoce
-  no se juzga por rango (conflicto, como antes), igual que cualquier otro caso: texto distinto, ids
-  distintos, nº de líneas distinto. **Un lado sin marcador** (desde CLI v2.23.2): si una línea lleva
-  marcador y la otra es **la misma línea de checklist sin ningún marcador** — iguales quitando el
-  marcador como lo quita `withAgentMarker` (espacios finales, marcador al principio del texto) y con
-  **la misma casilla** — también es la misma tarea: primero la regla (1) de la base (así un
-  `task dismiss` hecho en un lado, con base conocida, se respeta: gana la línea sin marcador), y si no
-  decide, **gana la línea con marcador**. Casilla distinta → conflicto, como antes. Caso real que lo
-  motivó (2026-11-21): diez tareas `queued` seguidas, marcadas en local y sin marcar en el remoto, con
-  otra línea cercana cambiada en el remoto (base del trozo antigua) → las diez entre marcas ⚠️. También se aplica cuando los dos lados
-  **añadieron** la línea (la base no la tenía): queda una vez, no dos. **Límite conocido:** sin
-  contenido de base (unión de dos vías: blob ausente, base sintetizada) no se sabe qué lado cambió, así
-  que decide el rango: un `task start` que **reinicia** una tarea `interrupted`/`failed`/`review` pierde
-  ahí contra el estado viejo del otro lado (la línea vuelve a ese estado y el siguiente `task report`
-  lo rechaza; se arregla con otro `task start`); y un `task dismiss` hecho en un lado se deshace (gana
-  la línea con marcador y el marcador vuelve; se quita con otro `task dismiss`). Con base, el reinicio
-  y el dismiss ganan. Tests: `tests/electron/agentTaskMerge.test.ts` (app y CLI, mismos casos + paridad).
-- **Texto editado en un lado, estado en el otro** (`settleAgentTaskEdit`, en `cloudSyncLogic.ts` + espejo
-  del CLI; se prueba cuando `pickAgentTaskLine` dice null; desde CLI v2.24.1). Caso real (QA 2026-11-22,
-  dos equipos sobre GitHub): el CLI hizo `task start` y subió; en la app se editó el texto de la tarea y
-  se subió; el CLI, sin pull, hizo `task ask` → la línea quedó dos veces entre marcas ⚠️ (estado nuevo
-  con texto viejo, estado viejo con texto nuevo) y se subió así. Ahora: las dos son líneas de checklist,
-  al menos una con marcador (mismo id si lo llevan las dos) y la **base del trozo** contiene la tarea —
-  la línea con ese id de marcador o, si no, la misma línea **sin** marcador con el texto de uno de los
-  dos lados (el caso de 533e972 con edición). "Texto" = la línea con la casilla en blanco y sin
-  marcador (sangría, viñeta y anotaciones cuentan); "estado" = casilla + marcador. Queda **una** línea
-  con el texto del lado que lo cambió y la casilla + marcador del lado que cambió **esos** (si los
-  cambiaron los dos, como dos versiones de la misma línea: `pickAgentTaskLine` sin base → rango, la
-  marcada, la local en empate; estado desconocido → conflicto). El marcador se reescribe **en su sitio**
-  si la línea con el texto ya lo tiene; si no, se añade al final (`withAgentMarker`) o se quita (un
-  `dismiss` en un lado + edición en el otro → la línea editada sin marcador). **Sigue siendo conflicto**
-  (decisión): los **dos** lados cambiaron el texto (dos ediciones humanas: el usuario elige), la tarea
-  no está en la base del trozo, o **no hay contenido de base** (unión de dos vías: no se sabe quién
-  editó el texto). Límite heredado del emparejado: si en el mismo trozo hay otra línea que **no** es una
-  tarea y difiere entre los dos lados (p. ej. solo un lado cambió la línea de encima), el trozo entero
-  sigue siendo conflicto, como antes.
-- **`report`/`ask`/`finish`/`fail` con el id en dos líneas** (`agentPullIfRepeated`, CLI v2.24.1): antes
-  de resolver la tarea, si su id está en más de una línea de **una misma nota** (lo que deja una fusión
-  con marcas), hacen **un** pull (`agentPullFirst`: solo con backend de sync, nunca con `--no-pull`, un
-  fallo es un aviso) — el remoto puede tenerla ya resuelta (otro dispositivo lo arregló; con el pull
-  fichero a fichero de GitHub baja aunque el `note.md` no se moviera) — y siguen con lo que deje; si la
-  línea sigue repetida, el mismo error de siempre ("Task id … is on 2 lines"). Con el id en una sola
-  línea no hacen pull (ver `patterns.md` § "pull antes de start/next"). Tests:
-  `tests/cli/agentRun.test.ts` § "the id on two lines here".
-- **Por qué chocaba aun con la base correcta:** el diff3 solo deja "estables" las líneas de la base que
-  siguen en los **dos** lados. Si la línea contigua a la tarea también cambió en remoto (la app la
-  reescribió en el disco compartido y la subió) no hay línea estable entre los dos cambios: es un único
-  trozo "cambiado en los dos lados", se refina con la unión de dos vías y esta ve dos versiones de la
-  línea de la tarea aunque el remoto no la tocara. Las otras dos vías a lo mismo son una base sin
-  contenido guardado (unión directa) y una base anterior (`queued`).
-- **`noteflow task …` no deja la subida a medias** (`syncAgentWrite` →
-  `pushNoteFiles(…, { healStale: true })` → `cloudHealStaleUploads`): ante ficheros `stale` hace **un**
-  `cloudPullNow` (fusiona y resube lo pendiente; lo que imprime va a stderr) y, si aún queda algo
-  pendiente de esa carpeta, **un** reintento de subida (no si la carpeta está en `pullRetry`: puede
-  estar a medio aplicar). `Synced to NoteFlow Cloud` solo si no queda nada pendiente; si no, la pista de
-  siempre con el recuento. Sin bucles y sin reescribir nada de la tarea: sube los ficheros tal como
-  los dejó el pull. El resto de comandos (`add`, `set`, `touch`…) y GitHub, sin cambios. **El pull no
-  toma el lock de la nota** (igual que `noteflow pull` o el pull previo de `task start`): que su
-  lectura-plan-escritura por carpeta sea síncrona solo evita intercalados **dentro de ese proceso**, no
-  frente a otro proceso del CLI que escriba la misma nota a la vez (un `task report` bajo lock podría
-  pisar lo recién fusionado, o al revés). Por eso el **latido de `noteflow run` no usa la cura**: correría
-  un pull completo en paralelo con los comandos del agente; ante un `stale` deja la pista, como antes.
-- **Bases entre procesos del CLI:** `refreshCliCloudBases` relee `cli-cloud-state.json` al empezar cada
-  push de comando y cada pull (un `noteflow run` vive horas y sus latidos subían contra los seqs que
-  leyó al arrancar → `stale` espurios en cuanto el agente sincronizaba). La poda de
-  `cli-cloud-base-content/` (`pruneCliBaseContents`) juzga contra el fichero **actual**, no borra
-  contenidos de menos de 10 min (un proceso guarda el contenido **antes** de guardar la base que lo
-  referencia; volver a guardar un contenido que ya estaba renueva su fecha) y no poda si no conoce ninguna base de sección. Tests: `tests/cli/agentTasksCloud.test.ts`,
-  `tests/cli/cloudThreeWayPull.test.ts`. (La relectura no se hace si el proceso aún tiene cambios de
-  bases sin guardar — solo tras un guardado fallido.)
-- **Guardar bases con varios procesos a la vez** (`flushCliCloudBases`, desde CLI v2.23.4): cada proceso
-  acumula sus cambios de bases en memoria y al final los aplica sobre el fichero **tal como está
-  entonces**. Antes los aplicaba a ciegas, y una base **más vieja** pisaba la más nueva que otro proceso
-  acababa de guardar. Intercalado real (2026-11-22, tareas de agente en paralelo, cada una curando su
-  `stale` con un pull): el proceso 2 empieza un pull, trae las filas (sección en la versión R, seq s0) y
-  lee las bases (aún la de antes); el proceso 1 hace su pull entero — fusiona con R, escribe y sube la
-  fusión M (seq s1), guarda la base (M, s1); el proceso 2 sigue, ve conflicto con su base vieja, apunta
-  como base de la fusión (R, s0) y la guarda **encima** → la base vuelve a s0 aunque el disco y el
-  servidor tienen M. Síntomas: volver el texto a R y hacer `touch` sale `stale`, y el pull siguiente
-  (diff3 base R, local R, remoto M = M) reescribe M en silencio. **Regla:** si la base de este proceso
-  tiene un seq **menor** que la guardada y el fichero local tiene **exactamente** el contenido de la
-  guardada (su hash), se conserva la guardada — es un hecho comprobado (el disco es esa versión del
-  servidor), nunca puede tapar un cambio local. Si el local no coincide con ella, gana la de este
-  proceso como antes: la base vieja es la prudente (a lo sumo una subida `stale` y una fusión), mientras
-  que adoptar la nueva para un texto que no describe haría que el siguiente push pisara la versión
-  nueva. Los **borrados** de base (`null`: lápida, subida sin seq) se aplican como siempre. Residual: un
-  proceso que muere entre la subida de la fusión y su guardado deja la base en R (ventana de
-  milisegundos, mismo síntoma). La app no tiene el problema: un solo proceso escribe
-  `cloud-sync-state.json`, con el estado en memoria (el CLI usa su propio fichero). Test:
-  `tests/cli/cloudThreeWayPull.test.ts` § «two CLI processes» (dos instancias del módulo, el pull del
-  proceso 2 retenido a mitad en la red simulada).
+- **`report`/`ask`/`finish`/`fail` con el id en dos líneas** (`agentPullIfRepeated`, CLI v2.24.1): lo
+  puede dejar todavía una fusión de un cliente anterior (el móvil, un CLI viejo) o una edición a mano.
+  Antes de resolver la tarea, si su id está en más de una línea de **una misma nota**, hacen **un** pull
+  (`agentPullFirst`: solo con backend de sync, nunca con `--no-pull`, un fallo es un aviso) — el remoto
+  puede tenerla ya resuelta — y siguen con lo que deje; si sigue repetida, el error de siempre. Con el id
+  en una sola línea no hacen pull. Tests: `tests/cli/agentRun.test.ts` § "the id on two lines here".
+- **Las escrituras de `noteflow task`** son escrituras del CLI como las demás (ciclo NoteWrite, `patterns.md`
+  § CLI): suben solo lo que escribió el comando y, si el remoto se movió, **rehacen la operación de la
+  tarea** sobre la versión de allí (con sus precondiciones: si allí la tarea ya no existe o su estado no
+  deja hacerla, el comando falla y deshace lo suyo). Sustituye a la «cura» de antes (`healStale` →
+  `cloudHealStaleUploads`: un pull completo y un reintento), que solo existía en Cloud. La línea y su
+  bloque de `agent.md` se tratan como **una** operación (§ "`agent.md` en el sync" y `patterns.md` § CLI).
+- **Bases entre procesos del CLI:** todos los procesos del CLI y la app escriben el mismo almacén, cada
+  movimiento condicionado a la base que el proceso vio (`flushCliCloudBases` → `applyBaseMoves`); una base
+  más vieja ya no puede pisar la que otro proceso acaba de guardar (el intercalado de 2026-11-22, dos
+  tareas en paralelo curando su `stale` con un pull). `refreshCliCloudBases` olvida al empezar cada
+  operación las bases que el proceso leyó antes (un `noteflow run` vive horas), salvo que aún tenga cambios
+  propios sin guardar.
 
 ### Notas solo-locales (`localOnly: true`) — nunca se sincronizan
 
@@ -984,8 +1196,9 @@ Las rutas calientes usan el valor cacheado (`originGateBlocked()`).
   `bindCloudSyncToAccount` lo compara con la sesión **de la app**; el CLI usa su propia sesión y estado.)
 - **Adopciones `proceed` se escriben YA** (en la decisión, antes del pull): un crash a mitad no puede
   parecer luego un cambio de identidad. `changed-empty` y la resolución **resetean el estado del remoto
-  anterior**: journal + caché de shas (`sync-state.json` — un `deleteDir` pendiente de A nunca debe
-  ejecutarse contra B, y los shas de A no son base para B), timers de push, avisos de conflicto,
+  anterior**: journal (`sync-state.json` — un `deleteDir` pendiente de A nunca debe ejecutarse contra B) y
+  bases (el almacén de B se vacía y los demás del dir se olvidan: los shas de A no son base para B), timers
+  de push, avisos de conflicto,
   `lastSync` (con el `lastSync` de B que dejó el CLI, la regla de borrado del pull **borraría** las notas
   locales que B no tiene) y `remoteFormatMigratedAt`. Todo en `adoptGithubOrigin`, **estricto** y en este
   orden: (1) `sync-state.json` se reescribe vacío (estampado con el repo nuevo) y la escritura **tiene que**
@@ -1064,8 +1277,10 @@ tests e2e en `tests/electron/syncOriginCloud.test.ts` con un Cloud simulado de d
   `CloudSyncStatus.originChoice` = `{previous:{userId,email?}, next:{userId,email?}, stale?, staleFrom?:
   {owner,repo}, githubConnected?}` solo en `ask` (`githubConnected` se calcula al leer, no se cachea).
 - **Adopción estricta** (`adoptCloudOrigin`), mismo orden que GitHub: (1) settings legible; (2) con reset:
-  `cloud-sync-state.json` reescrito vacío con escritura que propaga errores (journal + bases), base
-  contents (`clearBaseBlobs`), caché de claves de nota, timers, avisos de conflicto, `stateGeneration++`
+  `cloud-sync-state.json` reescrito vacío con escritura que propaga errores (journal + copia de las
+  bases), el almacén de bases compartido de esa cuenta y este dir vaciado y los de otras cuentas del dir
+  olvidados (`resetBases` → `reset()` + `forgetAppStores`), caché de claves de nota, timers, avisos de
+  conflicto, `stateGeneration++`
   (lo que estuviera en vuelo no persiste nada); (3) **una** read-modify-write de `settings.json` que quita
   `pullSeq/pullCursor/lastSync/pullRetry/basesBootstrapped/basesBootstrapPending` del `cloudSync` leído
   del fichero, fija `cloudSync.userId` y escribe `syncOrigin.cloud = {userId, email, notesDir}` sin
@@ -1237,16 +1452,15 @@ copia desde la app y preguntar al desconectar.
   Cada push se apunta en el **journal** (abajo) al armar el timer y se da de baja al completar;
   un push fallido setea `syncError` y queda journaled para que `retrySyncJournal` lo reintente
   (antes se perdía hasta que el usuario reeditara). Con GitHub como backend activo cada subida de un
-  fichero de nota es **condicionada** (tres vías contra la base cacheada, ver "Subida condicionada
-  (QA B3)"): si el fichero cambió en GitHub desde que este dispositivo lo vio, **no** se sube — no es
-  un error (sin `syncError`, sin bump de `lastSync`): el op queda `stale` y se pide un pull.
+  fichero de nota **o de un JSON de raíz** es **condicionada** (tres vías contra su base, ver "Subida
+  condicionada"): si el fichero cambió en GitHub desde la versión de la que desciende el disco, **no** se
+  sube — no es un error (sin `syncError`, sin bump de `lastSync`): el op queda `stale` y se pide un pull.
   **Push durable por lotes:** `pushPathsNow(notesDir, relPaths)` sube un set de archivos **ya**
-  (awaited, sin debounce, leyendo de disco) y **NO bumpea `lastSync`**. Lo usa `notes:write-imported`:
-  cada `schedulePush` que completa adelanta `lastSync` a "ahora", así que durante un import grande un
-  pull de auto-sync vería las notas aún no subidas como `updated <= lastSync` y **las borraría**
-  (regla de borrado del pull); subirlas al remoto por adelantado las hace inmunes (el pull conserva
-  toda carpeta presente en remoto). No-op si el gate de push está cerrado (`initialPullStatus!=='ok'`)
-  — ahí `flushPendingLocalChanges` las sube tras el primer pull.
+  (awaited, sin debounce, leyendo de disco) y **NO bumpea `lastSync`**. Lo usan `notes:write-imported` y
+  las tools del chat: lo importado llega a GitHub cuanto antes (la regla de borrado del pull ya no puede
+  borrar una carpeta sin base, pero hasta la etapa 1 la de `updated <= lastSync` sí podía, y por eso nació
+  esto). No-op si el gate de push está cerrado (`initialPullStatus!=='ok'`) — ahí
+  `flushPendingLocalChanges` las sube tras el primer pull.
 - **⚠️ INVARIANTE — un PUT solo ocurre si el contenido DIFIERE del remoto.** La Contents API
   **commitea un PUT idéntico igualmente** (un commit cuyo tree es el del padre), así que reenviar un
   fichero sin cambios ensucia el historial sin cambiar nada: el repo del usuario llegó a tener un
@@ -1260,23 +1474,37 @@ copia desde la app y preguntar al desconectar.
      directorio responde con un array) no se salta nada. El reintento por conflicto (`_retrying`)
      reentra por la misma función y hereda la guarda.
   2. **Catch-up del pull** (`flushPendingLocalChanges`): ver abajo.
-- **Pull:** `pullNotes(notesDir)` — agrupa los blobs del árbol por carpeta de nota; la **carpeta
-  es la unidad de conflicto**: compara `updated:` de `note.md` y si el remoto es más nuevo
-  escribe la carpeta ENTERA (y borra secciones locales que ya no existan en remoto). Borrado de
-  notas a nivel carpeta con la regla de seguridad de siempre (`updated <= lastSync`), y **solo
-  si el remoto es v2** (marcador presente y sin planos) — guard de transición. `updatedFiles`
-  lleva paths de DIRECTORIOS. **No hay cursor:** cada pull lista el árbol completo
-  (`git/trees?recursive=1`), así que el problema del cursor por fecha de Cloud no existe aquí;
-  `lastSync` solo alimenta la regla de borrado y el catch-up. **Coste:** el pull NO hace un GET por
-  nota — si el blob-sha del `note.md` en el tree coincide con el último reconciliado (sha cache,
-  abajo) **y** también los de sus secciones, la carpeta se salta sin ninguna request; solo las
-  carpetas con sha nuevo pagan el GET del ancla + comparación de `updated`. Si ese GET falla (`getRemoteFile` se traga el error y devuelve `null`; también si no logra los bytes de un fichero de más de 1 MB, ver "Ficheros de más de 1 MB") o el tree viene
-  truncado, el pull no añade nada a `errors` pero devuelve `incomplete: true` (no se muestra; solo
-  frena la caducidad de notas temporales, ver `patterns.md`).
-  **Camino de conflicto (QA B3, antes de la caché):** con GitHub como backend activo, una carpeta
-  con un op `stale` o con algún fichero en conflicto de tres vías no pasa por la regla de `updated`
-  sino por `resolveRemoteDirConflict` (fusión por fichero; copia solo si no se puede fusionar) — ver
-  "Subida condicionada (QA B3)".
+- **Pull:** `pullNotes(notesDir)` — agrupa los blobs del árbol por carpeta de nota y decide por fichero
+  contra las bases del almacén compartido (`SyncState.shas` es la vista de la app de ese almacén). Un solo
+  pull a la vez; cada 25 carpetas cede el turno. Por carpeta: (1) **camino de conflicto** (solo con GitHub
+  como backend activo, `conflictsAllowed`) cuando algún blob listado no es su base (o una base desapareció
+  del tree) o hay un op `stale` bajo la carpeta: `planGithubDirConflict` → **fast-forward** (solo cambió
+  GitHub: la carpeta remota se aplica, diga lo que diga `updated:`; salvo que deje de listar una sección
+  viva con prueba de edición, `dropsLiveSection`, que la manda a la fusión) o **fusión**
+  (`resolveRemoteDirConflict` → `mergeGithubConflictDir`, ver "Subida condicionada" abajo); (2) **caché**:
+  ancla y secciones iguales a su base → se salta sin ninguna petición; (3) sin base del ancla, la regla
+  histórica: el `updated:` de `note.md` decide la carpeta entera (remoto más nuevo → se escribe entera y
+  se borran las secciones locales que GitHub no tiene; misma versión → solo las secciones cambiadas que
+  el ancla local lista y siguen en su base). Todo lo que escribe va bajo el lock de la nota y con las bases
+  releídas (I3/I4): si la carpeta cambió aquí durante las descargas, otro proceso movió una base desde el
+  listado o el almacén no se pudo leer (`basesFresh`), no escribe nada y queda para el siguiente pull
+  (`incomplete`). Una versión del listado que es la que acaba de reemplazar un PUT propio (`replacedShas`,
+  60 s: las lecturas de GitHub pueden ir unos segundos por detrás) también se aplaza, y una versión que este
+  disco envió sin ver la respuesta se adopta (`sent`). `updatedFiles` lleva paths de DIRECTORIOS. **No hay
+  cursor:** cada pull lista el árbol completo (`git/trees?recursive=1`). Si un GET falla (`getRemoteFile`
+  se traga el error y devuelve `null`; también si no logra los bytes de un fichero de más de 1 MB, ver
+  "Ficheros de más de 1 MB") o el tree viene truncado, el pull no añade nada a `errors` pero devuelve
+  `incomplete: true` (no se muestra; solo frena la caducidad de notas temporales, ver `patterns.md`).
+  **Borrado local de una nota ausente de GitHub:** solo con `shouldRunDeletionRule` (abajo) y solo si
+  **todos** los ficheros de la carpeta siguen exactamente en su base (`localDirIsAtBase`: GitHub los conocía
+  y se borraron allí), con las bases frescas, GitHub confirmando por la Contents API que el `note.md` no está
+  (un listado puede ir por detrás) y bajo el lock de la nota. Si algo de la carpeta es solo de aquí (sin base
+  o distinto de ella), o las bases vienen del `.bak` (`restored`), la carpeta **vuelve a subir entera**
+  (`restoreRemoteDir`: una edición gana al borrado). Una carpeta de la que GitHub aún tiene algún fichero
+  sin su `note.md` (un borrado a medias de otro dispositivo, o lo que quedó de uno que cruzó una edición)
+  no se toca hasta que lo que queda lleva 60 s igual; entonces se suben los ficheros que GitHub no tiene.
+  Una carpeta que `noteflow delete` de este equipo está borrando (`cliPendingDirDeletes`) no se vuelve a
+  bajar mientras GitHub siga en esas versiones.
   **Repo existente VACÍO (sin commits):** la Git Trees API responde **409 "Git Repository is
   empty."**; `fetchRemoteTree` (único listado: pull, espejo, `deleteRemoteDirNow`, migración v2) lo
   trata como listado **vacío y completo** — `isGitHubEmptyRepoError(status, message)` en
@@ -1447,45 +1675,34 @@ copia desde la app y preguntar al desconectar.
   como `unsafe remote path skipped` (error de ese pull, no se reintenta); por GitHub lo ignora (ni lo
   pullea ni lo borra en el espejo).
   **Pull de metadatos (`planGithubMetadataPull`, puro en `electron/githubMetadata.ts`, testeado en
-  `tests/electron/githubMetadata.test.ts` + e2e en `githubConditionalSync.test.ts`).** El pull solo
-  hace GET de un json cuyo sha del tree difiere del cacheado — o, con el sha igual, si el fichero
-  **falta en local** (la app nunca los borra: se restaura desde el remoto; antes se saltaba para
-  siempre y las notas quedaban con ids de grupo/carpeta colgando). Entonces decide según haya
-  **base** (sha cacheado en `SyncState.shas`):
-  - **Con base (estado estable):** gana el remoto si el contenido difiere (LWW; los metadatos no
-    tienen versión ni timestamp). Comportamiento histórico, sin cambios.
+  `tests/electron/githubMetadata.test.ts` + e2e en `githubConditionalSync.test.ts` y
+  `tests/sync/metadataSync.test.ts`).** El pull solo hace GET de un json cuyo sha del tree difiere de su
+  base — o, con el sha igual, si el fichero **falta en local** (la app nunca los borra: se restaura desde
+  el remoto). Con el sha igual a la base y el fichero local distinto de ella (lo cambió otro proceso: el
+  CLI sin red, un editor) y sin subida en camino, lo **sube** encima de esa base. Si no, decide según la
+  base (la del almacén compartido, ver "Metadatos de raíz con base"):
+  - **Con base:** solo cambió GitHub → gana el remoto; cambiaron los dos → **fusión a tres vías**
+    (`mergeMetadata`) con el texto de la base (del almacén o pedido por sha) y el resultado se sube; sin
+    texto de base, unión de las dos con **lo local ganando** en los choques (es lo que aún no se subió) y la
+    versión de GitHub guardada aparte. Desde la etapa 4 la subida es condicionada a esa base, así que el
+    residual de antes (una edición dentro del debounce que pisaba sin fusionar una versión remota bajada
+    entretanto) ya no existe: se rechaza y el pull la fusiona.
   - **Sin base** — este dispositivo nunca reconcilió ese fichero con este repo: **primer connect**
     (`initiateDeviceFlow` → `pullNotes`, también a un repo que ya usó otro dispositivo), tras
-    `disconnectGitHub` + reconectar, `sync-state.json` perdido/corrupto, o un json que reaparece en
-    el remoto tras `pruneShas`. Antes también ganaba el remoto y se perdían **en silencio** los
-    grupos/carpetas/plantillas locales (las notas quedaban con ids colgando → "sin grupo"), y el
-    `pushAllNotes` del connect propagaba la pérdida. Ahora sigue **la regla del primer pull de
-    Cloud reutilizando su mismo `planMetadataPull`** (`firstPull: true`, sin espejo nuevo): copia de
-    lo local que se vaya a sobrescribir en `userData/github-metadata-backups/<ISO con ':'→'-'>/`
-    (fuera del dir de notas; si la copia falla, `console.error` y **no se sobrescribe** ni se cachea:
-    el siguiente pull lo reintenta), los `CLOUD_MERGEABLE_METADATA`
-    (groups, folders, templates, snippets) reciben la **unión por `id` prefiriendo el remoto**
-    (`mergeMetadataById`), y los que no son arrays con `id` (`ui-settings.json`,
-    `section-colors.json`, `note-order.json`) toman el remoto (con copia) — igual que Cloud: no tienen
-    una unión segura (una apariencia mezclada o un orden parcial no es mejor que el del repo) y la
-    pérdida es recuperable de la copia. Si lo que queda en disco **difiere del remoto** (la unión
-    aporta entradas locales, o lo local ya contenía todo lo remoto), el pull lo **sube**
-    (`schedulePushUnguarded`, journalado; el catch-up `flushPendingLocalChanges` solo mira carpetas de
-    nota). Se cachea el sha remoto como base igualmente: un pull antes de que aterrice esa subida
-    salta el fichero en vez de volver a fusionar/copiar, y la subida cachea luego su propio sha. Sin
-    tombstones, una entrada borrada solo en un lado sin sincronizar vuelve desde el otro (asumido,
-    como en Cloud). Se loguean solo recuentos. Aplica también con Cloud activo (el pull inicial del
-    connect de GitHub): unir es estrictamente mejor que sobrescribir.
-  ⚠️ **Residual (preexistente, no arreglado): edición local de metadatos aún sin subir + cambio
-  remoto.** Las subidas de metadatos son **incondicionales** (`isConditionalMutation` exige
-  `isNoteFilePath`), así que no tienen la comprobación de disco ni la de tres vías → nunca quedan
-  `superseded` ni `stale`. Secuencia: se edita `groups.json` (L en disco, timer de 5 s armado con L) y
-  otro dispositivo sube R; un pull que cae **dentro del debounce** (`hasPendingRemoteMutations` solo
-  cuenta mutaciones ya encoladas, no timers) escribe R en disco y cachea R; luego el timer dispara y
-  hace PUT de **L** igualmente, y `recordPushedBase` cachea L. Resultado: disco = R, remoto = L, y el
-  siguiente pull lo salta (caché = tree) → **divergen** hasta la siguiente edición local de ese
-  fichero (que sube lo que haya en disco y pisa L). Ninguna de las dos versiones se fusiona. La acción
-  de **espejo** (arriba) deja el repo exactamente como lo local.
+    `disconnectGitHub` + reconectar, el estado perdido, o un json que reaparece en el remoto. Antes ganaba
+    el remoto y se perdían **en silencio** los grupos/carpetas/plantillas locales. Ahora sigue **la regla
+    del primer pull de Cloud reutilizando su mismo `planMetadataPull`** (`firstPull: true`): copia de lo
+    local que se vaya a sobrescribir en `userData/github-metadata-backups/<ISO con ':'→'-'>/` (fuera del
+    dir de notas; si la copia falla, **no se sobrescribe** ni se cachea: el siguiente pull lo reintenta),
+    los `CLOUD_MERGEABLE_METADATA` (groups, folders, templates, snippets) reciben la **unión por `id`
+    prefiriendo el remoto**, y los que no son arrays con `id` (`ui-settings.json`, `section-colors.json`,
+    `note-order.json`) toman el remoto (con copia). Si lo que queda en disco **difiere del remoto**, el
+    pull lo **sube** (`schedulePushUnguarded`, journalado). Se cachea el sha remoto como base igualmente.
+  - Cuando lo local gana un choque sin texto de base, o se pierde un reordenado del remoto, la versión de
+    GitHub se guarda en los backups como `<fichero>.remote.json`. Se loguean solo recuentos. Aplica también
+    con Cloud activo (el pull inicial del connect de GitHub): unir es estrictamente mejor que sobrescribir.
+  ⚠️ Lo que queda: este pull de metadatos de la app escribe sin el lock del fichero y sin escritura atómica
+  (los comandos del CLI y los pulls de Cloud sí los usan).
 - **Autosync** (`startAutoSync` en `main.ts`; decisiones puras en `electron/githubAutoPull.ts`,
   testeadas en `tests/electron/githubAutoPull.test.ts`; E/S en `githubSync.autoPullNotes`). Mientras
   esté conectado (y Cloud apagado), cada tick: primero drena el journal (`retrySyncJournal`); si quedan
@@ -1532,12 +1749,14 @@ copia desde la app y preguntar al desconectar.
   temporales", porque el borrado es incondicional). Ambos se
   journalan antes de ejecutarse y en fallo setean `syncError` y QUEDAN en el journal para retry
   (sin tope de intentos: un borrado remoto perdido = nota que resucita en el siguiente pull). Con
-  GitHub activo ambos son **condicionados** (ver "Subida condicionada (QA B3)"): una sección que
+  GitHub activo ambos son **condicionados** (ver "Subida condicionada"): una sección que
   cambió en GitHub no se borra (op `delete` `stale`), y un `deleteDir` sobre una nota cambiada allí no
   borra **nada** — gana la edición remota y la nota vuelve en el siguiente pull.
-- **Journal + sha cache (`electron/syncState.ts` + `userData/sync-state.json`):** estado LOCAL de
-  durabilidad (deliberadamente fuera del dir de notas — no debe sincronizarse; se limpia en
-  `disconnectGitHub()` y cuando el dir cambia de origen (`adoptGithubOrigin`, ver "Origen del dir de notas"); corrupto/ausente degrada a estado vacío, nunca bloquea el sync). Dos mapas y un flag:
+- **Journal + bases (`electron/syncState.ts` + `userData/sync-state.json` + el almacén compartido):**
+  estado LOCAL de durabilidad (deliberadamente fuera del dir de notas — no debe sincronizarse; se limpia en
+  `disconnectGitHub()` y cuando el dir cambia de origen (`adoptGithubOrigin`, ver "Origen del dir de
+  notas"); escritura atómica con `.bak` (`syncStateFile.ts`); corrupto/ausente degrada a estado vacío,
+  nunca bloquea el sync). Dos mapas y un flag:
   - **`ops` (journal de mutaciones remotas pendientes):** cada push debounced se apunta como
     `upsert` **al armar el timer** (sobrevive a cerrar la app durante el debounce) — keyed por
     relPath; `scheduleDelete`/`scheduleDeleteDir` como `delete`/`deleteDir` (este último descarta
@@ -1546,32 +1765,26 @@ copia desde la app y preguntar al desconectar.
     fichero local ya no existe, se descarta la entrada — el borrado lo cubre su propia entrada),
     deletes se re-ejecutan; **no bumpea `lastSync`** (mismo motivo que `pushPathsNow`). Lo llama
     `main.ts` en cada tick del autosync y en el sync manual ANTES de `pullNotes`, y tras el pull
-    inicial OK; gated por
-    `initialPullStatus === 'ok'`. Se **salta los ops `stale`** (subida/borrado ya retenidos por la
-    comprobación de tres vías — los resuelve el pull) y los que ya no son el op del snapshot
-    (completados o sustituidos mientras drenaba). Un dir con upsert pendiente que **también** cambió en
-    GitHub ya no se sobrescribe por LWW y luego se re-sube encima (eso perdía la edición remota, QA B3):
-    lo resuelve el camino de conflicto del pull (versión remota + copia de conflicto de la local). Si
-    solo cambió el remoto (lo local sigue en su base) el pull lo aplica por **avance rápido**
-    (fast-forward, mismo camino, sin copia) **diga lo que diga `updated:`** — antes, con el `updated`
-    remoto no más nuevo (reloj desfasado, edición en la web de GitHub que no lo toca), la regla de
-    timestamps conservaba lo local, cacheaba el sha remoto como reconciliado y la siguiente edición
-    local lo pisaba. La regla de `updated` (LWW por carpeta) sigue rigiendo cuando la base es
-    desconocida.
-    Flags del op en GitHub: `stale` (upserts **y** deletes de sección) y `conflictCopied` (dedupe de
-    copias); `force` es solo de Cloud.
-  - **`shas` (cache de blobs reconciliados):** relPath del ancla (`<dir>/note.md`), de cada
-    sección (`<dir>/<sec>.md`) o del metadata → blob-sha ya reconciliado por **este** dispositivo. Se
-    escribe tras cada decisión del pull (tanto si pulleó como si ganó lo local — salvo secciones con el
-    local estrictamente más nuevo, ver "Pull") **y tras cada subida propia** (PUT o salto por idéntico:
-    `recordPushedBase`; un DELETE la borra, `forgetRemoteBase`). Permite el skip sin GET y es la
-    **BASE** de la subida condicionada (abajo). Se poda a los paths presentes en el tree (más los que
-    este dispositivo subió después del listado). El espejo (`mirrorToGitHub`) cachea sin request las
-    anclas y metadatos que encuentra idénticos; lo que sube lo cachea la propia subida.
-    Los `METADATA_FILENAMES` usan el mismo cache (solo GET cuando el sha del tree difiere); que un
-    json **no tenga** entrada aquí es lo que activa su fusión con copia en el pull (ver "Metadata").
-    La lógica de transiciones/decisiones es pura en `syncState.ts` (sin imports de Electron, patrón
-    `entitlements.ts`) y está cubierta por `tests/electron/syncState.test.ts`.
+    inicial OK; gated por `initialPullStatus === 'ok'`. Se **salta los ops `stale`** (subida/borrado ya
+    retenidos por la comprobación de tres vías — los resuelve el pull) y los que ya no son el op del
+    snapshot (completados o sustituidos mientras drenaba). Un dir con upsert pendiente que **también**
+    cambió en GitHub lo resuelve el camino de conflicto del pull (fusión). Si solo cambió el remoto (lo
+    local sigue en su base) el pull lo aplica por **avance rápido** (fast-forward) **diga lo que diga
+    `updated:`**. La regla de `updated` (LWW por carpeta) solo rige cuando la base es desconocida.
+    Un estado leído del `.bak` no aporta borrados pendientes (`journalDropDeletes`). Flags del op en
+    GitHub: `stale` (upserts **y** deletes de sección), `conflictCopied` (dedupe de copias) y `recovered`
+    (la sección en claro de una nota cifrada ya guardada como copia sin cifrar); `force` es solo de Cloud.
+  - **`shas`** = la vista de la app de las **bases** del almacén compartido (`baseView()` → `BaseView`, ver
+    "Modelo del sync"): relPath del ancla, de cada sección o de un metadato → blob-sha de la versión de la
+    que desciende el disco. Se relee del almacén cuando otro proceso lo movió (`getState`/`lockedState`) y
+    se guarda en él con cada cambio (`saveBases`); `sync-state.json` lleva solo una copia (`sharedBases:
+    true`) para una app anterior. Se mueve tras cada decisión del pull que deja el disco en esa versión
+    **y tras cada subida propia** (PUT o salto por idéntico: `recordPushedBase`, que guarda también el
+    texto; un DELETE la borra, `forgetRemoteBase`). Permite el skip sin GET y es la **BASE** de la subida
+    condicionada (abajo). Se poda a los paths presentes en el tree, salvo los que este dispositivo subió
+    después del listado y los de ficheros que siguen en disco (sin su base, lo que GitHub borró parecería
+    nuevo aquí). La lógica de transiciones/decisiones es pura en `syncState.ts` y está cubierta por
+    `tests/electron/syncState.test.ts`.
   - **`emptyFileRepairDone` (flag one-shot, ausente = pendiente):** la reparación única de ficheros
     vaciados por el bug de 1 MB ya corrió y restauró todo — ver "Ficheros de más de 1 MB".
 - **⚠️ Ficheros de más de 1 MB — la Contents API no los trae (bug de pérdida de datos real,
@@ -1639,155 +1852,112 @@ copia desde la app y preguntar al desconectar.
   overview) disparaba N mutaciones concurrentes → 409s silenciosos → notas restauradas; de ahí la
   cola. Mantener este patrón al añadir operaciones que toquen el remoto (notas, grupos, carpetas,
   metadatos).
-- **Subida condicionada (QA B3 — resuelto; antes "las subidas pisan sin condiciones").** El bug:
+- **Subida condicionada (QA B3; desde la etapa 1, también sin base).** El bug de origen:
   `upsertRemoteFileNow` hacía GET del sha actual y PUT con él — ese sha es solo el **token de
-  concurrencia** de la Contents API, no "la versión que este dispositivo vio" —, así que A (con X
-  sincronizada) editaba X sin haber bajado una edición de X subida por otro dispositivo y su push
-  debounced la **pisaba en todas partes**, sin copia ni aviso. Variante: si un pull caía entre la
-  edición remota y el push, veía "local estrictamente más nuevo", cacheaba el sha remoto y el push
-  pisaba igual. Diseño (lógica pura en `syncState.ts`, testeada en `tests/electron/githubConflict.test.ts`;
-  flujo completo contra un GitHub simulado en `tests/electron/githubConditionalSync.test.ts`):
-  - **Tres vías por fichero de nota** (`<dir>/<file>.md`): **B** = base = `state.shas[p]` (lo último
-    que este dispositivo reconcilió: bajado, adoptado o **subido**; `undefined` = desconocida), **R** =
-    sha en GitHub ahora (GET de la Contents API en el push, tree en el pull; `null` = ausente), **L** =
-    sha del contenido local. Conflicto = `B definida && R≠B && L≠B && L≠R` (`isThreeWayConflict`).
-    **Base desconocida ⇒ comportamiento histórico** (sin copias espurias tras perder la caché, en el
-    primer connect o con ficheros de antes de la actualización).
-  - **Solo con GitHub como backend activo** (`isConditionalMutation`: no forzado, fichero de nota y
-    `!isCloudSyncEnabledFailClosed()`, evaluado al **ejecutar** la mutación). Metadatos, README y
-    marcador: incondicionales (como Cloud: los metadatos no tienen versión). Con Cloud activo GitHub es
-    el espejo de solo escritura: subidas incondicionales, `mirrorToGitHub` forzado (`force: true`) y el
-    pull sin camino de conflicto (`conflictsAllowed = shouldRefreshSections(...)`) — comportamiento
-    histórico, sin copias.
-  - **Push** (`upsertRemoteFileNow`, dentro de la cola serializada): (1) **comprobación de disco**: si
-    el fichero en disco ya no es el contenido capturado (o no existe) → `'superseded'`: sin PUT, sin
-    tocar el journal, sin error (una edición posterior arma su propio timer; un pull que resolvió la
-    carpeta escribió la versión remota). Verificado: todos los llamantes de `schedulePush`
-    (`applyNoteWrite`, metadatos de `main.ts`, catch-up, copias de conflicto) escriben el fichero
-    **antes** de programar. (2) `R === L` → `'identical'` (sin PUT, guarda de siempre). (3)
-    `planConditionalUpsert(B, R, L)`: `R` nulo → PUT (crear; también con base conocida: una edición
-    local gana a un borrado remoto); base desconocida o `R === B` → PUT; si no → **`RemoteChangedError`**
-    (sin PUT). (4) Tras cada PUT o salto idéntico se cachea la base (`recordPushedBase`). El reintento
-    por 409/422 re-entra y re-evalúa.
+  concurrencia** de la Contents API, no "la versión que este disco tenía" —, así que una edición hecha
+  sobre una versión vieja **pisaba en todas partes** la de otro dispositivo, sin copia ni aviso. Diseño
+  (lógica pura en `syncState.ts`, tests en `tests/electron/githubConflict.test.ts`; flujo completo contra
+  un GitHub simulado en `tests/electron/githubConditionalSync.test.ts`):
+  - **Tres vías por fichero de nota (`<dir>/<file>.md`) y por JSON de raíz:** **B** = base (la versión
+    de la que desciende el disco, del almacén compartido), **R** = sha en GitHub ahora (GET de la Contents
+    API en el push, tree en el pull; `null` = ausente), **L** = sha del contenido local.
+    `planConditionalUpsert`: R = L → `identical` (sin PUT); R ausente o R = B → `put`; si no →
+    **`conflict`**, también con **base desconocida** (nada dice que este disco tuviera esa versión; antes de
+    la etapa 1 subía encima) y también si lo que se sube **es** la base (reenviar una versión vieja
+    revertiría el cambio remoto). Excepción a «R ausente → `put`»: un fichero de nota que **tenía** base y
+    GitHub ya no tiene (404) se retiene para el pull (su sección se borró allí: el pull decide si el borrado
+    se queda o gana la edición y se vuelve a listar; una nota borrada entera vuelve entera,
+    `restoreRemoteDir`).
+  - **Solo con GitHub como backend activo** (`isConditionalMutation`: no forzado, fichero de nota o JSON
+    de raíz y `!isCloudSyncEnabledFailClosed()`, evaluado al **ejecutar** la mutación). README y marcador:
+    incondicionales. Con Cloud activo GitHub es el espejo de solo escritura: subidas incondicionales,
+    `mirrorToGitHub` forzado (`force: true`) y el pull sin camino de conflicto
+    (`conflictsAllowed = shouldRefreshSections(...)`).
+  - **Push** (`upsertRemoteFileNow`, dentro de la cola serializada): (1) **comprobación de disco**: si el
+    fichero en disco ya no es el contenido capturado (o no existe) → `'superseded'`: sin PUT, sin tocar el
+    journal, sin error (una edición posterior arma su propio timer; un pull que resolvió la carpeta escribió
+    otra versión); se repite justo antes del PUT (un pull de este proceso o del CLI puede haber movido disco
+    y base durante las peticiones). (2) Un `note.md` que deja de listar secciones cuyo borrado GitHub no ha
+    confirmado → `'held'` (borrar primero, § "La edición gana al borrado"); uno que deja una sección que
+    volvió a existir en GitHub (`dropsSectionBackThere`) → retenido. (3) `planConditionalUpsert`. Antes de
+    decidir, una versión de GitHub que este disco envió sin ver la respuesta se adopta como base
+    (`adoptSentVersion`, registro `sent`). Un `note.md` rechazado cuyo único cambio son los sellos
+    `updated` se asienta sin pull (`settleRefusedAnchor` → `settleAnchorUpload`: `done` o una subida más con
+    el `updated` máximo, hasta 3 intentos por 409/422) y el disco toma el `note.md` asentado
+    (`writeSettledAnchor`, solo si sigue siendo el que se subió). (4) Antes del PUT se apunta en `sent`; un
+    4xx lo quita; tras el PUT, la base (`recordPushedBase`, con el texto) — salvo que el asiento del
+    `note.md` diga que GitHub cambió otra cosa (`holds` false): entonces la base se queda y la trae el pull.
+    Un `note.md` propio que aterriza quita las marcas `revived` que lista (`settleRevivedByUpload`). El
+    reintento por 409/422 re-entra y re-evalúa.
   - **Al retenerse** (`holdBackForRemoteChange`): el op se marca `stale` (`journalMarkStale(…, op)`; se
-    re-crea si faltaba, con `journalRecordIfAbsent`), **sin** `syncError` ni bump de `lastSync`, y se
-    avisa a `main.ts` (`onRemoteConflict`) que lanza un **pull de GitHub en ~3 s** (debounced; solo con
-    GitHub activo y el pull inicial OK; se re-arma mientras haya mutaciones en vuelo — la misma espera
-    del tick). El tick de 5 min (drain → pull) también lo resuelve. Lo manejan el push debounced, el
-    drain, `pushPathsNow`, `pushAllNotes` (no cuenta como error) y `scheduleDelete`. El drain **se salta**
-    los ops `stale`. Una nueva edición local re-registra el op y le quita el `stale`.
-  - **Borrados**: sección (`removeRemoteFileNow`) con `planConditionalDelete` → `stale` en el op
-    `delete`; `deleteDir` (`deleteRemoteDirNow`) lanza **antes de borrar nada** si algún blob de la
-    carpeta tiene base y su sha del tree es otro (`remoteDirChangesSinceBase`) → `handleDeleteDirConflict`
-    completa el `deleteDir` y **borra las bases de la carpeta**, así que el siguiente pull (pedido al
-    momento) la vuelve a bajar entera: **la edición remota gana al borrado local** (solo log, sin aviso
-    en la UI). Los blobs se borran luego forzados (la comprobación ya se hizo por carpeta). Los borrados
-    del espejo siguen forzados.
-  - **Pull — camino de conflicto** (por carpeta remota, tras `shouldPullSkipDir` y **antes** del skip
-    por caché; solo si la carpeta existe en local): se evalúa solo cuando algún blob listado difiere de
-    su base (o una base cacheada desapareció del tree) o hay un op `stale` bajo la carpeta — cero
-    lecturas de disco en el estado estable. Se toman todos los ficheros (tree ∪ bases ∪ disco) con sus
-    tres shas (`dirThreeWayShas`); los que en local ya **son** el blob listado se **adoptan** como base
-    sin request (cubre pushes propios de builds anteriores); `planGithubDirConflict` decide:
-    **conflicto** = op `stale` **o** algún conflicto de tres vías (no necesita journal: cubre ediciones
-    del CLI con la app cerrada y el caso "local estrictamente más nuevo"); **fast-forward** (sin
-    conflicto) = algún fichero con base conocida cambió en remoto y **todo** fichero local sigue en su
-    base, ya es igual al remoto o no existe y no tiene base (sección añadida en remoto) — la carpeta
-    remota se aplica por el mismo camino, sin copia, **ignorando `updated:`**. Ninguno de los dos →
-    rama histórica, donde además, con GitHub activo, un blob remoto que **no** se aplicó nunca se cachea
-    sobre una base conocida si el local no es ese blob (`cacheKeptLocal`): la siguiente edición local
-    se retiene en vez de pisar el cambio remoto. `resolveRemoteDirConflict`: (0) si hay mutaciones propias
-    en vuelo → aplaza (`incomplete`); (1) GET del ancla y de cada sección remota (un fallo → aplaza, sin
-    tocar nada); (2) **todo síncrono desde aquí** (ningún guardado, timer ni mutación puede colarse):
-    re-comprueba (mutaciones, pushes propios desde el listado, Cloud activado a mitad → aplaza), relee
-    la carpeta local y **re-planifica** (si ya no es conflicto ni fast-forward → aplaza, sin escribir);
-    **(2b) fusión por fichero (2026-11-06, en vez de la copia):** si es **conflicto**,
-    `mergeGithubConflictDir` → `planGithubDirMerge` (puro, `electron/githubMerge.ts`) adapta la vista de
-    shas al **mismo planificador que Cloud** (`planThreeWayDir`, con seqs sintéticas: 1 = "sigue en la
-    base", 2 = "se movió"; base = hash del contenido de la base si se conoce, si no el del lado que sigue
-    en la base, si no `UNKNOWN_BASE_HASH`): sección cambiada en los dos lados → `mergeSectionText`
-    (diff3 con el **contenido de la base pedido a GitHub por su sha**, `GET
-    /repos/{o}/{r}/git/blobs/{sha}` — `getRemoteBlobContent`, en la fase asíncrona, solo para los
-    ficheros en conflicto de tres vías; inmutable y siempre disponible, así que GitHub no necesita
-    almacén local; contenido verificado con `gitBlobSha`; si falla → unión de dos vías, nunca aplaza),
-    marcas ⚠️ dentro de la nota si chocan las mismas líneas, nunca nota aparte; el `note.md` con
-    `mergeAnchors` (como Cloud: un lado → ese lado; los dos → ancla remota + secciones locales nuevas,
-    OR de `aiHidden`/`favorited`, unión de `tags`); sección solo cambiada en un lado → ese lado; borrada
-    aquí y sin cambios allí → sigue borrada (op `delete` journalado, el drain la borra contra la nueva
-    base); borrada aquí y editada allí → vuelve. Ejecución síncrona: escrituras/borrados locales, shas
-    remotos como base, timers cancelados y `journalCompleteDir`, y **todo lo que acaba distinto de
-    GitHub se re-sube** por `schedulePushUnguarded` (secciones antes que el `note.md`; subida
-    condicionada normal contra el sha remoto, ya base). Una sección borrada aquí (op `delete`
-    pendiente, o borrada por el CLI con la app cerrada) que sigue en GitHub como en su base no vuelve:
-    el ancla fusionada deja de listarla, queda un op `delete` (no `stale`) contra el sha remoto, un pull
-    antes del drain no la resucita (blob = base cacheada) y el drain la borra en GitHub (test en
-    `githubConditionalSync.test.ts`) — el drain **no** ejecuta el `delete` de una sección mientras el
-    `note.md` de su carpeta tenga un `upsert` journalado, pendiente o `stale`
-    (`sectionDeleteWaitsForAnchor`): el ancla de GitHub aún la listaría. **Sin huérfanas:** una sección
-    que lista el `note.md` local y cuyo fichero sigue en la carpeta tras la fusión **se vuelve a listar** si
-    el ancla fusionada no la lista (`relistAnchorSections` en `cloudSyncLogic.ts`, espejo en el CLI). Caso:
-    borrada en GitHub, editada aquí y re-creada allí por el PUT incondicional propio (fichero ausente en
-    remoto ⇒ `put`) antes de que el ancla entre en conflicto — el planificador la ve "sin cambios" (local =
-    base = remoto) y el ancla elegida es la de GitHub; sin esto quedaría en un fichero que ninguna ancla
-    lista y la siguiente escritura de la carpeta la borraría. Si un ancla es ilegible/cifrada → `null`
-    (copia). **Fichero local que existe pero no se lee** (EBUSY de OneDrive/antivirus): `null` → camino
-    histórico, nunca "borrado aquí" (que lo deslistaría y journalaría su `delete`). Con marcas → aviso `SyncStatus.conflictMerges` (mismo `{count,
-    titles, at}` y *Dismiss* que las copias). Las marcas nombran al **equipo que fusiona** y la hora
-    (`> ⚠️ Sync conflict (YYYY-MM-DD HH:mm) — version from <hostname>:` / `> ⚠️ Sync conflict —
-    version already synced:` / `> ⚠️ End of sync conflict`; nunca "este dispositivo", el texto se
-    sincroniza), inyectadas con `githubSync.setConflictMarkerLabels` (ver `monetization.md` "Fusión de
-    líneas de una sección"). **Sigue la copia (paso de abajo) solo donde
-    no se fusiona:** ancla cifrada o ilegible en conflicto (`whole`), ancla ausente en un lado, sección
-    no fusionable o fusión que lanza (red de seguridad) → `null` → camino histórico. **Sección borrada
-    en GitHub y editada aquí** (lo que hoy copiaba, decisión explícita): se aplica el borrado y la
-    versión local va a una copia **con solo esas secciones** (`writeConflictCopy` con `onlySections`,
-    `journalMarkConflictCopied`); el resto de la carpeta se fusiona igual. (Cloud, en cambio, conserva
-    la edición local sobre el tombstone y la re-sube — asimetría asumida.) El **fast-forward** no cambia.
-    Camino histórico (sin fusión): candidatos a copia = ficheros locales cambiados desde su base (o sin base), ninguno solo si **todos**
-    los upserts pendientes de la carpeta ya están `conflictCopied` (dedupe por op: un upsert pendiente
-    sin el flag — una edición hecha después de una copia cuyo aplicado falló a medias — vuelve a
-    provocar copia; una copia de más es aceptable, perder esa edición no); `planConflictCopy` contra el contenido
-    remoto (ancla sin `updated:`); si hace falta, `writeConflictCopy` (si falla, lanza → catch por
-    carpeta, la carpeta no se toca), `journalMarkDirConflictCopied`, la copia se sube por
-    `schedulePushUnguarded` y se acumula el aviso; (3) escribe la carpeta remota entera (ancla primero),
-    borra las secciones locales que el remoto no tiene y cachea los shas remotos (del GET, no del tree)
-    como base; (4) cancela los timers bajo la carpeta y completa **todos** sus ops
-    (`journalCompleteDir`). El caso "remoto más nuevo con lo local en su base" con base conocida va
-    ahora por el fast-forward; sin base sigue por la rama wholesale de siempre. Un op `stale` de una carpeta que ya **no existe** en el remoto (listado
-    completo) pierde el flag (`journalClearStale`): el drain la re-sube (la edición local gana al
-    borrado remoto) en vez de quedar atascado para siempre.
+    re-crea si faltaba), **sin** `syncError` ni bump de `lastSync`, y se avisa a `main.ts`
+    (`onRemoteConflict`) que lanza un **pull de GitHub en ~3 s** (debounced; solo con GitHub activo y el pull
+    inicial OK; se re-arma mientras haya mutaciones en vuelo). Un borrado de sección retenido retiene
+    también el `note.md` que ya no la lista. El drain **se salta** los ops `stale`; una nueva edición local
+    re-registra el op y le quita el `stale`.
+  - **Borrados**: sección (`removeRemoteFileNow`) con `planConditionalDelete` (se borra si GitHub sigue en
+    la base o en lo que el disco tenía al borrar, `SyncJournalOp.disk`; si no → `stale`); si el fichero
+    volvió a este disco (otro proceso tomó la versión remota) tampoco se borra. `deleteDir`
+    (`deleteRemoteDirNow`) lanza **antes de borrar nada** si algún blob de la carpeta no es ni su base ni lo
+    que el disco tenía (`remoteDirChangesSinceBase`) → `handleDeleteDirConflict` completa el `deleteDir` y
+    **borra las bases de la carpeta**, así que el siguiente pull (pedido al momento) la vuelve a bajar
+    entera: la edición remota gana al borrado local. Los blobs se borran luego forzados, el `note.md`
+    primero; si su DELETE falla, se para (P2), y si alguien repone el `note.md` a mitad, se reponen las
+    secciones ya borradas (`undoRemoteDirDelete`). Los borrados del espejo siguen forzados.
+  - **Pull — camino de conflicto** (por carpeta remota, tras `shouldPullSkipDir` y **antes** del skip por
+    caché; solo si la carpeta existe en local): se evalúa solo cuando algún blob listado difiere de su base
+    (o una base desapareció del tree) o hay un op `stale` bajo la carpeta — cero lecturas de disco en el
+    estado estable. Se toman todos los ficheros (tree ∪ bases ∪ disco) con sus tres shas
+    (`dirThreeWayShas`); los que en local ya **son** el blob listado se **adoptan** como base sin petición.
+    `planGithubDirConflict` decide **conflicto** (op `stale` o algún conflicto de tres vías — no necesita
+    journal: cubre ediciones del CLI con la app cerrada) o **fast-forward** (algún fichero con base cambió
+    en remoto y todo fichero local sigue en su base, ya es igual al remoto, o no existe y no tiene base).
+    `resolveRemoteDirConflict`: (0) mutaciones propias en vuelo → aplaza (`incomplete`); (1) GET del ancla y
+    de cada sección remota, y de los textos de base de los ficheros en conflicto (del almacén o por sha;
+    `readBase`); un fallo, una lectura desfasada de un PUT propio o una versión enviada cuyo autor no se puede
+    saber → aplaza, sin tocar nada. Un fichero **sin base** cambiado en los dos lados se toma por no tocado
+    aquí solo si nada dice que se editó (sin subida pendiente y `note.md` no más nuevo que el último sync) y
+    su contenido local es uno que GitHub tuvo; si no, dos vías. Un blob de base que GitHub no tiene (404)
+    cuenta como base desconocida; uno que no se puede leer ahora, aplaza (I5). (2) **Todo síncrono y bajo el
+    lock de la nota desde aquí** (`withNoteLockNow`; ocupado → aplaza): relee la carpeta y las bases
+    (`lockedState`; almacén ilegible, bases movidas desde el listado o Cloud activado a mitad → aplaza) y
+    **re-planifica**. **Conflicto** → `mergeGithubConflictDir` → `planGithubDirMerge` (puro,
+    `electron/githubMerge.ts`): adapta los shas al **mismo planificador que Cloud** (`planThreeWayDir`, con
+    seqs sintéticas) — secciones con `mergeSectionText`, `note.md` con `mergeAnchors`, `agent.md` con
+    `mergeAgentDoc`, la edición gana al borrado (`keep-local`, marca `revived`, `keepAliveSections`); se
+    escribe el resultado (borrados y escrituras), los blobs remotos pasan a ser las bases, se completan los
+    ops de la carpeta, un fichero remoto que la fusión dejó borrado aquí se apunta como `delete` (el drain lo
+    borra contra la nueva base) y **todo lo que acaba distinto de GitHub se re-sube** por
+    `schedulePushUnguarded` (secciones antes que el `note.md`). Un fichero local que existe pero no se lee
+    (EBUSY de OneDrive/antivirus) → no se fusiona: camino histórico, nunca "borrado aquí". Con marcas →
+    aviso `SyncStatus.conflictMerges`; las marcas nombran al **equipo que fusiona** y la hora
+    (`githubSync.setConflictMarkerLabels`). **Camino histórico** (sin fusión: ancla cifrada, ilegible o
+    ausente en un lado, fichero ilegible, fusión que lanza): candidatos a copia = ficheros locales cambiados
+    desde su base (o sin base), ninguno si todos los upserts pendientes ya están `conflictCopied`;
+    `planConflictCopy` contra el contenido remoto; si hace falta, `writeConflictCopy`, se sube y se avisa;
+    luego se escribe la carpeta remota entera (ancla primero), se borran las secciones locales que el remoto
+    no tiene (un `agent.md` local se queda salvo que se borrara allí) y se toman los shas remotos como base.
+    **Fast-forward**: la misma escritura, sin copia — salvo que el `note.md` de GitHub deje de listar una
+    sección viva con prueba de edición (`dropsLiveSection`): entonces se fusiona. Un op `stale` de una
+    carpeta que ya **no existe** en el remoto (listado completo) pierde el flag (`journalClearStale`): el
+    drain la re-sube (la edición local gana al borrado remoto) en vez de quedar atascado.
   - **Pushes propios durante un pull:** el pull lista el tree una vez y trabaja un rato; un PUT propio
-    que aterriza entretanto cachea su base mientras el listado aún muestra el blob anterior. Si el pull
-    comparase con él (o lo cachease) el siguiente push vería "remoto ≠ base" → conflicto espurio. Cada
-    mutación propia sube un contador por ruta y por carpeta (`noteOwnRemoteMutation`); el pull (y
-    `deleteRemoteDirNow`) captura el contador antes del listado y **no evalúa conflictos ni cachea**
-    nada mutado después (`cachePulled`, `dirMutatedSince`). Cubierto por un test que falla sin la guarda.
-    Los mapas se podan al soltar cada listado (`beginListing`/`endListing`): las entradas con número
-    ≤ el del listado vivo más antiguo ya no pueden responder "mutado después".
-  - **Aviso**: el mismo que Cloud (ver "Botón de sync de la titlebar"); `SyncStatus.conflictCopies` y
-    `SyncStatus.conflictMerges` (notas fusionadas con marcas), solo en memoria, acumulados hasta
-    *Dismiss*, se limpian en `disconnectGitHub()`.
-  - **Residuales (asumidos):** base desconocida (caché perdida, `disconnectGitHub`, ficheros nunca
-    reconciliados) ⇒ LWW histórico; las ediciones **no** apuntadas en el journal (CLI con la app
-    cerrada) **sí** quedan cubiertas por las tres vías del pull; una edición en la app justo después
-    de un push del CLI de la misma nota (antes de un pull de la app) da una fusión de más (cachés de base
-    separadas; segura — en el caso típico la unión de líneas es limpia); ventana de actualización: un push de un build anterior no cacheado +
-    una edición pendiente nueva ⇒ posible copia espuria en el primer pull; una sección borrada en remoto
-    mientras se edita en local puede re-crearse como fichero huérfano (oculto) **fuera** del camino de
-    conflicto (en la fusión se vuelve a listar, ver arriba); Cloud no cae en ese caso con la subida
-    condicionada v2 (la re-subida sobre el tombstone es `stale` → `keep-local` → `withKeptLocalSections`),
-    pero sí podría con el fallback v1 (`cloud_upsert_file`, sin compare-and-swap) contra un servidor sin la
-    migración 0014 — asumido; `settings.json`
-    ilegible ⇒ `isCloudSyncEnabledFailClosed` = true ⇒ subidas incondicionales; la fusión de un
-    aplicado que falla a medias se rehace en el siguiente pull sin perder nada (las bases y el journal
-    solo cambian tras escribir); en el camino histórico (copias), si el aplicado
-    falla a medias sin ops en el journal (edición del CLI), el reintento puede hacer
-    una segunda copia (el dedupe va por `conflictCopied` de los ops, y una edición posterior sin el flag
-    también provoca otra copia — solapada, pero sin perder nada); el ancla y las secciones se suben
-    en commits separados, así que si el ancla pasa la comprobación y una sección no, el remoto queda con
-    el ancla local + la sección remota (nada se pierde); el camino de conflicto no mira `updated:`. El
-    **CLI con GitHub** fusiona igual en su push (`githubResolveConflictDir`, mismo planificador; ver "El
-    CLI con GitHub" arriba).
+    que aterriza entretanto mueve su base mientras el listado aún muestra el blob anterior. Cada mutación
+    propia sube un contador por ruta y por carpeta (`noteOwnRemoteMutation`); el pull (y
+    `deleteRemoteDirNow`) captura el contador antes del listado y **no evalúa conflictos ni mueve bases**
+    de nada mutado después (`cachePulled`, `dirMutatedSince`). Lo mismo con lo que movió **otro proceso**
+    (el CLI) desde el listado (`readListingBases`, I4). Y una lectura desfasada de GitHub — el árbol o la
+    Contents API devolviendo aún el blob que un PUT propio acaba de reemplazar, hasta 60 s
+    (`replacedShas`) — aplaza la carpeta y evita que la regla de borrado toque una nota recién subida.
+  - **Aviso**: el mismo que Cloud (ver "Botón de sync de la titlebar"); `SyncStatus.conflictCopies`,
+    `unencryptedCopies` y `conflictMerges`, solo en memoria, acumulados hasta *Dismiss*, se limpian en
+    `disconnectGitHub()`.
+  - **Residuales (asumidos):** sin ninguna base de la carpeta (primera conexión, estado perdido) rige la
+    regla LWW por `updated:`; una versión enviada cuyo autor no se puede averiguar (A → B → A fuera de la
+    ventana de fechas) da a lo sumo una fusión de más; el ancla y las secciones se suben en commits
+    separados, así que si una sección pasa la comprobación y el ancla no, el remoto queda con la sección
+    nueva y el ancla de allí hasta la fusión (nada se pierde); el camino de conflicto no mira `updated:`.
+    El **CLI con GitHub** sube y fusiona igual (§ "El CLI con GitHub").
 - **Repo:** se crea automáticamente con `private: true` + `auto_init: true` si no existe.
 - **initialPullStatus** (`pending|ok|failed`) gatea pushes hasta que el primer pull tenga éxito. Se
   queda en `pending` mientras haya una elección de origen pendiente (ver "Origen del dir de notas").
@@ -1811,78 +1981,35 @@ copia desde la app y preguntar al desconectar.
   la Git Data API (blobs→tree→commit, 1 commit por guardado) está **descartado por ahora**.
 - **Migración remota:** `migrateRemoteToV2IfNeeded(notesDir)` — ver "Migración v1 → v2".
 
-### Versiones propias en GitHub (falso conflicto del 2026-11-24)
+### Versiones propias (falso conflicto del 2026-11-24)
 
 Un bloque ⚠️ entre dos guardados seguidos del **mismo** equipo: la app fusionó con una base anterior a una
-versión suya que GitHub ya tenía (la base es el sha de `SyncState.shas`, que se registra con la respuesta
-del PUT propio). Vías **reproducidas** con el GitHub simulado (`githubConditionalSync.test.ts`):
+versión suya que el remoto ya tenía. Tres vías reproducidas con el GitHub simulado
+(`githubConditionalSync.test.ts`): (1) **otro proceso del equipo** (un comando del CLI) sube un guardado de
+la app antes que ella; (2) **respuesta perdida** (reset, timeout, 5xx, JSON ilegible o cortado) de una
+subida que el remoto sí confirmó; (3) **lectura desfasada**: el árbol o la Contents API aún devuelven el blob
+que un PUT propio reemplazó.
 
-1. **Otro proceso del equipo sube un guardado de la app antes que ella** — la que mejor explica aquel caso
-   (inferencia: encaja con los tiempos y con el orden de los commits; no hay log). `noteflow task report`
-   encuentra `note.md` movido en GitHub, fusiona la carpeta y sube **todo** lo local que GitHub no tiene,
-   también la sección que el comando no tocó (secciones primero, `note.md` al final). Si ahí está un
-   guardado de la app aún en su debounce de 5 s, la base de la app se queda atrás. Reproducida con el CLI
-   real.
-2. **Respuesta perdida** (reset, timeout, 5xx, JSON ilegible o cortado) de un PUT que GitHub sí confirmó.
-3. **Lectura desfasada**: el árbol o la Contents API aún devuelven el blob que el PUT propio reemplazó.
-
-**1 y 2 — `ownVersions`** (por ruta, solo en memoria, hasta 64; como Cloud: tras un reinicio, como mucho un
-bloque de más). Entradas: cada guardado de la app que pasa por `schedulePush` (`noteAppSave`), con el
-intervalo en que fue su última versión, y cada PUT dudoso (no un 4xx), con el intervalo de la petición
-contado **desde el GET** previo. Cuando GitHub tiene justo ese sha, `adoptOwnVersion` lo toma como base:
-en `upsertRemoteFileNow`, en los borrados y en `resolveRemoteDirConflict` (que difiere la carpeta a la
-siguiente pasada). Condiciones, todas:
-
-- mismo repo, la base no ha cambiado desde que se escribió y aquí ya hay otra versión en disco;
-- el **commit más reciente de la ruta** (`GET /commits?path=…&per_page=1`, solo si coincide el sha) cae
-  mientras esos bytes eran la versión de este equipo, con 3 s antes y 20 s después (otro proceso sube lo
-  que **leyó** hace un rato). En hora de GitHub (cabecera `Date` de cada respuesta). Si lo local ha vuelto
-  a la base (A→B→A) no hay margen posterior: sería revertir el cambio de otro. Fuera de la ventana, o un
-  ABA, siguen las reglas de tres vías;
-- si no se puede preguntar, no se fusiona ni se sube nada y se reintenta.
-
-Por qué es seguro adoptar: B estuvo en el disco de este equipo y **la app escribió encima** la versión de
-después. En la edición normal de una nota eso es linaje de verdad: `writePlainUpdate` condiciona el guardado
-a los ficheros de disco de los que sale (`expectFiles`; `expectNoteMd` en las cifradas) y, si cambiaron, se
-rebasa. **No todos** los guardados van condicionados: el último intento tras 5 rechazos
-(`NOTE_WRITE_TRIES`), recrear una nota que falta en disco, crear una nota, archivar / hacer permanente /
-cambiar la caducidad, cifrar y descifrar; los de las tools del chat tampoco, y van por `pushPathsNow`, que
-no pasa por `noteAppSave` (no entran en la lista). En esos, B se pierde ya en local sin que intervenga el
-sync; lo que adoptar no puede es perder un cambio que **no** estuvo en este disco, y de eso se encargan el
-sha exacto y la ventana. **No se apunta** lo que
-escribió otro proceso (`planLiveCatchUp` recuerda lo que entrega) ni lo que dejó una fusión: pueden llevar
-un cambio de otro dispositivo que el texto del editor no tenga. Tampoco se usan las bases del CLI como
-prueba, por lo mismo. Limpieza: al confirmarse una versión se olvidan ella y las anteriores y las
-posteriores pasan a tenerla como base (`rebaseOwnVersions`); todo, al fusionar o bajar la ruta, al
-borrarla, al desconectar y al resetear el estado.
-
-**3 — `replacedShas`**: recuerda 60 s lo que había antes de **cada** PUT propio de la ruta, o que no existía
-(una entrada por PUT: un segundo PUT no tapa que el fichero es nuevo). Una carpeta cuyo **árbol** o cuyas
-lecturas lo traen se difiere (`incomplete`), no se poda la base de un fichero recién creado y la regla de
-borrado no toca una nota recién subida que el listado no trae. Una reversión o un borrado real de otro
-dispositivo solo se retrasa hasta 60 s.
+Desde la etapa 7 las tres se resuelven sin listas en memoria (se retiraron `ownVersions`/`adoptOwnVersion`,
+`scheduledSaves`, `unconfirmedUploads`):
+- **(1)** ya no puede pasar: app y CLI tienen **la misma base** (el almacén compartido) y el CLI solo sube lo
+  que su comando escribió; lo que la app tiene en su debounce no es del comando.
+- **(2)** el registro persistente **`sent`** del almacén (§ "Modelo del sync"): una versión que este disco
+  envió sin ver la respuesta, encontrada en el remoto, es la base sin fusión — también tras reiniciar la
+  app o con el proceso del CLI muerto. Con la reversión A → B → A la app exige además la ventana de fechas
+  del commit; en Cloud la identidad es hash **y** `updated_at` de la fila.
+- **(3)** `replacedShas` (GitHub, 60 s): lo que había antes de cada PUT propio de la ruta, o que no existía;
+  una carpeta cuyo árbol o lecturas lo traen se aplaza, no se poda la base de un fichero recién creado y la
+  regla de borrado no toca una nota recién subida que el listado no trae. Una reversión o un borrado real de
+  otro dispositivo solo se retrasa hasta 60 s.
 
 `githubRequestWithMeta` escucha también `error` en la respuesta: una conexión cortada a mitad de cuerpo
 dejaba la petición, y con ella la cola de mutaciones, sin resolver nunca.
 
-**Cloud** tiene la vía 1, más estrecha: ahí el CLI solo sube los ficheros del comando, los pendientes y, al
-reconciliar un `note.md` rechazado (`cloudHealStaleUploads`), las secciones cuya fila viene en ese pull sin
-cambios respecto a su base — o sea, las que **subió el propio CLI** después de su último pull (típico: un
-`task start` en esa sección). `scheduledSaves` (`cloudSync.ts`) añade los guardados programados a lo que
-`ownEchoHashes` reconoce, con identidad exacta: hash **y** `updated_at`, que es el `updated` del ancla en
-disco **al subir**. Un rechazo limpio relee la fila: si es exactamente un guardado propio, la lista se
-conserva (lo normal es que el CLI llegara antes con esos mismos bytes); si es otra cosa o no se puede leer,
-se quita la versión rechazada (a lo sumo, un bloque de más). Cubierto, con el CLI real en
-`cloudOwnUploadEcho.test.ts`: `task report` mientras se escribe si el CLI no había subido esa sección (no la
-sube); y si la sube, cuando el `updated` de la fila es el del guardado, o cuando el temporizador de la app
-vence antes del siguiente guardado (lee el `updated` nuevo y lo apunta). **No cubierto en Cloud:** el comando
-mueve `updated` (siempre lo hacen `task report` y `touch`), sube el guardado sin tocar, y el usuario vuelve a
-guardar **antes** de que venza el debounce de 5 s: la fila lleva una hora que la app no llegó a ver. Queda
-el bloque ⚠️, sin pérdida; relajar el `updated_at` a una ventana debilitaría la identidad.
-
-Sin cubrir: los metadatos de la raíz (incondicionales); los mismos bytes de otro dispositivo dentro de la
-ventana (o, en Cloud, con el mismo `updated_at`); lo que el CLI suba ya **fusionado** con otro cambio; un
-reinicio de la app entre medias; y el CLI, que tiene la vía 2 con sus propias bases.
+Sin cubrir: los mismos bytes de otro dispositivo dentro de la ventana (o, en Cloud, con el mismo
+`updated_at`) se toman por propios; una versión enviada cuyo registro no llegó a guardarse (el proceso murió
+entre enviar y apuntar, un CLI anterior a 2.27.0) es indistinguible del cambio de otro dispositivo: se
+fusiona (se conservan todas las líneas, a lo sumo un bloque ⚠️).
 
 ### Lado renderer: un pull con la nota abierta
 
@@ -1893,9 +2020,14 @@ de contenido externo en los editores"):
 - **El store nunca retrocede por una recarga:** `loadNotes` conserva la copia en memoria de toda nota
   escrita localmente mientras leía/descifraba y luego le hace `syncNote`
   (`keepNotesChangedDuringLoad`, `src/lib/reloadGuard.ts`) — igual que `syncNote` con su snapshot.
-- **Un editor enfocado aplica o fusiona el contenido remoto** (outbox de ecos + `merge3`,
+- **Un editor enfocado aplica o fusiona el contenido remoto** (outbox de ecos,
   `src/lib/externalContentSync.ts`): antes lo saltaba y la siguiente pulsación subía el texto viejo
-  encima del remoto a todos los dispositivos (bug B1).
+  encima del remoto a todos los dispositivos (bug B1). Desde la etapa 6 la fusión es la misma de los
+  motores (`src/lib/contentMerge.ts` → `mergeSectionText`, por ítems; se retiró el `merge3` por líneas del
+  renderer): un choque real deja marcas ⚠️ («version that was being edited» / «version already saved»,
+  `editor.conflictMarkers`), nunca dos líneas seguidas sin aviso. En el editor rico la fusión se hace en
+  la forma del editor (`mergeInEditorForm`) y el documento se reemplaza conservando el caret
+  (`src/components/Editor/externalDoc.ts`).
 - **Una nota cifrada no se guarda encima de lo bajado:** su escritura va condicionada al `note.md` del
   que salió la copia del store (`expectNoteMd`); si un pull lo cambió entretanto, la edición se rebasa
   sobre la versión del disco en vez de pisarla (`patterns.md` § "Guardado cifrado condicionado"). Vale

@@ -8485,9 +8485,9 @@ async function listRemoteTree(token, owner, repo) {
 //   R = the blob on GitHub now; L = the blob of the local content.
 // Unknown base (no cache, another process' file) and a different file on GitHub
 // = a conflict: nothing says this disk ever held that version.
-// Only note files ('<dir>/<file>.md') are conditional, and only while the
-// desktop app does not have NoteFlow Cloud enabled (GitHub is then its
-// write-only mirror and pushes stay unconditional, like the app's).
+// Only note files ('<dir>/<file>.md') and root metadata JSONs are conditional,
+// and only while the desktop app does not have NoteFlow Cloud enabled (GitHub is
+// then its write-only mirror and pushes stay unconditional, like the app's).
 
 const GITHUB_BASES_PATH = path.join(getSettingsDir(), 'cli-github-state.json')
 
@@ -8575,7 +8575,7 @@ function nextPulledBases(prev, blobs, localShas) {
  *    here (the app's fast-forward and conflict paths in one), or one differs
  *    on both sides with no base to judge by → the folder is
  *    merged (githubPullMergeDir): a file changed only there is taken, one
- *    changed on both sides merged line by line, local-only changes kept;
+ *    changed on both sides merged item by item, local-only changes kept;
  *  - 'identical': every file GitHub has (or had at its base) is the same here
  *    → nothing to pull (not a "skip"). A file GitHub has that this machine
  *    never synced (no base) and does not have does not count: a section its
@@ -9251,10 +9251,11 @@ async function removeRemoteFile(token, owner, repo, relPath, message, bases = nu
  * changed since its base). Mirror of the desktop app's GitHub conflict path
  * (resolveRemoteDirConflict → mergeGithubConflictDir): the folder is MERGED
  * file by file (githubMergeConflictDir → planGithubDirMerge, the planner and
- * line merge of the Cloud pull) — a section both sides changed is merged line
- * by line (diff3 with the base blob fetched by sha, else a two-way union;
- * overlapping edits keep both versions between ⚠️ markers), note.md's
- * frontmatter with mergeAnchors — and whatever ends different from GitHub goes
+ * merges of the Cloud pull) — a section both sides changed is merged item by
+ * item (three-way with the base text, kept in the base store or fetched by sha,
+ * else two-way; the same item written differently on both sides keeps both
+ * versions between ⚠️ markers), note.md field by field with mergeAnchors —
+ * and whatever ends different from GitHub goes
  * up through the normal conditional push, on top of the remote shas. Only
  * when it can't be merged (encrypted / unreadable anchor, anchor missing on a
  * side, a local file unreadable, merge failure) the historical path runs: the
@@ -9437,12 +9438,11 @@ async function githubMergeRead(token, sync, dir, bases, remote, localFiles, blob
     const localSha = local === null ? null : gitBlobSha(local)
     const r = remote[rel] || null
     // agent.md (not a section) deleted on GitHub but changed here since its
-    // base: seen as new here — it stays and goes up again. The planner's rule
-    // for a SECTION in that case (deletion applied + a conflict copy of only
-    // that file) would create a copy note with no sections at all.
+    // base: seen as new here — it stays and goes up again (an edit beats a
+    // deletion, as for a section; agent.md is never listed by note.md).
     const keepAgentFile = rel === `${prefix}${AGENT_MD}` && r === null && local !== null && localSha !== bases[rel]
     let base = keepAgentFile ? undefined : bases[rel]
-    // The base content only for a three-way conflict (diff3); GitHub has no such blob = unknown (two-way union).
+    // The base content only for a three-way conflict; GitHub has no such blob = unknown (two-way).
     let baseContent = null
     if (r !== null && local !== null && localSha !== r.sha) {
       if (base === undefined) {
@@ -13108,8 +13108,8 @@ function readLocalNoteFiles(dir) {
  * has no drain — what must still go up is re-uploaded by the pull itself,
  * including the folder's pending files this batch did not touch); no upload is
  * ever in flight during a pull, and there are no pending deletes or
- * conflict-copied flags. A section both sides changed is merged line by line
- * (planThreeWayDir; diff3 with the stored base content). Returns { changed,
+ * conflict-copied flags. A section both sides changed is merged item by item
+ * (planThreeWayDir; three-way with the stored base content). Returns { changed,
  * copy, errors, settle, upload: [{ relPath, force }], conflictMarkerSections }
  * — the caller drops `settle` from pendingUpserts and re-uploads `upload`
  * (with base = the seq just reconciled).
@@ -13655,8 +13655,8 @@ async function cloudPullNow() {
         // against its file's base and the local file, not by note.md's
         // `updated:` — an offline edit of one section and a remote edit of
         // another MERGE; a section both sides changed differently
-        // is merged line by line (overlapping edits: both versions in the
-        // note, between ⚠️ markers). Replaces both branches below for this folder.
+        // is merged item by item (the same item written differently: both versions
+        // in the note, between ⚠️ markers). Replaces both branches below for this folder.
         const result = await cloudReconcileDirThreeWay(dir, group, anchor, dek, pending, dirBases, dirCtx,
           { fetchedForDir, decryptFailures, forceUpserts: c.forceUpserts })
         errors += result.errors
@@ -15698,7 +15698,7 @@ async function cmdMove(titleQuery, opts) {
 //  - the DETAIL (who runs it, progress, the final report) lives in the note
 //    folder's reserved agent.md (AGENT_MD — not a section), one block per task:
 //        <!-- task:k3f9a -->
-//        key: value        ← one per line: the sync merges this file line by line
+//        key: value        ← one per line: the sync merges this file block by block, key by key
 //        ---
 //        …markdown report…
 //        <!-- /task:k3f9a -->
@@ -21009,13 +21009,17 @@ function cmdHelp(topic) {
   (NoteFlow Cloud when signed in, else GitHub). Run it AFTER editing a section's
   .md by hand — the counterpart of 'noteflow path'.
 
-  The note is re-read from disk first, so your manual edits are what gets synced.
-  Files inside the note dir that are not note.md nor a listed section are removed.
+  The note is re-read from disk first, so your manual edits are what gets synced:
+  the sections edited by hand and whatever else of the note differs from its last
+  synced version (not a save the desktop app is about to upload by itself). Other
+  files in the note dir are left as they are — but do not leave stray .md files
+  there: they would sync as files of the note.
 
   The desktop app already watches the notes dir, so it shows an external edit on
-  its own; what 'touch' adds is the 'updated:' bump (the canonical sync timestamp)
-  and the push to the backend. A section whose file was written after the note's
-  note.md also gets its own 'updated:' (when that section was last edited).
+  its own; what 'touch' adds is the 'updated:' bump and the push to the backend.
+  A section whose file was written after the note's note.md also gets its own
+  'updated:' (when that section was last edited). With nothing edited since a
+  save that is already synced, note.md is left as it is.
 
   Example:
     noteflow path "Project Alpha" Tasks      # -> /home/me/noteflow-notes/project-alpha-ab12/sec002.md
@@ -21103,6 +21107,10 @@ function cmdHelp(topic) {
   the exact name — or a hex like #3b82f6. Anything else is an error (exit 1,
   nothing created).
   Deleting a group also removes its folders; its notes become ungrouped.
+  With sync on, 'group create' / 'group delete' upload groups.json (and
+  folders.json) right away, merged with what another device changed meanwhile;
+  read the sync line like after any write ("run 'noteflow push' to retry" = it
+  stayed pending).
 `,
     folders: `
   noteflow folders [--group <g>] [--json]
@@ -21114,6 +21122,8 @@ function cmdHelp(topic) {
   A folder always belongs to a group, so 'folder create' requires --group.
   Folder names can repeat across groups; narrow with --group when ambiguous.
   Deleting a folder drops its notes back to the group root (they keep the group).
+  With sync on, 'folder create' / 'rename' / 'delete' upload folders.json (and
+  the notes they move) right away, like any other write.
 
   Put notes in a folder:
     noteflow new "Sprint 14" --group backend --folder Planning
@@ -21167,7 +21177,11 @@ function cmdHelp(topic) {
   With no terminal to answer (pipes, agents, cron) the answer is "no": it prints
   'Cancelled', exits 0 and deletes nothing — scripts must pass --yes (same for
   'section delete', 'group delete' and 'folder delete').
-  With sync enabled the note is also removed from the remote (Cloud or GitHub).
+  With sync enabled the note is also removed from the remote (Cloud or GitHub) —
+  unless the remote holds a version of it this computer never had: then nothing
+  is deleted there and the next 'noteflow pull' brings the note back. A remote
+  deletion that fails (no network) is kept and finished by the next 'noteflow
+  push' or 'pull', only while the remote still holds what was deleted here.
   --json prints { "deleted": true|false, "note": "<title>" } on stdout.
 
   Example:
@@ -21267,15 +21281,18 @@ function cmdHelp(topic) {
   disk signs in but syncs nothing until you choose ('noteflow help origin').
 
   Sync is per file (each section is a file): edits to different sections on two
-  devices merge. If both changed the SAME section, it is merged line by line
-  inside the note; only when both changed the same lines are both versions
-  kept there, between ⚠️ markers ("Merged with conflicts: …"). A conflict copy
-  ("Conflict: local changes kept as …") is left for encrypted notes and the
-  few cases that can't be merged. An upload made on a stale copy is rejected
-  ("not uploaded: a newer version is on NoteFlow Cloud"): run 'noteflow pull',
-  then 'noteflow push' — the pull merges it and uploads what was pending
-  ("Uploaded N files with pending local changes"), the push whatever is left.
-  'noteflow task' commands do that pull and upload by themselves, once.
+  devices merge. If both changed the SAME section, it is merged item by item
+  (list items and tasks with their box and marker, paragraphs, table rows…)
+  inside the note; only when both wrote the same item differently are both
+  versions of it kept there, between ⚠️ markers ("Merged with conflicts: …").
+  An edit beats a deletion made elsewhere. A conflict copy ("Conflict: local
+  changes kept as …") is left for encrypted notes and the few cases that can't
+  be merged. Commands upload only what they changed and, when Cloud holds a
+  newer version, make their change again on top of it. What still can't go up
+  says "not uploaded: a newer version is on NoteFlow Cloud" or "run 'noteflow
+  push' to retry": run 'noteflow pull', then 'noteflow push' — the pull merges
+  it and uploads what was pending ("Uploaded N files with pending local
+  changes"), the push whatever is left.
 
   Encryption modes:
     standard (managed)  'noteflow cloud setup' — nothing to remember.
@@ -21331,15 +21348,16 @@ function cmdHelp(topic) {
   Downloads remote changes from the active backend (NoteFlow Cloud when signed
   in, else GitHub).
 
-  GitHub: decided file by file against what this machine last synced. A file
+  GitHub: decided file by file against what this computer last synced. A file
   that changed only on GitHub comes down; one changed on both sides is merged
-  line by line, as on push (the pull then says to push the result); a note
+  item by item, as on push (the pull then says to push the result); a note
   that changed only here is skipped (the next push uploads it). A note never
   synced from this repo yet: overwritten only when the remote 'updated:' is
   newer. --force (GitHub only) overwrites every note — it discards local
   edits. The GitHub pull does not apply deletions: notes deleted on another
   device stay here and are reported as "local notes not on GitHub" — a push
-  would bring them back, so only push them if they are new.
+  would bring them back, so only push them if they are new. It does finish
+  the deletions a 'noteflow delete' of this computer left pending.
 
   Cloud: incremental and merged per file (see 'noteflow help cloud').
 `,
@@ -21348,16 +21366,19 @@ function cmdHelp(topic) {
 
   Uploads every note to the active backend (NoteFlow Cloud when signed in, else
   GitHub). Ends with "Done: N pushed, E errors". On GitHub a note that changed
-  remotely since your last pull is never overwritten: it is merged line by line
-  with the GitHub version and the result uploaded; only when both sides
-  changed the same lines are both versions kept in the note, between ⚠️
+  remotely since your last pull is never overwritten: it is merged item by item
+  with the GitHub version and the result uploaded; only when both sides wrote
+  the same item differently are both versions kept in the note, between ⚠️
   markers ("Merged with conflicts: …"). A conflict copy ("Conflict: local
   changes kept as …") is left for encrypted notes and the few cases that
   can't be merged; if that can't be resolved either it says "changed on GitHub
   since your last pull — not uploaded" — run 'noteflow pull', then push again.
-  A section deleted here since your last sync is deleted on GitHub too, unless
-  it changed there since (then the next pull brings it back); a whole note
-  deleted here is never deleted on GitHub by a push.
+  A section deleted here since your last sync is deleted first ("deleting what
+  was deleted here first"), unless it changed there since (then it stays, and
+  the next pull brings it back). A file deleted on another device and unchanged
+  here is not uploaded again. A whole note deleted here is deleted on GitHub by
+  a push only when 'noteflow delete' left that deletion pending. Files another
+  noteflow command of this computer is uploading right now are left to it.
   If any file fails, the last-sync time is not advanced — run 'noteflow push'
   again.
 
@@ -21582,6 +21603,10 @@ function cmdHelp(topic) {
              Records the machine, --agent, the working directory and, in a git
              repo, the branch and HEAD — and, from an agent in Claude Desktop,
              its session (the app's report can then open that conversation).
+             With sync on, the claim must reach the remote: it is read back
+             there, and if it is not there as this claim (no network, or another
+             machine started it at the same time) the command fails with "Not
+             started: …", the task is taken back and nobody should work on it.
     report   One line of progress (overwrites the previous one); the signal
              that the agent is alive. Brings a waiting task back to running.
              --percent <0-100>: your estimate of how much of the whole task
@@ -21625,9 +21650,11 @@ function cmdHelp(topic) {
   is kept for 7 days (orphan) and then removed — only once its id is nowhere
   in the note any more. --title <note folder name> on the id commands only
   matters when two notes carry the same id (a conflict copy of a note). The
-  same id on two lines of ONE note (a sync merge kept both versions of the
-  line) makes the id commands fail, saying so: leave one of the lines, or
-  'task dismiss <id>' (it clears them all).
+  same id on two lines of ONE note (left by an older client's line merge, or
+  an edit by hand) makes the id commands fail, saying so: leave one of the
+  lines, or 'task dismiss <id>' (it clears them all). A 'finish' refused there
+  (the task was closed or taken back meanwhile) keeps its report: in the
+  task's block, or in a file under agent-reports/ whose path it prints.
 
   To launch an agent on tasks yourself, see 'noteflow help run'.
 

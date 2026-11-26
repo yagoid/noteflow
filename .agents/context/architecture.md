@@ -54,14 +54,27 @@ noteflow/
 │   │                    #   Trees API, migración remota, cifrado token)
 │   ├── cliConnect.ts    # Ajustes → Sync → "Connect the CLI too": ejecuta el CLI empaquetado (Cloud) y
 │   │                    #   escribe su settings.json (GitHub); lógica pura en cliConnectLogic.ts — ver patterns.md § CLI
-│   ├── syncState.ts     # Lógica pura del journal de mutaciones + sha-cache (la usan GitHub y Cloud)
-│   │                    #   + decisiones de tres vías de la subida condicionada de GitHub — ver sync.md
-│   ├── conflictCopy.ts  # Lado disco de las copias de conflicto (escribir la copia + aviso de sesión),
-│   │                    #   compartido por cloudSync.ts y githubSync.ts — ver sync.md / monetization.md
+│   ├── syncState.ts     # Lógica pura del journal de mutaciones (la usan GitHub y Cloud) + decisiones de
+│   │                    #   tres vías de la subida condicionada y de la regla de borrado de GitHub — ver sync.md
+│   ├── syncStateFile.ts # Disco de sync-state.json / cloud-sync-state.json: escritura atómica + copia .bak
+│   │                    #   (lo leído del .bak no autoriza borrados pendientes) — ver sync.md "Modelo del sync"
+│   ├── baseStore.ts     # PURA, sin imports: el almacén de bases compartido por la app y el CLI
+│   │                    #   (sync-bases/<clave>/state.json: files, sent, revived, legacy, restored; I1–I5,
+│   │                    #   importación de los ficheros de estado de antes) — generado también en el CLI
+│   ├── diskBases.ts     # …su lado de disco en la app: ruta (dir de ajustes del CLI), lock del almacén y de
+│   │                    #   las notas, BaseView (la copia de las bases de cada motor), lo que la app lee del
+│   │                    #   CLI (.sending, pendingDirDeletes, pendingUpserts) — ver sync.md "Modelo del sync"
+│   ├── sectionMerge.ts  # PURA, sin imports: fusión por ítems de una sección (mergeSectionText) y por bloques de
+│   │                    #   agent.md (mergeAgentDoc, identidad del claim) — la única fuente: main, renderer
+│   │                    #   y CLI (generado por scripts/gen-cli-section-merge.cjs) — ver sync.md
+│   ├── anchorMerge.ts   # PURA, sin imports: fusión de note.md por campos (mergeAnchorTexts), «solo cambian
+│   │                    #   los sellos» (anchorOnlyStamps, settleAnchorUpload), relistado — generado en el CLI
+│   ├── metadataMerge.ts # PURA, sin imports: fusión a tres vías de los JSON de raíz (mergeMetadata) — generado en el CLI
+│   ├── conflictCopy.ts  # Lado disco de las copias de conflicto y de las copias «sin cifrar» (escribir la copia +
+│   │                    #   aviso de sesión), compartido por cloudSync.ts y githubSync.ts — ver sync.md / monetization.md
 │   ├── githubMerge.ts   # Pura: fusión por fichero del camino de conflicto del pull de GitHub (adapta los shas
-│   │                    #   a planThreeWayDir + mergeSectionText de Cloud) — ver sync.md "Subida condicionada (QA B3)"
-│   ├── cloudBaseStore.ts # Almacén direccionado por contenido del texto de las bases de sección de Cloud
-│   │                    #   (userData/cloud-base-content/<sha256>) para el diff3 de mergeSectionText — ver monetization.md
+│   │                    #   a planThreeWayDir, el planificador de Cloud) — ver sync.md "Subida condicionada"
+│   ├── githubMetadata.ts # Pura: decisión del pull de un JSON de raíz (GitHub y, con planCloudMetadataRow, Cloud) — ver sync.md
 │   ├── mirrorPlan.ts    # Lógica pura del espejo local→GitHub (plan + allowlist de borrado) — ver sync.md
 │   ├── syncOrigin.ts    # Origen del dir de notas por backend (settings.syncOrigin): decisión pura proceed/ask
 │   │                    #   (stale, dir del registro), identidades, etiquetas, RMW del settings y defaultNotesDir()
@@ -134,7 +147,9 @@ noteflow/
 │           ├── openaiCompatible.ts #     Provider fetch SSE (OpenAI/DeepSeek/MiniMax/Ollama/…)
 │           └── index.ts            #     getProvider/resolveConfig/toPublic + DEFAULT_LLM_CONFIG
 ├── cli/
-│   ├── noteflow.js      # CLI companion (Node.js standalone, sin deps de Electron)
+│   ├── noteflow.js      # CLI companion (Node.js standalone, sin deps de Electron). Lleva entre marcas
+│   │                    #   `// <generated …>` sectionMerge/anchorMerge/metadataMerge/baseStore de electron/
+│   │                    #   (scripts/gen-cli-section-merge.cjs; --check y un test fallan si no coinciden)
 │   ├── noteflow.cmd     # Wrapper Windows cmd.exe (entra en PATH vía NSIS) — ⚠ trunca argv multilínea
 │   ├── noteflow.ps1     # Wrapper PowerShell (PS lo prefiere sobre .cmd en PATH; pasa argv multilínea/Unicode intactos, reenvía stdin de la tubería en UTF-8 y fuerza OutputEncoding UTF-8 — ver patterns.md § CLI; con ExecutionPolicy Restricted falla → usar noteflow.cmd o RemoteSigned)
 │   ├── install-cli.sh   # Instalador headless Linux/RPi (curl | sudo bash)
@@ -168,6 +183,7 @@ noteflow/
 │   ├── components/
 │   │   ├── Editor/
 │   │   │   ├── Editor.tsx               # Instancia TipTap (conversión md↔html en lib/markdownHtml.ts)
+│   │   │   ├── externalDoc.ts           #   contenido externo en el editor rico: qué documento es, fusión y reemplazo sin mover el caret
 │   │   │   ├── editorExtensions.ts      #   extensiones que definen el esquema (nodos/marcas/atributos); las usan Editor.tsx y el harness de round-trip
 │   │   │   ├── NoteEditor.tsx           # Wrapper con tabs de secciones (click derecho → NoteContextMenu), atajos de fuente
 │   │   │   ├── undoHistory.ts           #   cachés (una por ventana) del historial undo/redo por sección + poda al borrar/bloquear (ver patterns.md)
@@ -364,6 +380,10 @@ noteflow/
 │   │   ├── linkedMarkdown.ts     # Conservar el fuente de los bloques no editados al guardar una vinculada
 │   │   │                         #   (preserveUnchangedBlocks) — testeado
 │   │   ├── syncStatus.ts         # Estado mostrado por el botón de sync (prioridades) + edad relativa — testeado
+│   │   ├── externalContentSync.ts # Contenido externo en un editor abierto: eco propio (outbox) / aplicar /
+│   │   │                         #   fusionar con lo tecleado — testeado; ver patterns.md "Sync de contenido externo"
+│   │   ├── contentMerge.ts       # La fusión de una sección en el renderer: mergeSectionText de electron/sectionMerge.ts
+│   │   │                         #   con las marcas en el idioma de la UI, en la forma del editor; rebase de guardados — testeado
 │   │   ├── encryptedSession.ts   # Re-descifrado con la contraseña de sesión tras recargar + guarda
 │   │   │                         #   anti-borrado de escrituras de notas cifradas — testeado
 │   │   ├── sectionUtils.ts       # Operaciones puras sobre la lista de secciones (patch/move/duplicate/restore)
@@ -540,8 +560,8 @@ propio preload (zoom nativo del "UI text size", ver `patterns.md` → "UI text s
 | `agent-run:open-app` | handle | `({noteId, prompt})` → `{ok: true, app, promptCopied}` \| `{ok: false, code}` — abre la app de escritorio de los ajustes (`claude://`, `codex://` o la plantilla personalizada **validada y aprobada por el usuario en el diálogo nativo**) en la carpeta de la nota con el prompt. Main construye la URL; canal propio (`app:open-url` sigue siendo solo https). `promptCopied`: el prompt no cabía en un enlace → está en el portapapeles y el enlace lleva solo la carpeta. `code`: `no_folder`, `disabled`, `canceled`, `url_missing` (enlace personalizado vacío), `agent_missing`, `invalid_url`, `open_failed`, `invalid_request` |
 | `whats-new:get-seen` | handle | Tour "What's new": `{seen: string[], disabled: boolean}` — ids de diapositiva ya mostradas en este dispositivo (`settings.whatsNewSeen`, saneado) y `disabled` = env `NOTEFLOW_DISABLE_WHATS_NEW=1` (sin popup de arranque) |
 | `whats-new:mark-seen` | handle | `(ids)` → unión saneada con `settings.whatsNewSeen` (nunca borra; solo escribe si cambia) → devuelve la lista resultante |
-| `groups:get` / `groups:set` | handle | Grupos → `groups.json` (en dir de notas, se sincroniza) |
-| `folders:get` / `folders:set` | handle | Carpetas → `folders.json` (en dir de notas, se sincroniza) |
+| `groups:get` / `groups:set` | handle | Grupos → `groups.json` (en dir de notas, se sincroniza; escrito con `writeRootMetadata`: atómico, bajo el lock del fichero y reconocido por contenido por el watcher) |
+| `folders:get` / `folders:set` | handle | Carpetas → `folders.json` (en dir de notas, se sincroniza; igual que `groups:set`) |
 | `section-colors:get` / `section-colors:set` | handle | Color por sección → `section-colors.json` (saneado, se sincroniza) |
 | `note-order:get` / `note-order:set` | handle | Orden manual de notas → `note-order.json` (en dir de notas, se sincroniza). Los ids de notas vinculadas (`lnk:`) nunca van al fichero: `set` los separa al orden local de `linked-notes.json` y `get` los recombina (ver `patterns.md` § "Notas vinculadas") |
 | `templates:get` / `templates:set` | handle | Plantillas de nota → `templates.json` (en dir de notas, se sincroniza) |
@@ -570,7 +590,7 @@ propio preload (zoom nativo del "UI text size", ver `patterns.md` → "UI text s
 | `window:sticky-opacity` | on | Opacidad objetivo de la sticky, fundida (sin efecto en Linux: CSS) |
 | `sync:get-status` | handle | Estado del sync **GitHub** (`enabled`, `connected`, owner, repo, lastSync, error, `initialPullStatus`, `conflictCopies?`, `conflictMerges?`, `originChoice?: {previous: {owner, repo}, next: {owner, repo}, stale?, staleFrom?: {email?}}` — presente mientras el dir de notas viene de otro repo y no se ha elegido, ver `sync.md` "Origen del dir de notas") |
 | `sync:get-active-status` | handle | Estado NORMALIZADO del proveedor **activo** para el botón de la titlebar y su tarjeta de estado: `{backend: 'github'\|'cloud'\|'none', active, lastSync, error, initialPullStatus, pendingUploads, autoSyncIntervalMs?, history?: [{at, files, ok}], filesToday?, conflictCopies?: {count, titles, at}, conflictMerges?: {count, titles, at}, originChoice?: {previous, next, key, stale?, disconnectsGithub?}, github?: {owner, repo}, cloud?: {keysState, keysMode, realtimeConnected}}` (`originChoice` = elección de origen pendiente del backend activo: `previous`/`next` son etiquetas legibles — GitHub `owner/repo`, Cloud el email de la cuenta; `''` = desconocida → el renderer pone un texto genérico —, `key` = clave opaca que vuelve con la respuesta a `sync:resolve-origin`, `stale` = las notas vienen del OTRO backend (`previous` lo nombra), `disconnectsGithub` (solo Cloud) = "usar solo lo remoto" desconecta GitHub Sync; espeja `getActiveSyncProvider()` — ver `syncProvider.ts`/`sync.md`; `conflictCopies` = aviso de copias de conflicto del backend activo, sea Cloud o GitHub; `conflictMerges` = notas fusionadas con marcas de conflicto ⚠️, mismo formato) |
-| `sync:dismiss-conflict-copies` | handle | Descarta el aviso de **copias de conflicto** y de **fusiones con marcas** (`conflictMerges`) de la tarjeta del botón de sync (limpia el de **ambos** backends — `cloudSync`/`githubSync.dismissConflictCopies()` — y emite `cloud:status-changed` + `sync:status-changed`); las copias siguen siendo notas |
+| `sync:dismiss-conflict-copies` | handle | Descarta el aviso de **copias de conflicto**, de **copias sin cifrar** (`unencryptedCopies`) y de **fusiones con marcas** (`conflictMerges`) de la tarjeta del botón de sync (limpia el de **ambos** backends — `cloudSync`/`githubSync.dismissConflictCopies()` — y emite `cloud:status-changed` + `sync:status-changed`); las copias siguen siendo notas |
 | `sync:initiate` | handle | Inicia Device Flow OAuth (recibe `repo`); al completar → `sync-auth-complete` (`{ok, owner?, repo?, error?, pendingOriginChoice?}`) + autosync. Con `pendingOriginChoice: true` no hubo pull ni push ni migración: falta la elección de origen |
 | `sync:resolve-origin` | handle | `(choice: 'merge' \| 'replace' \| 'cancel', backend?: 'github' \| 'cloud', key?: string)` → `{ok, error?, detail?}` (`backend` por defecto `'github'`; una sola guarda de reentrada para los dos; `key` = `ActiveSyncStatus.originChoice.key` de la elección en pantalla — si la pendiente ya es otra → `not-pending`). Resuelve la elección de origen pendiente de ese backend; si no tiene ninguna → `not-pending` (también con `cancel`). GitHub: `merge` = connect de siempre (pull + subir todo), `replace` = archiva lo local en `userData/notes-archive/` y luego pull (si el archivo falla → `error: 'archive-failed'`, sin pull, sigue pendiente), `cancel` = lo mismo que `sync:disconnect`. Cloud: `merge` = adopta la cuenta y lanza un ciclo (primer sync: baja la cuenta y sube lo local), `replace` = archiva, adopta, desconecta GitHub si estaba conectado y ciclo (solo baja), `cancel` = Cloud off (como "Turn off": `stopCloudAutoSync` + `dropRestoreSurface('cloud')`; sesión, notas y origen intactos). Otros `error`: `invalid`, `busy`, `settings-unreadable`, `settings-unwritable`, `not-connected` (GitHub), `not-enabled`/`not-signed-in` (Cloud) — ver `sync.md` "Origen del dir de notas". Preload: `resolveGithubOrigin(choice, key?)` / `resolveCloudOrigin(choice, key?)` |
 | `sync:archives-status` / `sync:open-archives` | handle | `{hasArchives}` = existe alguna copia en `userData/notes-archive/` (carpetas con `manifest.json`) / abre esa carpeta con `shell.openPath` (`{ok}`) — Ajustes → Sync, "Open local copies" (`SyncOriginNotices.tsx`: fila "Local copies" de la vista general, o al pie del selector y de los detalles) |
@@ -952,9 +972,24 @@ Estructura de `settings.json`:
 > con ':'→'-'>/` (`manifest.json` + `notes/` con las carpetas de nota y los json movidos) — fuera del dir
 > de notas, nunca se sincronizan ni se borran solas (`electron/notesArchive.ts`).
 > Los **journals de sync** viven en `userData/sync-state.json` (GitHub) y
-> `userData/cloud-sync-state.json` (NoteFlow Cloud; guarda también las **bases** de la fusión en tres
-> vías por fichero, ver `monetization.md` § 4) — estado LOCAL del dispositivo, nunca en el dir
-> de notas. El **log de actividad** vive en `userData/activity-log.json` (local, NO se sincroniza,
+> `userData/cloud-sync-state.json` (NoteFlow Cloud) — estado LOCAL del dispositivo, nunca en el dir
+> de notas; atómicos, con copia `.bak`. Llevan además una **copia** de las bases (`sharedBases: true`)
+> para una versión anterior: las bases de verdad (de qué versión del remoto desciende cada fichero del
+> disco) están en el **almacén compartido con el CLI**, en el dir de ajustes del CLI (abajo; `sync.md` §
+> "Modelo del sync"). Los textos de base de Cloud de la app, en `userData/cloud-base-content/<sha-256>`.
+>
+> **Dir de ajustes del CLI** (`%APPDATA%\noteflow` en Windows — el mismo que el `userData` de la app
+> instalada —, `$XDG_CONFIG_HOME/noteflow` o `~/.config/noteflow` en el resto, **también en macOS**): además
+> del `settings.json` del CLI, lo comparten la app y el CLI para su coordinación, sin sincronizarse nunca:
+> `sync-bases/<clave>/` (el almacén de bases por dir de notas, backend y repo/cuenta: `state.json` +
+> `.bak` + `content/`), `agent-locks/` (locks por nota — también los de cada JSON de raíz y del almacén
+> —, marcas `<carpeta>.<token>.sending` de los envíos en curso y `<carpeta>.<token>.claim` de claims sin
+> confirmar). Del CLI: `cli-github-state.json` (diario de GitHub: `pendingUpserts`, `pendingDeletes`,
+> `pendingDirDeletes`, `emptyFileRepairDone`, y una copia de las bases), `cli-cloud-state.json` (copia de
+> las bases de Cloud; el diario de Cloud va en `settings.cliCloud`), `cli-cloud-base-content/` (textos de
+> base de Cloud del CLI), `github-metadata-backups/` y `cloud-metadata-backups/` (copias de JSON de raíz
+> que un pull sustituyó) y `agent-reports/` (informes de un `task finish` rechazado). La app lee de ahí
+> los `.sending`, el `pendingDirDeletes` del CLI y sus `pendingUpserts` de Cloud. El **log de actividad** vive en `userData/activity-log.json` (local, NO se sincroniza,
 > fichero aparte para no engordar `settings.json`): `{version: 1, days: {'YYYY-MM-DD' (día local):
 > noteId[]}}` con los ids (sin duplicados; nunca títulos ni contenido) de las notas que el usuario
 > editó cada día en ESTE dispositivo; se podan los días de más de 120 en cada escritura. Lógica
