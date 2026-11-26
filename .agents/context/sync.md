@@ -611,12 +611,21 @@ sin `agent.md` se sincroniza exactamente igual que antes. Espejo de las reglas d
 - **El estado de un bloque es el de su línea, también al fusionar** (2026-11-26). La línea y el bloque se
   fusionan cada uno por su lado (la sección con su base; `agent.md` con la suya, que a menudo no existe: un
   bloque que un comando creó reflejando una línea vieja no tiene base), así que la fusión de `agent.md` podía
-  quedarse con el `state` de un bloque viejo mientras la línea decía otro. Ahora toda fusión de una carpeta
-  termina con `agentDocWithLineStates` (`electron/agentTasks.ts`, espejo en `src/lib/` y en el CLI): cada
-  bloque toma el estado de la **primera línea de tarea** que lleva su id en las secciones con las que acaba
-  la carpeta (la misma regla que `reconcileAgentBlocks` aplica al escribir); un bloque sin línea conserva el
-  suyo. Dónde: paso 3b de `planThreeWayDir` (pull de Cloud y fusión de GitHub, app y CLI) y la subida de una
-  escritura del CLI (`planNoteWrite`). Si eso cambia `agent.md`, se escribe y sube (no se da por asentado).
+  quedarse con el `state` de un bloque viejo mientras la línea decía otro. Dos sitios, dos reglas:
+  - **Fusión de una carpeta** (paso 3b de `planThreeWayDir`: pull de Cloud y fusión de GitHub, app y CLI):
+    termina con `agentDocWithLineStates` (`electron/agentTasks.ts`, espejo en `src/lib/` y en el CLI): cada
+    bloque toma el estado de la **primera línea de tarea** que lleva su id en las secciones con las que acaba
+    la carpeta (la misma regla que `reconcileAgentBlocks` aplica al escribir); un bloque sin línea conserva el
+    suyo. Aquí las secciones ya son las fusionadas (lo local sin subir incluido). Si eso cambia `agent.md`, se
+    escribe y sube. **No reescribe** un `agent.md` con marcas `> ⚠` o con un id en dos bloques (lo que dejaba la
+    fusión por líneas del móvil viejo o de un cliente anterior): `parseAgentDoc` se queda con el primer
+    gemelo y la reescritura perdería el informe del otro — y lo subiría a todos.
+  - **Subida de una escritura del CLI** (`planNoteWrite`): **no** usa `agentDocWithLineStates`. Allí las
+    secciones que el comando no toca son las del remoto, que pueden no llevar un cambio local aún sin subir
+    (la app acaba de marcar otra tarea): copiar su estado **revertiría** ese cambio (66041). Regla de tres
+    vías, como la de la línea: un bloque toma el estado de la línea remota **solo si el remoto cambió esa línea
+    desde la base y este lado no**; si la cambió este lado, se queda el del bloque. Fijado en
+    `tests/cli/agentTasks.test.ts` («keeps its block state … (66041)»).
 - **Un `agent.md` sin base que difiere del remoto se fusiona, nunca se elige por fechas** (2026-11-26):
   en `planThreeWayDir`, la regla histórica sin base (`planLegacySection`: el `updated` local más nuevo →
   `keep`) dejaba el local en pie y su subida sin base pisaba la fila del servidor por la regla de fechas

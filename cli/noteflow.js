@@ -10430,7 +10430,7 @@ function holdsChange(w, f, there) {
  * one it read — or the task in the state and box it put it in. Not with the block of
  * somebody else's claim or end: a claim only with its own block.
  */
-function ownLineAt(w, { from, to, file }, text, there) {
+function ownLineAt(w, { from, to }, text, there) {
   const lines = text.split('\n').map(l => l.replace(/\r$/, '').replace(/^﻿/, ''))
   const was = parseAgentTaskLine(from), now = parseAgentTaskLine(to)
   const id = now && now.marker ? now.marker.id : null
@@ -10439,15 +10439,41 @@ function ownLineAt(w, { from, to, file }, text, there) {
     const stamp = doc => { const b = parseAgentDoc(doc || '').find(x => x.id === id); return b ? b.meta[claim ? 'startedAt' : 'finishedAt'] : undefined }
     const theirs = there.files[AGENT_MD] ? stamp(there.files[AGENT_MD].text) : undefined
     const mine = w.files[AGENT_MD] ? stamp(w.files[AGENT_MD].written) : undefined
-    // No stamp there: a claim is its own only in a file this command put up itself (written
-    // over since by another write, its block not up yet) — else somebody else's, block on its way.
-    if (theirs === undefined ? claim && !(w.upOnce && w.upOnce.has(file)) : theirs !== mine) return -1
+    // A claim is its own only with its own block there (its startedAt): the block of a claim
+    // goes up before its line (claimFirst, takeToRemote), so its line is never there without
+    // it. The same bytes of a line are no identity: another machine may have claimed it so.
+    if (theirs === undefined ? claim : theirs !== mine) return -1
   }
   if (lines.includes(to) && !lines.includes(from)) return lines.indexOf(to)
   if (id === null || !was || !was.marker || (was.marker.state === now.marker.state && was.checked === now.checked)) return -1
   return lines.findIndex(l => {
     const t = parseAgentTaskLine(l)
     return t && t.marker && t.marker.id === id && t.marker.state === now.marker.state && t.checked === now.checked
+  })
+}
+
+/**
+ * Is the claim of `w` there already — the block of each task it starts carries this very claim's
+ * startedAt? (Put up by itself, or by a command of this computer that read it and went on from it:
+ * an `ask` of the agent while the start was still on its way.) Then there is nothing to judge again:
+ * the claim stands, and what is left of it goes up as a change, never as a new claim over it.
+ */
+function ownClaimThere(w, there) {
+  if (!isClaimWrite(w) || !there.files[AGENT_MD] || typeof there.files[AGENT_MD].text !== 'string') return false
+  const startedAt = (doc, id) => { const b = parseAgentDoc(doc || '').find(x => x.id === id); return b ? b.meta.startedAt : undefined }
+  const ids = (w.lines || []).map(({ to }) => parseAgentTaskLine(to)).filter(t => t && t.marker && t.marker.state === 'running').map(t => t.marker.id)
+  return ids.length > 0 && ids.every(id => {
+    const mine = startedAt(w.files[AGENT_MD].written, id)
+    return mine !== undefined && startedAt(there.files[AGENT_MD].text, id) === mine
+  })
+}
+
+/** Does this write claim a task (one of its lines goes to running from another state), with its block? */
+function isClaimWrite(w) {
+  if (!w.files[AGENT_MD] || w.files[AGENT_MD].written === null) return false
+  return (w.lines || []).some(({ from, to }) => {
+    const was = parseAgentTaskLine(from), now = parseAgentTaskLine(to)
+    return Boolean(now && now.marker && now.marker.state === 'running' && !(was && was.marker && was.marker.state === 'running'))
   })
 }
 
@@ -10498,7 +10524,7 @@ async function planNoteWrite(w, remote, there, landed, targets) {
     if (w.redo) return { rejected: `The note was encrypted on ${remote.label}` }
     return { out: Object.fromEntries(todo.map(f => [f, { error: new Error(`the note was encrypted on ${remote.label} — run 'noteflow pull'`) }])), conflicts: 0 }
   }
-  if (w.redo && bodies.length > 0) {
+  if (w.redo && bodies.length > 0 && !ownClaimThere(w, there)) {
     if (bodies.every(f => w.files[f] && holdsChange(w, f, there))) redone = Object.fromEntries(bodies.map(f => [f, at(f)]))
     else {
       const again = await redoNoteWrite(w, remote, there, landed, bases)
@@ -10556,7 +10582,10 @@ async function planNoteWrite(w, remote, there, landed, targets) {
     }
     const onRemote = statesOf(order.map(textOf))
     const here = statesOf(order.map(f => (w.files[f] ? w.files[f].written : w.snap.texts[f])))
-    const base = statesOf(await Promise.all(order.map(baseText)))
+    // (The bases only of the sections with a task whose state differs there from here: no other one is asked for.)
+    const differ = [...onRemote].filter(([id, s]) => here.get(id) !== s).map(([id]) => `🤖${id}:`)
+    const asked = differ.length === 0 ? [] : order.filter(f => differ.some(m => String(textOf(f) || '').includes(m)))
+    const base = statesOf(await Promise.all(asked.map(baseText)))
     const theirs = [...onRemote].filter(([id, s]) => base.has(id) && here.get(id) === base.get(id) && s !== base.get(id))
     if (theirs.length > 0) {
       const blocks = parseAgentDoc(out[AGENT_MD].text)
@@ -10662,7 +10691,16 @@ async function takeToRemote(w, remote) {
   let sent = 0
   let saved = true
   const fail = (f, e) => { if (e.subscription || e instanceof CliExit) throw e; failed.set(f, e) }
-  const left = () => uploadOrder([...targets]).filter(f => !landed.has(f))
+  // A claim (a line that goes to running): its block (who, where, since when) goes up before its
+  // line, and its line never goes without it: a running line there always has the block that says
+  // whose it is (ownLineAt), never the bytes alone. (The other commands keep the line first: the
+  // state is the line's, and a task moved to another section there is brought here with it.)
+  const claimFirst = isClaimWrite(w)
+  const stateFirst = claimFirst
+  const order = files => (stateFirst ? [...files].sort((a, b) => (b === AGENT_MD) - (a === AGENT_MD)) : files)
+  const blockFirst = f => stateFirst && f === AGENT_MD
+  const failRest = e => { for (const g of left()) if (!failed.has(g)) failed.set(g, e) }
+  const left = () => order(uploadOrder([...targets])).filter(f => !landed.has(f))
   const removal = f => Boolean(w.files[f]) && w.files[f].written === null && f !== AGENT_MD && f !== NOTE_MD
   const result = extra => ({
     landed, failed, sent, saved, moved: left().filter(f => !failed.has(f)), ...extra,
@@ -10700,7 +10738,7 @@ async function takeToRemote(w, remote) {
     const file = w.files[f]
     if (file.pending && !file.whole) break
     let res
-    try { res = await remote.direct(f, file) } catch (e) { fail(f, e); continue }
+    try { res = await remote.direct(f, file) } catch (e) { fail(f, e); if (blockFirst(f)) { failRest(e); break } continue }
     if (!res) break
     if (res.sent) sent++
     landed.set(f, { rev: res.rev, over: res.over, text: file.written, input: file.whole ? file.written : file.before, exact: false })
@@ -10741,16 +10779,32 @@ async function takeToRemote(w, remote) {
           again.set(f, up)
           landed.delete(f)
           targets.add(f)
-          if (!w.upOnce) w.upOnce = new Set()
-          w.upOnce.add(f) // (its own lines in it: ownLineAt)
         }
       }
       let plan = await planNoteWrite(w, remote, there, landed, targets)
       // It can't be done again there, but everything it changed was up already, whole (its
       // line and its block): it was done — the write that came after it is somebody else's,
       // over its version. Neither done again nor taken back; only note.md is left to send.
-      if (plan.rejected && again.size > 0 && Object.keys(w.files).every(f => f === NOTE_MD || landed.has(f) || again.has(f))) {
+      // Not a claim: a claim must still hold when it ends, or its agent works on a task that
+      // somebody else has now (a user put it back and another machine started it).
+      // A file it did not put up itself counts when another command of this computer did, over a
+      // reading that held this one's change: the disk's base is the version there now (synced
+      // since this command read the file) and the disk holds it, written after this command's
+      // write — under the note's lock, so that one read this one's change first.
+      const upHere = new Map()
+      if (plan.rejected && !claimFirst && again.size > 0) {
+        let here = null
+        try { here = snapNote(w.dirname) } catch { /* can't be told: not up */ }
+        for (const f of Object.keys(w.files)) {
+          const cur = there.files[f]
+          if (!here || f === NOTE_MD || landed.has(f) || again.has(f) || !cur || typeof cur.text !== 'string') continue
+          const disk = here.texts[f] ?? null
+          if (remote.isAt(here, f, cur.rev) && !remote.isAt(snapOf(w, f), f, cur.rev) && disk === cur.text && disk !== w.files[f].written) upHere.set(f, cur)
+        }
+      }
+      if (plan.rejected && !claimFirst && again.size > 0 && Object.keys(w.files).every(f => f === NOTE_MD || landed.has(f) || again.has(f) || upHere.has(f))) {
         for (const [f, up] of again) landed.set(f, up)
+        for (const [f, cur] of upHere) landed.set(f, { rev: cur.rev, over: cur.rev, text: cur.text, input: cur.text, exact: true })
         doneWhole = true
         plan = await planNoteWrite(w, remote, there, landed, targets)
       }
@@ -10758,7 +10812,7 @@ async function takeToRemote(w, remote) {
       marked = plan.conflicts > 0
       for (const f of [...targets]) if (!w.files[f] && !landed.has(f) && !plan.out[f]) { targets.delete(f); failed.delete(f) }
       let moved = false
-      for (const f of uploadOrder(Object.keys(plan.out))) {
+      for (const f of order(uploadOrder(Object.keys(plan.out)))) {
         const next = plan.out[f]
         const cur = there.files[f] || { rev: remote.noRev, text: null }
         const input = cur.text === undefined ? null : cur.text
@@ -10766,15 +10820,16 @@ async function takeToRemote(w, remote) {
         failed.delete(f)
         if (!w.files[f]) planned.set(f, { text: next.text, rev: cur.rev })
         const refused = w.files[f] ? remote.refusal(f, w.files[f], cur.rev) : null
-        if (next.error || refused) { failed.set(f, next.error || new Error(refused)); continue }
+        if (next.error || refused) { failed.set(f, next.error || new Error(refused)); if (blockFirst(f)) { failRest(next.error || new Error(refused)); break } continue }
         if (next.text === input) { landed.set(f, { ...next, rev: cur.rev, over: cur.rev, input }); continue }
         let res
-        try { res = next.text === null ? await remote.remove(f, cur.rev) : await remote.put(f, next.text, cur.rev) } catch (e) { fail(f, e); continue }
+        try { res = next.text === null ? await remote.remove(f, cur.rev) : await remote.put(f, next.text, cur.rev) } catch (e) { fail(f, e); if (blockFirst(f)) { failRest(e); break } continue }
         if (res !== 'moved') { sent++; landed.set(f, { ...next, rev: res.rev, over: cur.rev, input }); continue }
         moved = true
         // Its preconditions are judged again on what is there now. (In the last try the
-        // rest goes up without agent.md, never without the line.)
-        if (removal(f) || (w.redo && f !== NOTE_MD && (f !== AGENT_MD || attempt < WRITE_ATTEMPTS - 1))) break
+        // rest goes up without agent.md, never without the line; but a claim's line never
+        // without its block.)
+        if (removal(f) || blockFirst(f) || (w.redo && f !== NOTE_MD && (f !== AGENT_MD || attempt < WRITE_ATTEMPTS - 1))) break
       }
       if (!moved && !(await anyBack())) break
     } catch (e) {
@@ -10976,6 +11031,8 @@ async function sendNoteWrite(w, unsent) {
   if (gate.state !== 'clear') { sayDone(w); out(originSkipNotice(cloud ? 'cloud' : 'github', gate)); return {} }
   if (!cloud && !githubConditionalActive()) { sayDone(w); await pushUnconditionally(w, sync, token); unsent.clear(); return {} }
 
+  // What of it reached the remote (claimConfirmed): nothing yet.
+  w.upload = { landed: new Set() }
   let remote
   try {
     if (cloud) {
@@ -11020,9 +11077,10 @@ async function sendNoteWrite(w, unsent) {
   }
   if (!res.rejected) sayDone(w)
   const { landed, failed, moved, there, held } = res
+  w.upload.landed = new Set([...landed].filter(([, up]) => !up.undo).map(([f]) => f))
   if (res.gone) {
     const whole = await restoreDeletedNote(w, remote)
-    if (whole) unsent.clear()
+    if (whole) { unsent.clear(); w.upload.landed = new Set(Object.keys(w.files)) }
     return {}
   }
   if (res.rejected) {
@@ -15375,6 +15433,10 @@ function agentIdsIn(sections) {
  * A block without a line keeps its own. `doc` itself when nothing changes.
  */
 function agentDocWithLineStates(doc, sections) {
+  // (Not a text that a rewrite would lose part of: the ⚠️ marks of an old line merge, one id in two blocks.)
+  if (/^> ⚠/mu.test(doc)) return doc
+  const ids = String(doc || '').split(/\r?\n/).map(l => (AGENT_BLOCK_OPEN_RE.exec(l) || [])[1]).filter(Boolean)
+  if (new Set(ids).size !== ids.length) return doc
   const states = new Map()
   for (const content of sections) {
     for (const t of agentTaskLines(content || '')) if (t.marker && !states.has(t.marker.id)) states.set(t.marker.id, t.marker.state)
@@ -15835,16 +15897,34 @@ async function syncAgentWrite(pushes, { said = '', onRejected = async () => {}, 
 async function syncAgentClaim(pushes, claim, snapshot) {
   for (const [i, w] of pushes.entries()) {
     const { rejected } = await syncNoteWrite(w)
-    if (!rejected) continue
-    err(rejected)
+    const unconfirmed = !rejected && !claimConfirmed(w)
+    if (!rejected && !unconfirmed) continue
+    if (rejected) err(rejected)
+    else err(`Not started: the claim of ${claim.ids.join(', ')} could not be put on ${cloudActive() ? 'NoteFlow Cloud' : 'GitHub'} (see above), so nobody else can see it — taken back. Run the same command again once it can be reached`)
     for (const rest of pushes.slice(i + 1)) unmarkBeingSent(rest)
-    const others = snapshot.filter(s => s.dirname !== w.dirname)
+    // (Not confirmed: this note's claim is taken back here too; it goes up as it was when it can.)
+    const others = snapshot.filter(s => unconfirmed || s.dirname !== w.dirname)
     if (others.length > 0 && !claim.reprinted) {
       out(`  The claim was taken back: ${others.map(s => s.id).join(', ')} as before`)
       for (const undone of unclaimRunBatch(others, claim)) await syncNoteWrite(undone)
     }
     exit(1)
   }
+}
+
+/**
+ * Did the claim of `w` reach the remote whole — its block and the line(s) it puts to running?
+ * True without a sync to tell (none configured, local-only, origin on hold): the claim is local.
+ * Without it on the remote nobody else can see the claim, and an agent set to work on it may
+ * work on a task another machine starts meanwhile (two agents on one task).
+ */
+function claimConfirmed(w) {
+  if (!w.upload) return true
+  const files = [AGENT_MD, ...(w.lines || []).filter(({ from, to }) => {
+    const was = parseAgentTaskLine(from), now = parseAgentTaskLine(to)
+    return now && now.marker && now.marker.state === 'running' && !(was && was.marker && was.marker.state === 'running')
+  }).map(e => e.file)]
+  return files.every(f => w.upload.landed.has(f))
 }
 
 /** Exits 1: no task has that id — with the similar ids ("Did you mean"), also as JSON with --json. */

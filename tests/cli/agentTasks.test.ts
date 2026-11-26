@@ -1251,6 +1251,26 @@ describe('agent.md travels with the note (GitHub)', () => {
     expect(fs.readFileSync(local(NOTE_MD), 'utf-8')).not.toContain(AGENT_MD) // still not a section
   })
 
+  it('a task the app ticked here (not uploaded yet) keeps its block state when a command merges agent.md over GitHub (66041)', async () => {
+    const LINES = (k3: string) => `- [${k3 === 'done' ? 'x' : ' '}] Fix it ${ROBOT}k3f9a:${k3}\n- [ ] Other ${ROBOT}bbbbb:running`
+    const blocks = (k3: string, progress: string) => serializeAgentDoc([
+      { id: 'k3f9a', meta: { title: 'Fix it', section: 'Tasks', state: k3 }, body: '' },
+      { id: 'bbbbb', meta: { title: 'Other', section: 'Tasks', state: 'running', progress }, body: '' },
+    ])
+    remoteSave(note(T1, LINES('review')), { [AGENT_MD]: blocks('review', 'p0') })
+    await mod.cmdPull() // synced: every file has a base
+    // Here the app ticks k3f9a (its line says done, not uploaded yet); there, another machine reports on bbbbb.
+    fs.writeFileSync(local('st.md'), LINES('done'))
+    remote.set(`${DIR}/${AGENT_MD}`, blocks('review', 'elsewhere'))
+    blobs.set(gitBlobSha(blocks('review', 'elsewhere')), blocks('review', 'elsewhere'))
+    await mod.cmdTask(['report', 'bbbbb', 'here'], {})
+    // The line of k3f9a changed here, not there: its block keeps the state of this side (the rule of the line).
+    const state = (text: string | undefined) => parseAgentDoc(text ?? '').find((b) => b.id === 'k3f9a')?.meta.state
+    expect(state(fs.readFileSync(local(AGENT_MD), 'utf-8'))).toBe('done')
+    expect(state(remote.get(`${DIR}/${AGENT_MD}`))).toBe('done')
+    expect(parseAgentDoc(remote.get(`${DIR}/${AGENT_MD}`) ?? '').find((b) => b.id === 'bbbbb')?.meta.progress).toBe('here')
+  })
+
   describe('agent.md changed on both sides', () => {
     const LINES = `- [ ] Fix it ${ROBOT}k3f9a:running\n- [ ] Other ${ROBOT}bbbbb:queued`
     const one = (progress: string, extra: Record<string, string> = {}): Block => ({ id: 'k3f9a', meta: { title: 'Fix it', state: 'running', progress, ...extra }, body: '' })

@@ -423,9 +423,14 @@ export function agentIdsIn(sections: ReadonlyArray<{ content?: string | null }> 
  * write); a merge of a note's files ends with this, so that the two never
  * disagree because each was merged on its own (a block without a base, made
  * from an older line, is no vote on the state). A block without a line keeps
- * its own. Returns `doc` itself when nothing changes.
+ * its own. Returns `doc` itself when nothing changes — and when it holds what
+ * a rewrite would lose: the ⚠️ marks of an old line merge or one id in two
+ * blocks (parseAgentDoc keeps the first; the other one's report would go).
  */
 export function agentDocWithLineStates(doc: string, sections: ReadonlyArray<string | null | undefined>): string {
+  if (agentDocHasConflictMarks(doc)) return doc
+  const ids = String(doc || '').split(/\r?\n/).map((l) => AGENT_BLOCK_OPEN_RE.exec(l)?.[1]).filter((id): id is string => !!id)
+  if (new Set(ids).size !== ids.length) return doc
   const states = new Map<string, string>()
   for (const content of sections) {
     for (const t of agentTaskLines(content ?? '')) if (t.marker && !states.has(t.marker.id)) states.set(t.marker.id, t.marker.state)

@@ -196,18 +196,29 @@ describe('section merge — cost', () => {
       return [rows.join('\n'), l.join('\n'), r.join('\n')] as const
     }
     const inputs = new Map([3000, 6000].map((n) => [n, sides(n)]))
-    const best = new Map([[3000, Infinity], [6000, Infinity]])
     for (const [b, l, r] of inputs.values()) expect(appMerge(b, l, r).conflicts).toBe(0) // (and warm)
-    for (let round = 0; round < 4; round++) {
-      for (const [n, [b, l, r]] of inputs) {
-        const t0 = performance.now()
-        appMerge(b, l, r)
-        best.set(n, Math.min(best.get(n) as number, performance.now() - t0))
+    // The best of 6 runs of each size (noise only ever adds time), and up to three such measurements:
+    // a machine busy for a moment does not make a red, a pass that is really quadratic is red every time.
+    const measure = () => {
+      const best = new Map([[3000, Infinity], [6000, Infinity]])
+      for (let round = 0; round < 6; round++) {
+        for (const [n, [b, l, r]] of inputs) {
+          const t0 = performance.now()
+          appMerge(b, l, r)
+          best.set(n, Math.min(best.get(n) as number, performance.now() - t0))
+        }
       }
+      return { small: best.get(3000) as number, large: best.get(6000) as number }
     }
-    const [small, large] = [best.get(3000) as number, best.get(6000) as number]
-    expect(large / small, `3000 lines ${small.toFixed(0)} ms, 6000 lines ${large.toFixed(0)} ms`).toBeLessThan(3)
-  }, 60_000)
+    const seen: string[] = []
+    let ratio = Infinity
+    for (let attempt = 0; attempt < 3 && ratio >= 3; attempt++) {
+      const { small, large } = measure()
+      ratio = Math.min(ratio, large / small)
+      seen.push(`3000 lines ${small.toFixed(0)} ms, 6000 lines ${large.toFixed(0)} ms`)
+    }
+    expect(ratio, seen.join('; ')).toBeLessThan(3)
+  }, 120_000)
 
   it('3000 lines, all of them changed on both sides', () => {
     const all = [

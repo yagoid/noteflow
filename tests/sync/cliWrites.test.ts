@@ -480,17 +480,30 @@ describe.each(['github', 'cloud'] as Backend[])('%s: answers that never come, an
 
   it('what could not go up is pending and not said to be synced; the next command on the note sends it along', async () => {
     const { a, b } = await boot(backend, { app: false, b: true })
-    await offline(a, ['task', 'start', 'bbbbb', '--no-pull'])
+    await offline(a, ['task', 'ask', 'aaaaa', 'which one?'])
     expect(said(a)).not.toMatch(SYNCED)
     expect(said(a)).toMatch(/run 'noteflow push' to retry/)
     expect(pending(a)).toEqual(expect.arrayContaining([`${DIR}/s1.md`, `${DIR}/agent.md`]))
     await elsewhere(b as Pc, { 's1.md': S1.replace('item k1', 'item k1 phone') })
-    await a.cli(['task', 'report', 'bbbbb', 'working']) // writes agent.md and note.md only
+    await a.cli(['task', 'report', 'aaaaa', 'working'])
     expect(said(a)).toMatch(SYNCED)
     expect(pending(a)).toEqual([])
-    expect(await remote(`${DIR}/s1.md`)).toBe(st('bbbbb', 'running', S1.replace('item k1', 'item k1 phone')))
+    expect(await remote(`${DIR}/s1.md`)).toBe(st('aaaaa', 'running', S1.replace('item k1', 'item k1 phone')))
     expect(await remote(`${DIR}/agent.md`)).toContain('progress: working')
     for (const f of ['s1.md', 'agent.md', 'note.md']) expect(disk(a, `${DIR}/${f}`)).toBe(await remote(`${DIR}/${f}`))
+  })
+
+  it('a claim that can not go up sets no agent to work: taken back here, nothing of it left to send', async () => {
+    const { a } = await boot(backend, { app: false })
+    await offline(a, ['task', 'start', 'bbbbb', '--no-pull'])
+    expect(said(a)).not.toMatch(SYNCED)
+    expect(said(a)).toMatch(/Not started: the claim of bbbbb could not be put on/)
+    expect(said(a)).not.toMatch(/TASK bbbbb/)
+    expect(disk(a, `${DIR}/s1.md`)).toBe(S1)
+    await a.cli(['task', 'start', 'bbbbb', '--no-pull']) // the network is back: now it is claimed
+    expect(said(a)).toMatch(SYNCED)
+    expect(await remote(`${DIR}/s1.md`)).toBe(st('bbbbb', 'running', S1))
+    expect(pending(a)).toEqual([])
   })
 
   it.each(['pull', 'push'])('…or `noteflow %s` does', async (cmd) => {

@@ -6153,7 +6153,9 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
   depender de acordarse de `noteflow pull`. Reglas: (1) **nunca aborta** — sin red, sesión caducada, origen
   del directorio en espera (`evaluateCloudOrigin` ≠ `clear`, o el `throw` de `cmdPull`) o un `CliExit` de
   dentro del pull (se restaura `process.exitCode`) → **una línea** en stderr (`Warning: could not pull
-  before looking for the task (<motivo>) — going on with the local notes`) y el comando sigue con lo local;
+  before looking for the task (<motivo>) — going on with the local notes`) y el comando sigue con lo local
+  (pero un `start` cuya reclamación tampoco llega al remoto se deshace y sale con error: ver "La línea y el
+  bloque, una sola operación");
   (2) **lo que imprime el pull va a stderr** (`infoToStderr`, el mismo desvío que `--json`): stdout es del
   encargo o del JSON; (3) `--no-pull` lo salta; (4) sin sync no cambia nada. `report`/`ask`/`finish`/`fail`
   **no** hacen pull (salvo con su id en dos líneas de una nota, ver abajo): ya suben por la tubería de
@@ -6266,21 +6268,40 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
       2.24.1 el pull decide fichero a fichero: cambió en GitHub desde su base); antes había que esperar a
       que el `note.md` remoto fuera más nuevo. Sus bloques, si sus tareas ya no existen, caducan como
       huérfanos en la máquina que lo tenga.
-  - **La línea y el bloque, una sola operación** (pasada de producción P3, 2026-11-26):
+  - **La línea y el bloque, una sola operación** (pasada de producción P3, 2026-11-26, y su revisión):
+    - **En un claim, el bloque sube antes que la línea** (`takeToRemote`: `claimFirst`, `isClaimWrite`), y
+      la línea **nunca** sube sin él: si `agent.md` falla o se mueve, la línea se queda pendiente. Así una
+      línea `running` allí siempre tiene el bloque que dice **quién** la tiene (`startedAt`, `machine`). Los
+      demás comandos siguen subiendo la línea primero (el estado es de la línea, y una tarea que otro movió
+      de sección allí se trae aquí con ella). Límite que queda: un `ask`/`report` cuya línea sube y cuyo
+      bloque espera, mientras otra máquina cierra la tarea sobre esa línea, sale con error sin poder
+      deshacer la línea ya pisada (caso fijo `ask-half-up-then-finished-elsewhere`).
+    - **La identidad de un claim es su bloque, no los bytes de la línea.** `ownLineAt` solo reconoce como
+      propio un claim cuyo bloque allí lleva su `startedAt`. (Una primera versión, `upOnce`, aceptaba la
+      línea por sus bytes en un fichero que el comando había subido: otra máquina que la hubiera empezado
+      igual pasaba por ella — dos agentes en una tarea.) Si el bloque allí lleva ya **su** `startedAt` (un
+      `ask` de este equipo lo subió encima, partiendo de él: `ownClaimThere`), el claim está hecho y lo que
+      falta sube como cambio, nunca como un claim nuevo encima de lo que vino después.
+    - **Un claim que el remoto no recibió no pone a trabajar a nadie** (`claimConfirmed`, en
+      `syncAgentClaim`): con sync configurado, si su bloque y su línea no llegaron (sin red, cortado), el
+      `start` (o `run`) se deshace aquí y sale con error («Not started: … could not be put on …»). Nadie más
+      podía verlo, y otra máquina podía empezar la misma tarea. Sin sync configurado, el claim es local.
+      **Cambio de comportamiento** (revisión de P3): antes un `start` sin red reclamaba en local y ponía al
+      agente a trabajar («Sync failed — run 'noteflow push'»); ahora no. Lo demás (report, ask, finish…)
+      sigue funcionando sin red y queda pendiente.
     - Al subir una escritura (`planNoteWrite`), un bloque toma el estado de la línea de su tarea cuando
       **solo el remoto** cambió esa línea desde la base (otra máquina la empezó o la cerró): un bloque de
       aquí hecho desde una línea vieja no vota. Si la cambió este lado (el comando, o la app sin subir),
-      se queda el del bloque — la regla de tres vías de la línea. En las fusiones de carpeta
+      se queda el del bloque — la regla de tres vías de la línea (66041). En las fusiones de carpeta
       (`planThreeWayDir`) todo bloque acaba con el estado de su línea (`sync.md` § "`agent.md` en el sync").
-    - **Lo que ya subió entero no se deshace ni da error.** Un comando de tarea cuyo `note.md` choca y
-      que vuelve a juzgarse sobre lo que hay (`takeToRemote`: los ficheros ya subidos y cambiados después
-      se rehacen) puede quedar rechazado allí (la tarea ya se cerró, se descartó…). Si su línea **y** su
-      bloque ya estaban arriba enteros, el comando **se hizo**: lo que vino después es de otro, sobre su
-      versión. Ya no sale con error ni «Not saved»; solo sube su `note.md` (`doneWhole`).
-    - **Su propia línea no es «de otro».** Un claim sin sello en el `agent.md` remoto (su bloque aún no
-      ha subido) se toma por ajeno salvo en un fichero que **este** comando subió y otro escribió encima
-      (`w.upOnce`, `ownLineAt`): antes un `task start` en paralelo se rechazaba a sí mismo («already
-      running… (as it is on … now)») y dejaba la línea en `running` sin `startedAt` en el bloque.
+    - **Lo que ya subió entero no se deshace ni da error** (`doneWhole`), salvo un claim. Un comando de
+      tarea cuyo `note.md` choca y que vuelve a juzgarse sobre lo que hay (los ficheros ya subidos y
+      cambiados después se rehacen) puede quedar rechazado allí (la tarea ya se cerró, se descartó…). Si cada
+      fichero suyo está arriba —subido por él, o por otro comando de **este** equipo que lo leyó (la base del
+      disco es la versión de allí y el disco la tiene, escrita después que la suya: bajo el lock de la nota,
+      así que ese otro leyó su cambio)—, el comando **se hizo**: lo que vino después es de otro, sobre su
+      versión. Solo sube su `note.md`. Un **claim** no: tiene que seguir siendo suyo al acabar, o su agente
+      trabajaría en una tarea que ya es de otro (el usuario la devolvió a la cola y otra máquina la empezó).
   - **`noteflow push` deja lo que otro comando está enviando** (`sayInFlightElsewhere`, GitHub y Cloud):
     los ficheros que un comando vivo de este equipo tiene en camino (sus `.sending`, `filesBeingSent`)
     no los sube el push — lo dice («left to another noteflow command…») y siguen pendientes. Antes los
@@ -6299,31 +6320,25 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
     trata como nuevo aquí (se queda y vuelve a subir); la regla de las secciones (borrado + copia de
     conflicto solo de ese fichero) crearía una nota-copia sin secciones.
   - **Pull de Cloud** (`cloudReconcileDirThreeWay`): `agent.md` nunca va a una copia de conflicto "solo de
-    estas secciones" (se filtra de `copySections`: sería una nota-copia sin secciones). Consecuencia,
-    dicho claro: **si la fusión por líneas de `agent.md` falla, la versión local de `agent.md` se pisa con
-    la del servidor, sin copia.** Se acepta porque el estado de cada tarea vive en su línea y los bloques
-    se reconstruyen desde las líneas; lo que se pierde es el informe/progreso local no subido de ese
-    fichero.
-  - **Conflictos dentro de `agent.md` — no se anuncian.** Dos máquinas que escriben la misma línea de una
-    cabecera (típico: cada una sella `orphanedAt` con su hora, o dos `progress`) dejan marcas `> ⚠️ Sync
-    conflict` dentro del fichero. El aviso `Merged with conflicts: "<nota>" … look for the ⚠️ markers` se
-    suprime cuando el único fichero con marcas es `agent.md` (GitHub: `githubMergeConflictDir`; Cloud:
-    `cloudReconcileDirThreeWay`): el usuario no ve ese fichero. El lector las resuelve solo y de forma
-    determinista (`parseAgentDoc`: las líneas que no son `clave: valor` se saltan y de una clave repetida
-    gana la **última**; el fichero fusionado es el mismo texto en todas las máquinas, así que todas leen lo
-    mismo: en un conflicto con marcas gana la versión "already synced", y cuando los dos lados **insertaron**
-    la misma clave —unión sin marcas, remoto primero— gana la local de quien fusionó). Las marcas se limpian
-    en la siguiente escritura del CLI sobre la nota (`maintainAgentFile` reescribe el fichero canónico si ve
-    `> ⚠`; cualquier comando `task` también). **Límite:** un conflicto dentro del **informe** (cuerpo) deja
-    las dos versiones con sus marcas en el informe, sin aviso.
-  - **Límites conocidos:** (1) el pull de GitHub sigue siendo *último en escribir gana* por carpeta: si el
-    `note.md` remoto es más nuevo, su `agent.md` pisa el local entero (como las secciones); el camino con
-    fusión por líneas es el push condicionado y el pull de Cloud. (2) Dos máquinas que editan el mismo
-    bloque a la vez pueden dejar marcas `> ⚠️ Sync conflict` dentro de `agent.md` (ver "Conflictos dentro
-    de `agent.md`" arriba); si es la **línea de la tarea** la que entra en conflicto, el id queda en dos
-    líneas (ver "Id repetido"). (3) Una copia de conflicto de carpeta entera duplica los ids (ídem).
-    (4) El escritorio conoce y protege el fichero desde la fase 2a (`note-format.md` § "En la app de
-    escritorio", `sync.md` § "`agent.md` en el sync"); el **móvil** todavía no.
+    estas secciones" (se filtra de `copySections`: sería una nota-copia sin secciones). Se fusiona por bloques
+    (`mergeAgentDoc`), que no falla con un texto cualquiera; si aun así la fusión lanzara una excepción, la
+    versión local de `agent.md` se pisa con la del servidor, sin copia (se pierde el informe local no subido).
+  - **La fusión de `agent.md` es por bloques, sin marcas** (`mergeAgentDoc`, `electron/sectionMerge.ts`, igual
+    en el CLI): bloque a bloque por id, clave a clave (de dos cambios de una clave, la fecha más tardía, el
+    estado más avanzado o lo que dice el lado de `lastSignal` más reciente), y el informe por líneas con
+    todas las de los dos. **Nunca escribe marcas `> ⚠`** dentro de `agent.md`.
+  - **Marcas `> ⚠` en un `agent.md`** solo las hay de antes (una fusión por líneas de un cliente anterior, o
+    del móvil viejo). No se anuncian (el aviso `Merged with conflicts` se suprime cuando el único fichero con
+    marcas es `agent.md`: `userFacingSectionFiles`). El lector las resuelve solo (`parseAgentDoc`: las líneas
+    que no son `clave: valor` se saltan, de una clave repetida gana la **última**, de un id repetido el
+    **primer** bloque). La siguiente escritura del CLI (`maintainedAgentText` al reescribir la nota, cualquier comando `task`) deja el
+    fichero canónico. El paso 3b de las fusiones **no** reescribe un fichero así (perdería el otro gemelo).
+  - **Límites conocidos:** (1) el pull de GitHub decide fichero a fichero con bases (desde CLI 2.24.1); sin
+    bases (primera conexión al repo) sigue la regla histórica de la carpeta: si el `note.md` remoto es más
+    nuevo, su `agent.md` pisa el local entero. (2) Si la **línea de la tarea** entra en conflicto en una
+    fusión, el id queda en dos líneas (ver "Id repetido"). (3) Una copia de conflicto de carpeta entera duplica
+    los ids (ídem). (4) El escritorio conoce y protege el fichero desde la fase 2a (`note-format.md` § "En la
+    app de escritorio", `sync.md` § "`agent.md` en el sync"); el **móvil** todavía no.
 - **Web y README: documentados (2026-11-20, al cerrar la feature completa).** Se esperó a propósito a
   tener las fases 3 y 4 (copiar el encargo y ejecutar el agente desde la app): antes el flujo de cara al
   usuario estaba a medias y anunciarlo habría obligado a reescribirlo. Dónde está:

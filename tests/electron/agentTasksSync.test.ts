@@ -418,6 +418,32 @@ describe('Cloud pull: agent.md through the three-way planner (planThreeWayDir)',
       expect(plan.writes.find((w) => w.relPath === AGENT)).toBeUndefined()
       expect(plan.upload).not.toContain(AGENT)
     })
+
+    // What the old phone's line merge (or a client before the block merge) leaves when both
+    // sides rewrote one block: its two versions between marks. A rewrite (parseAgentDoc keeps
+    // the first) would lose the other one's report — and send that everywhere.
+    it(`${who}: an agent.md with two versions of a block between ⚠️ marks is never rewritten by the line states`, () => {
+      const TWINS = [
+        '> ⚠️ Sync conflict — this device', '',
+        '<!-- task:k3f9a -->', 'title: Fix it', 'section: s1', 'state: running', '---', 'progress here', '<!-- /task:k3f9a -->', '',
+        '> ⚠️ Sync conflict — version already synced', '',
+        '<!-- task:k3f9a -->', 'title: Fix it', 'section: s1', 'state: review', `finishedAt: ${T2}`, '---', 'THE FINAL REPORT', '<!-- /task:k3f9a -->', '',
+        '> ⚠️ End of sync conflict', '',
+      ].join('\n')
+      const OLD = doc(block('k3f9a', { state: 'running' }))
+      const plan = plan3(input({
+        local: folder(T1, { s1: REVIEW }, OLD),
+        remote: [row(AGENT, 9, TWINS)],
+        bases: { ...basesOf(folder(T1, { s1: REVIEW })), [AGENT]: base(AGENT, OLD) },
+      }))
+      const out = plan.writes.find((w) => w.relPath === AGENT)?.content
+      expect(out).toBe(TWINS) // taken as the server has it: both versions, both reports
+      expect(plan.upload).not.toContain(AGENT)
+      // …and one id in two blocks without marks, the same.
+      const twice = `${doc(block('k3f9a', { state: 'running' }, 'one'))}\n${doc(block('k3f9a', { state: 'review' }, 'two'))}`
+      const plan2 = plan3(input({ local: folder(T1, { s1: REVIEW }, OLD), remote: [row(AGENT, 9, twice)], bases: { ...basesOf(folder(T1, { s1: REVIEW })), [AGENT]: base(AGENT, OLD) } }))
+      expect(plan2.writes.find((w) => w.relPath === AGENT)?.content).toBe(twice)
+    })
   }
 })
 
