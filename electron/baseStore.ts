@@ -40,6 +40,9 @@ export interface BaseStoreId {
 /** A version sent from this disk and not confirmed. `stamp`: Cloud, the `updated_at` (ms) of its row. */
 export interface SentVersion { hash: string; at: number; stamp?: number }
 
+/** See BaseState.revived. */
+export interface RevivedMark { at: number; anchor: string }
+
 /** What was last read of a state file of an earlier version. */
 interface LegacySeen { sig: string; entries?: Record<string, FileBase> }
 
@@ -54,6 +57,16 @@ export interface BaseState {
   legacy: Record<string, LegacySeen>
   /** Read from the copy (the state was unusable): it may lack bases. Cleared once they are rebuilt. */
   restored?: true
+  /**
+   * Section files this disk wrote back over a deletion made elsewhere (an edit
+   * beat it: `keep-local`) → when (ms) and the base of the folder's note.md
+   * then (`anchor`: its sha, or its Cloud seq). The proof that edit leaves:
+   * once uploaded, its version is a plain base, and a note.md that drops it
+   * would pass for a deletion on its way. Kept until a later note.md (another
+   * base than `anchor`) that lists it is reconciled here, or the file is gone.
+   * An earlier client that rewrites the store drops it (only the proof).
+   */
+  revived?: Record<string, RevivedMark>
 }
 
 /** Only while the saved base is one of `from` (null = none), or already `to`. */
@@ -68,6 +81,7 @@ export interface LegacySource {
 }
 
 const SENT_PER_FILE = 16
+const REVIVED_TTL_MS = 30 * 24 * 3600_000
 const SENT_TTL_MS = 7 * 24 * 3600_000
 const CONTENT_GRACE_MS = 10 * 60_000
 const BAK_INTERVAL_MS = 60_000
@@ -99,6 +113,7 @@ function cloneState(state: BaseState): BaseState {
   return {
     ...state, files: { ...state.files }, legacy: { ...state.legacy },
     sent: Object.fromEntries(Object.entries(state.sent).map(([rel, list]) => [rel, [...list]])),
+    ...(state.revived ? { revived: { ...state.revived } } : {}),
   }
 }
 
@@ -143,7 +158,30 @@ export function parseBaseState(raw: string | null, id: BaseStoreId): BaseState |
     }
   }
   if (data.restored === true) state.restored = true
+  if (isRecord(data.revived)) {
+    const now = Date.now()
+    for (const [rel, mark] of Object.entries(data.revived)) {
+      if (!isRecord(mark) || typeof mark.at !== 'number' || typeof mark.anchor !== 'string' || now - mark.at >= REVIVED_TTL_MS) continue
+      ;(state.revived ??= {})[rel] = { at: mark.at, anchor: mark.anchor }
+    }
+  }
   return state
+}
+
+/** A section file this disk wrote back over a deletion (see BaseState.revived). Returns whether the state changed. */
+export function markRevived(state: BaseState, rel: string, mark: RevivedMark): boolean {
+  const now = state.revived?.[rel]
+  if (now !== undefined && now.anchor === mark.anchor) return false
+  ;(state.revived ??= {})[rel] = mark
+  return true
+}
+
+/** Its proof is not needed any more: a later note.md that lists it was reconciled, or the file is gone. Returns whether the state changed. */
+export function clearRevived(state: BaseState, rel: string): boolean {
+  if (state.revived?.[rel] === undefined) return false
+  delete state.revived[rel]
+  if (Object.keys(state.revived).length === 0) delete state.revived
+  return true
 }
 
 /** What names the store of `id`: hashed into its folder. `caseInsensitive`: the filesystem's (win32, darwin). */

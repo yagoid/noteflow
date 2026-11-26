@@ -545,12 +545,19 @@ describe('deletions', () => {
     expect(files.has(AGENT)).toBe(false)
   })
 
-  it('a note whose folder can’t be listed on GitHub: said, not swallowed', async () => {
+  it('a note whose folder can’t be listed on GitHub: said, journaled before the folder went, and `noteflow push` deletes it', async () => {
     await synced(two(at(1), 'old'))
-    vi.spyOn(https, 'request').mockImplementation((() => { throw new Error('no network') }) as never)
+    const online = vi.mocked(https.request).getMockImplementation()
+    vi.mocked(https.request).mockImplementation((() => { throw new Error('no network') }) as never)
     await run('delete', 'Plans', '--yes')
-    expect(logs.join('\n')).toMatch(/Not deleted on GitHub: .* — the note is still there: 'noteflow pull' brings it back/)
+    expect(logs.join('\n')).toMatch(/Not deleted on GitHub yet: .* — run 'noteflow push' to retry/)
+    expect(Object.keys(cliState().pendingDirDeletes ?? {})).toEqual([DIR])
+    vi.mocked(https.request).mockImplementation(online as never)
+    await run('push')
+    expect([...files.keys()].filter((k) => k.startsWith(`${DIR}/`))).toEqual([])
+    expect(cliState().pendingDirDeletes).toBeUndefined()
   })
+
 })
 
 describe('a note deleted on another device and edited here comes back whole', () => {

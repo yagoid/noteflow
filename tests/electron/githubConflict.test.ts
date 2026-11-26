@@ -330,7 +330,6 @@ describe('planGithubDirMerge', () => {
     })!
     expect(m.final[`${DIR}/s1.md`]).toBe(folder(T3, { s1: 'MILK\nflour\nbread' })[`${DIR}/s1.md`])
     expect(m.conflictMarkerSections).toEqual([])
-    expect(m.copySections).toEqual([])
   })
 
   it('the same line changed on both sides → both versions between markers', () => {
@@ -360,20 +359,18 @@ describe('planGithubDirMerge', () => {
       nowIso: NOW,
     })!
     expect(m.final[`${DIR}/s1.md`]).toBe(folder(T3, { s1: 'milk\neggs\nbread' })[`${DIR}/s1.md`])
-    expect(m.copySections).toEqual([])
   })
 
-  it('a section deleted on GitHub and edited here → removed here, copied (only that section)', () => {
+  it('a section deleted on GitHub and edited here → the edit beats the deletion: kept, listed (as on Cloud)', () => {
     const base = folder(T1, { s1: 'a', s2: 'b' })
     const m = planGithubDirMerge({
       dir: DIR,
       files: filesOf(base, folder(T2, { s1: 'a' }), folder(T3, { s1: 'a', s2: 'b here' })),
       nowIso: NOW,
     })!
-    expect(m.removes).toContain(`${DIR}/s2.md`)
-    expect(m.copySections).toEqual(['s2.md'])
-    expect(m.final[`${DIR}/s2.md`]).toBeUndefined()
-    expect(m.final[`${DIR}/note.md`]).not.toContain('s2.md')
+    expect(m.removes).not.toContain(`${DIR}/s2.md`)
+    expect(m.final[`${DIR}/s2.md`]).toBe('b here')
+    expect(m.final[`${DIR}/note.md`]).toContain('file: s2.md')
   })
 
   it('not mergeable → null (the caller keeps the copy path): encrypted anchors both changed, anchor missing', () => {
@@ -384,20 +381,16 @@ describe('planGithubDirMerge', () => {
     expect(planGithubDirMerge({ dir: DIR, files: filesOf(base, noRemoteAnchor, folder(T3, { s1: 'y' })), nowIso: NOW })).toBeNull()
   })
 
-  it('a section re-created on GitHub by the own PUT (deleted there, edited here) stays listed — never an orphan', () => {
+  it('a section the same on both sides and at its base that GitHub’s note.md no longer lists is a deletion on its way: not listed again', () => {
+    // (A deleter that uploads note.md before deleting the file — today's phone, an
+    // earlier app. The own unconditional PUT of an edit over a deletion, which
+    // looked the same, is gone: a file with a base that GitHub lacks is held back
+    // for the pull, and the edit is kept by the planner, listed.)
     const base = folder(T1, { s1: 'a', s2: 'b' })
-    const local = folder(T3, { s1: 'a', s2: 'b edited' })
-    // GitHub: the other device's anchor without s2 + s2.md as this device just PUT it (base = that blob).
-    const remote = { ...folder(T2, { s1: 'a' }), [`${DIR}/s2.md`]: 'b edited' }
-    const files = filesOf(base, remote, local)
-    const s2 = files.find((f) => f.path === `${DIR}/s2.md`)!
-    s2.base = gitBlobSha('b edited')
-    s2.baseContent = 'b edited'
-    const m = planGithubDirMerge({ dir: DIR, files, nowIso: NOW })!
-    expect(m.final[`${DIR}/s2.md`]).toBe('b edited')
-    expect(m.final[`${DIR}/note.md`]).toContain('file: s2.md')
-    expect(m.writes.at(-1)).toEqual({ relPath: `${DIR}/note.md`, content: m.final[`${DIR}/note.md`] })
-    expect(m.copySections).toEqual([])
+    const local = folder(T3, { s1: 'a', s2: 'b' })
+    const remote = { ...folder(T2, { s1: 'a' }), [`${DIR}/s2.md`]: 'b' }
+    const m = planGithubDirMerge({ dir: DIR, files: filesOf(base, remote, local), nowIso: NOW })!
+    expect(m.final[`${DIR}/note.md`]).not.toContain('file: s2.md')
   })
 })
 

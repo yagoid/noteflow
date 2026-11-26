@@ -398,10 +398,12 @@ function shouldPullSkipDir(state, dir) {
 }
 /**
  * Should pullNotes skip writing this REMOTE file? True while its remote delete
- * hasn't landed — writing it would resurrect a locally-deleted section.
+ * hasn't landed — writing it would resurrect a locally-deleted section. Not
+ * for a delete held back (stale): the remote edit beat it, the file comes back.
  */
 function shouldPullSkipFile(state, relPath) {
-    return state.ops[relPath]?.op === 'delete';
+    const op = state.ops[relPath];
+    return op?.op === 'delete' && !op.stale;
 }
 /**
  * Should the pull's local-deletion rule keep this LOCAL dir even though the
@@ -816,12 +818,13 @@ function planGithubDirConflict(state, dir, paths) {
     return { conflict: true, fastForward: false, copyCandidates };
 }
 /**
- * The journal drain must not run the `delete` of a section ('<dir>/<file>.md')
- * while its folder's note.md has an `upsert` journaled (pending or stale):
- * GitHub's anchor may still list that section until the upsert lands — e.g.
- * the delete a conflict merge journals before re-uploading the merged anchor,
- * which can itself be held back. The anchor's completion (or the pull that
- * resolves the folder, journalCompleteDir) frees it.
+ * Of a note ENCRYPTED here (the callers check that): the journal drain must not
+ * run the `delete` of a plain section ('<dir>/<file>.md') while its folder's
+ * note.md has an `upsert` journaled (pending or stale) — if the remote's
+ * note wins instead of the encrypted one, its sections must still be there.
+ * The anchor's completion (or the pull that resolves the folder,
+ * journalCompleteDir) frees it. Any other section deletion goes the other way
+ * round: the file first, the note.md that drops it after (sectionDeletesAwaited).
  */
 function sectionDeleteWaitsForAnchor(state, key) {
     if (!isNoteFilePath(key) || key.endsWith('/note.md'))

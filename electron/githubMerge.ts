@@ -41,16 +41,16 @@ export interface GithubDirMerge {
   writes: Array<{ relPath: string; content: string }>
   /** Local files to remove. */
   removes: string[]
-  /**
-   * Section FILENAMES deleted on GitHub but edited here since their base: the
-   * deletion is applied and the local version kept in a conflict copy holding
-   * only them (the behaviour of the copy path, kept for this case).
-   */
-  copySections: string[]
   /** Section FILENAMES merged WITH conflict blocks (both versions in the note). */
   conflictMarkerSections: string[]
   /** relPath → content of every local '.md' of the folder once applied. */
   final: Record<string, string>
+  /**
+   * Sections deleted on GitHub that this merge keeps (edited here: the edit
+   * beats the deletion) and that go up again — the caller marks them revived
+   * (BaseState.revived) until a note.md that lists them is seen.
+   */
+  revived: string[]
 }
 
 /**
@@ -86,6 +86,8 @@ export function planGithubDirMerge(o: {
   files: readonly GithubMergeFile[]
   labels?: SectionConflictLabels
   nowIso: string
+  /** Section files this disk wrote back over a deletion (BaseState.revived). */
+  revived?: ReadonlySet<string>
 }): GithubDirMerge | null {
   const anchorRel = `${o.dir}/${NOTE_MD}`
   const prefix = `${o.dir}/`
@@ -104,14 +106,11 @@ export function planGithubDirMerge(o: {
   const anchor = files.find((f) => f.path === anchorRel)
   if (!anchor || anchor.local === null || anchor.remote === null) return null
 
-  // A section deleted on GitHub that this device edited since its base: the
-  // deletion wins in the note, the local text goes to a copy (planner sees it as gone here too).
-  const deletedRemotely = files.filter(
-    (f) => f.path !== anchorRel && f.base !== undefined && f.remote === null && f.local !== null && f.localSha !== f.base,
-  )
-  const goneHere = new Set(deletedRemotely.map((f) => f.path))
+  // (A section deleted on GitHub that this device edited since its base: the
+  // edit beats the deletion — the planner keeps it, listed, and it goes up
+  // again, as on NoteFlow Cloud.)
   const duplicates = anchor.base === undefined ? duplicateSections(files, anchor.local, anchor.remote.content, prefix) : []
-  for (const rel of duplicates) goneHere.add(rel)
+  const goneHere = new Set(duplicates)
 
   const local: Record<string, string> = {}
   const bases: Record<string, CloudBase> = {}
@@ -158,23 +157,25 @@ export function planGithubDirMerge(o: {
     conflictLabels: o.labels,
     // Its stamp differs from the base's: it has not been uploaded.
     keepLocalUpdated: anchor.base !== undefined && anchor.localSha !== anchor.base,
+    revived: o.revived,
     nowIso: o.nowIso,
   })
   if (plan.copyWhole || plan.copySections.length > 0) return null
 
   const final: Record<string, string> = {}
   for (const f of files) if (f.local !== null) final[f.path] = f.local
-  const removes = [...plan.removes, ...deletedRemotely.map((f) => f.path), ...duplicates]
+  const removes = [...plan.removes, ...duplicates]
   for (const rel of removes) delete final[rel]
   for (const w of plan.writes) final[w.relPath] = w.content
 
-  // A section the local note.md lists whose file stays here must stay listed:
-  // e.g. deleted on GitHub, edited here and re-created there by this device's
-  // own (unconditional) PUT before the anchor's merge — its file is then
-  // "unchanged" (local = base = remote) and the merged anchor, GitHub's, does
-  // not list it. Unlisted, the next folder write would delete it.
+  // A section the local note.md lists whose file stays here must stay listed
+  // (e.g. deleted on GitHub and edited here: the edit beats the deletion), or
+  // the next folder write would delete it. Not one unchanged on both sides
+  // that GitHub's note.md no longer lists: a deletion on its way (a client
+  // that uploads note.md before deleting the file) — it goes with it.
+  const unchanged = new Set(files.filter((f) => f.base !== undefined && f.localSha === f.base && f.remote?.sha === f.base && !o.revived?.has(f.path)).map((f) => f.path))
   let writes = plan.writes
-  const onDisk = new Set(Object.keys(final).filter((rel) => rel !== anchorRel).map((rel) => rel.slice(prefix.length)))
+  const onDisk = new Set(Object.keys(final).filter((rel) => rel !== anchorRel && !unchanged.has(rel)).map((rel) => rel.slice(prefix.length)))
   if (onDisk.size > 0) {
     const relisted = relistAnchorSections(final[anchorRel], anchor.local, onDisk, o.nowIso)
     if (relisted === null) return null // unreadable / encrypted: the conflict copy instead
@@ -186,8 +187,8 @@ export function planGithubDirMerge(o: {
   return {
     writes,
     removes,
-    copySections: deletedRemotely.map((f) => f.path.slice(prefix.length)),
     conflictMarkerSections: plan.conflictMarkerSections,
     final,
+    revived: files.filter((f) => f.path !== anchorRel && f.base !== undefined && f.remote === null && f.local !== null && f.path in final).map((f) => f.path),
   }
 }

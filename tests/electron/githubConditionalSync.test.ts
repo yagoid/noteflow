@@ -417,15 +417,19 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
       const again = await gh.pullNotes(notesDir)
       expect(again.errors).toEqual([])
       expect(fs.existsSync(path.join(notesDir, DIR, 's2.md'))).toBe(false)
-      // The merged files go up; the uploaded anchor no longer lists s2.
+      // The merged files go up — not the anchor that no longer lists s2: it waits for that deletion.
       vi.advanceTimersByTime(5000)
       await flush()
-      expect(remote.get(`${DIR}/note.md`)).toBe(readLocal(`${DIR}/note.md`))
-      expect(remote.get(`${DIR}/note.md`)).not.toContain('s2.md')
-      // The drain deletes s2 on GitHub (the remote is still at the base sha).
+      expect(remote.get(`${DIR}/s1.md`)).toBe(readLocal(`${DIR}/s1.md`))
+      expect(remote.get(`${DIR}/note.md`)).toContain('s2.md')
+      // The drain deletes s2 on GitHub (the remote is still at the base sha), and the anchor goes up after it.
+      await gh.retrySyncJournal(notesDir)
+      await flush()
       await gh.retrySyncJournal(notesDir)
       await flush()
       expect(remote.has(`${DIR}/s2.md`)).toBe(false)
+      expect(remote.get(`${DIR}/note.md`)).toBe(readLocal(`${DIR}/note.md`))
+      expect(remote.get(`${DIR}/note.md`)).not.toContain('s2.md')
       expect(syncState().ops).toEqual({})
       expect(fs.readdirSync(notesDir)).toEqual([DIR])
     })
@@ -451,7 +455,7 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     expect(gh.getSyncStatus().conflictCopies).toMatchObject({ count: 1 })
   })
 
-  it('a section deleted on GitHub and edited here: the deletion applies and the edit goes to a copy of only that section', async () => {
+  it('a section deleted on GitHub and edited here: the edit beats the deletion — kept, listed, uploaded again (as on Cloud)', async () => {
     const two = (u: string, a: string, b: string | null) =>
       serializeNoteFolder(
         {
@@ -471,14 +475,19 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     for (const [f, c] of Object.entries(loc)) gh.schedulePush(`${DIR}/${f}`, c)
     const res = await gh.pullNotes(notesDir)
     expect(res.errors).toEqual([])
-    expect(fs.existsSync(path.join(notesDir, DIR, 's2.md'))).toBe(false)
-    const copies = fs.readdirSync(notesDir).filter((d) => d !== DIR)
-    expect(copies).toHaveLength(1)
-    expect(fs.readdirSync(path.join(notesDir, copies[0])).sort()).toEqual(['note.md', 's2.md'])
-    expect(readLocal(`${copies[0]}/s2.md`)).toBe(loc['s2.md'])
+    expect(readLocal(`${DIR}/s2.md`)).toBe(loc['s2.md'])
+    expect(readLocal(`${DIR}/note.md`)).toContain('s2.md')
+    expect(fs.readdirSync(notesDir)).toEqual([DIR]) // no copy
+    vi.advanceTimersByTime(5000)
+    await flush()
+    await gh.retrySyncJournal(notesDir)
+    await flush()
+    expect(remote.get(`${DIR}/s2.md`)).toBe(loc['s2.md'])
+    expect(remote.get(`${DIR}/note.md`)).toBe(readLocal(`${DIR}/note.md`))
+    expect(syncState().ops).toEqual({})
   })
 
-  it('a section deleted on GitHub, edited here and re-created there by the own push: stays LISTED (never an orphan)', async () => {
+  it('a section deleted on GitHub and edited here: its push is held back (nothing goes up unlisted), the pull keeps it LISTED', async () => {
     const two = (u: string, a: string, b: string | null) =>
       serializeNoteFolder(
         {
@@ -496,10 +505,10 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     const loc = two(T3, 'a', 'b edited here')
     writeLocal(loc)
     for (const [f, c] of Object.entries(loc)) gh.schedulePush(`${DIR}/${f}`, c)
-    vi.advanceTimersByTime(5000) // s2.md is absent on GitHub → plain PUT; note.md is held back
+    vi.advanceTimersByTime(5000) // s2.md is gone on GitHub (it had a base): held back, and note.md too
     await flush()
-    expect(remote.get(`${DIR}/s2.md`)).toBe(loc['s2.md'])
-    expect(syncState().ops[`${DIR}/note.md`]).toMatchObject({ op: 'upsert', stale: true })
+    expect(remote.has(`${DIR}/s2.md`)).toBe(false)
+    expect(syncState().ops[`${DIR}/s2.md`]).toMatchObject({ op: 'upsert', stale: true })
     const res = await gh.pullNotes(notesDir)
     expect(res.errors).toEqual([])
     expect(readLocal(`${DIR}/s2.md`)).toBe(loc['s2.md'])
@@ -507,6 +516,9 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     expect(fs.readdirSync(notesDir)).toEqual([DIR]) // no copy
     vi.advanceTimersByTime(5000)
     await flush()
+    await gh.retrySyncJournal(notesDir)
+    await flush()
+    expect(remote.get(`${DIR}/s2.md`)).toBe(loc['s2.md'])
     expect(remote.get(`${DIR}/note.md`)).toBe(readLocal(`${DIR}/note.md`))
     expect(remote.get(`${DIR}/note.md`)).toContain('s2.md')
   })

@@ -14,6 +14,8 @@ exports.cloudBases = cloudBases;
 exports.openAppBaseStore = openAppBaseStore;
 exports.forgetAppStores = forgetAppStores;
 exports.cliCloudPending = cliCloudPending;
+exports.cliPendingDirDeletes = cliPendingDirDeletes;
+exports.cliDeletionStands = cliDeletionStands;
 exports.cliSending = cliSending;
 // The app's side of the base store (baseStore.ts): the disk, the locks of the
 // CLI's settings dir, and the copy of the bases each sync engine works with
@@ -419,6 +421,67 @@ function cliCloudPending(userId) {
     catch {
         return new Set();
     }
+}
+/**
+ * The note folders `noteflow delete` removed from this disk and has not deleted
+ * on the remote yet (its `pendingDirDeletes`, written BEFORE the folder goes),
+ * each with the versions it is deleting: settings.json's cliCloud for this
+ * account (path → seq), or cli-github-state.json for this repo and notes dir
+ * (path → blob sha; without its notes dir, none). The app does not download such
+ * a folder again while the remote still holds exactly those versions — it would
+ * undo that deletion before the CLI resumes it ('noteflow push' / 'pull') — see
+ * cliDeletionStands. Best effort: unreadable → none.
+ */
+function cliPendingDirDeletes(remote) {
+    const out = new Map();
+    const versions = (v) => {
+        const res = {};
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+            for (const [rel, x] of Object.entries(v))
+                if (typeof x === 'string' || typeof x === 'number')
+                    res[rel] = x;
+        }
+        return res;
+    };
+    try {
+        if (remote.backend === 'cloud') {
+            const data = JSON.parse(fs_1.default.readFileSync(path_1.default.join(cliSettingsDir(), 'settings.json'), 'utf-8'));
+            const c = data?.cliCloud;
+            const all = c && remote.userId && c.userId === remote.userId ? c.pendingDirDeletes : null;
+            if (all && typeof all === 'object') {
+                for (const [dir, entry] of Object.entries(all))
+                    out.set(dir, versions(entry?.rows));
+            }
+            return out;
+        }
+        const data = JSON.parse(fs_1.default.readFileSync(path_1.default.join(cliSettingsDir(), 'cli-github-state.json'), 'utf-8'));
+        if (data?.owner !== remote.owner || data.repo !== remote.repo)
+            return out;
+        if (typeof data.notesDir !== 'string' || storeNotesDir(data.notesDir) !== storeNotesDir(remote.notesDir))
+            return out;
+        if (data.pendingDirDeletes && typeof data.pendingDirDeletes === 'object') {
+            for (const [dir, left] of Object.entries(data.pendingDirDeletes))
+                out.set(dir, versions(left));
+        }
+        return out;
+    }
+    catch {
+        return out;
+    }
+}
+/**
+ * Does the deletion `noteflow delete` journaled for a folder (its versions,
+ * cliPendingDirDeletes) still stand against what the remote holds of it now
+ * (`there`: path → sha / seq, alive files only)? Not when anything there is
+ * another version, or a file it did not delete: somebody wrote the note since
+ * — that edit beats the deletion, the note comes back here (and the CLI drops
+ * the entry when it resumes it).
+ */
+function cliDeletionStands(versions, there) {
+    for (const [rel, v] of there)
+        if (versions[rel] !== v)
+            return false;
+    return true;
 }
 /** What the CLI gave up sending is not waited for longer than this (SENDING_STALE_MS in cli/noteflow.js). */
 const CLI_SENDING_STALE_MS = 5 * 60000;

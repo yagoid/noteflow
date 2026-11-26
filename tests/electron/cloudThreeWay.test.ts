@@ -353,6 +353,12 @@ describe('filesNeedingCatchUp', () => {
     expect(filesNeedingCatchUp(files, {}, true)).toEqual(files.map((x) => x.relPath))
     expect(filesNeedingCatchUp(files, {}, false)).toEqual([])
   })
+  it('a file kept over a deletion (tombstone base) goes only when its journaled upload was lost', () => {
+    const kept = { ...bases, [`${DIR}/errors.md`]: { seq: 9, hash: TOMBSTONE_BASE_HASH } }
+    expect(filesNeedingCatchUp(files, kept, true)).toEqual([])
+    expect(filesNeedingCatchUp(files, kept, true, () => true)).toEqual([])
+    expect(filesNeedingCatchUp(files, kept, false, (rel) => rel !== `${DIR}/errors.md`)).toEqual([`${DIR}/errors.md`])
+  })
 })
 
 // ── syncState: bases ──────────────────────────────────────────────────────────

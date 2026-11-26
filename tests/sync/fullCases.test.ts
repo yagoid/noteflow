@@ -10,6 +10,7 @@ import path from 'node:path'
 import { ROBOT, type Edit } from './harness/doc'
 import { runScenario, signatures, type Dev, type NoteInit, type Scenario, type Step } from './harness/scenario'
 import type { Backend } from './harness/sim'
+import { generateFull } from './harness/full'
 
 const PLAN: NoteInit = {
   key: 'plan', dir: 'plan-abc12345', title: 'Plan',
@@ -20,6 +21,9 @@ const PLAN: NoteInit = {
   ],
 }
 const OTHER: NoteInit = { key: 'otra', dir: 'otra-def67890', title: 'Otra', sections: [{ id: 'o1', name: 'Texto', content: 'nota k30' }] }
+const OFFLINE = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 'cut' as const]))
+/** The notes a generated scenario starts with (a few cases need their shape: a table, an agents section). */
+const notesOf = (seed: number): NoteInit[] => generateFull(seed, { phone: 'none' }).notes as NoteInit[]
 const type = (dev: Dev, sec: string, key: string, word: string, dt = 2000): Step => ({ t: 'edit', dev, via: 'app', note: 'plan', sec, e: { k: 'text', key, word }, dt })
 
 /** What A does before B (which pulls it all) deletes the note: each item or field changed twice. */
@@ -53,6 +57,8 @@ interface Case {
   notes?: NoteInit[]
   /** It converges on its own, without the manual `noteflow pull` + `push` the harness tries last. */
   settles?: true
+  /** Which phone M is (default: today's). */
+  phone?: 'old' | 'new'
 }
 
 const CASES: Record<string, Case> = {
@@ -287,30 +293,198 @@ const CASES: Record<string, Case> = {
       { t: 'task', dev: 'B', cmd: 'report', id: '@k18', note: 'plan', sec: 's4', token: 'r3', dt: 20_000 },
     ],
   },
+  'section-deleted-on-an-older-note-md': {
+    why: 'both: the CLI deletes a section from a note.md that still lists one another device deleted; its merge kept that one listed (its file still on this disk) and the app put it back up, listed without a file',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'secDel', dev: 'B', via: 'app', note: 'plan', sec: 's1', dt: 500 }, { t: 'fire', dev: 'B', dt: 6000 },
+      { t: 'secOrder', dev: 'A', note: 'plan', sec: 's2', to: 'last', dt: 500 }, { t: 'secDel', dev: 'A', via: 'cli', note: 'plan', sec: 's2' },
+    ],
+  },
+  'section-edited-after-its-deletion-went-up': {
+    why: 'Cloud: an edit made offline over a section another device deleted beats that deletion, but the note.md of the deleter (uploaded after) leaves it unlisted',
+    devices: ['A', 'B'],
+    notes: notesOf(63470),
+    steps: [
+      { t: 'edit', dev: 'A', via: 'cli', note: 'plan', sec: 's1', e: { k: 'checkMove', key: 'k12' }, dt: 500 },
+      { t: 'secDel', dev: 'B', via: 'app', note: 'plan', sec: 's3', dt: 500 },
+      { t: 'edit', dev: 'A', via: 'cli', note: 'plan', sec: 's3', e: { k: 'text', key: 'k21', word: 'w1' }, dt: 500, net: { faults: OFFLINE } },
+      { t: 'sync', dev: 'B', dt: 20_000 },
+    ],
+  },
+  'section-edited-while-its-deletion-waits': {
+    why: 'GitHub: the deleter merges its note.md before the edit lands; the editor then takes that note.md as a fast-forward and leaves its own section unlisted',
+    devices: ['A', 'B'],
+    notes: notesOf(63541),
+    steps: [
+      { t: 'task', dev: 'A', cmd: 'ask', id: '@k11', note: 'plan', sec: 's1', token: 'q1' },
+      { t: 'secDel', dev: 'B', via: 'app', note: 'plan', sec: 's3' },
+      { t: 'edit', dev: 'A', via: 'app', note: 'plan', sec: 's3', e: { k: 'text', key: 'k19', word: 'w1' }, dt: 300_000 },
+      { t: 'sync', dev: 'B', dt: 6000 },
+    ],
+  },
+  'set-in-flight-and-section-delete-on-one-pc': {
+    why: 'both: `section delete` keeps a section an unsent `set` of the same PC changed (it took it for a change made elsewhere); the `set` then puts it back',
+    devices: ['A', 'B'],
+    steps: [{ t: 'edit', dev: 'A', via: 'cli', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w3' }, net: { hold: 1, during: [{ t: 'secDel', dev: 'A', via: 'cli', note: 'plan', sec: 's2', dt: 500 }] } }],
+  },
+  'note-put-back-while-it-is-deleted': {
+    why: 'Cloud: `noteflow touch` on another device puts the note.md back between the deletion of note.md and of its sections: the note comes back without them',
+    devices: ['A', 'B'],
+    steps: [{ t: 'noteDel', dev: 'A', via: 'app', note: 'plan', net: { hold: 3, during: [{ t: 'cli', dev: 'B', cmd: 'touch', note: 'plan', dt: 500 }] } }],
+  },
+  'note-put-back-by-a-cli-edit-while-it-is-deleted': {
+    why: 'Cloud (seed 63394, from P1): a `noteflow set` on another device finds note.md deleted and uploads the note whole between the deletion of note.md and of its sections: the note comes back without them',
+    devices: ['A', 'B'],
+    notes: notesOf(63394),
+    steps: [{ t: 'noteDel', dev: 'B', via: 'app', note: 'plan', net: { hold: 4, during: [{ t: 'edit', dev: 'A', via: 'cli', note: 'plan', sec: 's1', e: { k: 'check', key: 'k13' }, dt: 500 }] } }],
+  },
+  'encrypted-while-a-section-is-edited': {
+    why: 'Cloud: a section edited on another device kept beside the ciphertext (an upload of it still journaled took it for a change of this disk)',
+    devices: ['A', 'B'],
+    notes: notesOf(60432),
+    steps: [
+      { t: 'edit', dev: 'A', via: 'app', note: 'plan', sec: 's1', e: { k: 'add', key: 'k24', after: null, task: true }, dt: 6000 },
+      { t: 'queue', dev: 'A', via: 'cli', note: 'plan', sec: 's1', key: 'k24', id: '' },
+      { t: 'restart', dev: 'B' }, { t: 'encrypt', dev: 'B', note: 'plan', dt: 500 }, { t: 'sync', dev: 'B', dt: 20_000 },
+    ],
+  },
+  'cli-note-delete-cut': {
+    why: 'GitHub: `noteflow delete` whose requests are cut journals the deletion, but the app of the same PC downloads the note again before `noteflow push` resumes it',
+    devices: ['A', 'B'],
+    steps: [{ t: 'noteDel', dev: 'A', via: 'cli', note: 'plan', net: { faults: { 3: 'cut', 4: 'cut' } } }],
+  },
+  // Review of P2: a deletion that uploads note.md BEFORE deleting the file (today's phone,
+  // `noteflow push`, earlier apps) seen half way: the unchanged section must not be kept.
+  ...Object.fromEntries([2, 3, 4].map((h): [string, Case] => [`old-phone-section-delete-seen-half-way-${h}`, {
+    why: 'both: the phone of today deletes a section (note.md first, the file after); another device that syncs in between kept the unchanged section listed: listed without its file once the file goes',
+    devices: ['A', 'B', 'M'],
+    phone: 'old',
+    steps: [{ t: 'secDel', dev: 'M', via: 'app', note: 'plan', sec: 's2' }, { t: 'sync', dev: 'M', net: { hold: h, during: [{ t: 'sync', dev: 'B' }] } }],
+  }])),
+  ...Object.fromEntries([1, 4, 6].map((h): [string, Case] => [`push-after-an-offline-section-delete-${h}`, {
+    why: 'both: `section delete` without network, then `noteflow push`: Cloud uploaded the note.md without the section and never deleted it; GitHub uploaded note.md first',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'secDel', dev: 'A', via: 'cli', note: 'plan', sec: 's2', net: { faults: OFFLINE } },
+      { t: 'cli', dev: 'A', cmd: 'push', net: { hold: h, during: [{ t: 'sync', dev: 'B' }] } },
+    ],
+  }])),
+  'section-delete-refused-then-note-deleted': {
+    why: 'Cloud: a refused section deletion stays stale; the note is then deleted there and nothing ever completes it (seed 68109)',
+    devices: ['A', 'B'],
+    steps: [
+      type('B', 's2', 'k14', 'w1'), { t: 'fire', dev: 'B', dt: 6000 },
+      { t: 'secDel', dev: 'A', via: 'app', note: 'plan', sec: 's2' }, { t: 'noteDel', dev: 'B', via: 'app', note: 'plan', dt: 1000 },
+    ],
+  },
+  'note-put-back-while-deleted-with-an-unsent-edit': {
+    why: 'Cloud: the deleter had an edit of s2 not up yet; another device puts note.md back half way: s2 was not put back (its text looked up by the disk hash)',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'edit', dev: 'A', via: 'app', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w1' }, dt: 500 },
+      { t: 'noteDel', dev: 'A', via: 'app', note: 'plan', dt: 500, net: { hold: 3, during: [{ t: 'cli', dev: 'B', cmd: 'touch', note: 'plan', dt: 500 }] } },
+    ],
+  },
+  // Second review of P2 (R2-1): B has an edit of s2 not up yet while A deletes s2; the
+  // uploads cross. The edit beats the deletion and must end listed, whatever the order.
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((h): [string, Case] => [`edit-over-a-deletion-crossing-its-note-md-${h}`, {
+    why: 'both: A\u2019s note.md without s2 lands after B wrote s2 back over the deletion; B then took that note.md (its own upload was its base: no proof left) and s2 ended unlisted',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w1' }, dt: 500 },
+      { t: 'secDel', dev: 'A', via: 'app', note: 'plan', sec: 's2', dt: 500 },
+      { t: 'fire', dev: 'A', net: { hold: h, during: [{ t: 'fire', dev: 'B' }, { t: 'sync', dev: 'B' }, { t: 'sync', dev: 'B' }] } },
+    ],
+  }])),
+  'cli-deleted-note-edited-elsewhere': {
+    why: 'both (R2-2): `noteflow delete` without network, then B edits the note; the app of A skipped the folder for ever (the CLI journal), the edit never came back without a manual command',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'noteDel', dev: 'A', via: 'cli', note: 'plan', net: { faults: OFFLINE } },
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w1' }, dt: 2000 },
+      { t: 'fire', dev: 'B', dt: 6000 },
+      { t: 'sync', dev: 'A', dt: 20_000 }, { t: 'sync', dev: 'A', dt: 300_000 },
+    ],
+  },
+  // Third review of P2 (R3-1): B writes s2 back over A's deletion (revived mark); the
+  // phone deletes s2 again later. B's mark must be settled by its own note.md listing s2,
+  // or B keeps s2 alive against that later, legitimate deletion.
+  ...Object.fromEntries([3, 4, 'restart'].map((h): [string, Case] => [`revived-section-deleted-again-later-${h}`, {
+    why: 'GitHub: the revived mark of B was cleared only by a reconcile, never by its own note.md listing s2: a later deletion of s2 seen half way by B was undone',
+    devices: ['A', 'B', 'M'],
+    phone: 'old',
+    steps: [
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w1' }, dt: 500 },
+      { t: 'fire', dev: 'B', net: { faults: OFFLINE } },
+      { t: 'secDel', dev: 'A', via: 'app', note: 'plan', sec: 's2', dt: 500 }, { t: 'fire', dev: 'A' },
+      { t: 'sync', dev: 'B' }, { t: 'fire', dev: 'B' }, { t: 'sync', dev: 'B' },
+      { t: 'sync', dev: 'A' }, { t: 'sync', dev: 'M' }, { t: 'sync', dev: 'B' },
+      ...(h === 'restart' ? [{ t: 'restart', dev: 'B' } as Step] : []),
+      { t: 'secDel', dev: 'M', via: 'app', note: 'plan', sec: 's2' },
+      { t: 'sync', dev: 'M', net: { hold: h === 'restart' ? 3 : h, during: [{ t: 'sync', dev: 'B' }] } },
+    ],
+  }])),
+  // Third review of P2: B keeps its edit of s2 over A's deletion (tombstone base, upload
+  // journaled) and loses the app's sync state before that upload goes: the catch-up must send it.
+  ...Object.fromEntries([1, 8].map((h): [string, Case] => [`edit-kept-over-a-deletion-then-app-state-lost-${h}`, {
+    why: 'Cloud: s2 kept over the deletion, its upload journaled; the journal is lost and the catch-up skipped every file with a tombstone base: s2 listed, never uploaded',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w1' }, dt: 500 },
+      { t: 'secDel', dev: 'A', via: 'app', note: 'plan', sec: 's2', dt: 500 },
+      { t: 'fire', dev: 'A', net: { hold: h, during: [{ t: 'fire', dev: 'B' }, { t: 'sync', dev: 'B' }, { t: 'sync', dev: 'B' }, { t: 'lose', dev: 'B', who: 'app' }] } },
+    ],
+  }])),
+  'section-deleted-then-note-deleted-by-the-cli-offline': {
+    why: 'both (seed 68133): the app deletes a section, then the CLI of the same PC deletes the note without network; the app downloads the note again before the CLI resumes',
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'secDel', dev: 'B', via: 'app', note: 'plan', sec: 's2' },
+      { t: 'noteDel', dev: 'B', via: 'cli', note: 'plan', dt: 500, net: { faults: OFFLINE } },
+    ],
+  },
 }
 
 /** `<case> <backend>` → the signatures today. */
 const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'report-overwritten-by-a-restart': { github: [], cloud: [] },
   'section-text-overwritten-by-a-restart': { github: [], cloud: [] },
-  'section-deleted-against-an-edit-ends-unlisted': { github: ['inv9/file-unlisted'], cloud: ['inv9/file-unlisted'] },
-  'note-deletion-cut-half-way': { github: ['inv9/listed-without-file'], cloud: [] },
-  'push-brings-a-deleted-note-back': { github: ['inv5/note-resurrected'], cloud: [] },
+  'section-deleted-against-an-edit-ends-unlisted': { github: [], cloud: [] },
+  'note-deletion-cut-half-way': { github: [], cloud: [] },
+  'push-brings-a-deleted-note-back': { github: [], cloud: [] },
   'remote-folder-over-an-unsent-cli-edit': { github: [], cloud: [] },
-  'cli-section-delete-lost-answer': { github: [], cloud: ['inv2/diverged', 'inv5/section-resurrected', 'inv9/file-unlisted'] },
+  'cli-section-delete-lost-answer': { github: [], cloud: [] },
   'app-state-lost-after-a-rejection': { github: [], cloud: [] },
   'one-pc-pull-while-typing': { github: [], cloud: [] },
   'one-pc-queue-then-check': { github: [], cloud: [] },
-  'push-brings-back-a-note-deleted-after-seeing-it': { github: ['inv5/note-resurrected'], cloud: [] },
-  ...Object.fromEntries(Object.keys(DOMINATED).map((name) => [`push-brings-back-a-note-deleted-after-seeing-it-${name}`, { github: ['inv5/note-resurrected'], cloud: [] }])),
-  'push-brings-back-a-note-deleted-after-seeing-it-moved-then-another-moved': { github: ['inv5/note-resurrected'], cloud: [] },
-  'push-brings-back-a-section-deleted-after-seeing-it': { github: ['inv2/diverged', 'inv5/section-resurrected', 'inv9/file-unlisted'], cloud: [] },
+  'push-brings-back-a-note-deleted-after-seeing-it': { github: [], cloud: [] },
+  ...Object.fromEntries(Object.keys(DOMINATED).map((name) => [`push-brings-back-a-note-deleted-after-seeing-it-${name}`, { github: [], cloud: [] }])),
+  'push-brings-back-a-note-deleted-after-seeing-it-moved-then-another-moved': { github: [], cloud: [] },
+  'push-brings-back-a-section-deleted-after-seeing-it': { github: [], cloud: [] },
   'claim-undone-by-another-cli': { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
   'offline-dismiss-undoes-a-claim': { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
   'cli-state-lost-loses-an-app-line': { github: [], cloud: [] },
+  'section-deleted-on-an-older-note-md': { github: [], cloud: [] },
+  'section-edited-after-its-deletion-went-up': { github: [], cloud: [] },
+  'section-edited-while-its-deletion-waits': { github: [], cloud: [] },
+  'set-in-flight-and-section-delete-on-one-pc': { github: [], cloud: [] },
+  'note-put-back-while-it-is-deleted': { github: [], cloud: [] },
+  'note-put-back-by-a-cli-edit-while-it-is-deleted': { github: [], cloud: [] },
+  'encrypted-while-a-section-is-edited': { github: [], cloud: [] },
+  'cli-note-delete-cut': { github: [], cloud: [] },
+  ...Object.fromEntries([2, 3, 4].map((h) => [`old-phone-section-delete-seen-half-way-${h}`, { github: [], cloud: [] }])),
+  ...Object.fromEntries([1, 4, 6].map((h) => [`push-after-an-offline-section-delete-${h}`, { github: [], cloud: [] }])),
+  'section-delete-refused-then-note-deleted': { github: [], cloud: [] },
+  'note-put-back-while-deleted-with-an-unsent-edit': { github: [], cloud: [] },
+  'section-deleted-then-note-deleted-by-the-cli-offline': { github: [], cloud: [] },
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((h) => [`edit-over-a-deletion-crossing-its-note-md-${h}`, { github: [], cloud: [] }])),
+  'cli-deleted-note-edited-elsewhere': { github: [], cloud: [] },
+  ...Object.fromEntries([3, 4, 'restart'].map((h) => [`revived-section-deleted-again-later-${h}`, { github: [], cloud: [] }])),
+  ...Object.fromEntries([1, 8].map((h) => [`edit-kept-over-a-deletion-then-app-state-lost-${h}`, { github: [], cloud: [] }])),
 }
 
-const scenario = (c: Case, backend: Backend): Scenario => ({ backend, seed: 1, devices: c.devices, init: { s1: '', s2: '' }, notes: c.notes ?? [PLAN], steps: c.steps })
+const scenario = (c: Case, backend: Backend): Scenario => ({ backend, seed: 1, devices: c.devices, init: { s1: '', s2: '' }, notes: c.notes ?? [PLAN], steps: c.steps, ...(c.phone ? { phone: c.phone } : {}) })
 
 describe('production failures found by the full generator', () => {
   for (const [name, c] of Object.entries(CASES)) {
@@ -326,6 +500,8 @@ describe('production failures found by the full generator', () => {
         expect(o.skipped, o.report).toBe(0)
         expect(signatures(o), o.report).toEqual(want)
         if (c.settles) expect(o.orphan, `${o.report}\nconverged only after a manual pull + push`).toBe(false)
+        // Converged by the automatic sync alone (no manual `noteflow pull` + `push`).
+        if (name === 'cli-deleted-note-edited-elsewhere') expect(o.orphan, o.report).toBe(false)
       }, 120_000)
     }
   }

@@ -159,6 +159,99 @@ export function listAnchorSections(anchorContent: string): Array<{ file: string;
   return out
 }
 
+/**
+ * Section files a note.md about to go up no longer lists whose deletion the
+ * remote has not confirmed: the file still has a base here (`baseFiles`,
+ * relPaths) and is gone from the disk. Such a note.md waits for them: the
+ * section is deleted first, conditioned to its base, and only then does the
+ * note.md that drops it go up. A deletion refused because the section was
+ * edited elsewhere (the edit beats it) must find the section still listed
+ * there, so the pull lists it again here; a note.md gone up first would leave
+ * that edit in a file no note shows. [] for an encrypted or unreadable
+ * note.md (encrypting goes the other way round: note.md first). Agent files
+ * are not sections.
+ */
+export function sectionDeletesAwaited(
+  dir: string,
+  anchorContent: string,
+  baseFiles: Iterable<string>,
+  onDisk: (relPath: string) => boolean,
+): string[] {
+  if (/^encryption:/m.test(anchorContent)) return []
+  const listed = listAnchorSectionFiles(anchorContent)
+  if (listed.length === 0) return [] // unreadable (a note has a section at least): not guessed
+  const prefix = `${dir}/`
+  const out: string[] = []
+  for (const rel of baseFiles) {
+    if (!rel.startsWith(prefix)) continue
+    const name = rel.slice(prefix.length)
+    if (!isPlainSectionFilename(name) || isAgentFilePath(rel) || listed.includes(name) || out.includes(rel)) continue
+    if (!onDisk(rel)) out.push(rel)
+  }
+  return out
+}
+
+/**
+ * Sections a note.md drops that this disk deleted itself — listed by the
+ * version it comes from (`baseAnchor`), not by it, and with no base here any
+ * more (their deletion confirmed). Its upload refused because the note.md
+ * there changed meanwhile, it is not settled as "only stamps": an edit of one
+ * of them may be on its way back over that deletion (it would be left
+ * unlisted). The folder is merged instead (the pull). [] when unreadable or encrypted.
+ */
+export function ownSectionDeletions(dir: string, baseAnchor: string, localAnchor: string, hasBase: (relPath: string) => boolean): string[] {
+  if (/^encryption:/m.test(baseAnchor) || /^encryption:/m.test(localAnchor)) return []
+  const now = listAnchorSectionFiles(localAnchor)
+  if (now.length === 0) return []
+  return listAnchorSectionFiles(baseAnchor)
+    .filter((f) => !now.includes(f))
+    .map((f) => `${dir}/${f}`)
+    .filter((rel) => !isAgentFilePath(rel) && !hasBase(rel))
+}
+
+/**
+ * BaseState.revived after a note folder is reconciled. `mark`: the sections
+ * written back here over a deletion made elsewhere (`kept`: an edit beat it),
+ * with the base of the note.md now (`anchorBase`). `clear`: marked ones gone
+ * from this disk, or that the remote note.md lists while its base is another
+ * than when they were marked — a later note.md (one that dropped them could
+ * still be on its way when they were marked: the base then said nothing).
+ * `remoteAnchor` null = not read in this reconcile. Mirror: revivedChanges in cli/noteflow.js.
+ */
+export function revivedChanges(o: {
+  dir: string
+  revived: Readonly<Record<string, { anchor: string }>>
+  kept: Iterable<string>
+  remoteAnchor: string | null
+  anchorBase: string | null
+  onDisk: (relPath: string) => boolean
+}): { mark: string[]; clear: string[] } {
+  const prefix = `${o.dir}/`
+  const listed = o.remoteAnchor === null || /^encryption:/m.test(o.remoteAnchor) ? null : listAnchorSectionFiles(o.remoteAnchor)
+  const mark = o.anchorBase === null ? [] : [...o.kept].filter((rel) => rel.startsWith(prefix) && !isAgentFilePath(rel) && o.onDisk(rel))
+  const clear = Object.entries(o.revived)
+    .filter(([rel, m]) => rel.startsWith(prefix) && !mark.includes(rel) && (!o.onDisk(rel) ||
+      (listed !== null && listed.includes(rel.slice(prefix.length)) && o.anchorBase !== null && o.anchorBase !== m.anchor)))
+    .map(([rel]) => rel)
+  return { mark, clear }
+}
+
+/**
+ * The marks of BaseState.revived an own upload of a note.md settles: the
+ * sections it lists whose mark was set over another base of that note.md
+ * (`anchorBase`: its new sha or seq). From then on a note.md that drops them
+ * goes up over an older base: refused, and its device merges the folder. Mirror:
+ * revivedSettledBy in cli/noteflow.js.
+ */
+export function revivedSettledBy(dir: string, anchorContent: string, anchorBase: string, revived: Readonly<Record<string, { anchor: string }>>): string[] {
+  if (/^encryption:/m.test(anchorContent)) return []
+  const prefix = `${dir}/`
+  const listed = listAnchorSectionFiles(anchorContent)
+  return Object.entries(revived)
+    .filter(([rel, m]) => rel.startsWith(prefix) && listed.includes(rel.slice(prefix.length)) && m.anchor !== anchorBase)
+    .map(([rel]) => rel)
+}
+
 function isPlainSectionFilename(name: string): boolean {
   return (
     name.endsWith('.md') &&
@@ -1380,6 +1473,8 @@ export interface ThreeWayDirInput {
   keepUnknown?: boolean
   /** The `updated` of the local note.md may not have been uploaded (default: it has a pending upsert). */
   keepLocalUpdated?: boolean
+  /** Section files this disk wrote back over a deletion made elsewhere (BaseState.revived): proof that an edit beat it. */
+  revived?: ReadonlySet<string>
   nowIso: string
 }
 
@@ -1503,6 +1598,45 @@ function planLegacySection(
  * (encrypted note) applies the remote folder and copies the WHOLE local one,
  * as before. Whatever ends different from the server is re-uploaded.
  */
+/**
+ * A section on disk here, listed here, that the remote note.md no longer lists
+ * while there is PROOF that an edit beat its deletion: this disk wrote it back
+ * over that deletion (`revived`, kept until a note.md lists it), or its row in
+ * this batch holds content that is not this device's base (written there after
+ * this device last synced it), or is newer than the note.md that drops it. It
+ * stays listed (added to `kept`). An unchanged section next to a note.md that
+ * drops it is a deletion on its way — a client that uploads note.md before
+ * deleting the file (today's phone, `noteflow push`, earlier apps): it is
+ * applied, never kept.
+ */
+function keepAliveSections(
+  input: ThreeWayDirInput,
+  prefix: string,
+  localAnchor: string,
+  remoteAnchor: string,
+  onDisk: ReadonlySet<string>,
+  listedLocally: ReadonlySet<string>,
+  kept: Set<string>,
+  anchorSeq: number | null,
+): void {
+  if (anchorLooksEncrypted(localAnchor) || anchorLooksEncrypted(remoteAnchor)) return
+  const remoteListed = listAnchorSectionFiles(remoteAnchor)
+  if (remoteListed.length === 0) return // unreadable: not guessed
+  for (const file of listedLocally) {
+    const rel = `${prefix}${file}`
+    if (!onDisk.has(file) || remoteListed.includes(file) || isAgentFilePath(rel)) continue
+    const row = input.remote.find((r) => r.relPath === rel)
+    if (input.revived?.has(rel) && (!row || row.content !== null)) {
+      kept.add(file)
+      continue
+    }
+    const base = input.bases[rel]
+    if (!row || row.content === null || base === undefined) continue
+    const edited = hashForBase(rel, row.content) !== base.hash
+    if (edited || (row.seq !== null && anchorSeq !== null && row.seq > anchorSeq)) kept.add(file)
+  }
+}
+
 export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
   const { dir } = input
   const prefix = `${dir}/`
@@ -1622,6 +1756,11 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
     // (agent.md: a report of the CLI) is merged, or beats the deletion — never replaced.
     if (action === 'apply' && base === undefined && local !== null && input.keepUnknown) action = row.content === null ? 'keep-local' : 'conflict'
     if (whole && action !== 'outdated') action = local === row.content ? 'adopt' : 'apply'
+    // A section deleted there (its note alive) while what is here is exactly its base
+    // (only an upload of it still journaled): nothing of this disk to keep over the
+    // deletion — it stands. (A whole note kept over its deletion goes up whole: forced.)
+    if (action === 'keep-local' && anchorRow !== null && local !== null && base !== undefined && base.hash !== TOMBSTONE_BASE_HASH &&
+      hashForBase(rel, local) === base.hash) action = 'apply'
     switch (action) {
       case 'outdated':
         break
@@ -1719,6 +1858,7 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
       }
       const known = new Set<string>()
       for (const rel of Object.keys(input.bases)) if (rel !== anchorRel && rel.startsWith(prefix)) known.add(fileName(rel))
+      keepAliveSections(input, prefix, localAnchor, remote, onDisk, listedLocally, keptLocal, anchorRow.seq)
       final = mergeAnchors({
         local: localAnchor,
         remote,
@@ -1774,20 +1914,27 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
  * when its content differs from that base (re-queuing a whole folder used to
  * clobber remote sections this device had not even touched); a file without
  * a base keeps the historical folder gate (`dirGate`: the anchor's `updated`
- * is newer than the previous lastSync, or there is none). Never a file whose
- * base is a remote tombstone (TOMBSTONE_BASE_HASH): what must go up over a
- * deletion is journaled when that is decided; a note nobody edited must not come
- * back just because it was still on this disk.
+ * is newer than the previous lastSync, or there is none). A file whose base is
+ * a remote tombstone (TOMBSTONE_BASE_HASH) was kept over a deletion, and its
+ * upload is journaled when that is decided: it goes from here only when
+ * `journaled` says that journal was lost (else the edit that beat the deletion
+ * would stay listed and never go up). Mirror: filesNeedingCatchUp in cli/noteflow.js.
  */
 export function filesNeedingCatchUp(
   files: ReadonlyArray<{ relPath: string; content: string }>,
   bases: Readonly<Record<string, CloudBase>>,
   dirGate: boolean,
+  journaled?: (relPath: string) => boolean,
 ): string[] {
   const out: string[] = []
   for (const f of files) {
     const base = bases[f.relPath]
-    if (base?.hash === TOMBSTONE_BASE_HASH) continue
+    // Kept over a deletion: its upload is journaled, unless that journal was lost.
+    if (base?.hash === TOMBSTONE_BASE_HASH) {
+      if (!journaled || journaled(f.relPath)) continue
+      out.push(f.relPath)
+      continue
+    }
     if (base ? hashForBase(f.relPath, f.content) !== base.hash : dirGate) out.push(f.relPath)
   }
   return out

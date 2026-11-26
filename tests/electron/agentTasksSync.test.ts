@@ -143,7 +143,6 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
     })!
     expect(parseAgentDoc(m.final[AGENT])[0].meta).toMatchObject({ lastSignal: T2, machine: 'laptop', progress: 'starting' })
     expect(m.conflictMarkerSections).toEqual([])
-    expect(m.copySections).toEqual([])
     expect(listed(m.final[ANCHOR])).toEqual(['s1.md'])
   })
 
@@ -156,7 +155,6 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
       nowIso: NOW,
     })!
     expect(m.conflictMarkerSections).toEqual([])
-    expect(m.copySections).toEqual([])
     expect(m.final[AGENT]).not.toContain('⚠')
     // Deterministic on every machine (neither side has a later `lastSignal`: the greater text).
     expect(parseAgentDoc(m.final[AGENT])[0].meta.progress).toBe('from the server')
@@ -188,18 +186,18 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
     })!
     expect(m.final[AGENT]).toBe(localDoc)
     expect(m.removes).toEqual([])
-    expect(m.copySections).toEqual([])
     expect(m.writes.map((w) => w.relPath)).not.toContain(AGENT)
     expect(listed(m.final[ANCHOR])).toEqual(['s1.md'])
     // What ends different from GitHub goes up: agent.md is not there at all.
     expect(remote[AGENT]).toBeUndefined()
   })
 
-  it('a SECTION in that same case keeps the rule it always had (deletion applied + a copy of that section)', () => {
+  it('a SECTION in that same case stays too (the edit beats the deletion), and listed', () => {
     const base = folder(T1, { s1: TASK, s2: 'two' })
     const m = planGithubDirMerge({ dir: DIR, files: filesOf(base, folder(T2, { s1: `${TASK}!` }), folder(T3, { s1: TASK, s2: 'two edited' })), nowIso: NOW })!
-    expect(m.copySections).toEqual(['s2.md'])
-    expect(m.removes).toEqual([`${DIR}/s2.md`])
+    expect(m.removes).toEqual([])
+    expect(m.final[`${DIR}/s2.md`]).toBe('two edited')
+    expect(listed(m.final[ANCHOR])).toContain('s2.md')
   })
 
   it('agent.md deleted on GitHub and untouched here → the deletion is applied', () => {
@@ -210,7 +208,6 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
     })!
     expect(m.removes).toEqual([AGENT])
     expect(m.final[AGENT]).toBeUndefined()
-    expect(m.copySections).toEqual([])
   })
 
   it('agent.md deleted here (its last task dismissed) but changed on GitHub → the remote version comes back, no copy', () => {
@@ -218,7 +215,6 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
     const local = folder(T3, { s1: '- [ ] Fix it\n- [ ] Other' })
     const m = planGithubDirMerge({ dir: DIR, files: filesOf(folder(T1, { s1: TASK }, A0), folder(T2, { s1: TASK }, remoteDoc), local), nowIso: NOW })!
     expect(m.final[AGENT]).toBe(remoteDoc)
-    expect(m.copySections).toEqual([])
     expect(listed(m.final[ANCHOR])).toEqual(['s1.md'])
   })
 })
