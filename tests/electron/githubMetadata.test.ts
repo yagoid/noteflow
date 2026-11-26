@@ -137,11 +137,35 @@ describe('planCloudMetadataRow (NoteFlow Cloud: the same rules, from the base of
     expect(pending.action === 'write' && JSON.parse(pending.content)).toEqual({ a: 1, b: 2 })
   })
 
+  // An edit made before this disk had bases (an upgrade, or the store lost with the
+  // journal kept), or over a base whose text is not trusted: where it clashes with
+  // the remote, the edit here wins — it is the one not sent yet (review P1, 1 and 6).
+  it('no base and an upload pending, or a base without its text: on a clash the local edit wins, the rest united', () => {
+    const none = { ...opts, base: null, baseContent: null, pending: true }
+    const renamed = json([{ id: 'work', name: 'Renamed offline' }])
+    expect(planCloudMetadataRow('groups.json', renamed, row(json([{ id: 'work', name: 'Work' }])), none)).toEqual({ action: 'keep', push: true })
+    const both = planCloudMetadataRow('groups.json', renamed, row(json([{ id: 'work', name: 'Work' }, { id: 'new', name: 'New there' }])), none)
+    expect(both.action === 'write' && JSON.parse(both.content)).toEqual([{ id: 'work', name: 'Renamed offline' }, { id: 'new', name: 'New there' }])
+    expect(both).toMatchObject({ push: true, backup: true })
+    expect(planCloudMetadataRow('section-colors.json', json({ todo: '#f00' }), row(json({ todo: '#0f0' })), none)).toEqual({ action: 'keep', push: true })
+    expect(planCloudMetadataRow('note-order.json', json({ a: ['y', 'x'] }), row(json({ a: ['x', 'y'] })), none)).toEqual({ action: 'keep', push: true })
+    const colors = planCloudMetadataRow('section-colors.json', json({ todo: '#f00' }), row(json({ todo: '#0f0', done: '#00f' })), none)
+    expect(colors.action === 'write' && JSON.parse(colors.content)).toEqual({ todo: '#f00', done: '#00f' })
+    // A base whose text is unknown (or from the store's copy): the same, when the file was edited here.
+    const untrusted = { ...opts, baseContent: null }
+    expect(planCloudMetadataRow('groups.json', renamed, row(json([{ id: 'work', name: 'Other there' }])), untrusted)).toEqual({ action: 'keep', push: true })
+    // Not edited here (the disk is its base): the remote, as always.
+    expect(planCloudMetadataRow('groups.json', BASE, row(renamed), untrusted)).toMatchObject({ action: 'write', content: renamed, push: false })
+    // GitHub, the same rule: edited here, the base's text gone.
+    expect(planGithubMetadataPull('groups.json', renamed, json([{ id: 'work', name: 'Other there' }]), { reconciled: true, edited: true, base: null })).toEqual({ action: 'keep', push: true })
+  })
+
   it('same decision in the CLI', () => {
-    const locals = [LOCAL_GROUPS, REMOTE_GROUPS, BASE, null, 'garbage', '[]']
-    for (const f of ['groups.json', 'note-order.json']) {
+    const clash = json([{ id: 'work', name: 'Renamed' }, { id: 'mine', name: 'Mine' }])
+    const locals = [LOCAL_GROUPS, REMOTE_GROUPS, BASE, null, 'garbage', '[]', clash, json({ a: ['y', 'x'], c: '#f00' })]
+    for (const f of ['groups.json', 'note-order.json', 'section-colors.json']) {
       for (const local of locals) {
-        for (const content of [REMOTE_GROUPS, BASE, '[]', '{}']) {
+        for (const content of [REMOTE_GROUPS, BASE, '[]', '{}', json([{ id: 'work', name: 'There' }]), json({ a: ['x', 'y', 'z'], c: '#0f0' })]) {
           for (const seq of [3, 5, 7, null]) {
             for (const o of [opts, { ...opts, baseContent: null }, { ...opts, base: null, baseContent: null }, { ...opts, base: null, baseContent: null, pending: true }, { ...opts, own: true }]) {
               expect(cli.planCloudMetadataRow(f, local, { seq, content }, o)).toEqual(planCloudMetadataRow(f, local, { seq, content }, o))

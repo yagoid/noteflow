@@ -116,7 +116,7 @@ const CASES: Record<string, Case> = {
   },
   'group-deleted-while-a-note-joins-it': {
     settles: true,
-    why: '',
+    why: "Cloud: a group deleted on A while B moves a note into it and adds another group came back with B's groups.json (no base: the union resurrected it); the deletion must win, the note keeps a dangling id",
     devices: ['A', 'B'],
     steps: [
       { t: 'group', dev: 'A', via: 'app', op: 'del', id: 'grp00001', name: 'Uno' },
@@ -126,7 +126,7 @@ const CASES: Record<string, Case> = {
   },
   'group-renamed-on-both': {
     settles: true,
-    why: '',
+    why: 'guard: a group renamed on both devices, plus a group added on one, must converge (either name) without losing the addition',
     devices: ['A', 'B'],
     steps: [
       { t: 'group', dev: 'A', via: 'app', op: 'rename', id: 'grp00001', name: 'Dos' },
@@ -136,7 +136,7 @@ const CASES: Record<string, Case> = {
   },
   'group-created-offline': {
     settles: true,
-    why: '',
+    why: 'guard: a group created by the app without network goes up once it is back, merged with the one the other device added meanwhile',
     devices: ['A', 'B'],
     steps: [
       { t: 'group', dev: 'A', via: 'app', op: 'add', id: 'g1', name: 'GA' },
@@ -148,7 +148,7 @@ const CASES: Record<string, Case> = {
   },
   'group-created-by-the-cli-offline': {
     settles: true,
-    why: '',
+    why: 'Cloud: `noteflow group create` without network was never uploaded nor journaled; the app took the remote over it',
     devices: ['A', 'B'],
     steps: [
       { t: 'group', dev: 'A', via: 'cli', op: 'add', id: 'g1', name: 'GA', net: { faults: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 'cut' as const])) } },
@@ -158,7 +158,7 @@ const CASES: Record<string, Case> = {
   },
   'groups-after-a-lost-state': {
     settles: true,
-    why: '',
+    why: 'Cloud: the app lost its sync state; a group it creates then was uploaded blind (no base) or taken over by the remote',
     devices: ['A', 'B'],
     steps: [
       { t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g1', name: 'GB' },
@@ -170,7 +170,7 @@ const CASES: Record<string, Case> = {
   },
   'groups-after-a-lost-cli-state': {
     settles: true,
-    why: '',
+    why: 'Cloud: the same when the CLI lost its sync state',
     devices: ['A', 'B'],
     steps: [
       { t: 'group', dev: 'B', via: 'app', op: 'add', id: 'g1', name: 'GB' },

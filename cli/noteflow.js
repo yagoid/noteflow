@@ -7390,9 +7390,19 @@ function readGroups() {
   catch { return [] }
 }
 
+/** Atomic (a reader never gets half of it); callers hold the file's lock (withMetadataFiles). */
 function writeGroups(groups) {
   if (!fs.existsSync(NOTES_DIR)) fs.mkdirSync(NOTES_DIR, { recursive: true })
-  fs.writeFileSync(path.join(NOTES_DIR, 'groups.json'), JSON.stringify(groups, null, 2), 'utf-8')
+  writeFileAtomic(path.join(NOTES_DIR, 'groups.json'), JSON.stringify(groups, null, 2))
+}
+
+/**
+ * A command's read-modify-write of root metadata JSONs, under their locks — the
+ * ones the app's pull and the CLI's merges plan and write them under: neither
+ * writes between this one's read and its write.
+ */
+function withMetadataFiles(rels, fn) {
+  return withAgentTaskLock(rels, fn)
 }
 
 function findGroup(nameOrId) {
@@ -7409,9 +7419,10 @@ function readFolders() {
   catch { return [] }
 }
 
+/** Atomic; callers hold the file's lock (withMetadataFiles). */
 function writeFolders(folders) {
   if (!fs.existsSync(NOTES_DIR)) fs.mkdirSync(NOTES_DIR, { recursive: true })
-  fs.writeFileSync(path.join(NOTES_DIR, 'folders.json'), JSON.stringify(folders, null, 2), 'utf-8')
+  writeFileAtomic(path.join(NOTES_DIR, 'folders.json'), JSON.stringify(folders, null, 2))
 }
 
 /** Folders matching a name/id, optionally scoped to a group (names repeat across groups). */
@@ -8993,7 +9004,8 @@ async function upsertRemoteFile(token, owner, repo, relPath, content, bases = nu
       !githubEmptyRepairDone({ owner, repo })) {
     throw new Error(`${relPath} is empty here but not on GitHub — run 'noteflow pull' once: it restores GitHub's content of this file (an earlier sync may have emptied it). If you emptied it on purpose, clear it again after the pull`)
   }
-  const conditional = bases && isNoteFilePath(relPath) && githubConditionalActive()
+  // Root metadata too: put only over its base, the version githubMetadataToPush merged with.
+  const conditional = bases && (isNoteFilePath(relPath) || METADATA_FILES.includes(relPath)) && githubConditionalActive()
   if (conditional && sha !== undefined) {
     adoptGithubSent(sync, bases, { [relPath]: sha })
     // (`bases` was read before `content`: at worst older than it, never newer.)
@@ -11593,8 +11605,10 @@ function planGithubMetadataPull(relPath, localContent, remoteContent, opts) {
   if (localOk && !readableMetadata(relPath, remoteContent)) return { action: 'keep', push: true }
   if (opts.reconciled) {
     if (opts.edited && localOk) {
-      const base = typeof opts.base === 'string' && readableMetadata(relPath, opts.base) ? opts.base : CLOUD_MERGEABLE_METADATA.includes(relPath) ? '[]' : '{}'
-      const merged = mergeMetadata(base, localContent, remoteContent)
+      // Base text unknown: both united, the local edit winning where they clash.
+      const known = typeof opts.base === 'string' && readableMetadata(relPath, opts.base)
+      const empty = CLOUD_MERGEABLE_METADATA.includes(relPath) ? '[]' : '{}'
+      const merged = known ? mergeMetadata(opts.base, localContent, remoteContent) : mergeMetadata(empty, remoteContent, localContent)
       if (merged !== null) {
         return merged === localContent
           ? { action: 'keep', push: true }
@@ -11913,8 +11927,11 @@ async function cloudPushFile(dek, noteKey, relPath, { force = false } = {}) {
     try { anchorContent = fs.readFileSync(path.join(NOTES_DIR, dir, NOTE_MD), 'utf-8') } catch { anchorContent = null }
   }
   // (This run's reading of the base: at worst older than the text, never newer.)
+  // A root metadata JSON without one goes up only where there is none (0): a row
+  // this disk never reconciled is read and merged first (the pull), never overwritten.
   const base = cliCloudBase(relPath)
-  let sent = await cloudSendFile(dek, noteKey, relPath, content, { force, baseSeq: base ? base.seq : null, anchorContent, held: !force })
+  const baseSeq = base ? base.seq : (CLOUD_METADATA_FILES.includes(relPath) ? 0 : null)
+  let sent = await cloudSendFile(dek, noteKey, relPath, content, { force, baseSeq, anchorContent, held: !force })
   if (sent.outcome === 'stale') {
     // An upload of its own whose answer never came looks the same.
     let row = null
@@ -12634,8 +12651,10 @@ function applyCloudMetadataRow(entry, { pending, firstPull, backups }) {
     // A version this disk sent (an answer that never came): its own, not another device's.
     const own = local !== null && Boolean(owner) &&
       (cloudStore(owner).read().sent[rel] || []).some(v => v.hash === hash && (v.stamp === undefined || v.stamp === entry.updatedAtMs))
+    // A base read from the copy of the store may be older than this disk: its text decides nothing.
+    const trusted = base && !(owner && cloudStore(owner).read().restored)
     const decision = planCloudMetadataRow(rel, local, entry, {
-      base, baseContent: base ? readCliBaseContent(base.hash) : null, pending: metadataPendingForPull(pending, firstPull), own,
+      base, baseContent: trusted ? readCliBaseContent(base.hash) : null, pending: metadataPendingForPull(pending, firstPull), own,
     })
     if (decision.action === 'skip') return null
     if (decision.action === 'write') {
@@ -12645,7 +12664,7 @@ function applyCloudMetadataRow(entry, { pending, firstPull, backups }) {
         fs.writeFileSync(path.join(backups.dir, rel), local, 'utf-8')
         backups.count++
       }
-      fs.writeFileSync(file, decision.content, 'utf-8')
+      writeFileAtomic(file, decision.content)
     }
     recordPulledBase(entry)
     flushCliCloudBasesSoon()
@@ -12753,14 +12772,14 @@ async function syncMetadataWrite(rels) {
       out(left.length ? `  ${left.join(', ')} ${STALE_UPLOAD_HINT}` : '  Synced to NoteFlow Cloud')
     } else {
       const bases = loadGithubBases(sync)
+      let res
       try {
-        for (const rel of await githubMetadataToPush(token, sync, bases, rels)) {
-          await upsertRemoteFile(token, sync.owner, sync.repo, rel, fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8'), bases)
-        }
+        res = await githubSendMetadata(token, sync, bases, rels)
       } finally {
         saveGithubBases(sync, bases)
       }
-      out('  Synced to GitHub')
+      if (res.failed.length) throw res.failed[0][1]
+      out(res.left.length ? `  ${res.left.join(', ')} not uploaded: it keeps changing on GitHub — run 'noteflow push' to retry` : '  Synced to GitHub')
     }
   } catch (e) {
     if (e instanceof CliExit) throw e
@@ -14755,13 +14774,15 @@ async function cmdGroupCreate(name, opts) {
   const parsed = parseGroupColor(opts.color)
   if (parsed.error) { err(parsed.error); exit(1) }
   warnIfDesktopRunning(opts)
-  const groups = readGroups()
-  if (groups.find(g => g.name.toLowerCase() === name.toLowerCase())) {
-    err(`Group "${name}" already exists`); exit(1)
-  }
-  const g = { id: nanoid(8), name, color: parsed.color, order: groups.length }
-  groups.push(g)
-  writeGroups(groups)
+  const g = withMetadataFiles(['groups.json'], () => {
+    const groups = readGroups()
+    if (groups.find(x => x.name.toLowerCase() === name.toLowerCase())) {
+      err(`Group "${name}" already exists`); exit(1)
+    }
+    const created = { id: nanoid(8), name, color: parsed.color, order: groups.length }
+    writeGroups([...groups, created])
+    return created
+  })
   if (opts.json) jsonOut(g)
   else out(`  Created group "${name}"  (id: ${g.id})`)
   await syncMetadataWrite(['groups.json'])
@@ -14794,13 +14815,15 @@ async function cmdGroupDelete(name, opts) {
     const ok = await confirm(`Delete group "${g.name}"? (Notes will be ungrouped)`)
     if (!ok) { out('  Cancelled'); return }
   }
-  const updated = groups.filter(gr => gr.id !== g.id)
-  writeGroups(updated)
   // Drop the group's folders too (they only exist inside a group)
-  const folders = readFolders()
-  const remainingFolders = folders.filter(f => f.groupId !== g.id)
-  if (remainingFolders.length !== folders.length) writeFolders(remainingFolders)
-  await syncMetadataWrite(remainingFolders.length !== folders.length ? ['groups.json', 'folders.json'] : ['groups.json'])
+  const foldersToo = withMetadataFiles(['groups.json', 'folders.json'], () => {
+    writeGroups(readGroups().filter(gr => gr.id !== g.id))
+    const folders = readFolders()
+    const remainingFolders = folders.filter(f => f.groupId !== g.id)
+    if (remainingFolders.length !== folders.length) writeFolders(remainingFolders)
+    return remainingFolders.length !== folders.length
+  })
+  await syncMetadataWrite(foldersToo ? ['groups.json', 'folders.json'] : ['groups.json'])
   // Ungroup notes that were in this group (clear both group and folder)
   const writes = loadAllNotes().filter(n => n.group === g.id).map(n => noteTransaction(n.dirname, fresh => {
     delete fresh.group
@@ -14842,15 +14865,17 @@ async function cmdFolderCreate(name, opts) {
   if (!opts.group) { err('A folder needs a group. Use: noteflow folder create <name> --group <group>'); exit(1) }
   const g = findGroup(opts.group)
   if (!g) { err(`Group not found: "${opts.group}"`); exit(1) }
-  const folders = readFolders()
-  if (folders.find(f => f.groupId === g.id && f.name.toLowerCase() === name.toLowerCase())) {
-    err(`Folder "${name}" already exists in group "${g.name}"`); exit(1)
-  }
-  const siblings = folders.filter(f => f.groupId === g.id)
-  const maxOrder = siblings.length ? Math.max(...siblings.map(f => f.order ?? 0)) : -1
-  const folder = { id: nanoid(8), name, groupId: g.id, order: maxOrder + 1 }
-  folders.push(folder)
-  writeFolders(folders)
+  const folder = withMetadataFiles(['folders.json'], () => {
+    const folders = readFolders()
+    if (folders.find(f => f.groupId === g.id && f.name.toLowerCase() === name.toLowerCase())) {
+      err(`Folder "${name}" already exists in group "${g.name}"`); exit(1)
+    }
+    const siblings = folders.filter(f => f.groupId === g.id)
+    const maxOrder = siblings.length ? Math.max(...siblings.map(f => f.order ?? 0)) : -1
+    const created = { id: nanoid(8), name, groupId: g.id, order: maxOrder + 1 }
+    writeFolders([...folders, created])
+    return created
+  })
   if (opts.json) jsonOut(folder)
   else out(`  Created folder "${name}" in group "${g.name}"  (id: ${folder.id})`)
   await syncMetadataWrite(['folders.json'])
@@ -14860,12 +14885,14 @@ async function cmdFolderCreate(name, opts) {
 async function cmdFolderRename(name, newName, opts) {
   warnIfDesktopRunning(opts)
   const folder = resolveFolder(name, opts)
-  const folders = readFolders()
   const g = readGroups().find(gr => gr.id === folder.groupId)
-  if (folders.find(f => f.groupId === folder.groupId && f.id !== folder.id && f.name.toLowerCase() === newName.toLowerCase())) {
-    err(`Folder "${newName}" already exists in group "${g ? g.name : folder.groupId}"`); exit(1)
-  }
-  writeFolders(folders.map(f => (f.id === folder.id ? { ...f, name: newName } : f)))
+  withMetadataFiles(['folders.json'], () => {
+    const folders = readFolders()
+    if (folders.find(f => f.groupId === folder.groupId && f.id !== folder.id && f.name.toLowerCase() === newName.toLowerCase())) {
+      err(`Folder "${newName}" already exists in group "${g ? g.name : folder.groupId}"`); exit(1)
+    }
+    writeFolders(folders.map(f => (f.id === folder.id ? { ...f, name: newName } : f)))
+  })
   out(`  Renamed folder "${folder.name}" → "${newName}"`)
   await syncMetadataWrite(['folders.json'])
 }
@@ -14878,7 +14905,7 @@ async function cmdFolderDelete(name, opts) {
     const ok = await confirm(`Delete folder "${folder.name}"? (Notes inside fall back to the group root)`)
     if (!ok) { out('  Cancelled'); return }
   }
-  writeFolders(readFolders().filter(f => f.id !== folder.id))
+  withMetadataFiles(['folders.json'], () => writeFolders(readFolders().filter(f => f.id !== folder.id)))
   await syncMetadataWrite(['folders.json'])
   // Notes in this folder keep their group but lose the folder
   for (const n of loadAllNotes().filter(n => n.folder === folder.id)) {
@@ -18922,11 +18949,18 @@ function backupMetadata(name, content, dir) {
 /**
  * The root metadata files `push` sends. One that GitHub holds in another version
  * than its base is not overwritten: unchanged here → left (a pull brings it);
- * edited here too, or with no base → what planGithubMetadataPull says, on disk first.
+ * edited here too, or with no base → what planGithubMetadataPull says, on disk
+ * first (under the file's lock), and GitHub's version becomes its base — the
+ * one the upload is then conditioned on (upsertRemoteFile). What can't be sent
+ * now goes to `problems` ([file, error]), or is printed when none is given.
  */
-async function githubMetadataToPush(token, sync, bases, rels = METADATA_FILES) {
+async function githubMetadataToPush(token, sync, bases, rels = METADATA_FILES, problems = null) {
   const send = []
   let backups = null
+  const fail = (m, e) => {
+    if (problems) problems.push([m, e])
+    else console.error(`  ${m} not uploaded: ${e.message}`)
+  }
   for (const m of rels) {
     const file = path.join(NOTES_DIR, m)
     if (!fs.existsSync(file)) continue
@@ -18937,21 +18971,49 @@ async function githubMetadataToPush(token, sync, bases, rels = METADATA_FILES) {
       const localSha = gitBlobSha(local)
       if (!remote || remote.sha === base || remote.sha === localSha) { send.push(m); continue }
       const blob = base === undefined || localSha === base ? null : await readRemoteBlob(token, sync.owner, sync.repo, base)
-      if (blob && blob.kind === 'failed') continue // it can't be told now: the next push
+      if (blob && blob.kind === 'failed') { fail(m, new Error('the version it was based on could not be read from GitHub')); continue }
       const decision = planGithubMetadataPull(m, local, remote.content, {
         reconciled: base !== undefined, edited: base !== undefined && localSha !== base, base: blob && blob.kind === 'ok' ? blob.content : null,
       })
-      if (decision.action === 'write') {
-        if (localSha === base) continue // only GitHub changed: a pull brings it
-        if (fs.readFileSync(file, 'utf-8') !== local) continue // saved meanwhile: the next push
-        if (decision.backup) backups = backupMetadata(m, local, backups)
-        fs.writeFileSync(file, decision.content, 'utf-8')
-      }
+      if (decision.action === 'write' && localSha === base) continue // only GitHub changed: a pull brings it
+      const landed = withAgentTaskLock([m], () => {
+        if (fs.readFileSync(file, 'utf-8') !== local) return false
+        if (decision.action === 'write') {
+          if (decision.backup) backups = backupMetadata(m, local, backups)
+          writeFileAtomic(file, decision.content)
+        }
+        // The disk descends from GitHub's version now: its base.
+        setGithubBase(sync, bases, m, remote.sha)
+        return true
+      })
+      if (!landed) { fail(m, new Error('it was saved again meanwhile')); continue }
       if (decision.push) send.push(m)
-      else setGithubBase(sync, bases, m, remote.sha)
-    } catch (e) { console.error(`  ${m} not uploaded: ${e.message}`) }
+    } catch (e) { fail(m, e) }
   }
   return send
+}
+
+/**
+ * Root metadata files to GitHub, each merged with GitHub's version
+ * (githubMetadataToPush) and put only over that version (upsertRemoteFile,
+ * conditional): one that moved there meanwhile is merged again, up to 3 rounds
+ * — as on NoteFlow Cloud. → { uploaded, left (still moving), failed: [[file, error]] }.
+ */
+async function githubSendMetadata(token, sync, bases, rels) {
+  const uploaded = [], failed = []
+  let left = rels.filter(rel => fs.existsSync(path.join(NOTES_DIR, rel)))
+  for (let round = 0; round < 3 && left.length; round++) {
+    const again = []
+    for (const rel of await githubMetadataToPush(token, sync, bases, left, failed)) {
+      try {
+        const outcome = await upsertRemoteFile(token, sync.owner, sync.repo, rel, fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8'), bases)
+        if (outcome === 'conflict') again.push(rel)
+        else uploaded.push(rel)
+      } catch (e) { failed.push([rel, e]) }
+    }
+    left = again
+  }
+  return { uploaded, left, failed }
 }
 
 async function cmdPush() {
@@ -18973,7 +19035,6 @@ async function cmdPush() {
     }
   }
   const bases = loadGithubBases(sync)
-  relPaths.push(...await githubMetadataToPush(token, sync, bases))
 
   out(`  Pushing ${relPaths.length} files to ${sync.owner}/${sync.repo}...`)
   // Base of the three-way check (see "GitHub: conditional push"): files whose
@@ -19009,6 +19070,13 @@ async function cmdPush() {
       if (dir) failedDirs.add(dir)
     }
   }
+  // Root metadata: merged with GitHub's and put only over that version (githubSendMetadata).
+  const meta = await githubSendMetadata(token, sync, bases, METADATA_FILES)
+  pushed += meta.uploaded.length
+  up.push(...meta.uploaded)
+  errors += meta.failed.length + meta.left.length
+  for (const [rel, e] of meta.failed) console.error(`\n  Failed: ${rel} — ${e.message}`)
+  for (const rel of meta.left) console.error(`\n  Failed: ${rel} — it keeps changing on GitHub, run 'noteflow push' again`)
   try { await upsertRemoteFile(token, sync.owner, sync.repo, FORMAT_MARKER, `${FORMAT_VERSION}\n`) } catch { /* ignore */ }
   // Sections deleted here since the last sync (a merged pull leaves them so
   // when GitHub had not changed them): deleted there too, conditionally — not

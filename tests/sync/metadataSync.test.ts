@@ -348,6 +348,86 @@ describe('NoteFlow Cloud: root metadata edited on both devices (as on GitHub)', 
     })
   }
 
+  it('an edit pending from before root metadata had bases (journal kept, no base): it stays where it clashes (review P1, 1)', async () => {
+    const t = await start('cloud', 1, true)
+    const [A] = t.pcs
+    await t.settle()
+    t.edit(A, 'groups.json', [{ id: 'a', name: 'Renamed offline' }])
+    t.edit(A, 'note-order.json', { a: ['y', 'x'] })
+    A.killApp() // within the 5 s debounce: the journal keeps both
+    // What an earlier version leaves: the journal, and no base of a root JSON anywhere.
+    for (const f of ['cloud-sync-state.json', 'cloud-sync-state.json.bak']) {
+      const file = path.join(A.userData, f)
+      if (!fs.existsSync(file)) continue
+      const st = JSON.parse(fs.readFileSync(file, 'utf-8'))
+      for (const rel of ['groups.json', 'note-order.json']) delete st.bases?.[rel]
+      delete st.sharedBases
+      fs.writeFileSync(file, JSON.stringify(st))
+    }
+    expect(fs.existsSync(path.join(A.userData, 'sync-bases'))).toBe(true)
+    fs.rmSync(path.join(A.userData, 'sync-bases'), { recursive: true, force: true })
+    await A.startApp()
+    await t.settle()
+    expect(JSON.parse(A.readFile('groups.json') as string)).toEqual([{ id: 'a', name: 'Renamed offline' }])
+    expect(JSON.parse(A.readFile('note-order.json') as string)).toEqual({ a: ['y', 'x'] })
+    expect(await remoteJson(t.s, 'groups.json')).toEqual([{ id: 'a', name: 'Renamed offline' }])
+    expect(await remoteJson(t.s, 'note-order.json')).toEqual({ a: ['y', 'x'] })
+  })
+
+  it('an account without groups.json and two devices connecting at once, each with its own: both kept (review P1, 4)', async () => {
+    const s = new Sim('cloud', 5)
+    sim = s
+    await s.seedNote(DIR, { id: 'abc12345', title: 'Plan', tags: [], created: T0, updated: T0, sections: [{ id: 's1', name: 'Tasks', content: 'one\n' }] })
+    const pcs: Pc[] = []
+    for (const name of ['A', 'B']) {
+      const pc = s.newPc(name)
+      fs.mkdirSync(pc.notesDir, { recursive: true })
+      fs.writeFileSync(path.join(pc.notesDir, 'groups.json'), json([{ id: `g${name}`, name: `From ${name}` }]))
+      await pc.startApp()
+      pcs.push(pc)
+    }
+    for (const pc of pcs) await pc.runAppTimers(6000)
+    for (let i = 0; i < 3; i++) {
+      for (const pc of pcs) {
+        await pc.runAppTimers(6000)
+        await pc.pull()
+        await pc.runAppTimers(6000)
+      }
+    }
+    expect(names(await s.remoteRoot('groups.json'))).toEqual(['From A', 'From B'])
+    for (const pc of pcs) expect(names(pc.readFile('groups.json'))).toEqual(['From A', 'From B'])
+  })
+
+  for (const backend of ['github', 'cloud'] as Backend[]) {
+    it(`${backend}: another device uploads between the command's read and its upload: merged, not overwritten (review P1, 2)`, async () => {
+      const t = await start(backend, 2, true)
+      const [A, B] = t.pcs
+      await t.settle()
+      A.killApp()
+      const { world } = t.s
+      const run = await A.cli(['group', 'create', 'FromCLI'], { holdReq: Array.from({ length: 80 }, (_, i) => i + 1) })
+      // Held at its last read of groups.json before the upload (GitHub: the GET of the PUT; Cloud: the upload itself).
+      const last = backend === 'github' ? (g: { req: { method: string; path: string } }) => g.req.method === 'GET' && /contents\/groups\.json/.test(g.req.path)
+        : (g: { req: { method: string; path: string } }) => g.req.method === 'POST' && /rpc\/cloud_upsert_file/.test(g.req.path)
+      let seen = 0
+      for (let i = 0; i < 80; i++) {
+        const g = world.parked(run.proc)[0]
+        if (!g) break
+        if (last(g) && ++seen === (backend === 'github' ? 2 : 1)) break
+        await world.release(g)
+      }
+      expect(seen).toBeGreaterThan(0)
+      t.edit(B, 'groups.json', [...JSON.parse(B.readFile('groups.json') as string), { id: 'r', name: 'From B' }])
+      await B.runAppTimers(6000)
+      await A.cliResume(run)
+      expect(run.proc.logs.join(' ')).toContain(backend === 'cloud' ? 'Synced to NoteFlow Cloud' : 'Synced to GitHub')
+      expect(names(await t.s.remoteRoot('groups.json'))).toEqual(['A', 'From B', 'FromCLI'])
+      await A.startApp()
+      await t.settle()
+      for (const pc of t.pcs) expect(names(pc.readFile('groups.json'))).toEqual(['A', 'From B', 'FromCLI'])
+    })
+  }
+
   it('`noteflow group create` without network: pending; the next `noteflow push` sends it, merged, once', async () => {
     const t = await start('cloud', 2, true)
     const [A, B] = t.pcs

@@ -63,9 +63,15 @@ export function planGithubMetadataPull(
   if (localOk && !readableMetadata(relPath, remoteContent)) return { action: 'keep', push: true }
   if (opts.reconciled) {
     if (opts.edited && localOk) {
-      // Without the content of the base: what both say, united.
-      const base = typeof opts.base === 'string' && readableMetadata(relPath, opts.base) ? opts.base : isMergeableMetadata(relPath) ? '[]' : '{}'
-      const merged = mergeMetadata(base, localContent as string, remoteContent)
+      // The text of the base known: both edits merged against it. Unknown (gone,
+      // never kept, or a base that may be older than this disk): what both say,
+      // united — and where both changed the same entry or key the local edit wins:
+      // it is the one not sent yet, the remote one is only known to be different.
+      const known = typeof opts.base === 'string' && readableMetadata(relPath, opts.base)
+      const empty = isMergeableMetadata(relPath) ? '[]' : '{}'
+      const merged = known
+        ? mergeMetadata(opts.base as string, localContent as string, remoteContent)
+        : mergeMetadata(empty, remoteContent, localContent as string)
       if (merged !== null) {
         return merged === localContent
           ? { action: 'keep', push: true }
@@ -95,9 +101,11 @@ export type CloudMetadataRowDecision = { action: 'skip' } | { action: 'adopt'; p
  *   - `adopt` the row is what the disk holds, or a version this disk sent: it becomes
  *             the base, the disk stays (`push`: it holds more, a later save);
  *   - otherwise planGithubMetadataPull, as on GitHub: with a base, both edits merged
- *             against it (its text unknown: united); without one, the first-reconcile
- *             rule (backup + union by id), unless an upload of the file is pending
- *             here (an edit made before this disk had bases): then both are united.
+ *             against it — its text unknown or not trusted (`baseContent` null: read
+ *             from the copy of the store), both united with the local edit winning
+ *             where they clash; without one, the first-reconcile rule (backup + union
+ *             by id), unless an upload of the file is pending here (an edit made
+ *             before this disk had bases): then united, the local edit winning too.
  * After anything but `skip` the row is the file's base (the disk descends from it).
  * Mirror: planCloudMetadataRow in cli/noteflow.js.
  */

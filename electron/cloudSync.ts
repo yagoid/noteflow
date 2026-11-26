@@ -46,7 +46,7 @@ import * as githubSync from './githubSync'
 import { supabaseRest } from './cloudKeys'
 import { cloudAccessErrorMessage, CLOUD_UNREACHABLE_ERROR, CLOUD_SESSION_LOCKED_ERROR } from './cloudAccessErrors'
 import { isCloudConfigured } from './cloudConfig'
-import { onlyLastSyncMoved, readSettingsFile, writeSettingsFile } from './settingsFile'
+import { onlyLastSyncMoved, readSettingsFile, writeFileAtomicSync, writeSettingsFile } from './settingsFile'
 import { readStateFile, writeStateFile } from './syncStateFile'
 import { BaseView, baseStoreIo, cliCloudPending, cliSending, cloudBases, forgetAppStores, openAppBaseStore, takeNoteLock } from './diskBases'
 import { BaseStoreBusyError, addSent, dropSent, type BaseState, type CloudFileBase, type SentVersion } from './baseStore'
@@ -1471,7 +1471,11 @@ async function uploadFileRow(relPath: string, content: string, force = false): P
     // CLI) has another version to send.
     const writtenOn = getCloudBase(lockedState(), relPath)
     if (!force && !diskHolds(relPath, content)) return 'superseded'
-    let outcome: UploadOutcome = await uploadFileRowNow(relPath, content, force, gen, writtenOn?.seq ?? null, {
+    // A root metadata JSON without a base goes up only where there is none (0):
+    // a row this disk never reconciled is read and merged first (the pull's
+    // `unbased` rows), never overwritten — two devices connecting at once both keep theirs.
+    const baseSeq = writtenOn?.seq ?? (isRootMetadata(relPath) ? 0 : null)
+    let outcome: UploadOutcome = await uploadFileRowNow(relPath, content, force, gen, baseSeq, {
       sent: (updatedAt) => {
         const updatedAtMs = Date.parse(updatedAt)
         if (wire.version || !Number.isFinite(updatedAtMs) || gen !== stateGeneration) return
@@ -3576,9 +3580,11 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
           const localContent = fs.existsSync(metadataPath) ? fs.readFileSync(metadataPath, 'utf-8') : null
           const base = getCloudBase(state, rel) ?? null
           const own = localContent !== null && ownEchoHashes([{ relPath: rel, seq: entry.seq, content: entry.content, updatedAtMs: entry.updatedAtMs }], { [rel]: localContent }, sentUploads, unconfirmedVersions()).has(rel)
+          // A base read from the copy of the store may be older than this disk: its text decides nothing.
+          const trusted = base !== null && !baseView()?.store.read().restored
           const decision = planCloudMetadataRow(rel, localContent, entry, {
             base,
-            baseContent: base ? readBaseContent(base.hash) : null,
+            baseContent: trusted ? readBaseContent(base.hash) : null,
             // Never an "unsynced local edit" on the first pull (metadataPendingForPull).
             pending: metadataPendingForPull(hasPendingUpsert(state, rel), firstPull),
             own,
@@ -3597,7 +3603,7 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
               fs.writeFileSync(path.join(backupDir, rel), localContent, 'utf-8')
               backedUp++
             }
-            fs.writeFileSync(metadataPath, decision.content, 'utf-8')
+            writeFileAtomicSync(metadataPath, decision.content)
             onDisk = decision.content
             hadMetadataChanges = true
             filesDown++

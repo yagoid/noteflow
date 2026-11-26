@@ -142,10 +142,11 @@ let autoSyncRunning = false;
 let autoSyncLastTickAt = null;
 // Track paths recently written by the app so fs.watch can ignore them for 1.5 s.
 // Keys are notes-dir-relative with forward slashes: '<dir>' or '<dir>/<file>'.
-// Used by the bulk writers (delete, import, expiry, archive), agent.md and the
-// groups metadata — NOT by note saves (applyNoteWrite), whose echoes are told
-// from external writes by content (ownNoteWrites below): a time window hid a CLI
-// write landing right after a keystroke's save, and the next save overwrote it.
+// Used by the bulk writers (delete, import, expiry, archive) and agent.md — NOT by
+// note saves (applyNoteWrite) nor the groups metadata (writeRootMetadata), whose
+// echoes are told from external writes by content (ownNoteWrites / ownRootWrites
+// below): a time window hid a CLI write landing right after a save of the app, and
+// the next save overwrote it.
 const recentInternalWrites = new Set();
 function markInternalWrite(relPath) {
     recentInternalWrites.add(relPath);
@@ -154,6 +155,35 @@ function markInternalWrite(relPath) {
 // What applyNoteWrite last wrote to each note file (notesWatchFilter.OwnNoteWrites):
 // the watcher ignores an event of a file only while the disk still holds those bytes.
 const ownNoteWrites = new notesWatchFilter_1.OwnNoteWrites();
+// The same for the groups metadata files (writeRootMetadata): an external write to
+// one of them always reloads the windows' groups (groupsMetadataChanged).
+const ownRootWrites = new notesWatchFilter_1.OwnNoteWrites();
+const ROOT_LOCK_ATTEMPTS = 40;
+const ROOT_LOCK_RETRY_MS = 5;
+/**
+ * Writes a root metadata JSON of the app (groups.json, folders.json,
+ * note-order.json): atomic (a pull, the CLI or a sync upload never reads half of
+ * it), under the file's lock — the one the pulls of both backends and the CLI's
+ * merges plan and write it under, so neither lands between their read and their
+ * write — and remembered by content for the watcher. The lock is held for
+ * milliseconds by the others; still busy after ~200 ms, the write goes ahead.
+ */
+function writeRootMetadata(rel, content) {
+    let lock = (0, diskBases_1.takeNoteLock)(rel);
+    for (let i = 0; !lock && i < ROOT_LOCK_ATTEMPTS; i++) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ROOT_LOCK_RETRY_MS);
+        lock = (0, diskBases_1.takeNoteLock)(rel);
+    }
+    if (!lock)
+        console.warn(`[Sync] ${rel}: its lock stayed busy — written without it`);
+    try {
+        ownRootWrites.recordFile(rel, content, Date.now());
+        (0, settingsFile_1.writeFileAtomicSync)(path_1.default.join(NOTES_DIR, rel), content);
+    }
+    finally {
+        lock?.release();
+    }
+}
 /** How long the live catch-up waits after a save of the folder (the old internal-write window). */
 const OWN_WRITE_SETTLE_MS = 1500;
 // ── Push state tracking ───────────────────────────────────────────────────────
@@ -2407,6 +2437,8 @@ function startNotesWatcher() {
     const pendingWatchDebounce = new Map();
     // Paths of each note folder's events waiting on its debounce ('<dir>' / '<dir>/<file>.md').
     const pendingDirEvents = new Map();
+    // Groups metadata files with events waiting on their debounce.
+    const pendingGroupsEvents = new Set();
     const readNoteFile = (rel) => {
         try {
             return fs_1.default.readFileSync(path_1.default.join(NOTES_DIR, rel));
@@ -2432,17 +2464,21 @@ function startNotesWatcher() {
             }, 150));
             return;
         }
-        // Groups metadata written outside the app (CLI). Our own writes are marked
-        // internal (applyGroupsSet / applyFoldersSet / note-order:set). One debounce
-        // key for the three files: a CLI command can touch several at once.
+        // Groups metadata written outside the app (CLI, a pull). Our own writes
+        // (writeRootMetadata) are told by content once the events settle, never by
+        // time (groupsMetadataChanged). One debounce key for the three files: a CLI
+        // command can touch several at once.
         if ((0, notesWatchFilter_1.isGroupsMetadataFile)(rel)) {
-            if (recentInternalWrites.has(rel))
-                return;
+            pendingGroupsEvents.add(rel);
             const existing = pendingWatchDebounce.get('__groups__');
             if (existing)
                 clearTimeout(existing);
             pendingWatchDebounce.set('__groups__', setTimeout(() => {
                 pendingWatchDebounce.delete('__groups__');
+                const rels = [...pendingGroupsEvents];
+                pendingGroupsEvents.clear();
+                if (!(0, notesWatchFilter_1.groupsMetadataChanged)(ownRootWrites, rels, readNoteFile, Date.now()))
+                    return; // only our own writes' echoes
                 electron_1.BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('groups-updated'));
             }, 150));
             return;
@@ -6034,9 +6070,8 @@ electron_1.ipcMain.handle('groups:get', () => {
 });
 function applyGroupsSet(groups, senderId, opts) {
     const content = JSON.stringify(groups, null, 2);
-    // Our own write: the notes watcher must not echo it back as `groups-updated`.
-    markInternalWrite('groups.json');
-    fs_1.default.writeFileSync(GROUPS_FILE, content, 'utf-8');
+    // Our own write: the notes watcher tells its echo by content (writeRootMetadata).
+    writeRootMetadata('groups.json', content);
     // Broadcast to other windows so their groups reload immediately
     electron_1.BrowserWindow.getAllWindows().forEach((win) => {
         if (win.webContents.id !== senderId) {
@@ -6070,8 +6105,7 @@ electron_1.ipcMain.handle('folders:get', () => {
 });
 function applyFoldersSet(folders, senderId, opts) {
     const content = JSON.stringify(folders, null, 2);
-    markInternalWrite('folders.json'); // see applyGroupsSet
-    fs_1.default.writeFileSync(FOLDERS_FILE, content, 'utf-8');
+    writeRootMetadata('folders.json', content); // see applyGroupsSet
     // Broadcast to other windows so their folders reload immediately
     electron_1.BrowserWindow.getAllWindows().forEach((win) => {
         if (win.webContents.id !== senderId) {
@@ -6148,8 +6182,7 @@ electron_1.ipcMain.handle('ui-settings:set', (event, patch) => {
 // linkedNotesLogic.splitLinkedOrder / mergeLinkedOrder).
 function writeNoteOrderFile(order) {
     const content = JSON.stringify(order, null, 2);
-    markInternalWrite('note-order.json'); // see applyGroupsSet
-    fs_1.default.writeFileSync(NOTE_ORDER_FILE, content, 'utf-8');
+    writeRootMetadata('note-order.json', content); // see applyGroupsSet
     return content;
 }
 electron_1.ipcMain.handle('note-order:get', () => {
@@ -6173,8 +6206,7 @@ electron_1.ipcMain.handle('note-order:get', () => {
 });
 electron_1.ipcMain.handle('note-order:set', (event, order) => {
     const content = JSON.stringify(linkedNotes.splitNoteOrder(order), null, 2);
-    markInternalWrite('note-order.json'); // see applyGroupsSet
-    fs_1.default.writeFileSync(NOTE_ORDER_FILE, content, 'utf-8');
+    writeRootMetadata('note-order.json', content); // see applyGroupsSet
     electron_1.BrowserWindow.getAllWindows().forEach((win) => {
         if (win.webContents.id !== event.sender.id) {
             win.webContents.send('notes-updated');
