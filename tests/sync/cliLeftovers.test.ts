@@ -53,4 +53,34 @@ describe('the app takes over what a command of the CLI left pending', () => {
       if (backend === 'github') expect(sim.remoteWrites()).toBe(after)
     }, 60_000)
   }
+
+  for (const backend of ['github', 'cloud'] as Backend[]) {
+    it(`${backend}: taken over once — restarting the app puts up nothing more while the CLI's journal still lists it`, async () => {
+      sim = new Sim(backend, 12)
+      await sim.seedNote(DIR, { id: 'abc12345', title: 'Plan', tags: [], created: T0, updated: T0, sections: [{ id: 's1', name: 'Tasks', content: '- [ ] item k1' }] } as DiskNote)
+      const a = sim.newPc('A')
+      await a.startApp()
+      await a.tick()
+      await a.runAppTimers(6000)
+      sim.world.advance(60_000)
+      await a.cli(['set', 'Plan', 'Tasks', '--text', '- [ ] item k1 edited'], { faults: CUT })
+      expect(a.journals().cli.length).toBeGreaterThan(0)
+      sim.world.advance(30_000)
+      await a.tick()
+      await a.runAppTimers(6000)
+      expect((await sim.remoteFiles()).get(`${DIR}/note.md`)).toBe(a.readFile(`${DIR}/note.md`))
+      // An agent that is done runs no command any more: the CLI's journal keeps listing them.
+      const writes = sim.remoteWrites()
+      for (let i = 0; i < 3; i++) {
+        a.killApp()
+        sim.world.advance(60_000)
+        await a.startApp()
+        await a.tick()
+        await a.runAppTimers(6000)
+      }
+      expect(a.journals().cli.length).toBeGreaterThan(0)
+      expect(sim.remoteWrites()).toBe(writes)
+      expect(a.journals().app).toEqual([])
+    }, 60_000)
+  }
 })

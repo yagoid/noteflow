@@ -4082,7 +4082,8 @@ function requeueDirForUpload(notesDir: string, dir: string): void {
   }
 }
 
-// The CLI's leftovers this app took over in this session: relPath → the text journaled.
+// The CLI's leftovers this app took over — or found on the server already — in this
+// session: relPath → that text.
 const cliLeftoversTaken = new Map<string, string>()
 
 /**
@@ -4090,11 +4091,16 @@ const cliLeftoversTaken = new Map<string, string>()
  * could not upload to Cloud (cliCloud.pendingUpserts of this account: cut off
  * by the network, killed) — see cliLeftoversToTakeOver. The drain sends them
  * like the app's own: conditioned to the shared base, resolved by the pull if
- * the server moved. A note.md goes even when its base hash says nothing
- * changed: that hash leaves the `updated` stamps out, and the ones the command
- * wrote would otherwise never go up. Returns whether the journal changed.
+ * the server moved. A note.md whose base hash says nothing changed may still
+ * differ in its `updated` stamps (the hash leaves them out), and the ones the
+ * command wrote would otherwise never go up: its row says whether it does —
+ * read once per text and session, never uploaded when it already holds that
+ * very text (the CLI's journal may list it for good: an agent that is done runs
+ * no command any more, and every start of the app would put up one version
+ * more). Not known now (offline) → the next cycle. Returns whether the journal
+ * changed.
  */
-function takeOverCliLeftovers(notesDir: string): boolean {
+async function takeOverCliLeftovers(notesDir: string): Promise<boolean> {
   const pending = cliCloudPending(account.getUserId() ?? null)
   if (pending.size === 0) return false
   const state = getState()
@@ -4115,12 +4121,31 @@ function takeOverCliLeftovers(notesDir: string): boolean {
     },
     taken: cliLeftoversTaken,
   })
+  const gen = stateGeneration
+  const dek = cloudKeys.getDek()
   let changed = false
+  let taken = 0
   for (const f of picked) {
+    const base = state.bases[f.relPath]
+    if (isAnchorPath(f.relPath) && base && hashForBase(f.relPath, f.content) === base.hash) {
+      if (!dek) continue
+      let there: Awaited<ReturnType<typeof readLiveRow>>
+      try {
+        there = await readLiveRow(dek, await derivePathKeyHmac(dek, f.relPath))
+      } catch {
+        continue // can't be told now: the next cycle
+      }
+      if (gen !== stateGeneration) return changed
+      if (there?.content === f.content) {
+        cliLeftoversTaken.set(f.relPath, f.content) // up already: nothing to send
+        continue
+      }
+    }
     cliLeftoversTaken.set(f.relPath, f.content)
+    taken++
     if (journalRecord(state, f.relPath, 'upsert', new Date().toISOString())) changed = true
   }
-  if (picked.length > 0) console.log(`[CloudSync] uploading ${picked.length} file(s) a noteflow command could not upload`)
+  if (taken > 0) console.log(`[CloudSync] uploading ${taken} file(s) a noteflow command could not upload`)
   return changed
 }
 
@@ -4149,9 +4174,17 @@ export async function retrySyncJournal(notesDir: string): Promise<void> {
   if (retryInFlight) return
   if (!cloudKeys.getDek()) return // locked — ops stay journaled until unlock
 
-  const state = getState()
   // What a command of the CLI could not upload goes with this drain (takeOverCliLeftovers).
-  if (takeOverCliLeftovers(notesDir)) persistState()
+  // (Under retryInFlight: it may read a row first.)
+  retryInFlight = true
+  let took = false
+  try {
+    took = await takeOverCliLeftovers(notesDir)
+  } finally {
+    retryInFlight = false
+  }
+  if (took) persistState()
+  const state = getState()
   const entries = Object.entries(state.ops).sort((a, b) => a[1].queuedAt.localeCompare(b[1].queuedAt))
   if (entries.length === 0) return
 

@@ -6067,7 +6067,12 @@ notas en la cura de Cloud) y la app y el CLI se pisaban las bases.
   no deshace un `finish` pendiente al fusionar su propia escritura anterior como cambio local). El resto de la
   carpeta: un fichero sin cambios aquí toma el del remoto; uno que `note.md` lista y falta, baja; uno con
   cambios no se toca (ni disco, ni base, ni remoto). Un cierre que se rehace sobre otra escritura rehace también
-  lo que ya había subido: la línea y el bloque nunca discrepan.
+  lo que ya había subido: la línea y el bloque nunca discrepan. Un `agent.md` que queda fusionado (lo subido
+  más lo que el disco tiene de más) toma los estados de las líneas de las secciones que este asentamiento
+  acaba de asentar (paso 3b, `agentDocWithLineStates`; no de todo el disco, que puede tener aún una línea
+  vieja de la app): el comando escribió sus bloques desde las líneas de su disco, y una línea que la app aún
+  no había sincronizado podía ser vieja; tomada como cambio del disco, ese estado viejo quedaba pendiente y un
+  `pull` posterior lo subía encima del bueno (C3-R5).
 - **Lo que ya subió entero no se deshace ni da error** (`doneWhole`, salvo un claim: ver "La línea y el bloque,
   una sola operación").
 - **Mensajes** (`syncedLine` y compañía; la skill dice qué hacer con cada uno): `Synced to …` solo si no
