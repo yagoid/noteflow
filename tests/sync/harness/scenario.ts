@@ -127,6 +127,8 @@ export interface Outcome {
   skipped: number
   /** Which steps were skipped (their place in the scenario, depth first): inv7 compares two runs of the same steps only. */
   skippedSteps: string
+  /** Of those, the ones whose command ended with an error (a failure, not "not applicable"): see inv7. */
+  skippedFailed: string
   final: { s1: string; s2: string }
   ideal: { s1: string; s2: string }
   /** The whole remote by names, markers normalized: what inv7 compares. */
@@ -219,9 +221,16 @@ interface SecState {
   ideal: string
   /** The ideal text can no longer be followed (a true conflict). */
   broken: boolean
+  /** Lines whose text cannot be told (only they are left out of the comparison: see taskStep). */
+  brokenKeys?: Set<string>
 }
 
+/** The note of an intent taken back (a command whose early effect came to nothing): it matches no note, so it counts nowhere. */
+const WITHDRAWN = '(withdrawn)'
 const sig = (v: Violation) => `${v.inv}/${v.kind}`
+/** Did this let go of the task on `key` (in `sec` of `note`)? A change of its own line, its section deleted, or the whole note (deleted, encrypted). */
+const lets = (r: { note: string; sec: Sec | null; key: string | null }, note: string, sec: Sec, key: string | null): boolean =>
+  r.note === note && (r.key === null ? r.sec === null || r.sec === sec : r.key === key)
 export const signatures = (o: Outcome): string[] => [...new Set(o.violations.map(sig))].sort()
 export const initialNotes = (sc: Scenario): NoteInit[] => sc.notes ?? [{
   key: 'plan', dir: DIR, title: TITLE,
@@ -256,6 +265,7 @@ class Runner {
   /** Each step of the scenario (depth first, meanwhile-steps included) → its place; the places of the skipped ones. */
   private stepIds = new Map<Step, number>()
   private skippedIds: number[] = []
+  private failedIds: number[] = []
   private kinds: Record<string, number> = {}
   private words = new Map<string, { note: string; sec: Sec; key: string }>()
   /** Words somebody deleted on purpose, having seen them. */
@@ -278,11 +288,13 @@ class Runner {
   /** Tasks a `task start` claimed: note → ids. */
   private started = new Map<string, Set<string>>()
   /** `task start`s that set an agent to work (exit 0), with when they began and ended (world time). */
-  private claims: Array<{ note: string; id: string; dev: Dev; t0: number; t1: number; key?: string; landed?: number }> = []
+  private claims: Array<{ note: string; sec: Sec; id: string; dev: Dev; t0: number; t1: number; key?: string; landed?: number }> = []
   /** `task start`s that ended with an error (no agent set to work): when they ran (world time, and on that device's clock). */
-  private failedStarts: Array<{ note: string; id: string; key: string; dev: Dev; t1: number; landed?: number; from: string; to: string }> = []
+  private failedStarts: Array<{ note: string; sec: Sec; id: string; key: string; dev: Dev; t1: number; landed?: number; from: string; to: string }> = []
   /** When something let a task go — closed, dismissed, put back, ticked, deleted (key null: the whole note). */
-  private releases: Array<{ note: string; key: string | null; t: number }> = []
+  /** Checks that need the final remote (see taskStep). */
+  private endChecks: Array<(remote: Map<string, string>) => Violation | null> = []
+  private releases: Array<{ note: string; sec: Sec | null; key: string | null; t: number }> = []
   /** Task commands (not `report`) that ended well, per note/key: an earlier `finish`'s report is theirs to keep. */
   private taskCmdsOn = new Map<string, number>()
   /** Tasks (note/key → id) whose state a `task` command set last: nothing but the CLI's own changes after it. */
@@ -345,12 +357,16 @@ class Runner {
     const final = { s1: remote.get(`${DIR}/s1.md`) ?? '', s2: remote.get(`${DIR}/s2.md`) ?? '' }
     const oracle = this.oracle()
     this.checkContent(remote, oracle)
+    for (const check of this.endChecks) {
+      const v = check(remote)
+      if (v) this.violations.push(v)
+    }
     if (!stuck) this.checkFolders(remote)
     await this.checkGroups()
     const { compatible, cause } = oracle
     const ideal = { s1: this.secs.get('plan/s1')?.ideal ?? '', s2: this.secs.get('plan/s2')?.ideal ?? '' }
     return {
-      violations: this.violations, compatible, cause, orphan, executed: this.executed, skipped: this.skipped, skippedSteps: [...this.skippedIds].sort((a, b) => a - b).join(), final, ideal,
+      violations: this.violations, compatible, cause, orphan, executed: this.executed, skipped: this.skipped, skippedSteps: [...this.skippedIds].sort((a, b) => a - b).join(), skippedFailed: [...this.failedIds].sort((a, b) => a - b).join(), final, ideal,
       finalText: this.full ? this.textOf(remote) : normalizeMarkers(`${final.s1}\n--\n${final.s2}`), kinds: this.kinds, unmarked: this.soft,
       report: this.report(compatible, cause, remote), debug: this.debug(),
     }
@@ -440,6 +456,7 @@ class Runner {
   private skip(step: Step, why: string, depth: number): void {
     this.skipped++
     this.skippedIds.push(this.stepIds.get(step) ?? -1)
+    if (/^command (?!done \(exit 0\))|could not rename/.test(why)) this.failedIds.push(this.stepIds.get(step) ?? -1)
     this.log.push(`${'    '.repeat(depth)}  (skipped: ${why}) ${formatStep(step)}`)
   }
 
@@ -524,7 +541,8 @@ class Runner {
   private record(dev: Dev, note: string, sec: Sec, text: string, e: Edit): void {
     const after = applyEdit(text, e) ?? text
     if (['agent', 'check', 'checkMove', 'uncheck', 'delete', 'queue', 'resolve'].includes(e.k)) {
-      this.releases.push({ note, key: 'key' in e ? e.key : null, t: this.sim.world.now })
+      // (Settling a ⚠️ block lets go of no task: it names none.)
+      if ('key' in e) this.releases.push({ note, sec, key: e.key, t: this.sim.world.now })
       for (const k of [...this.cliLast.keys()]) if (k.startsWith(`${note}/`) && (!('key' in e) || k === `${note}/${e.key}`)) this.cliLast.delete(k)
       for (const [k, q] of this.questions) if (q.note === note && (!('key' in e) || q.key === e.key)) this.questions.delete(k)
     }
@@ -818,14 +836,14 @@ class Runner {
       case 'secDel':
       case 'secOrder':
         if (!(await this.sectionStep(step, depth))) return
-        if (step.t === 'secDel') this.releases.push({ note: step.note, key: null, t: this.sim.world.now })
+        if (step.t === 'secDel') this.releases.push({ note: step.note, sec: step.sec, key: null, t: this.sim.world.now })
         break
       case 'noteAdd':
       case 'noteDel':
       case 'noteMeta':
       case 'encrypt':
         if (!(await this.noteStep(step, depth))) return
-        if (step.t === 'noteDel' || step.t === 'encrypt') this.releases.push({ note: step.note, key: null, t: this.sim.world.now })
+        if (step.t === 'noteDel' || step.t === 'encrypt') this.releases.push({ note: step.note, sec: null, key: null, t: this.sim.world.now })
         break
       case 'group':
         if (!(await this.groupStep(step, depth))) return
@@ -949,14 +967,12 @@ class Runner {
     // computer reads it, so it came FIRST — its effect goes on the ideal now, before theirs (C1-O2). (`landed`:
     // when. A later write of its own is a merge under the note's lock: it keeps what they did.)
     let landed = null as number | null
-    let wroteBefore = 0
+    let early = null as { intent: Intent; undo: () => void; breaks: boolean } | null
     const parked = (r: CliRun) => {
       if (!this.full || e.state === before || !shows(pc.readFile(rel)) || !r.proc.noteWrites.some((w) => w.rel === rel && shows(w.after))) return
       landed = this.sim.world.now
-      wroteBefore = r.proc.noteWrites.length
       this.log.push(`${'    '.repeat(depth)}  (its line was on this disk before the steps that run meanwhile: it comes first)`)
-      this.intent(step.dev, note, sec, key, 'agent', itemSeen(note, sec, key, 'agent', pc.readFile(rel) ?? '', e))
-      this.applyTask(note, sec, id, e, step.cmd)
+      early = { intent: this.intent(step.dev, note, sec, key, 'agent', itemSeen(note, sec, key, 'agent', pc.readFile(rel) ?? '', e)), ...this.applyTask(note, sec, id, e, step.cmd, true, true) }
     }
     const run = await this.cli(pc, args, step, depth, parked)
     const ok = run.op.state === 'done' && run.exitCode === 0
@@ -987,26 +1003,48 @@ class Runner {
       const takenOver = step.cmd === 'start' && holder !== undefined && holder !== `sim-${step.dev}` && has(remoteNow?.get(rel) ?? null)
       // A start whose task was let go while it ran (its section deleted, the task closed …): what of its claim
       // was there a moment is not left behind — only what is there still. The other commands: only when the
-      // line itself went (its section or its note deleted, the note encrypted — C3-R10: a report half up, then
-      // this computer's user deleted the section); a state of theirs up a moment that the task outlived is what
-      // another device may have acted on.
-      const letGo = this.releases.some((r) => r.note === note && (r.key === null || (step.cmd === 'start' && r.key === key)) && r.t >= t0)
-      const stays = letGo ? has((await this.sim.remoteFiles()).get(rel) ?? null) || (reads && !pulled) : there || (reads && !pulled)
-      if (!takenOver && stays) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail: `noteflow ${args.slice(0, 3).join(' ')} exited ${run.exitCode} and its "${e.state}" is ${there ? 'on the remote' : 'on disk'}: ${run.proc.logs.join(' ').slice(0, 300)}` })
+      // line itself went — ITS section or the note deleted, the note encrypted — and is not on the remote at the
+      // end (C3-R10: a report half up, then this computer's user deleted the section). Another section deleted, a
+      // block settled elsewhere, an encryption that lost: the task outlived them, and a state of the command up a
+      // moment is what another device may have acted on.
+      const detail = `noteflow ${args.slice(0, 3).join(' ')} exited ${run.exitCode} and its "${e.state}" is ${there ? 'on the remote' : 'on disk'}: ${run.proc.logs.join(' ').slice(0, 300)}`
+      if (step.cmd === 'start') {
+        const letGo = this.releases.some((r) => r.t >= t0 && lets(r, note, sec, key))
+        const stays = letGo ? has((await this.sim.remoteFiles()).get(rel) ?? null) || (reads && !pulled) : there || (reads && !pulled)
+        if (!takenOver && stays) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail })
+      } else if (reads && !pulled) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail })
+      else if (there) {
+        // Judged at the end: let go only if the line is not on the remote then.
+        const goneWith = this.releases.some((r) => r.t >= t0 && r.key === null && lets(r, note, sec, key))
+        this.endChecks.push((remote) => (goneWith && lineIn(remote.get(rel) ?? null, key) === undefined ? null : { inv: 'inv10', kind: 'failed-but-applied', detail }))
+      }
     }
     const s = this.secOf(note, sec) as SecState
     if (!ok && !reads) {
-      // (Its line was here while the others ran, then it took it back itself — a write of its own that changed the line
-      // to one without its state: which of them came last cannot be told. A line the others changed since is theirs.)
-      const undid = run.proc.noteWrites.slice(wroteBefore).some((w) => w.rel === rel && lineIn(w.before, key) !== lineIn(w.after, key) && !shows(w.after))
-      if (landed !== null && undid) s.broken = true
+      // Its line was here while the others ran, and the command came to nothing: its intent is taken back (as if it
+      // had not run, which is what it says), the reports and question it had replaced are back, and only that line —
+      // whose text the others may have built on — is left out of the comparison. The rest of the section is judged.
+      if (early) {
+        early.intent.note = WITHDRAWN
+        delete early.intent.seen
+        // (Unless what ran meanwhile let go of the task, or another task command replaced them.)
+        const since = landed as number
+        if ((this.taskCmdsOn.get(`${note}/${key}`) ?? 0) === cmdsBefore && !this.releases.some((r) => lets(r, note, sec, key) && r.t >= since)) early.undo()
+        ;(s.brokenKeys ??= new Set()).add(key)
+      }
       return this.skip(step, `command ${run.op.state} (exit ${run.exitCode})`, depth)
     }
+    // (It did take effect: a task the ideal no longer had, as always, leaves the section unjudged.)
+    if (early?.breaks) s.broken = true
     const skew = pc.skewMs ?? 0
     const [from, to] = [new Date(t0 + skew).toISOString(), new Date(this.sim.world.now + skew).toISOString()]
     // A start refused (U1) on a task that already was running before it: it changed nothing and claimed nothing —
     // not a claim of its own, nor a failed one (C3-R1), unless its block (its machine, a startedAt while it ran) is there.
-    if (step.cmd === 'start' && !ok && before === e.state) {
+    // (`before` is this disk, which may lag behind: the start pulls first and acts on the remote. So only when the
+    // command never changed that line itself — its pull included —, or the remote had it running when it began.)
+    const changedLine = run.proc.noteWrites.some((w) => w.rel === rel && lineIn(w.before, key) !== lineIn(w.after, key))
+    const runningThere = lineIn((await this.sim.versionsSince(rel, mark))[0] ?? null, key)?.includes(`${id}:${e.state}`) === true
+    if (step.cmd === 'start' && !ok && before === e.state && (!changedLine || runningThere)) {
       const own = (agent: string | null) => {
         const from0 = (agent ?? '').indexOf(`<!-- task:${id} -->`)
         const block = from0 < 0 ? '' : (agent as string).slice(from0, (agent as string).indexOf(`<!-- /task:${id} -->`, from0))
@@ -1018,11 +1056,11 @@ class Runner {
       }
     }
     if (step.cmd === 'start') this.started.set(note, (this.started.get(note) ?? new Set()).add(id))
-    if (ok && (step.cmd === 'finish' || step.cmd === 'fail' || step.cmd === 'dismiss')) this.releases.push({ note, key, t: landed ?? this.sim.world.now })
+    if (ok && (step.cmd === 'finish' || step.cmd === 'fail' || step.cmd === 'dismiss')) this.releases.push({ note, sec, key, t: landed ?? this.sim.world.now })
     // (A claim that landed first is let go by what ran meanwhile on it: a finish of this computer that read it — C3-R9.)
-    if (ok && step.cmd === 'start') this.claimed({ note, id, dev: step.dev, t0, t1: this.sim.world.now, ...(landed !== null ? { landed } : {}) }, key)
+    if (ok && step.cmd === 'start') this.claimed({ note, sec, id, dev: step.dev, t0, t1: this.sim.world.now, ...(landed !== null ? { landed } : {}) }, key)
     if (step.cmd === 'start' && run.op.state === 'done' && run.exitCode !== 0) {
-      this.failedStarts.push({ note, id, key, dev: step.dev, t1: this.sim.world.now, ...(landed !== null ? { landed } : {}), from, to })
+      this.failedStarts.push({ note, sec, id, key, dev: step.dev, t1: this.sim.world.now, ...(landed !== null ? { landed } : {}), from, to })
     }
     if (ok && step.cmd !== 'report') this.taskCmdsOn.set(`${note}/${key}`, (this.taskCmdsOn.get(`${note}/${key}`) ?? 0) + 1)
     const last = (this.taskCmdsOn.get(`${note}/${key}`) ?? 0) === cmdsBefore + 1
@@ -1031,7 +1069,7 @@ class Runner {
       // unless a task command of the same task came after it (that one replaces or drops it, as always).
       if (step.cmd === 'finish' && step.token && ok && last) this.reports.set(step.token, { note, sec, key })
       if (step.cmd === 'ask' && ok && last) this.questions.set(`${note}/${key}`, { note, sec, key, id })
-      const touched = this.releases.some((r) => r.note === note && (r.key === null || r.key === key) && r.t > (landed as number))
+      const touched = this.releases.some((r) => lets(r, note, sec, key) && r.t > (landed as number))
       if (ok && step.cmd !== 'dismiss' && last && !touched) this.cliLast.set(`${note}/${key}`, { note, id })
       else if (ok) this.cliLast.delete(`${note}/${key}`)
       return
@@ -1055,21 +1093,31 @@ class Runner {
     if (step.cmd === 'finish' && step.token && ok) this.reports.set(step.token, { note, sec, key })
     // (Not when something else changed the task while this one ran: which of the two came last is
     // not known — and the app's model does not write agent.md when it changes a state.)
-    const editedMeanwhile = this.releases.some((r) => r.note === note && (r.key === null || r.key === key) && r.t >= t0 && r.t < this.sim.world.now)
+    const editedMeanwhile = this.releases.some((r) => lets(r, note, sec, key) && r.t >= t0 && r.t < this.sim.world.now)
     if (ok && step.cmd !== 'dismiss' && !editedMeanwhile) this.cliLast.set(`${note}/${key}`, { note, id })
     else if (ok) this.cliLast.delete(`${note}/${key}`)
     if (step.cmd === 'ask' && ok) this.questions.set(`${note}/${key}`, { note, sec, key, id })
   }
 
   /** A task command's effect on the ideal: its state on the line; the report and question it replaces go. */
-  private applyTask(note: string, sec: Sec, id: string, e: Edit & { k: 'agent' }, cmd: TaskCmd, ok = true): void {
+  private applyTask(note: string, sec: Sec, id: string, e: Edit & { k: 'agent' }, cmd: TaskCmd, ok = true, early = false): { undo: () => void; breaks: boolean } {
     const s = this.secOf(note, sec) as SecState
     const next = applyEdit(s.ideal, e)
     // `report` on a running task changes nothing: fine. A task the ideal no longer has: not comparable.
+    // (Early — a held command that landed first —: whether that breaks the section waits for how the command ends.)
+    const breaks = next === null && keyOfAgent(s.ideal, id) === null
     if (next !== null) s.ideal = next
-    else if (keyOfAgent(s.ideal, id) === null) s.broken = true
-    for (const [token, r] of this.reports) if (r.key === e.key && r.note === note && cmd !== 'report') this.reports.delete(token)
+    else if (breaks && !early) s.broken = true
+    const dropped = [...this.reports].filter(([, r]) => r.key === e.key && r.note === note && cmd !== 'report')
+    for (const [token] of dropped) this.reports.delete(token)
+    const question = this.questions.get(`${note}/${e.key}`)
     if (ok) this.questions.delete(`${note}/${e.key}`)
+    // (What it replaced, back: for a command whose effect came to nothing.)
+    const undo = () => {
+      for (const [token, r] of dropped) if (!this.reports.has(token)) this.reports.set(token, r)
+      if (ok && question && !this.questions.has(`${note}/${e.key}`)) this.questions.set(`${note}/${e.key}`, question)
+    }
+    return { undo, breaks }
   }
 
   /**
@@ -1079,11 +1127,11 @@ class Runner {
    * again is its own business: same machine. A claim without network sets no agent to work
    * (claimConfirmed): it is not one.)
    */
-  private claimed(c: { note: string; id: string; dev: Dev; t0: number; t1: number; landed?: number }, key: string): void {
+  private claimed(c: { note: string; sec: Sec; id: string; dev: Dev; t0: number; t1: number; landed?: number }, key: string): void {
     for (const p of this.claims) {
       if (p.note !== c.note || p.id !== c.id || p.dev === c.dev) continue
       const [first, second] = p.t1 <= c.t1 ? [p, c] : [c, p]
-      const let_go = this.releases.some((r) => r.note === c.note && (r.key === null || r.key === key) && r.t >= first.t1 && r.t <= second.t1)
+      const let_go = this.releases.some((r) => lets(r, c.note, c.sec, key) && r.t >= first.t1 && r.t <= second.t1)
       if (!let_go) this.violations.push({ inv: 'inv10', kind: 'two-agents', detail: `${c.note} ${c.id}: started on ${p.dev} and on ${c.dev}, both told to work` })
     }
     this.claims.push({ ...c, key })
@@ -1636,6 +1684,7 @@ class Runner {
         const n = count.get(key) ?? 0
         if (n === 0) this.push('inv1', 'lost-line', `${name}: ${key}`)
         else if (n > 1) continue // reported by inv4
+        else if (s.brokenKeys?.has(key)) continue
         else if (have.find((l) => keyOf(l) === key) !== line) this.push('content', 'lost-change', `${name}: expected "${line}", got "${have.find((l) => keyOf(l) === key)}"`)
         else continue
         clean = false
@@ -1722,7 +1771,7 @@ class Runner {
       const n = this.notes.get(f.note)
       if (!n?.dir || !n.alive) continue
       if (this.claims.some((c) => c.note === f.note && c.id === f.id && c.t1 > f.t1) || this.failedStarts.some((g) => g !== f && g.note === f.note && g.id === f.id && g.t1 > f.t1)) continue
-      if (this.releases.some((r) => r.note === f.note && (r.key === null || r.key === f.key) && r.t >= (f.landed ?? f.t1))) continue
+      if (this.releases.some((r) => lets(r, f.note, f.sec, f.key) && r.t >= (f.landed ?? f.t1))) continue
       const text = [...remote].filter(([rel]) => rel.startsWith(`${n.dir}/`) && !rel.endsWith('/agent.md') && !rel.endsWith('/note.md')).map(([, t]) => t).join('\n')
       const state = new RegExp(`\u{1F916}${f.id}:(\\w+)`, 'u').exec(text)?.[1]
       if (state !== 'running' && state !== 'waiting') continue
@@ -1736,12 +1785,12 @@ class Runner {
     // The last `task start` of a task that set its agent to work: the task is still taken (running,
     // waiting) at the end, unless something let it go after it (closed, put back, deleted …) —
     // an agent told to work on a task nobody holds any more.
-    const lastClaim = new Map<string, { note: string; id: string; dev: Dev; t1: number; key?: string; landed?: number }>()
+    const lastClaim = new Map<string, { note: string; sec: Sec; id: string; dev: Dev; t1: number; key?: string; landed?: number }>()
     for (const c of this.claims) if ((lastClaim.get(`${c.note}/${c.id}`)?.t1 ?? -1) <= c.t1) lastClaim.set(`${c.note}/${c.id}`, c)
     for (const c of lastClaim.values()) {
       const n = this.notes.get(c.note)
       if (!n?.dir || !n.alive || !oracle.note(c.note)) continue
-      if (this.releases.some((r) => r.note === c.note && (r.key === null || r.key === c.key) && r.t >= (c.landed ?? c.t1))) continue
+      if (this.releases.some((r) => lets(r, c.note, c.sec, c.key ?? null) && r.t >= (c.landed ?? c.t1))) continue
       const text = [...remote].filter(([rel]) => rel.startsWith(`${n.dir}/`) && !rel.endsWith('/agent.md') && !rel.endsWith('/note.md')).map(([, t]) => t).join('\n')
       const state = new RegExp(`\u{1F916}${c.id}:(\\w+)`, 'u').exec(text)?.[1]
       if (state !== undefined && state !== 'running' && state !== 'waiting') this.push('inv10', 'claim-undone', `${c.note} ${c.id}: started on ${c.dev} (its agent told to work), ${state} at the end with nothing that let it go`)
@@ -1803,7 +1852,10 @@ class Runner {
     }
     const lost = [...this.reports].filter(([token, r]) => {
       const s = this.secOf(r.note, r.sec) as SecState
-      return oracle.sec(r.note, r.sec) && !sealed(r.note) && this.notes.get(r.note)?.alive && s.alive && lines(s.ideal).some((l) => keyOf(l) === r.key) && !new RegExp(`\\b${token}\\b`).test(all)
+      // (Like a typed word: somewhere, whatever the oracle can tell of the section — unless its line was deleted by
+      // whoever had it in front. Where the oracle can tell, the ideal must still have the task.)
+      const kept = oracle.sec(r.note, r.sec) ? lines(s.ideal).some((l) => keyOf(l) === r.key) : !this.excusedKeys.has(r.key)
+      return kept && !sealed(r.note) && this.notes.get(r.note)?.alive && s.alive && !new RegExp(`\\b${token}\\b`).test(all)
     })
     if (lost.length) this.push('inv1', 'lost-report', lost.map(([t, r]) => `${t} (${r.note}/${r.sec} ${r.key})`).join(', '))
     // The question of an ask nothing answered or dropped afterwards is in the block of its task.

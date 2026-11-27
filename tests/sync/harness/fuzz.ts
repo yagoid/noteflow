@@ -343,7 +343,7 @@ export interface CampaignResult {
   compatible: Record<string, number>
   orphans: Record<string, number>
   /** inv7. `unlike`: comparable scenarios not compared because a step ran on one backend and was skipped on the other. */
-  parity: { compared: number; diverged: number[]; unlike: number[] }
+  parity: { compared: number; diverged: number[]; unlike: number[]; unlikeFailed: number[] }
   /** backend → seeds with a true conflict left as two lines without marks (not a failure). */
   unmarked: Record<string, number[]>
   /** Executed steps by kind (what the campaign exercised). */
@@ -363,7 +363,7 @@ const comparable = (sc: Omit<Scenario, 'backend'>) => (!sc.devices.includes('M')
 const held = (sc: Omit<Scenario, 'backend'>) => JSON.stringify(sc.steps).includes('"hold"')
 
 export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
-  const res: CampaignResult = { sequences: 0, failures: {}, causes: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [], unlike: [] }, unmarked: {}, kinds: {}, minimal: [] }
+  const res: CampaignResult = { sequences: 0, failures: {}, causes: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [], unlike: [], unlikeFailed: [] }, unmarked: {}, kinds: {}, minimal: [] }
   const shrunk = new Map<string, number>()
   for (const b of opts.backends) {
     res.failures[b] = {}
@@ -406,8 +406,15 @@ export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
       // (Two runs of different steps — one ran on a backend, skipped on the other: the device did not hold the line yet
       // there, by the timing of each — say nothing of each other's final text: counted apart, C2-P4.)
       const same = finals.github.skippedSteps === finals.cloud.skippedSteps
-      if (clean(finals.github) && clean(finals.cloud) && !same) res.parity.unlike.push(seed)
-      else if (clean(finals.github) && clean(finals.cloud) && (!held(gen) || (finals.github.compatible && finals.cloud.compatible))) {
+      if (clean(finals.github) && clean(finals.cloud) && !same) {
+        res.parity.unlike.push(seed)
+        // Of them, those whose step FAILED on one backend (a command that ended with an error, not «not applicable»):
+        // that may be a difference of the backends themselves — a warning, and it counts for --strict.
+        const ids = (x: string) => new Set(x ? x.split(',') : [])
+        const [g, c] = [ids(finals.github.skippedSteps), ids(finals.cloud.skippedSteps)]
+        const failed = new Set([...ids(finals.github.skippedFailed), ...ids(finals.cloud.skippedFailed)])
+        if ([...g, ...c].some((id) => g.has(id) !== c.has(id) && failed.has(id))) res.parity.unlikeFailed.push(seed)
+      } else if (clean(finals.github) && clean(finals.cloud) && (!held(gen) || (finals.github.compatible && finals.cloud.compatible))) {
         res.parity.compared++
         if (finals.github.finalText !== finals.cloud.finalText) res.parity.diverged.push(seed)
       }
@@ -430,7 +437,7 @@ export function formatCampaign(res: CampaignResult, opts: { seeds: number[] }): 
     if (res.unmarked[backend].length) out.push(`  (true conflicts left as two lines without marks: ${res.unmarked[backend].length}, seeds ${res.unmarked[backend].slice(0, 8).join(' ')})`)
     out.push(`  failing sequences by oracle cause: ${Object.entries(res.causes[backend]).map(([c, n]) => `${c} ${n}`).join(' · ') || '—'}`)
   }
-  out.push(`\n== inv7 (GitHub = Cloud): ${res.parity.compared} scenarios compared, ${res.parity.diverged.length} with a different final text${res.parity.diverged.length ? ` (seeds ${res.parity.diverged.slice(0, 12).join(' ')})` : ''}; not compared, a step skipped on one backend only: ${res.parity.unlike.length}${res.parity.unlike.length ? ` (seeds ${res.parity.unlike.slice(0, 12).join(' ')})` : ''}`)
+  out.push(`\n== inv7 (GitHub = Cloud): ${res.parity.compared} scenarios compared, ${res.parity.diverged.length} with a different final text${res.parity.diverged.length ? ` (seeds ${res.parity.diverged.slice(0, 12).join(' ')})` : ''}; not compared, a step skipped on one backend only: ${res.parity.unlike.length}${res.parity.unlike.length ? ` (seeds ${res.parity.unlike.slice(0, 12).join(' ')})` : ''}${res.parity.unlikeFailed.length ? `; WARNING, of them the step FAILED on one backend (counts for --strict): seeds ${res.parity.unlikeFailed.slice(0, 12).join(' ')}` : ''}`)
   out.push(`\n== steps executed: ${Object.entries(res.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(' · ')}`)
   out.push('\n== minimal cases')
   for (const m of res.minimal) out.push(`\n--- ${m.backend} · ${m.signature} · cause ${m.cause} · seed ${m.seed} · ${m.steps} step(s) after shrinking\n${m.report}`)

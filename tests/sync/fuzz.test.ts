@@ -93,6 +93,6 @@ describe('sync fuzz — long (SYNC_FUZZ_SEQUENCES)', () => {
     void _m
     fs.writeFileSync(out.replace(/\.txt$/, '') + '.json', JSON.stringify({ first: FIRST, n: N, gen: GEN, ...summary }))
     // Strict: no violation, and GitHub = Cloud where they are compared (inv7).
-    if (process.env.SYNC_FUZZ_STRICT) expect(Object.values(res.failed).reduce((a, b) => a + b, 0) + res.parity.diverged.length, text).toBe(0)
+    if (process.env.SYNC_FUZZ_STRICT) expect(Object.values(res.failed).reduce((a, b) => a + b, 0) + res.parity.diverged.length + res.parity.unlikeFailed.length, text).toBe(0)
   }, 24 * 3600_000)
 })

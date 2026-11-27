@@ -9,7 +9,7 @@ import path from 'node:path'
 
 const NL = String.fromCharCode(10)
 
-export const MUTANTS: Record<string, { what: string; from: string; to: string }> = {
+export const MUTANTS: Record<string, { what: string; from: string; to: string; also?: Array<{ from: string; to: string }> }> = {
   // A finish whose report is lost (the oracle must still look at it when another step overtook the finish).
   lostReport: {
     what: 'every finish loses its report',
@@ -40,17 +40,38 @@ export const MUTANTS: Record<string, { what: string; from: string; to: string }>
     from: '  return (block && agentClaimId(k => block.meta[k])) || undefined',
     to: '  return (block && block.meta.startedAt) || undefined',
   },
+  // A start that claims the task (its line running) with no block of its own and ends with an error after its upload: a
+  // task left running with no agent (oracleFixes: R1 must not take it for a start refused on a task already running).
+  claimWithoutStampThenFail: {
+    what: 'a start claims the task with no machine nor startedAt in its block, then exits 1',
+    from: 'Object.assign(block.meta, { startedAt: nowIso, lastSignal: nowIso, machine, cwd, claim: agentClaimToken(stamp.claim, nowIso, machine) }, opts.gitStart || agentGitStart(cwd))',
+    to: 'Object.assign(block.meta, { lastSignal: nowIso, cwd, claim: agentClaimToken(stamp.claim, nowIso, machine) }, opts.gitStart || agentGitStart(cwd))',
+    also: [{
+      from: '  try { await syncAgentClaim(pushes, claim, taken) } catch (e) { failure = e } finally {',
+      to: "  try { await syncAgentClaim(pushes, claim, taken); failure = new Error('mutant: start fails after its upload') } catch (e) { failure = e } finally {",
+    }],
+  },
+  // The CLI's merge of a section unticks item k11 (loses a box another device ticked): oracleFixes, an O2 command that failed.
+  untickK11: {
+    what: 'the merge of a section unticks item k11',
+    from: 'function mergeSectionText(base, local, remote, labels = DEFAULT_SECTION_CONFLICT_LABELS) {',
+    to: "function mergeSectionText(base, local, remote, labels = DEFAULT_SECTION_CONFLICT_LABELS) { const __r = __realMerge(base, local, remote, labels); __r.content = __r.content.split('- [x] item k11').join('- [ ] item k11'); return __r }" + NL + 'function __realMerge(base, local, remote, labels = DEFAULT_SECTION_CONFLICT_LABELS) {',
+  },
 }
 
 /** Writes the mutant `name` of the CLI and returns its path. */
 export function writeMutant(name: string): string {
   const m = MUTANTS[name]
   const src = fs.readFileSync(path.join(__dirname, '../../../cli/noteflow.js'), 'utf-8').replace(/\r\n/g, NL)
-  const at = src.split(m.from).length - 1
-  if (at !== 1) throw new Error(`mutant ${name}: its anchor is in cli/noteflow.js ${at} times (update it with the mechanism)`)
+  let out = src
+  for (const r of [{ from: m.from, to: m.to }, ...(m.also ?? [])]) {
+    const at = out.split(r.from).length - 1
+    if (at !== 1) throw new Error(`mutant ${name}: its anchor is in cli/noteflow.js ${at} times (update it with the mechanism)`)
+    out = out.replace(r.from, () => r.to)
+  }
   const dir = path.join(os.tmpdir(), 'noteflow-sync-harness', 'mutants')
   fs.mkdirSync(dir, { recursive: true })
   const file = path.join(dir, `${name}.js`)
-  fs.writeFileSync(file, src.replace(m.from, m.to))
+  fs.writeFileSync(file, out)
   return file
 }

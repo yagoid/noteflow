@@ -3,7 +3,8 @@
 // --phone: today's phone, one with the new engine, or none (default: old and new mixed). The strict criterion is none and new.
 // One report per slice in <out> (default <tmp>/noteflow-sync-harness/<from>-<seeds>) plus summary.json with the totals.
 // Exit code 1 when a slice could not run, or with --strict when anything was violated or GitHub and Cloud ended
-// differently where they are compared (inv7, counted apart in summary.json: parity).
+// differently where they are compared (inv7, counted apart in summary.json: parity), or a step ran on one backend
+// and FAILED on the other (parity.unlikeFailed).
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -70,7 +71,7 @@ async function worker() {
 }
 
 Promise.all(Array.from({ length: jobs }, worker)).then(() => {
-  const sum = { seeds, from, gen, phone: phone || 'mix', backends, kinds: {}, unmarked: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [], unlike: [] }, signatures: {}, brokenSlices: broken }
+  const sum = { seeds, from, gen, phone: phone || 'mix', backends, kinds: {}, unmarked: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [], unlike: [], unlikeFailed: [] }, signatures: {}, brokenSlices: broken }
   const add = (into, counts) => { for (const [k, n] of Object.entries(counts || {})) into[k] = (into[k] || 0) + n }
   for (const f of fs.readdirSync(out).filter((n) => /^fuzz-\d+-\d+\.json$/.test(n))) {
     const r = JSON.parse(fs.readFileSync(path.join(out, f), 'utf8'))
@@ -82,6 +83,7 @@ Promise.all(Array.from({ length: jobs }, worker)).then(() => {
     sum.parity.compared += r.parity.compared
     sum.parity.diverged.push(...r.parity.diverged)
     sum.parity.unlike.push(...(r.parity.unlike || []))
+    sum.parity.unlikeFailed.push(...(r.parity.unlikeFailed || []))
     for (const [backend, bySignature] of Object.entries(r.failures || {})) {
       const row = (sum.signatures[backend] ||= {})
       for (const [signature, list] of Object.entries(bySignature)) {
@@ -94,5 +96,5 @@ Promise.all(Array.from({ length: jobs }, worker)).then(() => {
   fs.writeFileSync(path.join(out, 'summary.json'), `${JSON.stringify(sum, null, 2)}\n`)
   console.log(JSON.stringify(sum, null, 2))
   const violations = Object.values(sum.failed).reduce((a, b) => a + b, 0)
-  process.exit(broken.length || (strict && (violations || sum.parity.diverged.length)) ? 1 : 0)
+  process.exit(broken.length || (strict && (violations || sum.parity.diverged.length || sum.parity.unlikeFailed.length)) ? 1 : 0)
 })
