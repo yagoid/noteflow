@@ -2429,7 +2429,10 @@ una línea y el botón); el flujo se despliega en la misma fila:
 > (pide la contraseña nueva) y lo que escribiste en ese último segundo se pierde. Si la borran (la nota o una sección) en otro dispositivo mientras
 > tú la editabas, tu versión se conserva y sigue visible en la nota. Si **cifras** aquí una nota que otro
 > dispositivo estaba editando, la nota queda cifrada y lo que escribieron allí se guarda en una nota aparte
-> **sin cifrar** ("<título> (unencrypted copy …)"), con su propio aviso en la tarjeta. La copia se sube como cualquier nota y se avisa en la
+> **sin cifrar** ("<título> (unencrypted copy …)"), con su propio aviso en la tarjeta — también si allí cambiaron la nota misma
+> (renombrar, borrar o crear una sección): gana el cifrado, y el texto de una sección creada allí va igualmente a la copia sin
+> cifrar. Al revés, si otro dispositivo cifra la nota mientras tú escribes en ella, lo que aún no habías subido va a una copia
+> de conflicto (en claro) y la nota queda cifrada; nunca quedan secciones en claro junto a la nota cifrada. La copia se sube como cualquier nota y se avisa en la
 > tarjeta del botón de sync del titlebar. El primer sync tras actualizar la app relee toda la nube una
 > vez para aplicar ya esta regla a todas las notas (también a ediciones offline hechas antes de ese
 > primer sync). **El CLI con Cloud hace lo mismo** (`noteflow pull`/`push` y la subida tras cada

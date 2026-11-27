@@ -175,9 +175,10 @@ disco mandó sin ver la respuesta (registro `sent`): nunca se fusionan contra un
 📌 **Copias de conflicto (los dos backends):** con base, nada que cambien los dos lados acaba en nota
 aparte: se fusiona dentro de la nota, y solo el mismo texto escrito distinto en los dos lados queda entre
 marcas ⚠️ (aviso `conflictMerges`). La copia («<título> (conflict copy fecha)», nota nueva con la versión
-local) queda para lo que no se puede fusionar: una nota **cifrada** cambiada en los dos lados, un
+local) queda para lo que no se puede fusionar: una nota **cifrada** cambiada en los dos lados (o cifrada
+allí mientras aquí se escribía en claro: la copia lleva lo de aquí; § "La edición gana al borrado" → 7), un
 `note.md` ilegible o ausente en un lado (`whole`), un fichero local ilegible, una fusión que lanza (red de
-seguridad), la lápida `'lost'` de Cloud y, en Cloud, las carpetas **sin base de ancla** (camino
+seguridad) y, en Cloud, las carpetas **sin base de ancla** (camino
 histórico: el ancla remota más nueva gana la carpeta y una edición local **apuntada en el journal** que
 difiere se guarda antes como copia). Por eso, con Cloud, las ediciones hechas con la **puerta de push
 cerrada** se apuntan en el journal (sin subirse) en lugar de descartarse; en GitHub la puerta sigue sin
@@ -356,7 +357,9 @@ tiene **todo** lo que hay en disco (`nextGithubLastSync`/`writeGithubLastSync`).
   changes kept as "…"`) solo donde no se fusiona: nota cifrada, `note.md` ilegible o ausente en un lado,
   un fichero local ilegible o una fusión que lanza; solo la crea este camino de `noteflow push`
   (las escrituras de los comandos rehacen su cambio sobre GitHub, no copian), y la sube al momento. El `noteflow pull` de GitHub **nunca** crea copia: si una
-  carpeta no se puede fusionar, aplica la regla histórica por el `updated:` del `note.md`. Paridad con la app: `tests/cli/githubMerge.test.ts` (también e2e contra un GitHub simulado).
+  carpeta no se puede fusionar, aplica la regla histórica por el `updated:` del `note.md` — salvo una nota
+  cifrada aquí que aún no ha subido (su `note.md` no es su base), que deja como está: la subida de la app
+  gana (§ "La edición gana al borrado" → 7). Paridad con la app: `tests/cli/githubMerge.test.ts` (también e2e contra un GitHub simulado).
 - **`noteflow pull` decide fichero a fichero** (`planGithubPullDir`, puro; desde CLI 2.24.1): **`merge`**
   si algún fichero cambió en GitHub desde su base y no es ya ese blob aquí, o difiere en los dos lados sin
   base → `githubPullMergeDir` = la fusión de arriba sin subir nada (baja solo lo que no es idéntico aquí; un
@@ -605,8 +608,9 @@ para las líneas de tarea) y la copia de conflicto de GitHub para una sección b
   que debe haber) o `upload` (el `updated` máximo, encima de la versión recién leída); `holds` false = el
   remoto cambió otra cosa, así que el disco se queda como está, con su base, y lo trae el siguiente pull.
   Nunca es «solo sellos» un `note.md` que deja una sección que este disco borró mientras el `note.md`
-  remoto se movió (`ownSectionDeletions`: va a la fusión), ni uno que cifra o deja de listar una sección
-  editada allí — salvo cifrar sobre un `note.md` que allí solo cambió sellos (abajo).
+  remoto se movió (`ownSectionDeletions`: va a la fusión), ni uno que deja de listar una sección editada
+  allí. Cifrar aquí sobre un `note.md` en claro allí (de una base en claro) sube siempre, cambiara allí lo
+  que cambiara (`settleAnchorUpload`; abajo, regla 7).
 - **Ninguna sección con fichero queda sin listar** (una huérfana que la siguiente escritura de la carpeta
   borraría): una sección que lista un solo lado sigue listada mientras su fichero esté en disco (o sea una
   adición en camino), y las que el plan deja en disco (`keptLocalSectionFiles`) o vuelve a escribir desde
@@ -650,12 +654,46 @@ conservada sigue listada.
 6. **Borrar una nota: todo o nada.** GitHub no sigue borrando secciones si falla el DELETE del `note.md`;
    si alguien repone el `note.md` a mitad, se reponen las secciones ya borradas (con el texto leído antes
    de borrar y, en Cloud, condicionado a la lápida). Un `deleteDir` sobre una nota cambiada allí no borra
-   nada y la nota vuelve en el siguiente pull.
-7. **Cifrar contra una edición:** la nota queda cifrada (un `note.md` cifrado aquí sube sobre uno que allí
-   solo cambió sellos) y lo que se editó allí en claro se guarda como nota aparte **sin cifrar**
-   («(unencrypted copy …)», aviso `unencryptedCopies` en la tarjeta del botón de sync;
-   `recoverSectionOfEncryptedNote`, con el borrado condicionado de esas secciones). El CLI no toca una nota
-   cifrada aquí que aún no ha subido (`cloudApplyThreeWay`).
+   nada y la nota vuelve en el siguiente pull. Y al revés: una nota borrada en otro dispositivo mientras
+   aquí había una edición sin subir **vuelve en su sitio, entera**, en los dos backends (en Cloud, también
+   cuando el servidor ya había rechazado esa subida contra la lápida — la op `'lost'` de
+   `planAnchorTombstone` —: antes se guardaba como copia de conflicto y la nota seguía borrada). Si todo
+   lo de aquí es su base (el servidor ya lo tenía: quien borró lo vio), el borrado se aplica sin copia.
+7. **Cifrar contra un cambio (el cifrado gana).** Nunca quedan secciones en claro junto a un `note.md`
+   cifrado en el remoto, y nunca se pierde texto: lo que no puede ir dentro del cifrado se guarda como nota
+   aparte **sin cifrar** («(unencrypted copy …)», aviso `unencryptedCopies` en la tarjeta del botón de sync).
+   GitHub y Cloud, igual:
+   - **Quien cifra:** su `note.md` cifrado sube sobre el `note.md` en claro de allí **cambiara lo que
+     cambiara** (sellos, secciones borradas, renombradas o nuevas, título: `settleAnchorUpload`; con base en
+     claro conocida). Lo que allí cambió de los campos que un `note.md` cifrado guarda en claro (título,
+     etiquetas, archivada, favorita, grupo, carpeta, caducidad, `localOnly`) se lleva al cifrado
+     (`encryptedOverPlain`, sello = el mayor + 1 ms); un cambio de sus secciones (borrar, renombrar, reordenar)
+     cede (no se puede meter en un cifrado que este lado no lee; no hay texto que perder). Sus borrados de secciones **y de `agent.md`**
+     esperan a que el `note.md` cifrado esté arriba (`sectionDeleteWaitsForAnchor`) y van condicionados a lo
+     que cifró: uno que encuentra otra versión allí la guarda aparte y la borra
+     (`recoverSectionOfEncryptedNote`). Si el pull llega antes que esa subida, no resuelve la carpeta (la
+     resolución pondría el cifrado en una copia): Cloud (`planThreeWayDir` con `encryptionWins`,
+     `encryptsOver`) sube el cifrado encima de esa versión; GitHub rearma la subida y deja la carpeta
+     (`incomplete`), solo si esa subida va a subir (`planRefusedAnchorUpload` → `upload`, la misma decisión). Si aun así el cifrado pierde (la base que no se puede leer, la nota cifrada distinta en
+     los dos lados), `agent.md` vuelve con el resto.
+   - **Secciones sueltas (`strays`):** una sección en claro allí junto al `note.md` cifrado de aquí que este
+     disco nunca tuvo (ni fichero, ni base, ni borrado apuntado: una sección creada en otro dispositivo, o
+     escrita de nuevo sobre un borrado) no se baja junto al cifrado: el pull apunta su borrado, el drain lo
+     ve rechazado (este disco nunca tuvo esa versión) y la guarda aparte. Cloud: `plan.strays`; GitHub: el
+     pull, con el `note.md` local cifrado igual al de allí. Solo la ve así quien cifró (otro dispositivo
+     tiene esas secciones en disco y con base hasta que llega su borrado).
+   - **Quien edita:** cuando el `note.md` de allí pasa a estar cifrado (desde una base en claro: no si es este
+     lado el que quita la contraseña) y aquí hay secciones en claro **sin
+     subir** (`unsentSections`: distintas de su base conocida o, sin ella, con subida en el journal; no las que
+     el servidor ya tiene igual), la carpeta pasa entera a la versión cifrada y lo
+     de aquí va a la copia (la de conflicto, en claro); nunca se vuelve a subir en claro junto al cifrado
+     (antes Cloud la re-subía sobre la lápida, «la edición gana al borrado», y el modelo del móvil nuevo la
+     borraba una y otra vez). Sin nada sin subir, sus secciones en claro ceden (se aplican las lápidas). Abierto:
+     un cambio de título hecho aquí que llega después del cifrado no se lleva al `note.md` cifrado (copia de
+     conflicto; `encryptionCrossing.test.ts` lo fija).
+   - **CLI:** no toca una nota cifrada aquí que aún no ha subido, ni en Cloud (`cloudApplyThreeWay`) ni en
+     el `noteflow pull` de GitHub (antes le aplicaba la regla histórica de `updated:` y pisaba el cifrado);
+     tampoco escribe en disco una sección suelta junto a un `note.md` cifrado.
 
 #### Metadatos de raíz con base (P1)
 

@@ -395,12 +395,15 @@ export function conflictCopyCandidates(state: SyncState, dir: string): string[] 
  *   - 'keep'  → at least one pending upsert is NOT stale — an unsynced local
  *               edit the server never rejected: keep the note and re-upload it
  *               forced (intentional resurrection);
- *   - 'lost'  → every pending upsert is stale — the server already said the
- *               local version lost against a newer one, and that newer version
- *               is now deleted — AND the local note is not newer than the
- *               deletion (`localUpdatedMs <= tombstoneUpdatedMs`; a tombstone's
- *               updated_at is the deletion time): complete the stale ops and
- *               delete locally (LWW; the local copy is a known-lost version).
+ *   - 'lost'  → every pending upsert is stale — the server refused that version
+ *               (against a newer one, or against the deletion itself) — AND the
+ *               local note is not newer than the deletion (`localUpdatedMs <=
+ *               tombstoneUpdatedMs`; a tombstone's updated_at is the deletion
+ *               time). The caller (cloudSync's pull) decides by the files: every
+ *               one at its base (what the server had, so whoever deleted the note
+ *               had it) → complete the stale ops and delete locally, no copy; one
+ *               that is not → whoever deleted it never saw that edit: it beats the
+ *               deletion, the note goes up again in its place (as on GitHub).
  *               The timestamp check is required because the journal does not
  *               see every local edit: edits made while Cloud is disabled or by
  *               the CLI are never journaled by the app (edits made while the

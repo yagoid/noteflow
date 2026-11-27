@@ -17,6 +17,7 @@ exports.anchorOnlyStamps = anchorOnlyStamps;
 exports.anchorsUnmergeable = anchorsUnmergeable;
 exports.mergeAnchorTexts = mergeAnchorTexts;
 exports.relistAnchorSections = relistAnchorSections;
+exports.encryptedOverPlain = encryptedOverPlain;
 exports.settleAnchorUpload = settleAnchorUpload;
 const KEY_RE = /^([A-Za-z_][\w-]*):(.*)$/;
 const TRUE_RE = /^(true|True|TRUE)$/;
@@ -760,6 +761,44 @@ function relistAnchorSections(anchor, from, files, nowIso, normalize) {
     const items = [...(doc.items ?? []), ...extras];
     return render({ ...doc, blocks: setBlock(setBlock(doc.blocks, sectionsBlock(items, [])), updatedBlock(nowIso)) });
 }
+// The fields of a note.md that an encrypted one keeps outside its ciphertext.
+const PLAIN_NOTE_FIELDS = ['title', 'tags', 'archived', 'favorited', 'group', 'folder', 'expiresAt', 'localOnly'];
+/**
+ * An encrypted note.md (here) that goes up over a plain one (there) of a plain base:
+ * what only that one changed of the fields an encrypted note keeps in plain (title,
+ * tags, flags, group, folder…) goes into it — they are outside the ciphertext, so
+ * they are not lost; its sections can't be (they would be inside it). null = nothing
+ * to carry. A result that is neither side gets the later `updated` + 1 ms.
+ */
+function encryptedOverPlainDoc(l, r, b) {
+    let blocks = l.blocks;
+    for (const key of PLAIN_NOTE_FIELDS) {
+        const [bb, lb, rb] = [findBlock(b.blocks, key), findBlock(l.blocks, key), findBlock(r.blocks, key)];
+        const [bv, lv, rv] = [meaning(bb, key), meaning(lb, key), meaning(rb, key)];
+        if (rv === bv || lv !== bv || rv === lv)
+            continue;
+        blocks = rb ? setBlock(blocks, rb) : blocks.filter((x) => x.key !== key);
+    }
+    if (blocks === l.blocks)
+        return null;
+    const late = Math.max(stampMs(l.blocks), stampMs(r.blocks));
+    const stamp = Number.isFinite(late) ? updatedBlock(new Date(after(late)).toISOString()) : findBlock(l.blocks, 'updated');
+    return render({ ...l, blocks: stamp ? setBlock(blocks, stamp) : blocks });
+}
+/**
+ * The note.md that goes up when a note encrypted here (`local`) meets a plain one
+ * there (`remote`) of a plain `base`: the encrypted one, with what only the plain one
+ * changed of its plain fields (encryptedOverPlainDoc). null when that is not the case
+ * (unreadable, no base, not encrypted here, encrypted there). The upload that the
+ * NoteFlow Cloud pull plans (planThreeWayDir, encryptsOver) — the same as settleAnchorUpload's.
+ */
+function encryptedOverPlain(o) {
+    const [l, r] = [read(o.local, o.normalize), read(o.remote, o.normalize)];
+    const b = o.base === null ? null : read(o.base, o.normalize);
+    if (!l || !r || !b || !l.encrypted || r.encrypted || b.encrypted)
+        return null;
+    return encryptedOverPlainDoc(l, r, b) ?? o.local;
+}
 /**
  * The upload of a note.md was refused: the remote is not the version it was
  * written on. When one of the two only changed its stamps since that version
@@ -769,9 +808,12 @@ function relistAnchorSections(anchor, from, files, nowIso, normalize) {
  *                 (a rejection of that one: read again);
  *   - 'conflict' → both really changed (or it can't be told, or the one that did
  *                  dropped a section or encrypted the note): the folder is reconciled.
- *                  Except a note encrypted here over a version there that only
- *                  changed its stamps: the encryption goes up ('upload') — its
- *                  section files are deleted only while they hold what it encrypted.
+ *                  Except a note encrypted here over a plain version there (of a
+ *                  plain base): the encryption goes up ('upload') whatever changed
+ *                  there — its section files are deleted only while they hold what
+ *                  it encrypted (an edit made there is kept apart, unencrypted), and
+ *                  a change of the note itself (a section deleted, renamed…) gives
+ *                  way to it: nothing of its text is lost, and the note stays encrypted.
  * `holds`: whether the disk may take `content` as its own version of the file —
  * false when the remote changed something else (its sections may not be here
  * yet): the file on disk stays as it is, with its base, and the next ordinary
@@ -784,12 +826,15 @@ function settleAnchorUpload(o) {
     const b = o.base === null ? null : read(o.base, o.normalize);
     const [lm, rm] = [docMeaning(l), docMeaning(r)];
     const bm = b ? docMeaning(b) : null;
-    // Encrypted here over a version there that only changed its stamps: the
-    // encryption goes up. What was written there meanwhile is in its section
+    // Encrypted here over a plain version there: the encryption goes up, whatever
+    // that version changed. What was written there meanwhile is in its section
     // files, which this encryption deletes only while they hold what it
-    // encrypted (else they are kept apart, unencrypted: the edit is not lost).
-    if (l.encrypted && !r.encrypted && b && !b.encrypted && rm === bm)
-        return { kind: 'upload', content: o.local, holds: true };
+    // encrypted (else they are kept apart, unencrypted: the edit is not lost);
+    // what it changed of the note itself (a section deleted, renamed, added) can't
+    // be put inside a ciphertext this side can't read: it gives way to the
+    // encryption (the text of an added section is kept apart the same way).
+    if (l.encrypted && !r.encrypted && b && !b.encrypted)
+        return { kind: 'upload', content: encryptedOverPlainDoc(l, r, b) ?? o.local, holds: true };
     if (lm !== rm) {
         if (lm !== bm && rm !== bm)
             return { kind: 'conflict' };

@@ -74,7 +74,9 @@ const CASES: Record<string, Case> = {
       { t: 'rename', dev: 'A', via: 'cli', note: 'otra', sec: 'o1', name: 'Seccion r2', dt: 2000 },
       { t: 'encrypt', dev: 'B', note: 'otra', dt: 2000 },
     ],
-    known: { github: ['inv9/agent-block-mismatch'], cloud: ['inv9/agent-block-mismatch'] },
+    // F3: the encryption no longer loses against the rename (it goes up over it), and
+    // agent.md waits for the encrypted note.md like the sections (if that one loses, it stays).
+    known: { github: [], cloud: [] },
   },
   // R4 — production (app, GitHub): the folder merge reads the files one by one; a CLI write
   // between two reads mixes versions, and step 3b puts an old line state into the new agent.md.

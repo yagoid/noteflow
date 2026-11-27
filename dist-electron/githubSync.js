@@ -2741,6 +2741,8 @@ async function pullNotesNow(notesDir) {
         const sent = sentVersions(); // (read once: a version sent since only waits for the next pull)
         // Folders `noteflow delete` removed here and has not deleted on GitHub yet: not brought back.
         const cliDeleting = (0, diskBases_1.cliPendingDirDeletes)({ backend: 'github', owner: s.owner, repo: s.repo, notesDir });
+        // Folders with something journaled here (an encryption not up yet has its note.md and deletions there).
+        const journaledDirs = new Set(Object.keys(state.ops).filter((k) => k.includes('/')).map((k) => k.slice(0, k.indexOf('/'))));
         let folders = 0;
         for (const [dir, allRemoteFilesInDir] of remoteNoteDirs) {
             // The pull runs in the main process: the window and its IPC get their turn now and then.
@@ -2758,6 +2760,59 @@ async function pullNotesNow(notesDir) {
                     continue;
                 const anchorRel = `${dir}/${noteFormat_1.NOTE_MD}`;
                 const anchorTreeSha = treeShaByPath.get(anchorRel);
+                // (Only for a folder that moved there or has something journaled here: the steady state reads nothing.)
+                const encryptionMayCross = journaledDirs.has(dir) ||
+                    [...allRemoteFilesInDir].some((f) => (0, syncState_1.getCachedSha)(state, `${dir}/${f}`) !== treeShaByPath.get(`${dir}/${f}`));
+                const localAnchorSha = encryptionMayCross ? localBlobSha(notesDir, anchorRel) : null;
+                // Encrypted here and not up yet (of a plain base), GitHub's note.md being a
+                // plain one — its base, or one that moved since: the encryption wins. Its
+                // upload goes on top of that version (settleAnchorUpload) and its section
+                // deletions, conditioned to what it encrypted, keep apart unencrypted an
+                // edit made there. The folder is not resolved now (that would turn it
+                // remote and put the encryption in a copy, for a section changed there):
+                // the upload is armed again for the drain.
+                if (anchorTreeSha && localAnchorSha !== null && localAnchorSha !== anchorTreeSha && isEncryptedNoteDir(notesDir, anchorRel)) {
+                    const base = (0, syncState_1.getCachedSha)(state, anchorRel);
+                    if (base !== undefined && base !== localAnchorSha && !dirMutatedSince(dir, treeSeq)) {
+                        const baseBlob = await readBase(token, s.owner, s.repo, base);
+                        const remoteAnchor = baseBlob.kind !== 'ok' || /^encryption:/m.test(baseBlob.content) ? null
+                            : base === anchorTreeSha ? { content: baseBlob.content }
+                                : await getRemoteFile(token, s.owner, s.repo, anchorRel);
+                        let localAnchor = null;
+                        try {
+                            localAnchor = fs_1.default.readFileSync(path_1.default.join(notesDir, anchorRel), 'utf-8');
+                        }
+                        catch { /* unreadable: resolved below */ }
+                        // (Only when that upload will go up — the same decision it takes then.)
+                        const goesUp = remoteAnchor !== null && baseBlob.kind === 'ok' && localAnchor !== null && (0, cloudSyncLogic_1.planRefusedAnchorUpload)({
+                            local: localAnchor, remote: remoteAnchor.content, baseHash: (0, cloudSyncLogic_1.hashForBase)(anchorRel, baseBlob.content), baseContent: baseBlob.content, nowIso: new Date().toISOString(),
+                        }).kind === 'upload';
+                        if (goesUp) {
+                            const op = state.ops[anchorRel];
+                            if ((!op || op.op !== 'upsert' || op.stale) && (0, syncState_1.journalRecord)(state, anchorRel, 'upsert', new Date().toISOString()))
+                                stateChanged = true;
+                            incomplete = true;
+                            continue;
+                        }
+                    }
+                }
+                // Encrypted here and, the same, on GitHub: a plain section file next to it
+                // that this disk never held (not here, no base, no deletion journaled) is
+                // not part of what was encrypted here — a section created, or written back
+                // over a deletion, on another device. Its deletion is journaled: refused
+                // (this disk never held it), the drain keeps it apart, unencrypted
+                // (recoverSectionOfEncryptedNote).
+                if (anchorTreeSha && localAnchorSha !== null && localAnchorSha === anchorTreeSha && isEncryptedNoteDir(notesDir, anchorRel)) {
+                    for (const f of allRemoteFilesInDir) {
+                        const rel = `${dir}/${f}`;
+                        if (rel === anchorRel || (0, agentTasks_1.isAgentFilePath)(rel) || state.ops[rel] || (0, syncState_1.getCachedSha)(state, rel) !== undefined)
+                            continue;
+                        if (fs_1.default.existsSync(path_1.default.join(notesDir, rel)))
+                            continue;
+                        if ((0, syncState_1.journalRecord)(state, rel, 'delete', new Date().toISOString()))
+                            stateChanged = true;
+                    }
+                }
                 // Encrypted here and, the same, on GitHub: the plain sections still to
                 // be deleted there are the journal's (recoverSectionOfEncryptedNote),
                 // never brought back next to the ciphertext.
@@ -4028,8 +4083,10 @@ function planLiveCatchUp(notesDir, dir, changed) {
 }
 /** Is the note this section belonged to encrypted on disk (its note.md holds everything now)? */
 function isEncryptedNoteDir(notesDir, relPath) {
-    if ((0, agentTasks_1.isAgentFilePath)(relPath))
-        return false;
+    return !(0, agentTasks_1.isAgentFilePath)(relPath) && noteDirEncryptedOnDisk(notesDir, relPath);
+}
+/** Is the note of this file (a section or agent.md) encrypted on disk? */
+function noteDirEncryptedOnDisk(notesDir, relPath) {
     try {
         return /^encryption:/m.test(fs_1.default.readFileSync(path_1.default.join(notesDir, relPath.slice(0, relPath.indexOf('/')), noteFormat_1.NOTE_MD), 'utf-8'));
     }
@@ -4066,10 +4123,10 @@ async function scheduleDelete(relPath, contents) {
     // for this path.
     if ((0, syncState_1.journalRecord)(getState(), relPath, 'delete', new Date().toISOString(), { disk: deletedShas(contents) }))
         persistState();
-    // The note has just been encrypted: its sections go once the encrypted note.md
-    // is up (the drain, sectionDeleteWaitsForAnchor) — if GitHub's note wins
-    // instead, they must still be there.
-    if (notesDirPath && isEncryptedNoteDir(notesDirPath, relPath))
+    // The note has just been encrypted: its sections — and its agent.md — go once
+    // the encrypted note.md is up (the drain, sectionDeleteWaitsForAnchor) — if
+    // GitHub's note wins instead, they must still be there.
+    if (notesDirPath && noteDirEncryptedOnDisk(notesDirPath, relPath))
         return;
     await runScheduledDelete(relPath);
 }
@@ -4422,7 +4479,7 @@ async function retrySyncJournal(notesDir) {
             // note.md (pending, or held back): if GitHub's note wins instead, they
             // must still be there. Any other section goes first, and the note.md
             // that no longer lists it after (anchorAwaitsSectionDeletes).
-            if (entry.op === 'delete' && (0, syncState_1.sectionDeleteWaitsForAnchor)(state, key) && isEncryptedNoteDir(notesDir, key))
+            if (entry.op === 'delete' && (0, syncState_1.sectionDeleteWaitsForAnchor)(state, key) && noteDirEncryptedOnDisk(notesDir, key))
                 continue;
             const action = (0, syncState_1.resolveRetryAction)(entry.op, fs_1.default.existsSync(path_1.default.join(notesDir, key)));
             if (action === 'discard') {

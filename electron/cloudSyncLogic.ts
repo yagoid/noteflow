@@ -27,6 +27,7 @@ import {
 } from './sectionMerge'
 import {
   anchorsUnmergeable,
+  encryptedOverPlain,
   mergeAnchorTexts,
   relistAnchorSections as relistAnchorTexts,
   settleAnchorUpload,
@@ -1475,6 +1476,12 @@ export interface ThreeWayDirInput {
   keepLocalUpdated?: boolean
   /** Section files this disk wrote back over a deletion made elsewhere (BaseState.revived): proof that an edit beat it. */
   revived?: ReadonlySet<string>
+  /**
+   * The caller keeps an encryption over plain changes (`strays`, the encrypted
+   * note.md over a plain one that moved): NoteFlow Cloud. Not given: an
+   * encrypted note.md that can't be merged turns the folder remote, as before.
+   */
+  encryptionWins?: boolean
   nowIso: string
 }
 
@@ -1503,6 +1510,14 @@ export interface ThreeWayDirPlan {
   conflictMarkerSections: string[]
   /** relPath → content of each new base the plan records (the caller stores it in its base store — baseStoreText). */
   baseContents: Record<string, string>
+  /**
+   * Plain section rows next to a note encrypted here that are not part of what
+   * it encrypted (no file here, no base, no deletion journaled; or any, under an
+   * encryption going up over the note.md there): never written next to the
+   * ciphertext. The caller journals their deletion, which the drain refuses (this
+   * disk never held them) and keeps apart as an unencrypted copy. (encryptionWins only.)
+   */
+  strays: string[]
 }
 
 /** A version of a note file this device SENT: hashForBase of its content + the `updated_at` of the row (ms). */
@@ -1638,6 +1653,25 @@ function keepAliveSections(
   }
 }
 
+/**
+ * Local section files (not agent.md) holding something the server never had: a text
+ * that is not their known base, or — no known base — an upload still journaled. (Not
+ * one the server holds as it is here: a row of this batch, or its base, whatever the
+ * journal says — another process of this computer may have sent it. Nor one without a
+ * base and nothing journaled — what a forced upload leaves: it may be up already.)
+ */
+function unsentSections(input: ThreeWayDirInput, prefix: string, anchorRel: string): string[] {
+  return Object.entries(input.local)
+    .filter(([rel, content]) => {
+      if (rel === anchorRel || !rel.startsWith(prefix) || isAgentFilePath(rel)) return false
+      if (input.remote.some((r) => r.relPath === rel && r.content === content)) return false
+      const base = input.bases[rel]
+      if (base !== undefined && base.hash !== TOMBSTONE_BASE_HASH && base.hash !== UNKNOWN_BASE_HASH) return hashForBase(rel, content) !== base.hash
+      return input.pendingUpserts.has(rel)
+    })
+    .map(([rel]) => rel)
+}
+
 export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
   const { dir } = input
   const prefix = `${dir}/`
@@ -1653,6 +1687,7 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
     copyWhole: false,
     conflictMarkerSections: [],
     baseContents: {},
+    strays: [],
   }
   const localAnchor = input.local[anchorRel]
   if (localAnchor === undefined) throw new Error('three-way reconcile: the local folder has no note.md')
@@ -1684,7 +1719,22 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
   // 1. The anchor's verdict first: an unmergeable conflict turns the whole folder remote.
   let anchorAction: FileReconcileAction = 'keep'
   let whole = false
-  if (anchorRow) {
+  const localEncrypted = anchorLooksEncrypted(localAnchor)
+  const remoteEncrypted = anchorRow !== null && anchorLooksEncrypted(anchorRow.content as string)
+  // Encrypted here (not up yet) over a plain note.md there that moved since its plain
+  // base: the encryption wins, on top of that version (settleAnchorUpload says the
+  // same of a refused upload). Its section deletions stay journaled, conditioned to
+  // what it encrypted: an edit made there is kept apart, unencrypted (the drain).
+  const encryptsOver = input.encryptionWins === true && anchorRow !== null && localEncrypted && !remoteEncrypted &&
+    anchorBase !== undefined && hashForBase(anchorRel, localAnchor) !== anchorBase.hash &&
+    anchorBaseText !== null && !anchorLooksEncrypted(anchorBaseText) && anchorRow.seq !== null && anchorRow.seq > anchorBase.seq
+  // The note encrypted here is the one there (or this one goes up over it): what a
+  // plain section row next to it holds is not part of it (`strays`).
+  const encryptedHere = input.encryptionWins === true && localEncrypted &&
+    (encryptsOver || anchorRow === null || hashForBase(anchorRel, anchorRow.content as string) === hashForBase(anchorRel, localAnchor) ||
+      (!remoteEncrypted && anchorBase !== undefined && anchorRow.seq !== null && anchorRow.seq <= anchorBase.seq))
+  let encryptedThere = false
+  if (anchorRow && !encryptsOver) {
     anchorAction = planFileReconcile({
       base: anchorBase,
       localHash: hashForBase(anchorRel, localAnchor),
@@ -1699,10 +1749,18 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
       normalize: redumpAnchor,
     })
     // Encrypted here (its sections deleted) while a section of it was edited
-    // there: that edit can't live next to the ciphertext.
-    whole ||= anchorAction === 'keep' && anchorLooksEncrypted(localAnchor) && !anchorLooksEncrypted(anchorRow.content as string) &&
+    // there: that edit can't live next to the ciphertext. (With encryptionWins it
+    // is kept apart instead, and the encryption stays: `strays`.)
+    whole ||= !encryptedHere && anchorAction === 'keep' && localEncrypted && !remoteEncrypted &&
       input.remote.some((r) => r.relPath !== anchorRel && r.content !== null && input.local[r.relPath] === undefined &&
         !input.pendingDeletes.has(r.relPath) && r.seq !== (input.bases[r.relPath]?.seq ?? null))
+    // (Encrypted there since a plain base: not this side taking the password off, whose base is encrypted.)
+    encryptedThere = input.encryptionWins === true && remoteEncrypted && !localEncrypted && (anchorAction === 'apply' || anchorAction === 'conflict') &&
+      anchorBaseText !== null && !anchorLooksEncrypted(anchorBaseText)
+    // Encrypted there while a section of it was written here and not sent: a plain
+    // version can't go up next to the ciphertext. The encrypted note wins; what was
+    // written here goes to the copy.
+    whole ||= encryptedThere && unsentSections(input, prefix, anchorRel).length > 0
   }
 
   // 2. Sections, one file at a time. `keptLocal`: section files whose local
@@ -1743,6 +1801,10 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
     const rel = row.relPath
     if (rel === anchorRel || !rel.startsWith(prefix) || input.pendingDeletes.has(rel)) continue
     const local = input.local[rel] ?? null
+    if (encryptedHere && row.content !== null && local === null && !isAgentFilePath(rel) && (encryptsOver || input.bases[rel] === undefined)) {
+      plan.strays.push(rel)
+      continue
+    }
     const pending = input.pendingUpserts.has(rel)
     const base = echoBase(rel, row)
     let action = planFileReconcile({
@@ -1758,7 +1820,9 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
     if (action === 'apply' && base === undefined && local !== null && input.keepUnknown) action = row.content === null ? 'keep-local' : 'conflict'
     // agent.md without a base that differs there: the blocks of both, never one over the other by dates.
     if (action === 'keep' && base === undefined && isAgentFilePath(rel) && local !== null && row.content !== null && local !== row.content) action = 'conflict'
-    if (whole && action !== 'outdated') action = local === row.content ? 'adopt' : 'apply'
+    // (Encrypted there: no plain version of a section stays here over the server's — nor
+    // goes up next to the ciphertext. What was not sent is in the copy: `whole`.)
+    if ((whole || encryptedThere) && action !== 'outdated') action = local === row.content ? 'adopt' : 'apply'
     // A section deleted there (its note alive) while what is here is exactly its base
     // (only an upload of it still journaled): nothing of this disk to keep over the
     // deletion — it stands. (A whole note kept over its deletion goes up whole: forced.)
@@ -1847,12 +1911,19 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
   }
 
   // 3. The anchor, once the sections are known.
-  if (anchorRow && anchorAction !== 'outdated' && (whole || anchorAction !== 'keep')) {
+  if (encryptsOver && anchorRow) {
+    // The encryption goes up on top of the version there (its base now), with what that
+    // one changed of the fields an encrypted note keeps in plain (title, tags, flags…).
+    recordBase(anchorRel, anchorRow.seq, anchorRow.content)
+    const final = encryptedOverPlain({ local: localAnchor, remote: anchorRow.content as string, base: anchorBaseText, normalize: redumpAnchor }) ?? localAnchor
+    if (final !== localAnchor) plan.writes.push({ relPath: anchorRel, content: final })
+    plan.upload.push(anchorRel)
+  } else if (anchorRow && anchorAction !== 'outdated' && (whole || anchorAction !== 'keep')) {
     const remote = anchorRow.content as string
     let final: string
     if (anchorAction === 'legacy' || anchorBase === undefined) {
       final = shouldApplyRemoteDir(updatedMsOf(remote), localUpdatedMs) ? remote : localAnchor
-    } else if (whole) {
+    } else if (whole || encryptedThere) {
       final = remote
     } else {
       const onDisk = new Set<string>()
@@ -1901,7 +1972,7 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
 
   // 3b. agent.md ends with the states of the task lines the folder ends with: a
   // task's state is its line's, and the two files were merged each on its own.
-  if (!whole) agentStatesOfLines(plan, input, after, prefix, anchorRel)
+  if (!whole && !encryptedThere && !encryptedHere) agentStatesOfLines(plan, input, after, prefix, anchorRel)
 
   // 4. Conflict copy.
   if (whole) {
@@ -1911,6 +1982,15 @@ export function planThreeWayDir(input: ThreeWayDirInput): ThreeWayDirPlan {
     plan.force = []
     const pendingUnder = [...input.pendingUpserts].filter((rel) => rel.startsWith(prefix))
     plan.copyWhole = !(pendingUnder.length > 0 && pendingUnder.every((rel) => input.copiedUpserts.has(rel)))
+    // Encrypted there: a plain section written here (in the copy now) does not stay
+    // next to the ciphertext, nor goes up later from the disk.
+    if (input.encryptionWins === true && remoteEncrypted && !localEncrypted) {
+      for (const rel of unsentSections(input, prefix, anchorRel)) {
+        if (after.has(rel)) continue
+        plan.removes.push(rel)
+        plan.bases[rel] = null
+      }
+    }
   } else {
     plan.copySections = conflicts.filter((rel) => !input.copiedUpserts.has(rel)).map(fileName)
   }

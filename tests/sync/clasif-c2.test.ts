@@ -297,15 +297,18 @@ const KNOWN: Record<string, { github: string[]; cloud: string[]; orphan?: Partia
   'state-lost-after-a-section-delete': { github: [], cloud: ['inv9/listed-without-file'], parity: 'differs' },
   'dismiss-twice-second-cut': { github: [], cloud: ['inv2/diverged'] },
   'touch-then-note-delete': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
-  'encrypt-over-a-new-section-github': { github: ['inv2/diverged'], cloud: [], orphan: { cloud: true } },
+  // F3 (R8): the new plain section is a stray the encrypting device keeps apart, unencrypted.
+  'encrypt-over-a-new-section-github': { github: [], cloud: [] },
   'note-delete-answer-lost-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'note-delete-answer-lost-then-phone-edit': { github: ['inv2/diverged', 'inv9/files-without-note'], cloud: [], parity: 'differs' },
   'section-delete-vs-edit-then-cli-deletes-another': { github: ['inv9/file-unlisted'], cloud: ['inv9/file-unlisted'] },
   'app-note-delete-failed-then-cli-pull-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'two-cli-writes-then-note-deleted-elsewhere-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'stale-listing-refuses-own-note-delete-github': { github: ['inv5/note-resurrected'], cloud: [], orphan: { github: true }, parity: 'differs' },
-  'note-deleted-while-an-edit-waits': { github: [], cloud: [], parity: 'differs' },
-  'encrypt-over-a-section-delete': { github: [], cloud: [], parity: 'differs' },
+  // F3 (P1): Cloud puts the note back in its place too (the edit beats the deletion), no copy.
+  'note-deleted-while-an-edit-waits': { github: [], cloud: [] },
+  // F3 (P2): the encryption goes up over a plain note.md there whatever it changed, in both.
+  'encrypt-over-a-section-delete': { github: [], cloud: [] },
   'cli-offline-write-waits-for-noteflow-push': { github: [], cloud: [], orphan: { github: true, cloud: true } },
 }
 

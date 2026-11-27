@@ -51,16 +51,25 @@ const CASES: Record<string, Case> = {
 
 /** `<case>` → the signatures today, per backend. */
 const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
-  'cli-pull-overwrites-an-unsent-encrypted-note': { github: ['inv1/lost-text'], cloud: [] },
-  'edit-crossing-an-encryption-left-beside-the-ciphertext': { github: ['inv2/diverged'], cloud: [] },
-  'edit-crossing-an-encryption-then-the-phone': { github: [], cloud: ['inv1/lost-text'] },
-  'cli-report-crossing-an-encryption-on-one-pc': { github: ['content/lost-encryption', 'falseConflict/copy'], cloud: ['falseConflict/copy'] },
+  // F3: the CLI's GitHub pull leaves a note encrypted here that is not up yet (P1).
+  'cli-pull-overwrites-an-unsent-encrypted-note': { github: [], cloud: [] },
+  // F3: the plain section next to the ciphertext is a stray the encrypting device keeps
+  // apart, unencrypted (P2; encryptionCrossing.test.ts checks the remote has no plain file
+  // next to an encrypted note.md, which the oracle does not look at in a true conflict).
+  'edit-crossing-an-encryption-left-beside-the-ciphertext': { github: [], cloud: [] },
+  // F3: the editing device no longer writes its section back next to the ciphertext: it goes to the copy.
+  'edit-crossing-an-encryption-then-the-phone': { github: [], cloud: [] },
+  // F3: the encryption is no longer undone (lost-encryption). The copy left is of the version
+  // the CLI uploaded, which is not what it left on the disk the encryption read (C1-P7, F2).
+  'cli-report-crossing-an-encryption-on-one-pc': { github: ['falseConflict/copy'], cloud: ['falseConflict/copy'] },
   'group-renamed-while-a-cli-pull-runs': { github: ['inv1/lost-group'], cloud: [] },
   'two-way-merge-after-lost-state-undoes-a-claim': { github: [], cloud: ['content/lost-change', 'inv10/claim-undone'] },
   'two-way-merge-after-lost-state-reverts-a-move': { github: [], cloud: ['content/lost-change'] },
   'cli-set-over-an-unsent-block-settle': { github: ['falseConflict/markers-by-app'], cloud: ['falseConflict/markers-by-app'] },
   'cli-add-held-while-its-line-is-edited': { github: [], cloud: ['inv4/duplicated-line'] },
-  'app-journal-resends-what-the-cli-sent-after-a-deletion': { github: ['inv5/note-resurrected'], cloud: ['falseConflict/copy'] },
+  // F3 (C2-P1): a refused version at its bases is no longer copied when the note is deleted
+  // there (nothing of it is only here); one that is not comes back in its place, as on GitHub.
+  'app-journal-resends-what-the-cli-sent-after-a-deletion': { github: ['inv5/note-resurrected'], cloud: [] },
   'held-start-and-another-pc-cli-reupload': { github: ['content/lost-change', 'inv10/claim-undone'], cloud: [] },
   'dismiss-held-while-the-app-ticks': { github: ['content/lost-change'], cloud: ['content/lost-change'] },
   'report-held-while-an-ask-runs': { github: ['content/lost-change'], cloud: ['content/lost-change'] },

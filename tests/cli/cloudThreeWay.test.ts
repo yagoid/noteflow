@@ -255,6 +255,105 @@ describe('planThreeWayDir — parity grid (local × remote edits)', () => {
   })
 })
 
+describe('planThreeWayDir with encryptionWins — an encryption crossing plain changes (F3), the same in the CLI', () => {
+  const baseFiles = folder(note(T0, BASE))
+  const baseText = (_rel: string, hash: string) => Object.values(baseFiles).find((c) => hashForBase(ANCHOR, c) === hash) ?? null
+  const bases: Record<string, CloudBase> = {}
+  let seq = 0
+  for (const [rel, content] of Object.entries(baseFiles)) bases[rel] = { seq: ++seq, hash: hashForBase(rel, content) }
+  const enc = (u: string) => folder(note(u, {}, { encryption: { v: 1, ct: 'LOCAL' } } as Partial<DiskNote>))[ANCHOR]
+  const same = (input: Parameters<typeof planThreeWayDir>[0]) => {
+    const app = planThreeWayDir(input)
+    expect(cli.planThreeWayDir(input)).toEqual(app)
+    return app
+  }
+  const common = { dir: DIR, staleUpserts: new Set<string>(), copiedUpserts: new Set<string>(), baseContent: baseText, encryptionWins: true, nowIso: NOW }
+
+  it('encrypted here, not up yet, over a plain note.md there that renamed the note and added a section: the encryption goes up (with the title), the new section is a stray', () => {
+    const remote = folder(note(T_EARLY, { ...BASE, d: 'd there' }, { title: 'Renamed there' }))
+    const plan = same({
+      ...common,
+      local: { [ANCHOR]: enc(T_LATE) },
+      remote: [{ relPath: ANCHOR, seq: 10, content: remote[ANCHOR], updatedAtMs: Date.parse(T_EARLY) }, { relPath: `${DIR}/d.md`, seq: 11, content: 'd there', updatedAtMs: Date.parse(T_EARLY) }],
+      bases,
+      pendingUpserts: new Set([ANCHOR]),
+      pendingDeletes: new Set([`${DIR}/a.md`, `${DIR}/b.md`, `${DIR}/c.md`]),
+    })
+    expect(plan.copyWhole).toBe(false)
+    expect(plan.strays).toEqual([`${DIR}/d.md`])
+    expect(plan.upload).toEqual([ANCHOR])
+    expect(plan.bases[ANCHOR]).toEqual({ seq: 10, hash: hashForBase(ANCHOR, remote[ANCHOR]) })
+    const written = plan.writes.find((w) => w.relPath === ANCHOR)?.content ?? ''
+    expect((loadAnchor(written).fm as Record<string, unknown>).title).toBe('Renamed there')
+    expect(written).toContain('LOCAL')
+  })
+
+  it('the same encrypted note.md there: a plain section row this disk never had is a stray, never written', () => {
+    const plan = same({
+      ...common,
+      local: { [ANCHOR]: enc(T_LATE) },
+      remote: [{ relPath: `${DIR}/x.md`, seq: 12, content: 'x there', updatedAtMs: Date.parse(T_EARLY) }],
+      bases: { ...bases, [ANCHOR]: { seq: 9, hash: hashForBase(ANCHOR, enc(T_LATE)) } },
+      pendingUpserts: new Set<string>(),
+      pendingDeletes: new Set<string>(),
+    })
+    expect(plan.strays).toEqual([`${DIR}/x.md`])
+    expect(plan.writes).toEqual([])
+  })
+
+  it('encrypted there while a section was written here and not sent: the encrypted one wins, that goes to the copy and leaves the disk', () => {
+    const encThere = enc(T_LATE)
+    const local = folder(note(T_EARLY, { ...BASE, a: 'a here' }))
+    const plan = same({
+      ...common,
+      local,
+      remote: [{ relPath: ANCHOR, seq: 10, content: encThere, updatedAtMs: Date.parse(T_LATE) }],
+      bases,
+      pendingUpserts: new Set([`${DIR}/a.md`]),
+      pendingDeletes: new Set<string>(),
+    })
+    expect(plan.copyWhole).toBe(true)
+    expect(plan.writes).toEqual([{ relPath: ANCHOR, content: encThere }])
+    expect(plan.removes).toEqual([`${DIR}/a.md`])
+    expect(plan.upload).toEqual([])
+  })
+
+  it('the password taken off here (an encrypted base): not «encrypted there» — the plain note goes up, no copy', () => {
+    const encBase = enc(T0)
+    const decrypted = folder(note(T_LATE, BASE))
+    const plan = same({
+      ...common,
+      baseContent: (_rel: string, hash: string) => (hashForBase(ANCHOR, encBase) === hash ? encBase : null),
+      local: decrypted,
+      remote: [{ relPath: ANCHOR, seq: 1, content: encBase, updatedAtMs: Date.parse(T0) }],
+      bases: { [ANCHOR]: { seq: 1, hash: hashForBase(ANCHOR, encBase) } },
+      pendingUpserts: new Set(Object.keys(decrypted)),
+      pendingDeletes: new Set<string>(),
+      keepUnknown: true,
+    })
+    expect(plan.copyWhole).toBe(false)
+    expect(plan.removes).toEqual([])
+    expect(plan.writes).toEqual([])
+  })
+
+  it('encrypted there and nothing unsent here: the plain sections give way (their deletions applied), no copy', () => {
+    const encThere = enc(T_LATE)
+    const plan = same({
+      ...common,
+      local: folder(note(T0, BASE)),
+      remote: [{ relPath: ANCHOR, seq: 10, content: encThere, updatedAtMs: Date.parse(T_LATE) }, { relPath: `${DIR}/a.md`, seq: 11, content: null, updatedAtMs: Date.parse(T_LATE) }],
+      bases,
+      pendingUpserts: new Set<string>(),
+      pendingDeletes: new Set<string>(),
+      keepUnknown: true,
+    })
+    expect(plan.copyWhole).toBe(false)
+    expect(plan.removes).toEqual([`${DIR}/a.md`])
+    expect(plan.writes).toEqual([{ relPath: ANCHOR, content: encThere }])
+    expect(plan.upload).toEqual([])
+  })
+})
+
 describe('mergeAnchors — field merges in text (no YAML library in the CLI)', () => {
   const files = new Set(['a.md', 'b.md', 'c.md'])
   const baseAnchor = folder(note(T0, BASE))[ANCHOR]

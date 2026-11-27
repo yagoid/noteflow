@@ -2035,6 +2035,10 @@ function isEncryptedOnDisk(relPath: string): boolean {
 async function recoverSectionOfEncryptedNote(relPath: string, gen: number): Promise<boolean> {
   if (!isEncryptedOnDisk(relPath)) return false
   const dek = requireDek()
+  // Only next to an encrypted note.md there (as on GitHub): a plain one (the password
+  // removed on another device, whose sections came first) or none — the pull resolves the note.
+  const anchor = await readLiveRow(dek, await derivePathKeyHmac(dek, `${noteDirOf(relPath)}/${NOTE_MD}`))
+  if (!anchor || anchor.content === null || !/^encryption:/m.test(anchor.content) || gen !== stateGeneration) return false
   const pathKey = await derivePathKeyHmac(dek, relPath)
   const row = await readLiveRow(dek, pathKey)
   if (!row || row.content === null || row.seq === null || gen !== stateGeneration) return false
@@ -2372,9 +2376,10 @@ export async function scheduleDelete(relPath: string, contents?: Readonly<Record
     pushTimers.delete(relPath)
   }
   if (journalRecord(getState(), relPath, 'delete', new Date().toISOString(), { disk: deletedHashes(contents) })) persistState()
-  // The note has just been encrypted: its sections go once the encrypted note.md
-  // is up (the drain) — if the server's note wins instead, they must still be there.
-  if (!isAgentFilePath(relPath) && isEncryptedOnDisk(relPath)) return
+  // The note has just been encrypted: its sections — and its agent.md — go once the
+  // encrypted note.md is up (the drain) — if the server's note wins instead, they
+  // must still be there.
+  if (isEncryptedOnDisk(relPath)) return
   await runScheduledDelete(relPath)
 }
 
@@ -3006,14 +3011,25 @@ async function reconcileDirThreeWay(
 ): Promise<DirReconcile | null> {
   const state = getState()
   const inGroup = new Set(group.map((e) => e.relPath))
-  // Encrypted here while note.md changed there: the server's note wins whole (the
-  // local one becomes a copy), so the sections the encryption was going to delete
-  // there are part of it again.
+  // Encrypted here while note.md changed there. Over a plain base the encryption
+  // wins (planThreeWayDir, encryptsOver): its deletions stay. Otherwise (a base it
+  // can't read, or one encrypted that was decrypted there) the server's note wins
+  // whole (the local one becomes a copy), so the files the encryption was going to
+  // delete there — its sections, agent.md — are part of it again.
   if (anchor && !anchor.deleted && !/^encryption:/m.test(anchor.content) && isEncryptedOnDisk(anchor.relPath)) {
     const base = getCloudBase(state, anchor.relPath)
     if (base && anchor.seq !== null && anchor.seq > base.seq && hashForBase(anchor.relPath, anchor.content) !== base.hash) {
-      for (const [key, op] of Object.entries(state.ops)) {
-        if (op.op === 'delete' && key.startsWith(`${dir}/`) && !isAgentFilePath(key)) journalComplete(state, key, 'delete')
+      const baseText = readBaseContent(base.hash)
+      let localAnchor: string | null = null
+      try {
+        localAnchor = fs.readFileSync(path.join(notesDir, anchor.relPath), 'utf-8')
+      } catch { /* unreadable: the remote wins below */ }
+      const encryptionWins = baseText !== null && !/^encryption:/m.test(baseText) && localAnchor !== null &&
+        hashForBase(anchor.relPath, localAnchor) !== base.hash
+      if (!encryptionWins) {
+        for (const [key, op] of Object.entries(state.ops)) {
+          if (op.op === 'delete' && key.startsWith(`${dir}/`)) journalComplete(state, key, 'delete')
+        }
       }
     }
   }
@@ -3111,8 +3127,19 @@ function applyRowsThreeWay(notesDir: string, dir: string, rows: readonly PulledE
     conflictLabels: conflictMarkerLabels(),
     keepUnknown: true,
     revived: revivedUnder(dir),
+    encryptionWins: true,
     nowIso: new Date().toISOString(),
   })
+
+  // Plain sections next to the note encrypted here that it does not hold: their
+  // deletion, which this disk never held a version of — refused, they are kept
+  // apart unencrypted (remoteEditBeatsDelete → recoverSectionOfEncryptedNote),
+  // after the encrypted note.md if it is still going up (sectionDeleteWaitsForAnchor).
+  let straysJournaled = false
+  for (const rel of plan.strays) {
+    if (!state.ops[rel]) straysJournaled = journalRecord(state, rel, 'delete', new Date().toISOString()) || straysJournaled
+  }
+  if (straysJournaled) persistState()
 
   // agent.md is not a section: a copy note of only that file would have no
   // sections. Only reached when its line merge FAILS — the local agent.md is
@@ -3466,7 +3493,10 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
             getState().bases,
             readLocalNoteFiles(localDirPath, dir),
           )
-          if (crossed.length > 0 || (tombstoneAction === 'none' && dirState !== 'at-base')) {
+          // So does a version the server refused ('lost': its uploads stale) that is not
+          // what the server knew: whoever deleted the note never saw it — an edit beats a
+          // deletion, the note comes back in its place (as on GitHub), not as a copy.
+          if (crossed.length > 0 || (tombstoneAction !== 'keep' && dirState !== 'at-base')) {
             if (await adoptTombstoneBases(notesDir, dir, group, dek, gen, fetchedForDir)) stateChanged = true
             uploadDirOverTombstones(notesDir, dir)
             for (const e of crossed) pullAgain.set(e.pathKey, e.relPath)
@@ -3478,7 +3508,8 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
             continue
           }
           // Deleted there and nothing of it is only here — whatever the dates say
-          // (a clock ahead) — or a version the server already rejected ('lost').
+          // (a clock ahead) — or a version the server already had ('lost' at its bases:
+          // whoever deleted the note had it in front).
           // Under the note's lock, on what was decided on: another process of this
           // computer that wrote it since keeps it (I3) — the next pull decides again.
           const lock = takeNoteLock(dir)
@@ -3489,13 +3520,7 @@ async function pullNotesNow(notesDir: string): Promise<PullResult> {
             continue
           }
           try {
-            if (tombstoneAction === 'lost') {
-              // The known-lost version still holds an edit the server never
-              // took: keep it as a conflict copy before deleting (nothing of
-              // the folder survives on the server → every path compares as
-              // deleted). A failed copy throws → the folder is NOT deleted.
-              noteConflictCopy(preserveConflictCopy(notesDir, dir, {}))
-            }
+            // ('lost' only gets here with every file at its base: nothing to copy.)
             fs.rmSync(localDirPath, { recursive: true, force: true })
             deleted++
             filesDown++
