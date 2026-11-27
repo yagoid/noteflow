@@ -2039,7 +2039,7 @@ function localDirUntouchedSinceSync(notesDir, dir) {
  *   4. Settle: cancel the push timers under the folder and complete EVERY op
  *      under it (upserts/deletes, stale or not).
  */
-async function resolveRemoteDirConflict(token, owner, repo, notesDir, dir, remoteFiles, treeSeq, needsFullReconcile, listing) {
+async function resolveRemoteDirConflict(token, owner, repo, notesDir, dir, remoteFiles, treeSeq, needsFullReconcile, listing, listedSha) {
     const deferred = { status: 'deferred', filesWritten: 0 };
     if (hasPendingRemoteMutations())
         return deferred;
@@ -2050,6 +2050,14 @@ async function resolveRemoteDirConflict(token, owner, repo, notesDir, dir, remot
         // since the listing — either way this pass can't mirror the folder.
         const file = await getRemoteFile(token, owner, repo, rel);
         if (!file)
+            return deferred;
+        // Read one by one: a file written there between two reads (a command of the
+        // CLI, another device) is not the version the listing has, and the folder
+        // would mix two versions of the note — an agent.md newer than the line of
+        // its task, whose state step 3b would then write into the block. The next
+        // pull lists it again.
+        const listed = listedSha(rel);
+        if (listed !== undefined && file.sha !== listed)
             return deferred;
         remote.set(rel, file);
     }
@@ -2137,6 +2145,50 @@ function dropsLiveSection(notesDir, dir, remote) {
         const proof = revived.has(rel) || (base !== undefined && there !== undefined && there.sha !== base);
         return !listedThere.includes(f) && !(0, agentTasks_1.isAgentFilePath)(rel) && there !== undefined && proof && fs_1.default.existsSync(path_1.default.join(notesDir, dir, f));
     });
+}
+/**
+ * Step 3b of the folder merge (agentStatesOfLines, cloudSyncLogic.ts) for a folder
+ * the pull wrote as GitHub has it, without merging: agent.md with the state of
+ * each task's line, as the Cloud pull leaves every folder (all of them go
+ * through planThreeWayDir). A writer without that step (an older phone, an edit
+ * on github.com) leaves a block that says otherwise than its line, and nothing
+ * else would ever align them. The rule of agentDocWithLineStates stands: an
+ * agent.md with ⚠️ marks or twin blocks is not rewritten. What it changes goes up
+ * over the version just pulled (its base). Call it under the note's lock, after
+ * the writes. Returns whether agent.md was rewritten.
+ */
+function alignPulledAgentDoc(notesDir, dir) {
+    const dirPath = path_1.default.join(notesDir, dir);
+    const agentRel = `${dir}/${agentTasks_1.AGENT_MD}`;
+    let doc;
+    let anchor;
+    let files;
+    try {
+        doc = fs_1.default.readFileSync(path_1.default.join(dirPath, agentTasks_1.AGENT_MD), 'utf-8');
+        anchor = fs_1.default.readFileSync(path_1.default.join(dirPath, noteFormat_1.NOTE_MD), 'utf-8');
+        files = fs_1.default.readdirSync(dirPath).filter((f) => f.endsWith('.md') && f !== noteFormat_1.NOTE_MD && f !== agentTasks_1.AGENT_MD);
+    }
+    catch {
+        return false; // no agent.md (or no note) here: nothing to align
+    }
+    if (/^encryption:/m.test(anchor))
+        return false;
+    const listed = (0, cloudSyncLogic_1.listAnchorSectionFiles)(anchor);
+    const order = [...listed.filter((f) => files.includes(f)), ...files.filter((f) => !listed.includes(f)).sort()];
+    const sections = order.map((f) => {
+        try {
+            return fs_1.default.readFileSync(path_1.default.join(dirPath, f), 'utf-8');
+        }
+        catch {
+            return null;
+        }
+    });
+    const next = (0, agentTasks_1.agentDocWithLineStates)(doc, sections);
+    if (next === doc)
+        return false;
+    fs_1.default.writeFileSync(path_1.default.join(dirPath, agentTasks_1.AGENT_MD), next, 'utf-8');
+    schedulePushUnguarded(agentRel, next);
+    return true;
 }
 /** The section files of `dir` this disk wrote back over a deletion (BaseState.revived). */
 function revivedUnder(dir) {
@@ -2300,6 +2352,8 @@ function applyRemoteDir(notesDir, dir, remote, baseContents, missingBases, untou
     settleRevived(notesDir, dir, [], remote.get(anchorRel)?.content ?? null);
     for (const rel of new Set([...remote.keys(), ...cachedUnder]))
         listing.moved(rel);
+    if (alignPulledAgentDoc(notesDir, dir))
+        filesWritten++;
     if (keptAgentFile !== null) {
         // Its op (if any) was just completed with the rest of the folder's.
         try {
@@ -2864,7 +2918,7 @@ async function pullNotesNow(notesDir) {
                         // the next local edit PUT over the remote change).
                         const dirPlan = (0, syncState_1.planGithubDirConflict)(state, dir, paths);
                         if (dirPlan.conflict || dirPlan.fastForward) {
-                            const res = await resolveRemoteDirConflict(token, s.owner, s.repo, notesDir, dir, remoteFilesInDir, treeSeq, needsFullReconcile, listing);
+                            const res = await resolveRemoteDirConflict(token, s.owner, s.repo, notesDir, dir, remoteFilesInDir, treeSeq, needsFullReconcile, listing, (rel) => treeShaByPath.get(rel));
                             if (res.status === 'deferred') {
                                 // In-flight mutations or a failed GET: nothing was touched;
                                 // the next pull retries (the stale ops keep the drain off it).
@@ -2965,6 +3019,9 @@ async function pullNotesNow(notesDir) {
                             wrote++;
                         }
                         if (wrote > 0) {
+                            // (Busy: another process is writing the note — whatever it writes keeps the two aligned.)
+                            if ((0, diskBases_1.withNoteLockNow)(dir, () => alignPulledAgentDoc(notesDir, dir))?.value)
+                                filesDown++;
                             updatedFiles.push(localDirPath);
                             pulled++;
                         }
@@ -3059,6 +3116,8 @@ async function pullNotesNow(notesDir) {
                         }
                     }
                     catch { /* ignore */ }
+                    if (alignPulledAgentDoc(notesDir, dir))
+                        filesDown++;
                     if (anchorTreeSha)
                         cachePulled(anchorRel, anchorTreeSha);
                     // At once; of files this disk had none of (a first pull of thousands), now and then.

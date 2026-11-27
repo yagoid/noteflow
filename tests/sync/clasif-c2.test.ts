@@ -300,7 +300,8 @@ const KNOWN: Record<string, { github: string[]; cloud: string[]; orphan?: Partia
   'encrypt-over-a-new-section-github': { github: ['inv2/diverged'], cloud: [], orphan: { cloud: true } },
   'note-delete-answer-lost-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'note-delete-answer-lost-then-phone-edit': { github: ['inv2/diverged', 'inv9/files-without-note'], cloud: [], parity: 'differs' },
-  'section-delete-vs-edit-then-cli-deletes-another': { github: ['inv9/file-unlisted'], cloud: ['inv9/file-unlisted'] },
+  // R10, fixed (F2): a CLI write keeps listed a section an edit wrote back over its deletion (liveSectionsThere).
+  'section-delete-vs-edit-then-cli-deletes-another': { github: [], cloud: [] },
   'app-note-delete-failed-then-cli-pull-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'two-cli-writes-then-note-deleted-elsewhere-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'stale-listing-refuses-own-note-delete-github': { github: ['inv5/note-resurrected'], cloud: [], orphan: { github: true }, parity: 'differs' },
