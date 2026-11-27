@@ -539,6 +539,23 @@ para las líneas de tarea) y la copia de conflicto de GitHub para una sección b
   (sección → blob que se puede borrar) y `pendingDirDeletes` (nota → `{ruta: blob}` de lo que queda por
   borrar). Los drena el siguiente comando que escriba esa nota (`withPendingFiles`), `noteflow push` y
   `noteflow pull`.
+- **Lo que un proceso deja pendiente lo termina el otro** (auditoría F1):
+  - **App ← CLI:** las subidas pendientes del CLI (`pendingUpserts` de los dos backends) las toma también la
+    app en cada drenaje de su diario (`retrySyncJournal`, en cada ciclo y al arrancar:
+    `takeOverCliLeftovers` + la regla pura `cliLeftoversToTakeOver` de `liveCatchUpLogic.ts`). Así el último
+    informe de un agente cuyo comando falló por la red no espera a un `noteflow` que nadie va a ejecutar. Las
+    apunta como `upsert` propios y las sube condicionadas a la base compartida (si el remoto se movió, el op
+    queda `stale` y lo fusiona el pull). Solo ficheros de carpeta de nota, en disco, distintos de su base o sin
+    ella, que la app no tenga ya en su diario, y **nunca** de una nota con un comando del CLI enviando ahora
+    (`.sending` vivo). Un `note.md` de Cloud cuyo hash base dice «igual» puede diferir en sus `updated`: antes
+    de tomarlo se lee su fila y, si ya tiene ese texto exacto, no se sube (una vez por texto y sesión; si no
+    se puede leer, espera al siguiente ciclo). El diario del CLI no se toca: el siguiente comando encuentra
+    el fichero en su base y lo quita. Los borrados pendientes del CLI (`pendingDeletes`, `pendingDirDeletes`)
+    no los toma la app: los respeta y los termina el CLI (un borrado de sección sí acaba hecho, porque el
+    `note.md` tomado espera a él: «borrar primero»).
+  - **CLI ← app:** solo `noteflow push`, que sube todo lo que difiere de su base. `noteflow pull` y las
+    escrituras no suben lo pendiente de la app («Nothing else does», `drainGithubPending`); la app lo drena en
+    cada ciclo y al arrancar.
 - `noteflow delete` apunta el borrado remoto **antes** de borrar la carpeta (`pendingDirDeletes`, los dos
   backends): la app lo lee (abajo) y el siguiente `push`/`pull` lo retoma.
 
@@ -709,8 +726,20 @@ conservada sigue listada.
 - **Diario del CLI que lee la app:** `cliPendingDirDeletes` (borrados de nota que `noteflow delete` dejó a
   medias): el pull de la app no vuelve a bajar esa carpeta mientras el remoto siga **exactamente** en las
   versiones que el CLI borra (`cliDeletionStands`); con cualquier otra versión allí, alguien la escribió
-  después: la edición gana y la nota vuelve. `cliCloudPending`: la puesta al día de Cloud no sube por el CLI
-  lo que el CLI tiene pendiente.
+  después: la edición gana y la nota vuelve. `cliCloudPending`: la puesta al día de Cloud no sube un fichero
+  conservado sobre una lápida cuya subida tiene pendiente el CLI, y el pull conserva lo que el CLI no ha
+  subido (`applyRowKeepingUnsent`). Las subidas
+  pendientes del CLI (`cliCloudPending`, `cliGithubPending`) las toma el drenaje del diario de la app (arriba,
+  § "El diario de pendientes"). El owner/repo de `cli-github-state.json` se compara sin distinguir
+  mayúsculas, como la clave del almacén.
+- **Diario de la app que lee el CLI:** `desktopPendingOps`. Lo usan `cloudFilesToUpload` (qué sube el CLI a
+  Cloud) y `touch`, y el **pull de GitHub del CLI** no vuelve a bajar una carpeta que la app borró aquí y cuyo
+  `deleteDir` sigue pendiente (no `stale`), mientras GitHub la tenga sin cambios desde la base o en las
+  versiones que la app borró (`op.disk`; `remoteDirChangesSinceBase`). Es el espejo de `cliPendingDirDeletes`.
+  Si la app no vuelve a abrirse, esa nota queda oculta en este disco mientras GitHub siga igual (lo pretendido,
+  como el borrado a medias del CLI para la app). `desktopPendingOps` comprueba el dir de notas pero no el repo.
+  El pull de Cloud del CLI no lo necesita: es incremental por `seq`, y una fila nueva de la nota es una
+  edición que gana al borrado (salvo la primera reconciliación del CLI, que lo lista todo).
 - **Catch-up en vivo** (abajo): ya no depende de que el CLI sincronice solo; con la base compartida, lo que
   el CLI ya subió es igual a su base y no sube otra vez.
 
@@ -727,6 +756,8 @@ el disco bajo el lock de la nota sin pisar lo que la app escribió entretanto. C
   - Reversión A → B → A con una versión enviada sin respuesta: la app adopta con la ventana de fechas del
     commit; el CLI no adopta nunca (arriba, `sent`).
   - El pull de GitHub del CLI no aplica borrados remotos (avisa); el de la app sí, con la regla de las bases.
+  - Lo pendiente del otro: la app toma en cada ciclo las subidas pendientes del CLI; el CLI solo sube lo
+    pendiente de la app con `noteflow push`. Los dos respetan el borrado de nota pendiente del otro.
   - El CLI añade los borrados de sección a la escritura en vez de retener el `note.md` (mismo efecto:
     borrado primero).
   - Esperas: la app espera 60 ms el lock del almacén y nunca el de una nota (salta la carpeta); el CLI, 30 s
@@ -837,7 +868,10 @@ cada backend (`planLiveCatchUp` de `cloudSync.ts` / `githubSync.ts`, expuesto en
   pasada devuelve `retry`: va después de él. Ya **no** se salta el catch-up cuando el CLI sincroniza por su
   cuenta (`cliSyncsBackend`, retirado con la base única): app y CLI comparten las bases, así que lo que el
   CLI ya subió es igual a su base y no sube otra vez, y lo que no pudo subir (sin red, su puerta de origen
-  cerrada, un CLI sin sync) lo sube la app — una sola vez, condicionado, sin bloque ⚠️.
+  cerrada, un CLI sin sync) lo sube la app — una sola vez, condicionado, sin bloque ⚠️. Lo que el CLI dejó
+  en su diario lo sube además el drenaje de cada ciclo (§ "El diario de pendientes"), sin depender del
+  watcher: con la app cerrada cuando falló el comando, en Linux con una nota nueva, tras el tope de reintentos
+  o con un `note.md` que solo cambió de fecha.
 - **Límites:** (1) los **borrados** hechos por otro proceso (una sección borrada, `agent.md` quitado) no
   se propagan en vivo — la reescritura de `note.md` sí sube, y el borrado lo hace entonces la regla «borrar
   primero» (§ "La edición gana al borrado"). (2) Los **json de la raíz** escritos por otro proceso no entran

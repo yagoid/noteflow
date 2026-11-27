@@ -4388,6 +4388,9 @@ async function retrySyncJournal(notesDir) {
     if (retryInFlight)
         return;
     const state = getState();
+    // What a command of the CLI could not upload goes with this drain (takeOverCliLeftovers).
+    if (takeOverCliLeftovers(notesDir, s))
+        persistState();
     const entries = Object.entries(state.ops)
         .sort((a, b) => a[1].queuedAt.localeCompare(b[1].queuedAt));
     if (entries.length === 0)
@@ -4478,6 +4481,49 @@ async function retrySyncJournal(notesDir) {
     finally {
         retryInFlight = false;
     }
+}
+// The CLI's leftovers this app took over in this session: relPath → the text journaled.
+const cliLeftoversTaken = new Map();
+/**
+ * Journals as uploads of this app what a command of the CLI of this computer
+ * could not upload to GitHub (its pendingUpserts: cut off by the network,
+ * killed) — see cliLeftoversToTakeOver. The drain sends them like the app's
+ * own: conditioned to the shared base, merged by the pull if GitHub moved.
+ * Not while Cloud owns the sync. Returns whether the journal changed.
+ */
+function takeOverCliLeftovers(notesDir, s) {
+    if (!s.owner || !s.repo || isCloudSyncEnabledFailClosed())
+        return false;
+    const pending = (0, diskBases_1.cliGithubPending)({ owner: s.owner, repo: s.repo, notesDir });
+    if (pending.size === 0)
+        return false;
+    const state = getState();
+    const picked = (0, liveCatchUpLogic_1.cliLeftoversToTakeOver)(pending, {
+        sending: (dir) => (0, diskBases_1.cliSending)(dir).size > 0,
+        skip: (relPath, dir) => state.ops[relPath] !== undefined || state.ops[dir] !== undefined || pushTimers.has(relPath) || (0, localOnlyNotes_1.isLocalOnlySyncPath)(notesDir, relPath),
+        read: (relPath) => {
+            try {
+                return fs_1.default.readFileSync(path_1.default.join(notesDir, relPath), 'utf-8');
+            }
+            catch {
+                return null;
+            }
+        },
+        matchesBase: (relPath, content) => {
+            const base = (0, syncState_1.getCachedSha)(state, relPath);
+            return base === undefined ? null : (0, mirrorPlan_1.gitBlobSha)(content) === base;
+        },
+        taken: cliLeftoversTaken,
+    });
+    let changed = false;
+    for (const f of picked) {
+        cliLeftoversTaken.set(f.relPath, f.content);
+        if ((0, syncState_1.journalRecord)(state, f.relPath, 'upsert', new Date().toISOString()))
+            changed = true;
+    }
+    if (picked.length > 0)
+        console.log(`[GitHubSync] uploading ${picked.length} file(s) a noteflow command could not upload`);
+    return changed;
 }
 // ── One-time remote format migration (v1 flat files → v2 folders) ────────────
 let remoteMigrationInFlight = false;

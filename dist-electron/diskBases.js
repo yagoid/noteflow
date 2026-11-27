@@ -14,6 +14,7 @@ exports.cloudBases = cloudBases;
 exports.openAppBaseStore = openAppBaseStore;
 exports.forgetAppStores = forgetAppStores;
 exports.cliCloudPending = cliCloudPending;
+exports.cliGithubPending = cliGithubPending;
 exports.cliPendingDirDeletes = cliPendingDirDeletes;
 exports.cliDeletionStands = cliDeletionStands;
 exports.cliSending = cliSending;
@@ -422,6 +423,29 @@ function cliCloudPending(userId) {
         return new Set();
     }
 }
+/** Is the repo of a state file of the CLI the connected one? GitHub's owner/repo names ignore case (as the base store's key). */
+function sameGithubRepo(data, remote) {
+    return typeof data?.owner === 'string' && typeof data.repo === 'string' &&
+        data.owner.toLowerCase() === remote.owner.toLowerCase() && data.repo.toLowerCase() === remote.repo.toLowerCase();
+}
+/**
+ * The note files the CLI has not been able to upload to GitHub yet, for this repo and
+ * notes dir (pendingUpserts of its cli-github-state.json; without its notes dir, none).
+ * Best effort: unreadable → none.
+ */
+function cliGithubPending(remote) {
+    try {
+        const data = JSON.parse(fs_1.default.readFileSync(path_1.default.join(cliSettingsDir(), 'cli-github-state.json'), 'utf-8'));
+        if (!sameGithubRepo(data, remote) || !Array.isArray(data.pendingUpserts))
+            return new Set();
+        if (typeof data.notesDir !== 'string' || storeNotesDir(data.notesDir) !== storeNotesDir(remote.notesDir))
+            return new Set();
+        return new Set(data.pendingUpserts.filter((rel) => typeof rel === 'string'));
+    }
+    catch {
+        return new Set();
+    }
+}
 /**
  * The note folders `noteflow delete` removed from this disk and has not deleted
  * on the remote yet (its `pendingDirDeletes`, written BEFORE the folder goes),
@@ -455,7 +479,7 @@ function cliPendingDirDeletes(remote) {
             return out;
         }
         const data = JSON.parse(fs_1.default.readFileSync(path_1.default.join(cliSettingsDir(), 'cli-github-state.json'), 'utf-8'));
-        if (data?.owner !== remote.owner || data.repo !== remote.repo)
+        if (!sameGithubRepo(data, remote))
             return out;
         if (typeof data.notesDir !== 'string' || storeNotesDir(data.notesDir) !== storeNotesDir(remote.notesDir))
             return out;

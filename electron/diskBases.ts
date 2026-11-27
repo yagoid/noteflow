@@ -418,6 +418,30 @@ export function cliCloudPending(userId: string | null): Set<string> {
   }
 }
 
+/** Is the repo of a state file of the CLI the connected one? GitHub's owner/repo names ignore case (as the base store's key). */
+function sameGithubRepo(data: { owner?: unknown; repo?: unknown } | null | undefined, remote: { owner: string; repo: string }): boolean {
+  return typeof data?.owner === 'string' && typeof data.repo === 'string' &&
+    data.owner.toLowerCase() === remote.owner.toLowerCase() && data.repo.toLowerCase() === remote.repo.toLowerCase()
+}
+
+/**
+ * The note files the CLI has not been able to upload to GitHub yet, for this repo and
+ * notes dir (pendingUpserts of its cli-github-state.json; without its notes dir, none).
+ * Best effort: unreadable → none.
+ */
+export function cliGithubPending(remote: { owner: string; repo: string; notesDir: string }): Set<string> {
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(cliSettingsDir(), 'cli-github-state.json'), 'utf-8')) as {
+      owner?: unknown; repo?: unknown; notesDir?: unknown; pendingUpserts?: unknown
+    }
+    if (!sameGithubRepo(data, remote) || !Array.isArray(data.pendingUpserts)) return new Set()
+    if (typeof data.notesDir !== 'string' || storeNotesDir(data.notesDir) !== storeNotesDir(remote.notesDir)) return new Set()
+    return new Set(data.pendingUpserts.filter((rel): rel is string => typeof rel === 'string'))
+  } catch {
+    return new Set()
+  }
+}
+
 /**
  * The note folders `noteflow delete` removed from this disk and has not deleted
  * on the remote yet (its `pendingDirDeletes`, written BEFORE the folder goes),
@@ -454,7 +478,7 @@ export function cliPendingDirDeletes(
     const data = JSON.parse(fs.readFileSync(path.join(cliSettingsDir(), 'cli-github-state.json'), 'utf-8')) as {
       owner?: unknown; repo?: unknown; notesDir?: unknown; pendingDirDeletes?: unknown
     }
-    if (data?.owner !== remote.owner || data.repo !== remote.repo) return out
+    if (!sameGithubRepo(data, remote)) return out
     if (typeof data.notesDir !== 'string' || storeNotesDir(data.notesDir) !== storeNotesDir(remote.notesDir)) return out
     if (data.pendingDirDeletes && typeof data.pendingDirDeletes === 'object') {
       for (const [dir, left] of Object.entries(data.pendingDirDeletes as Record<string, unknown>)) out.set(dir, versions(left))

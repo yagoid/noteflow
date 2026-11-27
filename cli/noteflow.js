@@ -11170,6 +11170,17 @@ async function settleNoteWrite(w, remote, there, landed) {
       set(f, next)
       settled.set(f, [up, snapOf(w, f)])
     }
+    // An agent.md merged here (what went up, plus what the disk has more) takes the states
+    // of the lines of the sections just settled — step 3b of a merge (agentDocWithLineStates).
+    // The command wrote its blocks from the lines this disk had then, and a line the app had
+    // not synced yet may have been an old one: merged as a change of the disk, that old
+    // state would stay here, pending, and a later drain would put it up over the good one.
+    const agentUp = landed.get(AGENT_MD)
+    if (agentUp && settled.has(AGENT_MD) && typeof disk[AGENT_MD] === 'string' && disk[AGENT_MD] !== agentUp.text) {
+      const lines = [...settled.keys()].filter(f => f !== NOTE_MD && f !== AGENT_MD).map(f => disk[f] ?? null)
+      const aligned = agentDocWithLineStates(disk[AGENT_MD], lines)
+      if (aligned !== disk[AGENT_MD]) set(AGENT_MD, typeof agentUp.text === 'string' && sameAgentBlocks(aligned, agentUp.text) ? agentUp.text : aligned)
+    }
     const anchor = landed.get(NOTE_MD)
     if (anchor && !anchor.exact) {
       // (A section deleted there and as synced here is not one to keep listed: its
@@ -20232,6 +20243,15 @@ async function cmdPull(opts = {}) {
   // must not bring that note back (a folder still pending is skipped below).
   if (githubConditionalActive() && Object.keys(readGithubState(sync).pendingDirDeletes).length > 0) await drainGithubDeletes(token, sync, new Set())
   const deleting = readGithubState(sync).pendingDirDeletes
+  // And one the desktop app of this computer could not finish (its journal's deleteDir),
+  // as the app does with this one's (cliPendingDirDeletes): while GitHub still holds that
+  // note as the app deleted it (its base, or what its disk held), nobody wrote it since —
+  // bringing it back would undo the deletion before the app retries it.
+  const appOps = desktopPendingOps()
+  const appDeleting = dir => {
+    const op = appOps[dir]
+    return isPlainObject(op) && op.op === 'deleteDir' && !op.stale
+  }
 
   // The bases, read before GitHub is: what it lists may be older than what another
   // process of this computer (the app, another command) uploads or brings meanwhile.
@@ -20305,6 +20325,8 @@ async function cmdPull(opts = {}) {
   for (const [dir, files] of remoteDirs) {
     if (!files.includes(NOTE_MD)) continue
     if (deleting[dir] && !fs.existsSync(path.join(NOTES_DIR, dir))) continue
+    if (appDeleting(dir) && !fs.existsSync(path.join(NOTES_DIR, dir)) &&
+        remoteDirChangesSinceBase(prevBases, files.map(f => ({ path: `${dir}/${f}`, sha: treeShas.get(`${dir}/${f}`) })), isPlainObject(appOps[dir].disk) ? appOps[dir].disk : {}).length === 0) continue
     try {
       const localDirPath = path.join(NOTES_DIR, dir)
       const localAnchorPath = path.join(localDirPath, NOTE_MD)

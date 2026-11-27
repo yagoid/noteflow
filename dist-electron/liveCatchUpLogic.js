@@ -13,6 +13,7 @@ exports.canRetryLiveCatchUp = canRetryLiveCatchUp;
 exports.githubLiveCatchUpGate = githubLiveCatchUpGate;
 exports.liveCatchUpTarget = liveCatchUpTarget;
 exports.selectLiveCatchUpFiles = selectLiveCatchUpFiles;
+exports.cliLeftoversToTakeOver = cliLeftoversToTakeOver;
 /** How long the watcher waits after the last external change of a folder before catching it up. */
 exports.LIVE_CATCH_UP_DELAY_MS = 4000;
 /**
@@ -87,6 +88,42 @@ function selectLiveCatchUpFiles(files, changed, matchesBase) {
             continue;
         if (matchesBase(f.relPath, f.content) !== true)
             out.push(f.relPath);
+    }
+    return out;
+}
+/**
+ * The uploads the CLI of this computer left pending in its journal (a command cut
+ * off by the network, or killed — its last report, say) that the app takes over in
+ * its sync cycle: otherwise they wait for the next `noteflow` command, which an
+ * agent that is done never runs. App and CLI share the bases, so the app sends them
+ * the way it sends its own: conditionally, over that base (a remote that moved
+ * meanwhile is merged by its pull, never overwritten). Of `pending`
+ * (notes-dir-relative paths), the ones that:
+ *   - are files of a note folder (liveCatchUpTarget): the root JSONs go up with the
+ *     app's pull already;
+ *   - belong to a note no command of the CLI is sending files of right now
+ *     (`sending`): it is its turn, and it may still change them (a claim it takes back);
+ *   - the app has no upload or deletion of its own pending for, and may sync at all
+ *     (`skip`: its own journal sends those; a local-only note never goes up);
+ *   - are on disk (`read`): a deletion the CLI left pending is its own to finish;
+ *   - differ from their base (`matchesBase` false; null = no base: a new file) —
+ *     one equal to it has nothing to send, the next command drops it from its journal;
+ *   - and are not the very text the app already took over (`taken`): a Cloud note.md
+ *     whose base cannot tell its `updated` stamps apart (`matchesBase` false for it
+ *     always) would go up again on every cycle while the CLI's journal lists it.
+ */
+function cliLeftoversToTakeOver(pending, io) {
+    const out = [];
+    for (const relPath of new Set(pending)) {
+        const target = liveCatchUpTarget(relPath);
+        if (!target || io.sending(target.dir) || io.skip(relPath, target.dir))
+            continue;
+        const content = io.read(relPath);
+        if (content === null || io.taken.get(relPath) === content)
+            continue;
+        if (io.matchesBase(relPath, content) === true)
+            continue;
+        out.push({ relPath, content });
     }
     return out;
 }

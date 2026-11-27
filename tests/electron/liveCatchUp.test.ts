@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest'
 import {
   LIVE_CATCH_UP_MAX_RETRIES,
   canRetryLiveCatchUp,
+  cliLeftoversToTakeOver,
   githubLiveCatchUpGate,
   liveCatchUpTarget,
   selectLiveCatchUpFiles,
@@ -90,5 +91,44 @@ describe('canRetryLiveCatchUp', () => {
     expect(canRetryLiveCatchUp(1)).toBe(true)
     expect(canRetryLiveCatchUp(LIVE_CATCH_UP_MAX_RETRIES)).toBe(true)
     expect(canRetryLiveCatchUp(LIVE_CATCH_UP_MAX_RETRIES + 1)).toBe(false)
+  })
+})
+
+describe('cliLeftoversToTakeOver', () => {
+  const disk: Record<string, string> = {
+    'plan-a/s1.md': 'edited by the CLI',
+    'plan-a/agent.md': 'a report',
+    'plan-a/note.md': 'anchor with new stamps',
+    'plan-a/s2.md': 'as synced',
+    'busy-b/s1.md': 'being sent',
+    'mine-c/s1.md': 'the app has it',
+  }
+  const io = (over: Partial<Parameters<typeof cliLeftoversToTakeOver>[1]> = {}): Parameters<typeof cliLeftoversToTakeOver>[1] => ({
+    sending: (dir) => dir === 'busy-b',
+    skip: (relPath) => relPath === 'mine-c/s1.md',
+    read: (relPath) => disk[relPath] ?? null,
+    matchesBase: (relPath) => (relPath === 'plan-a/s2.md' ? true : relPath === 'plan-a/agent.md' ? null : false),
+    taken: new Map(),
+    ...over,
+  })
+  const all = ['plan-a/s1.md', 'plan-a/agent.md', 'plan-a/note.md', 'plan-a/s2.md', 'busy-b/s1.md', 'mine-c/s1.md', 'plan-a/gone.md', 'groups.json']
+
+  it('takes the note files that differ from their base (or have none), with their text', () => {
+    expect(cliLeftoversToTakeOver(all, io())).toEqual([
+      { relPath: 'plan-a/s1.md', content: 'edited by the CLI' },
+      { relPath: 'plan-a/agent.md', content: 'a report' },
+      { relPath: 'plan-a/note.md', content: 'anchor with new stamps' },
+    ])
+  })
+
+  it('leaves a note a live command is sending, what the app sends itself, what is gone, what is at its base and the root JSONs', () => {
+    const picked = cliLeftoversToTakeOver(all, io()).map((f) => f.relPath)
+    for (const rel of ['busy-b/s1.md', 'mine-c/s1.md', 'plan-a/gone.md', 'plan-a/s2.md', 'groups.json']) expect(picked).not.toContain(rel)
+  })
+
+  it('does not take the same text twice (a Cloud note.md whose base cannot tell its stamps), but takes a newer one', () => {
+    const taken = new Map([['plan-a/note.md', 'anchor with new stamps']])
+    expect(cliLeftoversToTakeOver(['plan-a/note.md'], io({ taken }))).toEqual([])
+    expect(cliLeftoversToTakeOver(['plan-a/note.md'], io({ taken: new Map([['plan-a/note.md', 'an older anchor']]) }))).toHaveLength(1)
   })
 })

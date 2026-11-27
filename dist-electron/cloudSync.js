@@ -3880,6 +3880,79 @@ function requeueDirForUpload(notesDir, dir) {
         catch { /* unreadable file — skip */ }
     }
 }
+// The CLI's leftovers this app took over — or found on the server already — in this
+// session: relPath → that text.
+const cliLeftoversTaken = new Map();
+/**
+ * Journals as uploads of this app what a command of the CLI of this computer
+ * could not upload to Cloud (cliCloud.pendingUpserts of this account: cut off
+ * by the network, killed) — see cliLeftoversToTakeOver. The drain sends them
+ * like the app's own: conditioned to the shared base, resolved by the pull if
+ * the server moved. A note.md whose base hash says nothing changed may still
+ * differ in its `updated` stamps (the hash leaves them out), and the ones the
+ * command wrote would otherwise never go up: its row says whether it does —
+ * read once per text and session, never uploaded when it already holds that
+ * very text (the CLI's journal may list it for good: an agent that is done runs
+ * no command any more, and every start of the app would put up one version
+ * more). Not known now (offline) → the next cycle. Returns whether the journal
+ * changed.
+ */
+async function takeOverCliLeftovers(notesDir) {
+    const pending = (0, diskBases_1.cliCloudPending)(account.getUserId() ?? null);
+    if (pending.size === 0)
+        return false;
+    const state = getState();
+    const picked = (0, liveCatchUpLogic_1.cliLeftoversToTakeOver)(pending, {
+        sending: (dir) => (0, diskBases_1.cliSending)(dir).size > 0,
+        skip: (relPath, dir) => state.ops[relPath] !== undefined || state.ops[dir] !== undefined || pushTimers.has(relPath) || (0, localOnlyNotes_1.isLocalOnlySyncPath)(notesDir, relPath),
+        read: (relPath) => {
+            try {
+                return fs_1.default.readFileSync(path_1.default.join(notesDir, relPath), 'utf-8');
+            }
+            catch {
+                return null;
+            }
+        },
+        matchesBase: (relPath, content) => {
+            if ((0, cloudSyncLogic_1.isAnchorPath)(relPath))
+                return false;
+            const base = state.bases[relPath];
+            return base ? (0, cloudSyncLogic_1.hashForBase)(relPath, content) === base.hash : null;
+        },
+        taken: cliLeftoversTaken,
+    });
+    const gen = stateGeneration;
+    const dek = cloudKeys.getDek();
+    let changed = false;
+    let taken = 0;
+    for (const f of picked) {
+        const base = state.bases[f.relPath];
+        if ((0, cloudSyncLogic_1.isAnchorPath)(f.relPath) && base && (0, cloudSyncLogic_1.hashForBase)(f.relPath, f.content) === base.hash) {
+            if (!dek)
+                continue;
+            let there;
+            try {
+                there = await readLiveRow(dek, await (0, cloudCrypto_1.derivePathKeyHmac)(dek, f.relPath));
+            }
+            catch {
+                continue; // can't be told now: the next cycle
+            }
+            if (gen !== stateGeneration)
+                return changed;
+            if (there?.content === f.content) {
+                cliLeftoversTaken.set(f.relPath, f.content); // up already: nothing to send
+                continue;
+            }
+        }
+        cliLeftoversTaken.set(f.relPath, f.content);
+        taken++;
+        if ((0, syncState_1.journalRecord)(state, f.relPath, 'upsert', new Date().toISOString()))
+            changed = true;
+    }
+    if (taken > 0)
+        console.log(`[CloudSync] uploading ${taken} file(s) a noteflow command could not upload`);
+    return changed;
+}
 // ── Journal retry (durability for failed remote mutations) ───────────────────
 /**
  * Drains the journal of pending remote mutations (offline edits, failed
@@ -3908,6 +3981,18 @@ async function retrySyncJournal(notesDir) {
         return;
     if (!cloudKeys.getDek())
         return; // locked — ops stay journaled until unlock
+    // What a command of the CLI could not upload goes with this drain (takeOverCliLeftovers).
+    // (Under retryInFlight: it may read a row first.)
+    retryInFlight = true;
+    let took = false;
+    try {
+        took = await takeOverCliLeftovers(notesDir);
+    }
+    finally {
+        retryInFlight = false;
+    }
+    if (took)
+        persistState();
     const state = getState();
     const entries = Object.entries(state.ops).sort((a, b) => a[1].queuedAt.localeCompare(b[1].queuedAt));
     if (entries.length === 0)
