@@ -170,6 +170,8 @@ interface View {
 }
 
 const lineIn = (text: string | null, key: string): string | undefined => (text === null ? undefined : lines(text).find((l) => keyOf(l) === key))
+/** A line without its task marker. */
+const bare = (line: string): string => line.replace(/[ \t]\u{1F916}[a-z0-9]{5}:[A-Za-z]+/u, '').trimEnd()
 const keysOf = (text: string): string[] => lines(text).map(keyOf).filter((k): k is string => !!k)
 /** Same place relative to the lines both texts hold (what is gone or new around it does not count). */
 const samePlace = (a: string, b: string, key: string, moved: ReadonlySet<string> = new Set()): boolean => {
@@ -221,8 +223,11 @@ interface SecState {
   ideal: string
   /** The ideal text can no longer be followed (a true conflict). */
   broken: boolean
-  /** Lines whose text cannot be told (only they are left out of the comparison: see taskStep). */
-  brokenKeys?: Set<string>
+  /**
+   * Lines whose task state cannot be told (see taskStep) → how many intents there were when that became so. Only
+   * the marker of the line is left out of the comparison, and only until another intent writes its state again.
+   */
+  brokenKeys?: Map<string, number>
 }
 
 /** The note of an intent taken back (a command whose early effect came to nothing): it matches no note, so it counts nowhere. */
@@ -1014,9 +1019,11 @@ class Runner {
         if (!takenOver && stays) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail })
       } else if (reads && !pulled) this.violations.push({ inv: 'inv10', kind: 'failed-but-applied', detail })
       else if (there) {
-        // Judged at the end: let go only if the line is not on the remote then.
+        // Judged at the end: let go only if its state is nowhere on the remote then — not in its place, nor in a copy,
+        // another file or an encrypted note.md (agent.md repeats the lines of its tasks: not a place).
         const goneWith = this.releases.some((r) => r.t >= t0 && r.key === null && lets(r, note, sec, key))
-        this.endChecks.push((remote) => (goneWith && lineIn(remote.get(rel) ?? null, key) === undefined ? null : { inv: 'inv10', kind: 'failed-but-applied', detail }))
+        const anywhere = (remote: Map<string, string>) => [...remote].some(([f, t]) => !f.endsWith('/agent.md') && has(f.endsWith('/note.md') ? cipherText(t) : t))
+        this.endChecks.push((remote) => (goneWith && !anywhere(remote) ? null : { inv: 'inv10', kind: 'failed-but-applied', detail }))
       }
     }
     const s = this.secOf(note, sec) as SecState
@@ -1030,7 +1037,7 @@ class Runner {
         // (Unless what ran meanwhile let go of the task, or another task command replaced them.)
         const since = landed as number
         if ((this.taskCmdsOn.get(`${note}/${key}`) ?? 0) === cmdsBefore && !this.releases.some((r) => lets(r, note, sec, key) && r.t >= since)) early.undo()
-        ;(s.brokenKeys ??= new Set()).add(key)
+        ;(s.brokenKeys ??= new Map()).set(key, this.intents.length)
       }
       return this.skip(step, `command ${run.op.state} (exit ${run.exitCode})`, depth)
     }
@@ -1670,6 +1677,12 @@ class Runner {
     const clean = [...copies].filter((c) => compatible || [...this.notes.values()].some((n) => n.dir && c.startsWith(n.dir.replace(/-[a-z0-9]{8}$/, '')) && this.noteClean(n.key, oracle)))
     if (clean.length > 0 && (this.full || compatible)) this.push('falseConflict', this.mobile && this.mobile.conflictCopies > 0 ? `copy-by-${phone}` : 'copy', clean.join(', '))
 
+    // A line whose task state cannot be told (see taskStep): its marker is left out of the comparison until an intent made
+    // after that writes its state again — the box and the text are compared as always.
+    const unsure = (s: SecState, key: string) => {
+      const at = s.brokenKeys?.get(key)
+      return at !== undefined && !this.intents.slice(at).some((i) => i.note === s.note && i.sec === s.sec && i.key === key && i.attr === 'agent')
+    }
     for (const s of this.secs.values()) {
       const note = this.notes.get(s.note) as NoteState
       if (!oracle.sec(s.note, s.sec) || !note.alive || !s.alive || !note.dir || !s.id || oracle.encrypted.has(s.note)) continue
@@ -1684,7 +1697,7 @@ class Runner {
         const n = count.get(key) ?? 0
         if (n === 0) this.push('inv1', 'lost-line', `${name}: ${key}`)
         else if (n > 1) continue // reported by inv4
-        else if (s.brokenKeys?.has(key)) continue
+        else if (unsure(s, key) && bare(have.find((l) => keyOf(l) === key) as string) === bare(line)) continue
         else if (have.find((l) => keyOf(l) === key) !== line) this.push('content', 'lost-change', `${name}: expected "${line}", got "${have.find((l) => keyOf(l) === key)}"`)
         else continue
         clean = false

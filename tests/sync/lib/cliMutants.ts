@@ -57,6 +57,13 @@ export const MUTANTS: Record<string, { what: string; from: string; to: string; a
     from: 'function mergeSectionText(base, local, remote, labels = DEFAULT_SECTION_CONFLICT_LABELS) {',
     to: "function mergeSectionText(base, local, remote, labels = DEFAULT_SECTION_CONFLICT_LABELS) { const __r = __realMerge(base, local, remote, labels); __r.content = __r.content.split('- [x] item k11').join('- [ ] item k11'); return __r }" + NL + 'function __realMerge(base, local, remote, labels = DEFAULT_SECTION_CONFLICT_LABELS) {',
   },
+  // The CLI's merge of a section takes the «queued» marker off item k12 (loses a task another device handed to an
+  // agent): oracleFixes, a line left unsure by a failed held command and written again afterwards.
+  unqueueK12: {
+    what: 'the merge of a section takes the queued marker off item k12',
+    from: 'function mergeSectionText(base, local, remote, labels = DEFAULT_SECTION_CONFLICT_LABELS) {',
+    to: "function mergeSectionText(base, local, remote, labels = DEFAULT_SECTION_CONFLICT_LABELS) { const __r = __realMerge(base, local, remote, labels); __r.content = __r.content.split(String.fromCharCode(10)).map((l) => l.includes('item k12') ? l.replace(/ \u{1F916}[a-z0-9]{5}:queued/u, '') : l).join(String.fromCharCode(10)); return __r }" + NL + 'function __realMerge(base, local, remote, labels = DEFAULT_SECTION_CONFLICT_LABELS) {',
+  },
 }
 
 /** Writes the mutant `name` of the CLI and returns its path. */

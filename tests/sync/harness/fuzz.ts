@@ -362,6 +362,25 @@ const netComparable = (s: Step): boolean => !s.net || ((!s.net.faults || offline
 const comparable = (sc: Omit<Scenario, 'backend'>) => (!sc.devices.includes('M') || sc.phone === 'new') && sc.steps.every(netComparable)
 const held = (sc: Omit<Scenario, 'backend'>) => JSON.stringify(sc.steps).includes('"hold"')
 
+/**
+ * inv7 for one seed: null when the scenario is not one to compare. `unlike`: a step ran on one backend and was skipped
+ * on the other — the device did not hold the line yet there, by the timing of each —, so the final texts say nothing of
+ * each other (C2-P4); `unlikeFailed`: of those, a step whose command FAILED on one backend (an error, not «not
+ * applicable»): that may be a difference of the backends themselves — a warning, and it counts for --strict.
+ */
+export function parityVerdict(gen: Omit<Scenario, 'backend'>, github: Outcome, cloud: Outcome): 'same' | 'diverged' | 'unlike' | 'unlikeFailed' | null {
+  const clean = (o: Outcome) => !o.violations.some((v) => v.inv === 'harness')
+  if (!comparable(gen) || !clean(github) || !clean(cloud)) return null
+  if (github.skippedSteps !== cloud.skippedSteps) {
+    const ids = (x: string) => new Set(x ? x.split(',') : [])
+    const [g, c] = [ids(github.skippedSteps), ids(cloud.skippedSteps)]
+    const failed = new Set([...ids(github.skippedFailed), ...ids(cloud.skippedFailed)])
+    return [...g, ...c].some((id) => g.has(id) !== c.has(id) && failed.has(id)) ? 'unlikeFailed' : 'unlike'
+  }
+  if (held(gen) && !(github.compatible && cloud.compatible)) return null
+  return github.finalText === cloud.finalText ? 'same' : 'diverged'
+}
+
 export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
   const res: CampaignResult = { sequences: 0, failures: {}, causes: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [], unlike: [], unlikeFailed: [] }, unmarked: {}, kinds: {}, minimal: [] }
   const shrunk = new Map<string, number>()
@@ -401,23 +420,12 @@ export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
         }
       }
     }
-    if (opts.parity !== false && finals.github && finals.cloud && comparable(gen)) {
-      const clean = (o: Outcome) => !o.violations.some((v) => v.inv === 'harness')
-      // (Two runs of different steps — one ran on a backend, skipped on the other: the device did not hold the line yet
-      // there, by the timing of each — say nothing of each other's final text: counted apart, C2-P4.)
-      const same = finals.github.skippedSteps === finals.cloud.skippedSteps
-      if (clean(finals.github) && clean(finals.cloud) && !same) {
-        res.parity.unlike.push(seed)
-        // Of them, those whose step FAILED on one backend (a command that ended with an error, not «not applicable»):
-        // that may be a difference of the backends themselves — a warning, and it counts for --strict.
-        const ids = (x: string) => new Set(x ? x.split(',') : [])
-        const [g, c] = [ids(finals.github.skippedSteps), ids(finals.cloud.skippedSteps)]
-        const failed = new Set([...ids(finals.github.skippedFailed), ...ids(finals.cloud.skippedFailed)])
-        if ([...g, ...c].some((id) => g.has(id) !== c.has(id) && failed.has(id))) res.parity.unlikeFailed.push(seed)
-      } else if (clean(finals.github) && clean(finals.cloud) && (!held(gen) || (finals.github.compatible && finals.cloud.compatible))) {
-        res.parity.compared++
-        if (finals.github.finalText !== finals.cloud.finalText) res.parity.diverged.push(seed)
-      }
+    if (opts.parity !== false && finals.github && finals.cloud) {
+      const v = parityVerdict(gen, finals.github, finals.cloud)
+      if (v === 'unlike' || v === 'unlikeFailed') res.parity.unlike.push(seed)
+      if (v === 'unlikeFailed') res.parity.unlikeFailed.push(seed)
+      if (v === 'same' || v === 'diverged') res.parity.compared++
+      if (v === 'diverged') res.parity.diverged.push(seed)
     }
     opts.onProgress?.(++done, opts.seeds.length)
   }

@@ -9,10 +9,12 @@
 //   - C3-R1: a refused start is skipped only when it did not write the line (the disk it is judged by may lag);
 //   - C1-O2: a held command that landed first and then came to nothing leaves only ITS line unjudged;
 //   - lost-report: a report is looked for anywhere, also in a section the oracle cannot tell;
-//   - C2-P4: GitHub and Cloud are compared only on runs of the same steps (a step skipped on one backend only).
+//   - C1-O2 too: that line is judged again once an intent after the command writes its state (second review);
+//   - C2-P4: GitHub and Cloud are compared only on runs of the same steps (a step skipped on one backend only), and a
+//     step that FAILED on one backend only is a warning that counts for --strict (parity.unlikeFailed).
 import { describe, it, expect, afterEach } from 'vitest'
 import { checkAsSeen, ROBOT } from './harness/doc'
-import { campaign } from './harness/fuzz'
+import { campaign, parityVerdict } from './harness/fuzz'
 import { runScenario, signatures, type NoteInit, type Scenario, type Step } from './harness/scenario'
 import type { Backend } from './harness/sim'
 import { writeMutant } from './lib/cliMutants'
@@ -119,6 +121,41 @@ describe('C1-O2: a held command that landed first and came to nothing leaves onl
   }
 })
 
+// The same failed held finish, then B hands k12 to an agent again and uploads, and A writes in k11 by the CLI (second
+// review of F4, `v1c`): the line left unsure by the finish is sure again once B wrote its state after it.
+const unsureThenWrittenAgain = (backend: Backend, hold: number): Scenario => scenario(backend,
+  plan([{ id: 's1', name: 'Tasks', content: `- [ ] item k11\n- [ ] item k12 ${ROBOT}aaaaa:running` }]),
+  [
+    { t: 'edit', dev: 'B', via: 'app', ...N, e: { k: 'add', key: 'k30', after: null, task: true }, dt: 500 },
+    { t: 'fire', dev: 'B' },
+    { t: 'edit', dev: 'A', via: 'app', ...N, e: { k: 'add', key: 'k31', after: 'k11', task: true }, dt: 500 },
+    { t: 'fire', dev: 'A' },
+    { t: 'sync', dev: 'B', dt: 20000 },
+    { t: 'sync', dev: 'A' },
+    { t: 'task', dev: 'B', cmd: 'dismiss', id: 'aaaaa', ...N },
+    { t: 'task', dev: 'A', cmd: 'finish', id: 'aaaaa', ...N, token: 'r1', net: { hold, during: [{ t: 'edit', dev: 'A', via: 'app', ...N, e: { k: 'text', key: 'k11', word: 'w1' }, dt: 300 }] } },
+    { t: 'queue', dev: 'B', via: 'app', ...N, key: 'k12', id: 'qzzzz', dt: 20000 },
+    { t: 'fire', dev: 'B' },
+    { t: 'edit', dev: 'A', via: 'cli', ...N, e: { k: 'text', key: 'k11', word: 'w2' }, dt: 20000 },
+  ])
+
+describe('C1-O2: the line a failed held command leaves unsure is judged again once its state is written after it', () => {
+  for (const backend of BACKENDS) {
+    for (const hold of [1, 3, 6]) {
+      it(`a merge that takes off the queued marker B wrote afterwards is a lost change (${backend}, request ${hold} held)`, async () => {
+        process.env.SYNC_HARNESS_CLI = writeMutant('unqueueK12')
+        const o = await runScenario(unsureThenWrittenAgain(backend, hold))
+        expect(o.report, o.report).toMatch(/comes first/)
+        expect(signatures(o), o.report).toContain('content/lost-change')
+      }, 180_000)
+      it(`with the real CLI: nothing (${backend}, request ${hold} held)`, async () => {
+        const o = await runScenario(unsureThenWrittenAgain(backend, hold))
+        expect(signatures(o), o.report).toEqual([])
+      }, 180_000)
+    }
+  }
+})
+
 describe('lost-report: a report is looked for anywhere', () => {
   for (const backend of BACKENDS) {
     it(`a finish whose report is lost, in a section both devices wrote (the oracle cannot tell it): lost-report (${backend})`, async () => {
@@ -140,5 +177,22 @@ describe('C2-P4: inv7 compares runs of the same steps only', () => {
     expect(res.parity.unlike).toEqual([100187])
     expect(res.parity.diverged).toEqual([])
     expect(res.parity.compared).toBe(0)
+  }, 300_000)
+
+  // The same start on both backends, offline on GitHub only: it fails there and runs on Cloud. Not a timing of each
+  // backend but a command that failed on one of them — a warning that counts for --strict.
+  it('a step that FAILED on one backend only is unlikeFailed, not merely unlike', async () => {
+    const OFFLINE = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 'cut' as const]))
+    const steps = (offline: boolean): Step[] => [{ t: 'task', dev: 'A', cmd: 'start', id: 'aaaaa', ...N, ...(offline ? { net: { faults: OFFLINE } } : {}) }]
+    const notes = plan([{ id: 's1', name: 'Tasks', content: `- [ ] item k11\n- [ ] item k12 ${ROBOT}aaaaa:queued` }])
+    const github = await runScenario(scenario('github', notes, steps(true)))
+    const cloud = await runScenario(scenario('cloud', notes, steps(false)))
+    expect(github.skippedFailed, github.report).toBe('0')
+    expect(cloud.skippedSteps, cloud.report).toBe('')
+    const { backend: _b, ...gen } = scenario('github', notes, steps(true))
+    void _b
+    expect(parityVerdict(gen, github, cloud)).toBe('unlikeFailed')
+    // (A step skipped as «not applicable» on one backend only stays a mere unlike.)
+    expect(parityVerdict(gen, { ...github, skippedFailed: '' }, cloud)).toBe('unlike')
   }, 300_000)
 })
