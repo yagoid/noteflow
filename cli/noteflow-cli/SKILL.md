@@ -107,6 +107,8 @@ el JSON (y, si la nota o la sección no existe, el error también en JSON: `{ er
   cambió en GitHub aunque la nota también tenga cambios locales (los fusiona) y, si avisa `N note(s)
   … merged with local changes GitHub does not have yet`, haz `push` para subir el resultado (también
   borra en GitHub las secciones que borraste aquí, salvo que allí cambiaran desde tu última sync).
+  Si dice `<carpeta>/ changed on GitHub while it was read — run 'noteflow pull' again`, esa nota no se
+  bajó (otro equipo la escribía mientras): repite el `pull`.
 - **El `pull` de GitHub no aplica borrados:** si avisa `N local notes are not on GitHub (new here,
   or deleted on another device)`, un `push` resucitaría las borradas en otro dispositivo. Haz
   `push` si son notas nuevas (p. ej. las tuyas); si no lo sabes, pregunta al usuario.

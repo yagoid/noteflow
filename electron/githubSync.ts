@@ -663,6 +663,20 @@ async function getRemoteBlobContent(token: string, owner: string, repo: string, 
   return blob.kind === 'ok' ? blob.content : null
 }
 
+/** A file of a listing read as that listing has it: its blob by sha (getRemoteFile's shape), or null. */
+async function getRemoteBlobAt(token: string, owner: string, repo: string, sha: string): Promise<{ content: string; sha: string } | null> {
+  const content = await getRemoteBlobContent(token, owner, repo, sha)
+  return content === null ? null : { content, sha }
+}
+
+/**
+ * Note folders whose last pulls were deferred in a row because a file changed on
+ * GitHub between the listing and its reading (resolveRemoteDirConflict), and how
+ * many times. From MIXED_READ_DEFERRALS on, the folder is read by the listed shas.
+ */
+const mixedReadDeferrals = new Map<string, number>()
+const MIXED_READ_DEFERRALS = 3
+
 /**
  * FULL text of a remote file + its blob sha, or null when it can't be had (the
  * GET failed — swallowed here —, the path is gone or is not a file, or the
@@ -2417,21 +2431,30 @@ async function resolveRemoteDirConflict(
   if (hasPendingRemoteMutations()) return deferred
 
   const remote = new Map<string, { content: string; sha: string }>()
+  // After MIXED_READ_DEFERRALS pulls in a row deferred for that (agents writing the
+  // note every few seconds, a slow network), the files are read as the listing has
+  // them — each blob by its sha: one version of the note, maybe a little older than
+  // GitHub's now, which the conditional uploads that follow are judged against.
+  const byListing = (mixedReadDeferrals.get(dir) ?? 0) >= MIXED_READ_DEFERRALS
   for (const f of remoteFiles) {
     const rel = `${dir}/${f}`
+    const listed = listedSha(rel)
     // null = the GET failed (getRemoteFile swallows it) or the file vanished
     // since the listing — either way this pass can't mirror the folder.
-    const file = await getRemoteFile(token, owner, repo, rel)
+    const file = byListing && listed !== undefined ? await getRemoteBlobAt(token, owner, repo, listed) : await getRemoteFile(token, owner, repo, rel)
     if (!file) return deferred
     // Read one by one: a file written there between two reads (a command of the
     // CLI, another device) is not the version the listing has, and the folder
     // would mix two versions of the note — an agent.md newer than the line of
     // its task, whose state step 3b would then write into the block. The next
     // pull lists it again.
-    const listed = listedSha(rel)
-    if (listed !== undefined && file.sha !== listed) return deferred
+    if (listed !== undefined && file.sha !== listed) {
+      mixedReadDeferrals.set(dir, (mixedReadDeferrals.get(dir) ?? 0) + 1)
+      return deferred
+    }
     remote.set(rel, file)
   }
+  mixedReadDeferrals.delete(dir)
   // A lagging read of what this device's own PUT has just replaced is not a change
   // of another device: the next pull decides. An own upload whose answer was lost
   // is its base (below).

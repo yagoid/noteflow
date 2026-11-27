@@ -8603,8 +8603,8 @@ function planGithubPullDir(paths, threeWay) {
  * (only those not already identical here are downloaded; THROWS when one can't
  * be), the local ones, `bases` updated in place. null when it can't be merged
  * (nothing written: the caller falls back to the historical rule); { movedHere }
- * when nothing is done now (a file changed there since the listing, or here
- * meanwhile by another process): the next pull.
+ * when nothing is done now (changed here meanwhile by another process; with
+ * `mixed`, a file changed there between the listing and its reading): the next pull.
  */
 async function githubPullMergeDir(token, sync, dir, files, treeShas, bases, seen) {
   const localDirPath = path.join(NOTES_DIR, dir)
@@ -8642,7 +8642,7 @@ async function githubPullMergeDir(token, sync, dir, files, treeShas, bases, seen
     if (f !== AGENT_MD && bases[rel] === undefined && !listed.has(f)) continue
     remote[rel] = await fetchOne(rel)
   }
-  if (mixed) return { movedHere: true }
+  if (mixed) return { movedHere: true, mixed: true }
   const res = await githubMergeConflictDir(token, sync, dir, bases, remote, localFiles, { upload: false, seen })
   if (!res || res.movedHere) return res
   // A local '.md' the merged note.md does not list and GitHub lacks (agent.md
@@ -17847,7 +17847,10 @@ async function agentPullFirst(opts = {}, pull = null) {
         else await retireUnconfirmedClaims()
       }
     } else {
-      await cmdPull()
+      const res = await cmdPull()
+      // A folder that changed on GitHub while it was read was not pulled: not up to date.
+      const deferred = res && Array.isArray(res.deferred) ? res.deferred : []
+      if (deferred.length > 0) failure = `${deferred.join(', ')} changed on GitHub while ${deferred.length === 1 ? 'it was' : 'they were'} read`
     }
   } catch (e) {
     // A CliExit too, should a step of the pull ever exit(): its exit code is not this command's.
@@ -20404,6 +20407,7 @@ async function cmdPull(opts = {}) {
 
   let pulled = 0, skipped = 0
   const unpulled = new Set()
+  const deferred = [] // folders that changed on GitHub while they were read (githubPullMergeDir)
   for (const [dir, files] of remoteDirs) {
     if (!files.includes(NOTE_MD)) continue
     if (deleting[dir] && !fs.existsSync(path.join(NOTES_DIR, dir))) continue
@@ -20423,6 +20427,13 @@ async function cmdPull(opts = {}) {
         if (plan === 'local-ahead') { skipped++; continue }
         if (plan === 'merge') {
           const res = await githubPullMergeDir(token, sync, dir, files, treeShas, workBases, seen)
+          if (res && res.mixed) {
+            // Not pulled: said so, and it does not count as pulled (retireUnconfirmedClaims, a command's pull first).
+            unpulled.add(dir)
+            deferred.push(dir)
+            out(`  ${dir}/ changed on GitHub while it was read — run 'noteflow pull' again`)
+            continue
+          }
           if (res && res.movedHere) continue // brought or sent by another process meanwhile
           if (res) {
             mergedDirs.add(dir)
@@ -20555,7 +20566,7 @@ async function cmdPull(opts = {}) {
   if (metaToPush.length) {
     out(`  ${metaToPush.join(', ')} ${metaToPush.length === 1 ? 'has' : 'have'} local entries not on GitHub — run 'noteflow push' to upload`)
   }
-  return { pulled, skipped, localOnly }
+  return { pulled, skipped, localOnly, deferred }
 }
 
 /**

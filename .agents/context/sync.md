@@ -1929,8 +1929,12 @@ copia desde la app y preguntar al desconectar.
     `readBase`); un fallo, una lectura desfasada de un PUT propio, una versión enviada cuyo autor no se puede
     saber o un fichero leído con **otro sha que el del listado** → aplaza, sin tocar nada. (Se leen uno a uno:
     un comando que escribe entre dos lecturas mezclaría versiones de la nota, y el paso 3b pondría en
-    `agent.md` el estado de una línea vieja; C3-R4. El pull de GitHub del CLI hace lo mismo en
-    `githubPullMergeDir`: la carpeta queda para el siguiente pull.) Un fichero **sin base** cambiado en los dos lados se toma por no tocado
+    `agent.md` el estado de una línea vieja; C3-R4. Tras 3 aplazamientos seguidos por eso
+    (`MIXED_READ_DEFERRALS`, por carpeta y en memoria), la carpeta se lee por los shas del listado —cada blob
+    por su sha—: una versión coherente, quizá algo más vieja que la de ahora, contra la que se condicionan las
+    subidas. El pull de GitHub del CLI también aplaza en `githubPullMergeDir`: lo dice
+    (`<carpeta>/ changed on GitHub while it was read — run 'noteflow pull' again`), no la cuenta como bajada
+    (`unpulled`) y el pull previo de un comando `task` lo avisa como un pull incompleto.) Un fichero **sin base** cambiado en los dos lados se toma por no tocado
     aquí solo si nada dice que se editó (sin subida pendiente y `note.md` no más nuevo que el último sync) y
     su contenido local es uno que GitHub tuvo; si no, dos vías. Un blob de base que GitHub no tiene (404)
     cuenta como base desconocida; uno que no se puede leer ahora, aplaza (I5). (2) **Todo síncrono y bajo el

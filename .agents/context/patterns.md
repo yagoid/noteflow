@@ -6057,7 +6057,10 @@ notas en la cura de Cloud) y la app y el CLI se pisaban las bases.
      agentes sobre una nota se turnen. Una sección que otro proceso de este equipo ya subió en una versión
      que lleva este cambio (la base del disco es la de allí, el disco la tiene tal cual y no es lo que escribió
      el comando: se escribió después, bajo el lock) no se vuelve a subir (`upFromHere`, la regla de `upHere`):
-     una línea añadida y cambiada entretanto por el otro iría dos veces (C1-P8). El `note.md` que sube deja
+     una línea añadida y cambiada entretanto por el otro iría dos veces (C1-P8). *Límite conocido:* si esa
+     versión la escribió en el disco el camino histórico del pull de GitHub (nota no fusionable: el remoto
+     entero y lo local a una copia de conflicto), el cambio del comando no está en ella; no se sube a la nota y
+     queda solo en la copia de conflicto. No se pierde. El `note.md` que sube deja
      listada una sección que el remoto ya no lista si una edición le ganó al borrado y su fichero **está vivo
      allí** (`liveSectionsThere`, la regla de `keepAliveSections`: marca `revived`, su versión allí no es la
      base de aquí o, en Cloud, su fila es más nueva que ese `note.md`; C2-R10). Nunca lista una sección cuyo

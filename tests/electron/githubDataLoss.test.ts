@@ -313,6 +313,30 @@ describe('unknown base (sync-state.json lost, first connect)', () => {
   })
 })
 
+describe('a folder that changes on GitHub while the pull reads it (C3-R4)', () => {
+  it('never mixes two versions: deferred while a file changes between the listing and its reading; from the 4th pull in a row, read as the listing has it', async () => {
+    await synced(noteFiles(T1, 'one\ntwo'))
+    remoteSave(noteFiles(T2, 'one\ntwo\nthree'))
+    const before = readLocal(REL)
+    // An agent of another computer writes s1 every time it is read by its path.
+    let writes = 0
+    fake.onRequest = (method, rel) => { if (method === 'GET' && rel === REL) remotePut(REL, `one\ntwo\nthree\nwrite ${++writes}`) }
+    for (let i = 0; i < 3; i++) {
+      await gh.pullNotes(notesDir)
+      expect(readLocal(REL)).toBe(before) // deferred: nothing of the folder written
+    }
+    expect(writes).toBe(3)
+    const listed = remote.get(REL)
+    await gh.pullNotes(notesDir)
+    // The version the 4th listing had, with the note.md of that same listing — one version of the note.
+    expect(readLocal(REL)).toBe(listed)
+    expect(readLocal(ANCHOR)).toBe(remote.get(ANCHOR))
+    fake.onRequest = null
+    await settle()
+    expect(readLocal(REL)).toBe(remote.get(REL)) // and then it catches up
+  })
+})
+
 describe('sync-state.json survives a truncated write', () => {
   it('a truncated file: its copy is used, so a limpid three-way merge is still made', async () => {
     await synced(noteFiles(T1, 'one\ntwo\nthree\nfour\nfive'))
