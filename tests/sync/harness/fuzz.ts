@@ -342,7 +342,8 @@ export interface CampaignResult {
   failed: Record<string, number>
   compatible: Record<string, number>
   orphans: Record<string, number>
-  parity: { compared: number; diverged: number[] }
+  /** inv7. `unlike`: comparable scenarios not compared because a step ran on one backend and was skipped on the other. */
+  parity: { compared: number; diverged: number[]; unlike: number[]; unlikeFailed: number[] }
   /** backend → seeds with a true conflict left as two lines without marks (not a failure). */
   unmarked: Record<string, number[]>
   /** Executed steps by kind (what the campaign exercised). */
@@ -361,8 +362,27 @@ const netComparable = (s: Step): boolean => !s.net || ((!s.net.faults || offline
 const comparable = (sc: Omit<Scenario, 'backend'>) => (!sc.devices.includes('M') || sc.phone === 'new') && sc.steps.every(netComparable)
 const held = (sc: Omit<Scenario, 'backend'>) => JSON.stringify(sc.steps).includes('"hold"')
 
+/**
+ * inv7 for one seed: null when the scenario is not one to compare. `unlike`: a step ran on one backend and was skipped
+ * on the other — the device did not hold the line yet there, by the timing of each —, so the final texts say nothing of
+ * each other (C2-P4); `unlikeFailed`: of those, a step whose command FAILED on one backend (an error, not «not
+ * applicable»): that may be a difference of the backends themselves — a warning, and it counts for --strict.
+ */
+export function parityVerdict(gen: Omit<Scenario, 'backend'>, github: Outcome, cloud: Outcome): 'same' | 'diverged' | 'unlike' | 'unlikeFailed' | null {
+  const clean = (o: Outcome) => !o.violations.some((v) => v.inv === 'harness')
+  if (!comparable(gen) || !clean(github) || !clean(cloud)) return null
+  if (github.skippedSteps !== cloud.skippedSteps) {
+    const ids = (x: string) => new Set(x ? x.split(',') : [])
+    const [g, c] = [ids(github.skippedSteps), ids(cloud.skippedSteps)]
+    const failed = new Set([...ids(github.skippedFailed), ...ids(cloud.skippedFailed)])
+    return [...g, ...c].some((id) => g.has(id) !== c.has(id) && failed.has(id)) ? 'unlikeFailed' : 'unlike'
+  }
+  if (held(gen) && !(github.compatible && cloud.compatible)) return null
+  return github.finalText === cloud.finalText ? 'same' : 'diverged'
+}
+
 export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
-  const res: CampaignResult = { sequences: 0, failures: {}, causes: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [] }, unmarked: {}, kinds: {}, minimal: [] }
+  const res: CampaignResult = { sequences: 0, failures: {}, causes: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [], unlike: [], unlikeFailed: [] }, unmarked: {}, kinds: {}, minimal: [] }
   const shrunk = new Map<string, number>()
   for (const b of opts.backends) {
     res.failures[b] = {}
@@ -400,12 +420,12 @@ export async function campaign(opts: CampaignOptions): Promise<CampaignResult> {
         }
       }
     }
-    if (opts.parity !== false && finals.github && finals.cloud && comparable(gen)) {
-      const clean = (o: Outcome) => !o.violations.some((v) => v.inv === 'harness')
-      if (clean(finals.github) && clean(finals.cloud) && (!held(gen) || (finals.github.compatible && finals.cloud.compatible))) {
-        res.parity.compared++
-        if (finals.github.finalText !== finals.cloud.finalText) res.parity.diverged.push(seed)
-      }
+    if (opts.parity !== false && finals.github && finals.cloud) {
+      const v = parityVerdict(gen, finals.github, finals.cloud)
+      if (v === 'unlike' || v === 'unlikeFailed') res.parity.unlike.push(seed)
+      if (v === 'unlikeFailed') res.parity.unlikeFailed.push(seed)
+      if (v === 'same' || v === 'diverged') res.parity.compared++
+      if (v === 'diverged') res.parity.diverged.push(seed)
     }
     opts.onProgress?.(++done, opts.seeds.length)
   }
@@ -425,7 +445,7 @@ export function formatCampaign(res: CampaignResult, opts: { seeds: number[] }): 
     if (res.unmarked[backend].length) out.push(`  (true conflicts left as two lines without marks: ${res.unmarked[backend].length}, seeds ${res.unmarked[backend].slice(0, 8).join(' ')})`)
     out.push(`  failing sequences by oracle cause: ${Object.entries(res.causes[backend]).map(([c, n]) => `${c} ${n}`).join(' · ') || '—'}`)
   }
-  out.push(`\n== inv7 (GitHub = Cloud): ${res.parity.compared} scenarios compared, ${res.parity.diverged.length} with a different final text${res.parity.diverged.length ? ` (seeds ${res.parity.diverged.slice(0, 12).join(' ')})` : ''}`)
+  out.push(`\n== inv7 (GitHub = Cloud): ${res.parity.compared} scenarios compared, ${res.parity.diverged.length} with a different final text${res.parity.diverged.length ? ` (seeds ${res.parity.diverged.slice(0, 12).join(' ')})` : ''}; not compared, a step skipped on one backend only: ${res.parity.unlike.length}${res.parity.unlike.length ? ` (seeds ${res.parity.unlike.slice(0, 12).join(' ')})` : ''}${res.parity.unlikeFailed.length ? `; WARNING, of them the step FAILED on one backend (counts for --strict): seeds ${res.parity.unlikeFailed.slice(0, 12).join(' ')}` : ''}`)
   out.push(`\n== steps executed: ${Object.entries(res.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(' · ')}`)
   out.push('\n== minimal cases')
   for (const m of res.minimal) out.push(`\n--- ${m.backend} · ${m.signature} · cause ${m.cause} · seed ${m.seed} · ${m.steps} step(s) after shrinking\n${m.report}`)

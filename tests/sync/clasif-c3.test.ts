@@ -39,7 +39,9 @@ const CASES: Record<string, Case> = {
       { t: 'task', dev: 'A', cmd: 'report', id: '@k11', note: 'plan', sec: 's1', token: 'r1', dt: 2000 },
       { t: 'task', dev: 'A', cmd: 'start', id: '@k15', note: 'plan', sec: 's1', dt: 2000 },
     ],
-    known: { github: ['inv10/claim-left-running', 'inv9/agent-block-mismatch'], cloud: ['inv10/claim-left-running', 'inv9/agent-block-mismatch'] },
+    // (F4: a start refused on a task already in that state, with no block of its own, is skipped — no claim, no failed claim.)
+    known: { github: [], cloud: [] },
+    skips: { github: 1, cloud: 1 },
   },
   // R2 — model of the new phone: it writes a section back over a deletion with its old line
   // states and never makes agent.md follow (no agentDocWithLineStates); on Cloud the desktop
@@ -116,8 +118,10 @@ const CASES: Record<string, Case> = {
       { t: 'sync', dev: 'M', dt: 20000 },
       { t: 'task', dev: 'A', cmd: 'finish', id: '@k11', note: 'plan', sec: 's1', token: 'r2', dt: 2000, net: { hold: 1, during: [{ t: 'task', dev: 'A', cmd: 'start', id: '@k11', note: 'plan', sec: 's1', dt: 500 }] } },
     ],
-    // (Cloud: the held request 1 is another one there; the code is common to both.)
-    known: { github: ['inv10/false-synced'], cloud: [] },
+    // (Cloud: the held request 1 is another one there; the code is common to both.) F4: the finish wrote its line
+    // first and the start read it; the held finish then puts "review" over the claim: claim-undone and
+    // lost-change say so now on both backends (the oracle applied the finish last before).
+    known: { github: ['content/lost-change', 'inv10/claim-undone', 'inv10/false-synced'], cloud: ['content/lost-change', 'inv10/claim-undone'] },
   },
   'claim-confirmed-on-an-older-waiting-line-then-finished': {
     why: 'same cause (R6) + oracle: the held finish r1 is refused because the finish r2 that ran meanwhile closed the task; the oracle takes r2\'s "review" for r1\'s',
@@ -139,7 +143,11 @@ const CASES: Record<string, Case> = {
       { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's1', e: { k: 'text', key: 'k11', word: 'w1' }, dt: 6000 },
       { t: 'task', dev: 'A', cmd: 'ask', id: '@k14', note: 'plan', sec: 's1', dt: 6000, net: { hold: 2, during: [{ t: 'task', dev: 'A', cmd: 'report', id: '@k14', note: 'plan', sec: 's1', token: 'r1', dt: 500 }] } },
     ],
-    known: { github: ['inv10/false-synced'], cloud: ['inv10/false-synced'] },
+    // F4: NOT an oracle cause. The ask wrote "waiting" first; the report read it and wrote "running", then put
+    // s1.md back to the ask's "waiting" itself and said Synced (the CLI has a message for this — "still on its way
+    // from another noteflow command" — and did not print it): the report's state is lost (lost-change, with the ask
+    // first now) and its Synced is false.
+    known: { github: ['content/lost-change', 'inv10/false-synced'], cloud: ['content/lost-change', 'inv10/false-synced'] },
   },
   // R8 — production (CLI, message): renaming a section the app has created and not uploaded
   // yet: note.md goes up without it (right), and the CLI says "Synced".
@@ -217,7 +225,7 @@ const CASES: Record<string, Case> = {
         { t: 'fire', dev: 'A', dt: 6000 },
       ] } },
     ],
-    known: { github: [], cloud: ['inv10/claim-undone'] },
+    known: { github: [], cloud: [] },
     skips: { github: 1 },
   },
   // R10 — oracle (+ wording): a report half up, then this computer's user deleted the section.
@@ -230,7 +238,7 @@ const CASES: Record<string, Case> = {
         { t: 'queue', dev: 'A', via: 'cli', note: 'plan', sec: 's4', key: 'k18', id: 'q6rr8', dt: 500 },
       ] } },
     ],
-    known: { github: [], cloud: ['inv10/failed-but-applied'] },
+    known: { github: [], cloud: [] },
     skips: { cloud: 1 },
   },
   // R11 — production (app + CLI on one computer, GitHub): B's CLI command held over a sibling
@@ -267,7 +275,7 @@ const CASES: Record<string, Case> = {
       { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's1', e: { k: 'move', key: 'k11', to: 'down' }, dt: 6000 },
       { t: 'task', dev: 'A', cmd: 'start', id: '@k13', note: 'plan', sec: 's1', dt: 2000, net: { faults: { 7: 'stale' } } },
     ],
-    known: { github: ['inv10/false-synced'], cloud: [] },
+    known: { github: [], cloud: [] },
   },
   // R14 — production (CLI, GitHub): a refused section deletion ("it is back here") keeps its
   // pendingDeletes entry after "Synced".

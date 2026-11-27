@@ -314,7 +314,8 @@ const KNOWN: Record<string, { github: string[]; cloud: string[]; orphan?: Partia
   'state-lost-after-a-section-delete': { github: [], cloud: ['inv9/listed-without-file'], parity: 'differs' },
   'dismiss-twice-second-cut': { github: [], cloud: ['inv2/diverged'] },
   'touch-then-note-delete': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
-  'encrypt-over-a-new-section-github': { github: ['inv2/diverged'], cloud: [], orphan: { cloud: true } },
+  // (F4: inv9/plain-beside-encrypted is checked whatever the oracle can tell of the note: on Cloud too, c2.md stays in clear.)
+  'encrypt-over-a-new-section-github': { github: ['inv2/diverged', 'inv9/plain-beside-encrypted'], cloud: ['inv9/plain-beside-encrypted'], orphan: { cloud: true } },
   'note-delete-answer-lost-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'note-delete-answer-lost-then-phone-edit': { github: ['inv2/diverged', 'inv9/files-without-note'], cloud: [], parity: 'differs' },
   // R10, fixed (F2): a CLI write keeps listed a section an edit wrote back over its deletion (liveSectionsThere).
