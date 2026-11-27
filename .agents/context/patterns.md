@@ -6054,7 +6054,18 @@ notas en la cura de Cloud) y la app y el CLI se pisaban las bases.
      (`planNoteWrite`): la operación de la tarea con sus precondiciones (`redoNoteWrite`), ítem a ítem para
      un texto (`patchNoteText`) y campo a campo para `note.md` (`anchorChange`); y la sube sobre ella, hasta
      `WRITE_ATTEMPTS` (14) con una espera creciente y aleatoria (`writeRetryMs`: hasta 2 s por el factor aleatorio de 0,5–1,5, es decir, hasta ~3 s) para que varios
-     agentes sobre una nota se turnen. Una tarea cuyo id ya no está allí, o cuyo estado allí no deja hacer el
+     agentes sobre una nota se turnen. Una sección que otro proceso de este equipo ya subió en una versión
+     que lleva este cambio (la base del disco es la de allí, el disco la tiene tal cual y no es lo que escribió
+     el comando: se escribió después, bajo el lock) no se vuelve a subir (`upFromHere`, la regla de `upHere`):
+     una línea añadida y cambiada entretanto por el otro iría dos veces (C1-P8). *Límite conocido:* si esa
+     versión la escribió en el disco el camino histórico del pull de GitHub (nota no fusionable: el remoto
+     entero y lo local a una copia de conflicto), el cambio del comando no está en ella; no se sube a la nota y
+     queda solo en la copia de conflicto. No se pierde. El `note.md` que sube deja
+     listada una sección que el remoto ya no lista si una edición le ganó al borrado y su fichero **está vivo
+     allí** (`liveSectionsThere`, la regla de `keepAliveSections`: marca `revived`, su versión allí no es la
+     base de aquí o, en Cloud, su fila es más nueva que ese `note.md`; C2-R10). Nunca lista una sección cuyo
+     fichero aún no ha subido (la app sube las secciones antes que el `note.md`): esa queda listada en el disco
+     al asentar y sube con el `note.md` de la app. Una tarea cuyo id ya no está allí, o cuyo estado allí no deja hacer el
      comando, no se sube: el comando falla y deshace aquí lo suyo (`rejected`). Una nota cifrada allí no
      recibe nada en claro. Una nota borrada allí vuelve entera si aquí cambió (`restoreDeletedNote`); si aquí
      también se borró, no hay nada que subir.
@@ -6064,7 +6075,16 @@ notas en la cura de Cloud) y la app y el CLI se pisaban las bases.
   **entonces**): cada fichero subido pasa a ser `merge(base, disco, subido)` y su base, la versión subida —
   solo si el disco aún la tiene (I1). Lo que el disco tenga de más es de la app y no se sube desde aquí. Si el
   disco sigue en la base sobre la que se subió, toma lo subido tal cual (`settledOverText`: un `start` repetido
-  no deshace un `finish` pendiente al fusionar su propia escritura anterior como cambio local). El resto de la
+  no deshace un `finish` pendiente al fusionar su propia escritura anterior como cambio local). Una **sección**
+  que subió como el cambio del comando rehecho limpio sobre el remoto (`patchNoteText` sin choques: `patched`)
+  se asienta con `settledPatchText`: el ancestro no es ninguna base sino **ese mismo cambio hecho sobre la
+  versión de la que desciende el disco** (la que el comando leyó o, si otro proceso la sincronizó después, la
+  que la subida pisó), y el resultado es `merge(ese ancestro, disco, subido)`. Desde una base, el cambio del
+  comando estaría en los dos lados y en sitios distintos (un movimiento, un bloque ⚠️ que la app ya resolvió y
+  no había subido) y la fusión deshacía lo de la app (C1-P7, `cli-settle-over-an-app-move`). Solo si el cambio
+  se hizo igual en los dos: lo que otros pusieron allí, aplicado a ese ancestro, debe dar justo lo subido (la
+  fusión empareja por posición y a veces casa una línea con otra en un lado y no en el otro); si no, la regla
+  de antes. El resto de la
   carpeta: un fichero sin cambios aquí toma el del remoto; uno que `note.md` lista y falta, baja; uno con
   cambios no se toca (ni disco, ni base, ni remoto). Un cierre que se rehace sobre otra escritura rehace también
   lo que ya había subido: la línea y el bloque nunca discrepan. Un `agent.md` que queda fusionado (lo subido

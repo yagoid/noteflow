@@ -8602,18 +8602,26 @@ function planGithubPullDir(paths, threeWay) {
  * push's merge (githubMergeConflictDir) without its uploads — GitHub's files
  * (only those not already identical here are downloaded; THROWS when one can't
  * be), the local ones, `bases` updated in place. null when it can't be merged
- * (nothing written: the caller falls back to the historical rule).
+ * (nothing written: the caller falls back to the historical rule); { movedHere }
+ * when nothing is done now (changed here meanwhile by another process; with
+ * `mixed`, a file changed there between the listing and its reading): the next pull.
  */
 async function githubPullMergeDir(token, sync, dir, files, treeShas, bases, seen) {
   const localDirPath = path.join(NOTES_DIR, dir)
   const localFiles = readableNoteFiles(dir) // (null = unreadable → not merged)
   const remote = {}
+  // Read one by one: a file written there between two reads (a command of another computer) is not the
+  // version the listing has, and the folder would mix two versions of the note — an agent.md newer than
+  // the line of its task, whose state step 3b would then write into the block. Not merged now: the next
+  // pull lists it again (the app's resolveRemoteDirConflict defers the same way).
+  let mixed = false
   const fetchOne = async rel => {
     const sha = treeShas.get(rel)
     const here = localFiles[rel]
     if (typeof here === 'string' && gitBlobSha(here) === sha) return { content: here, sha }
     const got = await getRemoteFile(token, sync.owner, sync.repo, rel)
     if (!got) throw new Error(`could not download ${rel} from GitHub`)
+    if (sha !== undefined && got.sha !== sha) mixed = true
     return got
   }
   const anchorRel = `${dir}/${NOTE_MD}`
@@ -8634,6 +8642,7 @@ async function githubPullMergeDir(token, sync, dir, files, treeShas, bases, seen
     if (f !== AGENT_MD && bases[rel] === undefined && !listed.has(f)) continue
     remote[rel] = await fetchOne(rel)
   }
+  if (mixed) return { movedHere: true, mixed: true }
   const res = await githubMergeConflictDir(token, sync, dir, bases, remote, localFiles, { upload: false, seen })
   if (!res || res.movedHere) return res
   // A local '.md' the merged note.md does not list and GitHub lacks (agent.md
@@ -10241,6 +10250,10 @@ function githubNoteRemote(sync, token, dirname) {
     knows: (snap, f) => atOf(snap).bases[relOf(f)] !== undefined,
     isAt: (snap, f, rev) => rev === (plainBase(snap, f) ?? null),
     sameBase: (a, b, f) => plainBase(a, f) === plainBase(b, f),
+    /** The section files of the note this disk wrote back over a deletion (BaseState.revived). */
+    revived: () => new Set(Object.keys(revivedMarksIn(githubStore(sync), dirname)).map(rel => rel.slice(dirname.length + 1))),
+    /** Is version `rev` of one file newer than version `than` of another? (A blob sha does not tell.) */
+    newer: () => false,
     /** The disk holds that version: its base, in the place of the one of `snap` or of the one it went up over. */
     record: (f, { rev, over }, snap) => {
       if (rev !== null && known.has(rev)) keepGithubText(sync, relOf(f), known.get(rev))
@@ -10393,6 +10406,8 @@ async function cloudNoteRemote(dirname) {
     knows: (snap, f) => plainBase(snap, f) !== undefined,
     isAt: (snap, f, rev) => rev === seqOf(plainBase(snap, f)),
     sameBase: (a, b, f) => seqOf(plainBase(a, f)) === seqOf(plainBase(b, f)),
+    revived: () => (account ? new Set(Object.keys(revivedMarksIn(cloudStore(account.userId), dirname)).map(rel => rel.slice(dirname.length + 1))) : new Set()),
+    newer: (rev, than) => isSeq(rev) && isSeq(than) && rev > than,
     /** Is this row older than what `snap` knows of the file? */
     isOld: (snap, f, rev) => isSeq(rev) && seqOf(plainBase(snap, f)) > rev,
     record: (f, { rev, over, text: written, remoteText }, snap) => {
@@ -10525,6 +10540,53 @@ function patchAnchor(w, remote, there, base, remoteText, keep) {
     nowIso,
   })
   return merged.source === 'whole' ? null : merged.content
+}
+
+/**
+ * Is file `f` of the write up already, as part of a version another process of this computer
+ * synced over a reading that held this command's change? The disk's base is the version there
+ * now (synced since this command read the file) and the disk — read right before the remote
+ * (`there.seen`) — holds exactly it, not what this command wrote: it was written after this
+ * command's write, under the note's lock, so whoever wrote it read this one's change first (the
+ * rule of `upHere`, takeToRemote). Then nothing of it is left to send: made again on that
+ * version, a line this command added and the other one changed meanwhile would go up twice.
+ */
+function upFromHere(w, remote, there, f) {
+  const file = w.files[f], cur = there.files[f], seen = there.seen
+  if (!file || file.whole || file.pending || file.written === null || !seen || !cur || typeof cur.text !== 'string') return false
+  const disk = seen.texts[f] ?? null
+  return disk === cur.text && disk !== file.written && remote.isAt(seen, f, cur.rev) && !remote.isAt(snapOf(w, f), f, cur.rev)
+}
+
+/**
+ * The sections this disk's note.md lists that the remote's note.md no longer does, while an
+ * edit beat that deletion — the rule of the folder merge (keepAliveSections), with its file
+ * alive there: this disk wrote the file back over it (BaseState.revived), or the file there is
+ * not the version this disk synced (edited there since), or — NoteFlow Cloud — its row is newer
+ * than that note.md. A write of the note keeps them listed: the note.md it puts up
+ * (and brings here) must never leave a live section unlisted, invisible. One unchanged there
+ * next to a note.md that drops it is a deletion on its way: not kept.
+ */
+function liveSectionsThere(w, remote, there, remoteAnchor) {
+  const file = w.files[NOTE_MD]
+  const local = file && typeof file.written === 'string' ? file.written : null
+  if (local === null || typeof remoteAnchor !== 'string' || anchorLooksEncrypted(local) || anchorLooksEncrypted(remoteAnchor)) return []
+  const listedThere = listAnchorSectionFiles(remoteAnchor)
+  if (listedThere.length === 0) return [] // unreadable: not guessed
+  const revived = remote.revived()
+  const anchorRev = there.files[NOTE_MD] ? there.files[NOTE_MD].rev : undefined
+  return listAnchorSectionFiles(local).filter(f => {
+    if (f === AGENT_MD || listedThere.includes(f) || (w.files[f] && w.files[f].written === null)) return false
+    const snap = snapOf(w, f)
+    if (snap.texts[f] === undefined) return false
+    const cur = there.files[f]
+    // Only a file that is there: a note.md never lists a section whose file has not gone up yet (the app
+    // puts its sections up before its note.md). One the app wrote back here and has not sent stays listed
+    // on this disk (settledAnchor keeps a section changed here), and goes up with the app's note.md.
+    if (!cur || typeof cur.text !== 'string') return false
+    if (revived.has(f)) return true
+    return remote.knows(snap, f) && (!remote.isBase(snap, f, cur.text) || remote.newer(cur.rev, anchorRev))
+  })
 }
 
 /** Does the remote's version already hold what the command did to this file (its own upload, its answer lost)? */
@@ -10776,9 +10838,14 @@ async function planNoteWrite(w, remote, there, landed, targets) {
       out[f] = { text: null, whole: true, superseded: true }
       continue
     }
+    if (f !== AGENT_MD && upFromHere(w, remote, there, f)) {
+      out[f] = { text: at(f), whole: true }
+      continue
+    }
     const r = patchNoteText(f, file, bases[f], at(f))
     if (f !== AGENT_MD) conflicts += r.conflicts
-    out[f] = { text: r.text, whole: r.whole }
+    // (`patched`: its change made on the remote's version, cleanly — settledPatchText.)
+    out[f] = { text: r.text, whole: r.whole, ...(r.conflicts === 0 ? { patched: true } : {}) }
   }
   // The task's line is in another section there: that is the file that changes.
   for (const f of Object.keys(redone || {})) if (!w.files[f] && !landed.has(f)) out[f] = { text: redone[f] }
@@ -10817,6 +10884,7 @@ async function planNoteWrite(w, remote, there, landed, targets) {
   if (todo.includes(NOTE_MD)) {
     const kept = f => (out[f] ? !out[f].undo && out[f].text !== null : landed.has(f) && landed.get(f).text !== null && !landed.get(f).undo)
     const keep = new Set([...Object.keys(out), ...landed.keys()].filter(f => f !== NOTE_MD && f !== AGENT_MD && kept(f)))
+    for (const f of liveSectionsThere(w, remote, there, at(NOTE_MD))) keep.add(f)
     const text = patchAnchor(w, remote, there, bases[NOTE_MD], at(NOTE_MD), keep)
     out[NOTE_MD] = text === null ? { error: new Error(`its note.md on ${remote.label} can't be read — run 'noteflow pull'`) } : { text }
   }
@@ -11109,6 +11177,39 @@ function settledOverText(w, f, here, disk, up, remote) {
   return f === AGENT_MD && sameAgentBlocks(r.content, up.text) ? up.text : r.content
 }
 
+/**
+ * The disk text of a section whose upload was this command's change made on the remote's
+ * version, cleanly (`patched`, planNoteWrite). The disk holds that change already, over the
+ * version it descends from — with what the app wrote here and has not sent yet, before this
+ * command read the file or since. So neither base is the ancestor of the disk and of what
+ * went up (from a base, the change would be on both sides, in two places: a move, a block
+ * the app resolved): the ancestor is that same change made the same way on the version the
+ * disk descends from. merge(that, disk, uploaded) keeps all of the disk and brings what the
+ * others put there. undefined: not that case (settledOverText, settledText); null: a conflict
+ * (left as it is: the next pull merges it).
+ */
+function settledPatchText(w, f, here, disk, up, base, remote) {
+  const file = w.files[f]
+  if (!up.patched || f === NOTE_MD || f === AGENT_MD || !file || file.written === null || up.undo || up.held || disk === null || up.text === null) return undefined
+  if (disk === up.text) return disk
+  // The version the disk descends from now: the one the upload went over (another command of
+  // this computer synced the file since), or the one this command read it at.
+  const from = typeof up.input === 'string' && up.over !== undefined && remote.isAt(here, f, up.over) ? up.input
+    : base && base.known && remote.sameBase(snapOf(w, f), here, f) ? base.text : undefined
+  if (typeof from !== 'string') return undefined
+  let ancestor
+  try { ancestor = patchNoteText(f, file, base, from) } catch { return undefined }
+  if (ancestor.conflicts > 0 || typeof ancestor.text !== 'string' || typeof up.input !== 'string') return undefined
+  // Only when the change was made the same way on both: what the others put there (from that
+  // version to the one the upload went over), put on that ancestor, is what went up. A line
+  // paired with another one on one side and not on the other (the merge matches by position)
+  // is no common ancestor: the disk would lose what it holds.
+  const same = from === up.input ? { conflicts: 0, content: ancestor.text } : mergeNoteText(f, from, ancestor.text, up.input)
+  if (same.conflicts > 0 || same.content !== up.text) return undefined
+  const r = mergeNoteText(f, ancestor.text, disk, up.text)
+  return r.conflicts > 0 ? null : r.content
+}
+
 /** Pure: do two agent.md hold the same blocks, in whatever order? (Each side appends its new ones: the uploaded order is everybody's.) */
 function sameAgentBlocks(a, b) {
   const blocks = text => parseAgentDoc(text).map(x => [x.id, JSON.stringify(Object.entries(x.meta).sort()), x.body].join('\n')).sort().join('\n\n')
@@ -11160,7 +11261,8 @@ async function settleNoteWrite(w, remote, there, landed) {
       if (f === NOTE_MD && !up.exact) continue
       if (up.exact) { settled.set(f, [up, snapOf(w, f)]); continue }
       const now = disk[f] ?? null
-      const atOver = settledOverText(w, f, here, now, up, remote)
+      const patched = settledPatchText(w, f, here, now, up, bases[f], remote)
+      const atOver = patched === undefined ? settledOverText(w, f, here, now, up, remote) : patched
       const next = atOver === undefined ? settledText(w, f, bases[f], now, up) : atOver ?? undefined
       if (next === undefined) {
         // Not brought here now (the next pull merges it); what a rejected command did goes anyway.
@@ -17756,7 +17858,10 @@ async function agentPullFirst(opts = {}, pull = null) {
         else await retireUnconfirmedClaims()
       }
     } else {
-      await cmdPull()
+      const res = await cmdPull()
+      // A folder that changed on GitHub while it was read was not pulled: not up to date.
+      const deferred = res && Array.isArray(res.deferred) ? res.deferred : []
+      if (deferred.length > 0) failure = `${deferred.join(', ')} changed on GitHub while ${deferred.length === 1 ? 'it was' : 'they were'} read`
     }
   } catch (e) {
     // A CliExit too, should a step of the pull ever exit(): its exit code is not this command's.
@@ -20322,6 +20427,7 @@ async function cmdPull(opts = {}) {
 
   let pulled = 0, skipped = 0
   const unpulled = new Set()
+  const deferred = [] // folders that changed on GitHub while they were read (githubPullMergeDir)
   for (const [dir, files] of remoteDirs) {
     if (!files.includes(NOTE_MD)) continue
     if (deleting[dir] && !fs.existsSync(path.join(NOTES_DIR, dir))) continue
@@ -20343,6 +20449,13 @@ async function cmdPull(opts = {}) {
         if (plan === 'local-ahead') { skipped++; continue }
         if (plan === 'merge') {
           const res = await githubPullMergeDir(token, sync, dir, files, treeShas, workBases, seen)
+          if (res && res.mixed) {
+            // Not pulled: said so, and it does not count as pulled (retireUnconfirmedClaims, a command's pull first).
+            unpulled.add(dir)
+            deferred.push(dir)
+            out(`  ${dir}/ changed on GitHub while it was read — run 'noteflow pull' again`)
+            continue
+          }
           if (res && res.movedHere) continue // brought or sent by another process meanwhile
           if (res) {
             mergedDirs.add(dir)
@@ -20475,7 +20588,7 @@ async function cmdPull(opts = {}) {
   if (metaToPush.length) {
     out(`  ${metaToPush.join(', ')} ${metaToPush.length === 1 ? 'has' : 'have'} local entries not on GitHub — run 'noteflow push' to upload`)
   }
-  return { pulled, skipped, localOnly }
+  return { pulled, skipped, localOnly, deferred }
 }
 
 /**

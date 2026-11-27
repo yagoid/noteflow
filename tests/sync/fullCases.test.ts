@@ -680,7 +680,7 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'cli-deleted-note-edited-elsewhere': { github: [], cloud: [] },
   ...Object.fromEntries([3, 4, 'restart'].map((h) => [`revived-section-deleted-again-later-${h}`, { github: [], cloud: [] }])),
   ...Object.fromEntries([1, 8].map((h) => [`edit-kept-over-a-deletion-then-app-state-lost-${h}`, { github: [], cloud: [] }])),
-  'cli-settle-over-an-app-move': { github: ['content/order'], cloud: ['content/order'] },
+  'cli-settle-over-an-app-move': { github: [], cloud: [] }, // fixed (F2, C1-P7): settledPatchText
   'table-two-way-without-a-base': { github: [], cloud: ['falseConflict/markers-by-app', 'inv6/broken-table'] },
   'ask-half-up-then-finished-elsewhere': { github: ['inv10/failed-but-applied'], cloud: ['inv10/failed-but-applied'] },
   'fail-held-while-this-computer-dismisses': { github: ['inv10/false-synced'], cloud: ['inv10/false-synced'] },

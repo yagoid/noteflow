@@ -317,7 +317,8 @@ const KNOWN: Record<string, { github: string[]; cloud: string[]; orphan?: Partia
   'encrypt-over-a-new-section-github': { github: ['inv2/diverged'], cloud: [], orphan: { cloud: true } },
   'note-delete-answer-lost-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'note-delete-answer-lost-then-phone-edit': { github: ['inv2/diverged', 'inv9/files-without-note'], cloud: [], parity: 'differs' },
-  'section-delete-vs-edit-then-cli-deletes-another': { github: ['inv9/file-unlisted'], cloud: ['inv9/file-unlisted'] },
+  // R10, fixed (F2): a CLI write keeps listed a section an edit wrote back over its deletion (liveSectionsThere).
+  'section-delete-vs-edit-then-cli-deletes-another': { github: [], cloud: [] },
   // F1: the pull of GitHub of the CLI skips a folder the app has a deleteDir pending for while GitHub still holds it as deleted.
   'app-note-delete-failed-then-cli-pull-github': { github: [], cloud: [] },
   'two-cli-writes-then-note-deleted-elsewhere-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },

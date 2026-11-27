@@ -15,7 +15,7 @@ import {
   serializeNoteFolder,
 } from './noteFormat'
 import { isLocalOnlyDir, isLocalOnlyNoteMd, isLocalOnlySyncPath, listSyncedNoteDirs } from './localOnlyNotes'
-import { AGENT_MD, agentFileDeletedRemotely, isAgentFilePath, userFacingSectionFiles } from './agentTasks'
+import { AGENT_MD, agentDocWithLineStates, agentFileDeletedRemotely, isAgentFilePath, userFacingSectionFiles } from './agentTasks'
 import {
   type SyncState,
   type GithubStateRemote,
@@ -662,6 +662,20 @@ async function getRemoteBlobContent(token: string, owner: string, repo: string, 
   const blob = await readRemoteBlob(token, owner, repo, sha)
   return blob.kind === 'ok' ? blob.content : null
 }
+
+/** A file of a listing read as that listing has it: its blob by sha (getRemoteFile's shape), or null. */
+async function getRemoteBlobAt(token: string, owner: string, repo: string, sha: string): Promise<{ content: string; sha: string } | null> {
+  const content = await getRemoteBlobContent(token, owner, repo, sha)
+  return content === null ? null : { content, sha }
+}
+
+/**
+ * Note folders whose last pulls were deferred in a row because a file changed on
+ * GitHub between the listing and its reading (resolveRemoteDirConflict), and how
+ * many times. From MIXED_READ_DEFERRALS on, the folder is read by the listed shas.
+ */
+const mixedReadDeferrals = new Map<string, number>()
+const MIXED_READ_DEFERRALS = 3
 
 /**
  * FULL text of a remote file + its blob sha, or null when it can't be had (the
@@ -2411,19 +2425,36 @@ async function resolveRemoteDirConflict(
   treeSeq: number,
   needsFullReconcile: boolean,
   listing: ListingBases,
+  listedSha: (relPath: string) => string | undefined,
 ): Promise<DirConflictResolution> {
   const deferred: DirConflictResolution = { status: 'deferred', filesWritten: 0 }
   if (hasPendingRemoteMutations()) return deferred
 
   const remote = new Map<string, { content: string; sha: string }>()
+  // After MIXED_READ_DEFERRALS pulls in a row deferred for that (agents writing the
+  // note every few seconds, a slow network), the files are read as the listing has
+  // them — each blob by its sha: one version of the note, maybe a little older than
+  // GitHub's now, which the conditional uploads that follow are judged against.
+  const byListing = (mixedReadDeferrals.get(dir) ?? 0) >= MIXED_READ_DEFERRALS
   for (const f of remoteFiles) {
     const rel = `${dir}/${f}`
+    const listed = listedSha(rel)
     // null = the GET failed (getRemoteFile swallows it) or the file vanished
     // since the listing — either way this pass can't mirror the folder.
-    const file = await getRemoteFile(token, owner, repo, rel)
+    const file = byListing && listed !== undefined ? await getRemoteBlobAt(token, owner, repo, listed) : await getRemoteFile(token, owner, repo, rel)
     if (!file) return deferred
+    // Read one by one: a file written there between two reads (a command of the
+    // CLI, another device) is not the version the listing has, and the folder
+    // would mix two versions of the note — an agent.md newer than the line of
+    // its task, whose state step 3b would then write into the block. The next
+    // pull lists it again.
+    if (listed !== undefined && file.sha !== listed) {
+      mixedReadDeferrals.set(dir, (mixedReadDeferrals.get(dir) ?? 0) + 1)
+      return deferred
+    }
     remote.set(rel, file)
   }
+  mixedReadDeferrals.delete(dir)
   // A lagging read of what this device's own PUT has just replaced is not a change
   // of another device: the next pull decides. An own upload whose answer was lost
   // is its base (below).
@@ -2495,6 +2526,47 @@ function dropsLiveSection(notesDir: string, dir: string, remote: ReadonlyMap<str
     const proof = revived.has(rel) || (base !== undefined && there !== undefined && there.sha !== base)
     return !listedThere.includes(f) && !isAgentFilePath(rel) && there !== undefined && proof && fs.existsSync(path.join(notesDir, dir, f))
   })
+}
+
+/**
+ * Step 3b of the folder merge (agentStatesOfLines, cloudSyncLogic.ts) for a folder
+ * the pull wrote as GitHub has it, without merging: agent.md with the state of
+ * each task's line, as the Cloud pull leaves every folder (all of them go
+ * through planThreeWayDir). A writer without that step (an older phone, an edit
+ * on github.com) leaves a block that says otherwise than its line, and nothing
+ * else would ever align them. The rule of agentDocWithLineStates stands: an
+ * agent.md with ⚠️ marks or twin blocks is not rewritten. What it changes goes up
+ * over the version just pulled (its base). Call it under the note's lock, after
+ * the writes. Returns whether agent.md was rewritten.
+ */
+function alignPulledAgentDoc(notesDir: string, dir: string): boolean {
+  const dirPath = path.join(notesDir, dir)
+  const agentRel = `${dir}/${AGENT_MD}`
+  let doc: string
+  let anchor: string
+  let files: string[]
+  try {
+    doc = fs.readFileSync(path.join(dirPath, AGENT_MD), 'utf-8')
+    anchor = fs.readFileSync(path.join(dirPath, NOTE_MD), 'utf-8')
+    files = fs.readdirSync(dirPath).filter((f) => f.endsWith('.md') && f !== NOTE_MD && f !== AGENT_MD)
+  } catch {
+    return false // no agent.md (or no note) here: nothing to align
+  }
+  if (/^encryption:/m.test(anchor)) return false
+  const listed = listAnchorSectionFiles(anchor)
+  const order = [...listed.filter((f) => files.includes(f)), ...files.filter((f) => !listed.includes(f)).sort()]
+  const sections = order.map((f) => {
+    try {
+      return fs.readFileSync(path.join(dirPath, f), 'utf-8')
+    } catch {
+      return null
+    }
+  })
+  const next = agentDocWithLineStates(doc, sections)
+  if (next === doc) return false
+  fs.writeFileSync(path.join(dirPath, AGENT_MD), next, 'utf-8')
+  schedulePushUnguarded(agentRel, next)
+  return true
 }
 
 /** The section files of `dir` this disk wrote back over a deletion (BaseState.revived). */
@@ -2665,6 +2737,7 @@ function applyRemoteDir(
   persistState()
   settleRevived(notesDir, dir, [], remote.get(anchorRel)?.content ?? null)
   for (const rel of new Set([...remote.keys(), ...cachedUnder])) listing.moved(rel)
+  if (alignPulledAgentDoc(notesDir, dir)) filesWritten++
   if (keptAgentFile !== null) {
     // Its op (if any) was just completed with the rest of the folder's.
     try {
@@ -3236,6 +3309,7 @@ async function pullNotesNow(notesDir: string): Promise<{
             if (dirPlan.conflict || dirPlan.fastForward) {
               const res = await resolveRemoteDirConflict(
                 token, s.owner, s.repo, notesDir, dir, remoteFilesInDir, treeSeq, needsFullReconcile, listing,
+                (rel) => treeShaByPath.get(rel),
               )
               if (res.status === 'deferred') {
                 // In-flight mutations or a failed GET: nothing was touched;
@@ -3335,6 +3409,8 @@ async function pullNotesNow(notesDir: string): Promise<{
               wrote++
             }
             if (wrote > 0) {
+              // (Busy: another process is writing the note — whatever it writes keeps the two aligned.)
+              if (withNoteLockNow(dir, () => alignPulledAgentDoc(notesDir, dir))?.value) filesDown++
               updatedFiles.push(localDirPath)
               pulled++
             }
@@ -3421,6 +3497,7 @@ async function pullNotesNow(notesDir: string): Promise<{
               }
             }
           } catch { /* ignore */ }
+          if (alignPulledAgentDoc(notesDir, dir)) filesDown++
 
           if (anchorTreeSha) cachePulled(anchorRel, anchorTreeSha)
           // At once; of files this disk had none of (a first pull of thousands), now and then.

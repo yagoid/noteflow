@@ -52,7 +52,9 @@ const CASES: Record<string, Case> = {
       { t: 'secDel', dev: 'A', via: 'app', note: 'plan', sec: 's1', dt: 2000 },
       { t: 'edit', dev: 'M', note: 'plan', sec: 's1', e: { k: 'text', key: '📅2026-12-02', word: 'w2' }, dt: 2000 },
     ],
-    known: { github: ['inv9/agent-block-mismatch'], cloud: [] },
+    // (Fixed on the GitHub side by F2: the pull of the app applies step 3b to a folder it writes as
+    // GitHub has it — alignPulledAgentDoc —, as the Cloud pull does. The model of the phone is still wrong.)
+    known: { github: [], cloud: [] },
   },
   'pc-revives-a-section-with-old-states': {
     why: 'control of the case above: the same with B (real app engine) instead of the phone — step 3b keeps agent.md with the line',
@@ -86,7 +88,7 @@ const CASES: Record<string, Case> = {
       { t: 'task', dev: 'A', cmd: 'start', id: '@k23', note: 'otra', sec: 'o1', dt: 500 },
       { t: 'sync', dev: 'B', dt: 2000, net: { hold: 5, during: [{ t: 'task', dev: 'A', cmd: 'ask', id: '@k23', note: 'otra', sec: 'o1', dt: 500 }] } },
     ],
-    known: { github: ['inv9/agent-block-mismatch'], cloud: [] },
+    known: { github: [], cloud: [] }, // fixed (F2): a file read with another sha than the listing's defers the folder
   },
   // R5 — production (CLI, GitHub): a task command leaves on disk (pending) an agent.md whose
   // block follows a stale line of this disk; the next pull ("local-ahead") uploads it.
@@ -100,6 +102,8 @@ const CASES: Record<string, Case> = {
       { t: 'task', dev: 'A', cmd: 'dismiss', id: '@k11', note: 'plan', sec: 's1', dt: 2000 },
     ],
     // F1: settleNoteWrite gives a merged agent.md the states of the lines of the sections it settles (step 3b).
+    // (F2: the stale block still goes up; B's pull now aligns it with the line — step 3b on a folder
+    // GitHub's pull writes as it is — so it does not stay. The cause in the CLI is F1's.)
     known: { github: [], cloud: [] },
   },
   // R6 — production (CLI): claimStateThere takes a `waiting` line as an ask over this claim,

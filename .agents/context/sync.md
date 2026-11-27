@@ -645,7 +645,9 @@ conservada sigue listada.
 2. **Una sección viva sigue listada.** Si el `note.md` remoto deja de listar una sección que aquí está en
    disco y listada, y su fichero sigue vivo allí **con prueba de que una edición ganó** (su versión allí no
    es la base de aquí, o tiene marca `revived`), la fusión la mantiene listada (`keepAliveSections`; en el
-   fast-forward de GitHub, `dropsLiveSection` manda la carpeta a la fusión). Sin prueba, una sección sin
+   fast-forward de GitHub, `dropsLiveSection` manda la carpeta a la fusión). Una escritura del CLI que sube
+   su `note.md` sobre ese remoto también la deja listada (`liveSectionsThere`, misma prueba y solo con el
+   fichero vivo allí; C2-R10: antes la quitaba y la sección quedaba invisible). Sin prueba, una sección sin
    cambios junto a un `note.md` que la quita es un borrado en camino y se borra.
 3. **Quien borra comprueba.** App (`dropsSectionBackThere`, GitHub y Cloud): antes de subir un `note.md`
    que deja una sección que listaba el `note.md` de su base, mira si su fichero volvió a existir allí (una
@@ -778,9 +780,7 @@ el disco bajo el lock de la nota sin pisar lo que la app escribió entretanto. C
 
 #### Lo que queda sin cubrir
 
-- **Casos fijados abiertos** (`tests/sync/fullCases.test.ts`, `KNOWN`): `cli-settle-over-an-app-move` (la
-  app mueve una línea mientras está retenida la subida de una edición del CLI de esa sección; al asentar su
-  disco el CLI pierde el movimiento), `table-two-way-without-a-base` (Cloud: tabla sin base entera a un
+- **Casos fijados abiertos** (`tests/sync/fullCases.test.ts`, `KNOWN`): `table-two-way-without-a-base` (Cloud: tabla sin base entera a un
   bloque ⚠️), `ask-half-up-then-finished-elsewhere` (un `ask` cuya línea subió y cuyo bloque espera, con
   la tarea cerrada en otra máquina: error sin poder deshacer la línea) y
   `fail-held-while-this-computer-dismisses` («Synced» de más).
@@ -949,6 +949,14 @@ sin `agent.md` se sincroniza exactamente igual que antes. Espejo de las reglas d
     escribe y sube. **No reescribe** un `agent.md` con marcas `> ⚠` o con un id en dos bloques (lo que dejaba la
     fusión por líneas del móvil viejo o de un cliente anterior): `parseAgentDoc` se queda con el primer
     gemelo y la reescritura perdería el informe del otro — y lo subiría a todos.
+  - **Pull de GitHub de la app que escribe una carpeta tal cual** (sin fusionar: la de GitHub más nueva, la
+    puesta al día de secciones de la misma versión, el fast-forward y el camino histórico): termina con el
+    mismo paso (`alignPulledAgentDoc`, bajo el lock de la nota) y sube lo que cambie sobre la versión recién
+    bajada, como hace el pull de Cloud, que pasa todas las carpetas por `planThreeWayDir`. Así un `agent.md`
+    desalineado con sus líneas que trae el pull (un escritor sin el paso 3b: el móvil, una edición en
+    github.com, un `agent.md` viejo que subió un comando) se repara también en GitHub (F2, 2026-11-27). El
+    pull de GitHub del CLI ya lo hacía: toda carpeta que cambió en GitHub pasa por la fusión
+    (`planGithubPullDir` → `merge`), sin subirlo (lo sube el siguiente `noteflow push`).
   - **Subida de una escritura del CLI** (`planNoteWrite`): **no** usa `agentDocWithLineStates`. Allí las
     secciones que el comando no toca son las del remoto, que pueden no llevar un cambio local aún sin subir
     (la app acaba de marcar otra tarea): copiar su estado **revertiría** ese cambio (66041). Regla de tres
@@ -1952,8 +1960,15 @@ copia desde la app y preguntar al desconectar.
     en remoto y todo fichero local sigue en su base, ya es igual al remoto, o no existe y no tiene base).
     `resolveRemoteDirConflict`: (0) mutaciones propias en vuelo → aplaza (`incomplete`); (1) GET del ancla y
     de cada sección remota, y de los textos de base de los ficheros en conflicto (del almacén o por sha;
-    `readBase`); un fallo, una lectura desfasada de un PUT propio o una versión enviada cuyo autor no se puede
-    saber → aplaza, sin tocar nada. Un fichero **sin base** cambiado en los dos lados se toma por no tocado
+    `readBase`); un fallo, una lectura desfasada de un PUT propio, una versión enviada cuyo autor no se puede
+    saber o un fichero leído con **otro sha que el del listado** → aplaza, sin tocar nada. (Se leen uno a uno:
+    un comando que escribe entre dos lecturas mezclaría versiones de la nota, y el paso 3b pondría en
+    `agent.md` el estado de una línea vieja; C3-R4. Tras 3 aplazamientos seguidos por eso
+    (`MIXED_READ_DEFERRALS`, por carpeta y en memoria), la carpeta se lee por los shas del listado —cada blob
+    por su sha—: una versión coherente, quizá algo más vieja que la de ahora, contra la que se condicionan las
+    subidas. El pull de GitHub del CLI también aplaza en `githubPullMergeDir`: lo dice
+    (`<carpeta>/ changed on GitHub while it was read — run 'noteflow pull' again`), no la cuenta como bajada
+    (`unpulled`) y el pull previo de un comando `task` lo avisa como un pull incompleto.) Un fichero **sin base** cambiado en los dos lados se toma por no tocado
     aquí solo si nada dice que se editó (sin subida pendiente y `note.md` no más nuevo que el último sync) y
     su contenido local es uno que GitHub tuvo; si no, dos vías. Un blob de base que GitHub no tiene (404)
     cuenta como base desconocida; uno que no se puede leer ahora, aplaza (I5). (2) **Todo síncrono y bajo el

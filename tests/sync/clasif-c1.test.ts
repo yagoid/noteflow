@@ -58,8 +58,12 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'group-renamed-while-a-cli-pull-runs': { github: ['inv1/lost-group'], cloud: [] },
   'two-way-merge-after-lost-state-undoes-a-claim': { github: [], cloud: ['content/lost-change', 'inv10/claim-undone'] },
   'two-way-merge-after-lost-state-reverts-a-move': { github: [], cloud: ['content/lost-change'] },
-  'cli-set-over-an-unsent-block-settle': { github: ['falseConflict/markers-by-app'], cloud: ['falseConflict/markers-by-app'] },
-  'cli-add-held-while-its-line-is-edited': { github: [], cloud: ['inv4/duplicated-line'] },
+  // P7, fixed (F2): the settle of a CLI write merges from that same change made on the version the disk
+  // descends from (settledPatchText), not from a base: the app's unsent change on disk stays.
+  'cli-set-over-an-unsent-block-settle': { github: [], cloud: [] },
+  // P8, fixed (F2): the held add sends nothing of s1 once another process of this PC put up a version
+  // that holds its line (upFromHere); its settle keeps the disk (settledPatchText).
+  'cli-add-held-while-its-line-is-edited': { github: [], cloud: [] },
   'app-journal-resends-what-the-cli-sent-after-a-deletion': { github: ['inv5/note-resurrected'], cloud: ['falseConflict/copy'] },
   'held-start-and-another-pc-cli-reupload': { github: ['content/lost-change', 'inv10/claim-undone'], cloud: [] },
   'dismiss-held-while-the-app-ticks': { github: ['content/lost-change'], cloud: ['content/lost-change'] },
@@ -71,7 +75,7 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'three-versions-of-one-line': { github: ['inv4/duplicated-line'], cloud: ['inv4/duplicated-line'] },
   'edit-of-a-line-wrapped-in-a-block-elsewhere': { github: ['inv6/malformed-block'], cloud: ['inv6/malformed-block'] },
   'move-and-edit-on-two-devices': { github: ['inv4/duplicated-line'], cloud: ['inv4/duplicated-line'] },
-  'cli-move-over-an-unsent-app-move': { github: ['content/order'], cloud: ['content/order'] },
+  'cli-move-over-an-unsent-app-move': { github: [], cloud: [] }, // P7, fixed (F2): see above
 }
 
 const scenario = (c: Case, backend: Backend): Scenario => {
