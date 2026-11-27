@@ -124,6 +124,30 @@ function checkLine(line: string): string | null {
   return setBox(setMarker(line, mk.id, 'done'), true)
 }
 
+/**
+ * A box ticked on a device whose line did not carry the marker `ideal`'s line carries (another device handed
+ * the task to an agent, or moved it on, and this one never saw it): what the device wrote, attribute by
+ * attribute — its box, and its marker only if it changed one —, put on the ideal's line. The editor's rule
+ * («ticking a queued task unqueues it») is about the marker the device HAD in front; re-running it on one it
+ * did not hold invents an intention nobody had (C1-O1). null: not that case (same marker, or no such line).
+ */
+export function checkAsSeen(ideal: string, seen: string, key: string, move: boolean): string | null {
+  const ls = lines(ideal)
+  const i = findKey(ls, key)
+  const had = lines(seen).find((l) => keyOf(l) === key)
+  if (i < 0 || had === undefined) return null
+  const same = JSON.stringify(markerOf(had)) === JSON.stringify(markerOf(ls[i]))
+  const wrote = checkLine(had)
+  if (same || wrote === null) return null
+  let line = ls[i]
+  if (isChecked(wrote) !== isChecked(had)) line = setBox(line, isChecked(wrote))
+  const mk = markerOf(wrote)
+  if (JSON.stringify(mk) !== JSON.stringify(markerOf(had))) line = mk ? setMarker(line, mk.id, mk.state) : stripMarker(line)
+  ls[i] = line
+  if (move && i !== ls.length - 1) ls.push(...ls.splice(i, 1))
+  return ls.join('\n') + (/\n$/.test(ideal) && ls.length ? '\n' : '')
+}
+
 /** The attributes an edit writes on `text` (null: it cannot be done there). */
 export function attrsOf(text: string, e: Edit): Array<{ key: string; attr: Attr }> | null {
   const ls = lines(text)

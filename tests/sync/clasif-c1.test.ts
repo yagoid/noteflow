@@ -52,7 +52,8 @@ const CASES: Record<string, Case> = {
 /** `<case>` → the signatures today, per backend. */
 const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'cli-pull-overwrites-an-unsent-encrypted-note': { github: ['inv1/lost-text'], cloud: [] },
-  'edit-crossing-an-encryption-left-beside-the-ciphertext': { github: ['inv2/diverged'], cloud: [] },
+  // (F4: inv9/plain-beside-encrypted is checked whatever the oracle can tell of the note — it was not here.)
+  'edit-crossing-an-encryption-left-beside-the-ciphertext': { github: ['inv2/diverged', 'inv9/plain-beside-encrypted'], cloud: ['inv9/plain-beside-encrypted'] },
   'edit-crossing-an-encryption-then-the-phone': { github: [], cloud: ['inv1/lost-text'] },
   'cli-report-crossing-an-encryption-on-one-pc': { github: ['content/lost-encryption', 'falseConflict/copy'], cloud: ['falseConflict/copy'] },
   'group-renamed-while-a-cli-pull-runs': { github: ['inv1/lost-group'], cloud: [] },
@@ -62,12 +63,14 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'cli-add-held-while-its-line-is-edited': { github: [], cloud: ['inv4/duplicated-line'] },
   'app-journal-resends-what-the-cli-sent-after-a-deletion': { github: ['inv5/note-resurrected'], cloud: ['falseConflict/copy'] },
   'held-start-and-another-pc-cli-reupload': { github: ['content/lost-change', 'inv10/claim-undone'], cloud: [] },
-  'dismiss-held-while-the-app-ticks': { github: ['content/lost-change'], cloud: ['content/lost-change'] },
-  'report-held-while-an-ask-runs': { github: ['content/lost-change'], cloud: ['content/lost-change'] },
-  'cli-rename-held-while-the-app-renames': { github: [], cloud: ['content/lost-rename'] },
-  'cli-section-add-held-while-the-app-adds-one': { github: ['content/section-order'], cloud: ['content/section-order'] },
-  'report-of-a-note-encrypted-meanwhile': { github: ['inv1/lost-report'], cloud: ['inv1/lost-report'] },
-  'queue-and-tick-on-two-devices': { github: ['content/lost-change'], cloud: ['content/lost-change'] },
+  // (Oracle causes fixed in the harness, F4: O2 a held command that landed first comes first, O3 a note that ends
+  // encrypted has no reports to keep, O1 a tick on a marker the device did not hold is applied as it wrote it.)
+  'dismiss-held-while-the-app-ticks': { github: [], cloud: [] },
+  'report-held-while-an-ask-runs': { github: [], cloud: [] },
+  'cli-rename-held-while-the-app-renames': { github: [], cloud: [] },
+  'cli-section-add-held-while-the-app-adds-one': { github: [], cloud: [] },
+  'report-of-a-note-encrypted-meanwhile': { github: [], cloud: [] },
+  'queue-and-tick-on-two-devices': { github: [], cloud: [] },
   'three-versions-of-one-line': { github: ['inv4/duplicated-line'], cloud: ['inv4/duplicated-line'] },
   'edit-of-a-line-wrapped-in-a-block-elsewhere': { github: ['inv6/malformed-block'], cloud: ['inv6/malformed-block'] },
   'move-and-edit-on-two-devices': { github: ['inv4/duplicated-line'], cloud: ['inv4/duplicated-line'] },

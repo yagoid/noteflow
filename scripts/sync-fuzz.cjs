@@ -70,7 +70,7 @@ async function worker() {
 }
 
 Promise.all(Array.from({ length: jobs }, worker)).then(() => {
-  const sum = { seeds, from, gen, phone: phone || 'mix', backends, kinds: {}, unmarked: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [] }, signatures: {}, brokenSlices: broken }
+  const sum = { seeds, from, gen, phone: phone || 'mix', backends, kinds: {}, unmarked: {}, failed: {}, compatible: {}, orphans: {}, parity: { compared: 0, diverged: [], unlike: [] }, signatures: {}, brokenSlices: broken }
   const add = (into, counts) => { for (const [k, n] of Object.entries(counts || {})) into[k] = (into[k] || 0) + n }
   for (const f of fs.readdirSync(out).filter((n) => /^fuzz-\d+-\d+\.json$/.test(n))) {
     const r = JSON.parse(fs.readFileSync(path.join(out, f), 'utf8'))
@@ -81,6 +81,7 @@ Promise.all(Array.from({ length: jobs }, worker)).then(() => {
     for (const [backend, list] of Object.entries(r.unmarked || {})) sum.unmarked[backend] = (sum.unmarked[backend] || 0) + list.length
     sum.parity.compared += r.parity.compared
     sum.parity.diverged.push(...r.parity.diverged)
+    sum.parity.unlike.push(...(r.parity.unlike || []))
     for (const [backend, bySignature] of Object.entries(r.failures || {})) {
       const row = (sum.signatures[backend] ||= {})
       for (const [signature, list] of Object.entries(bySignature)) {
