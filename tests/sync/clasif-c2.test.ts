@@ -271,11 +271,28 @@ const CASES: Record<string, Case> = {
     ],
   },
   'cli-offline-write-waits-for-noteflow-push': {
-    why: 'O1: `noteflow set` without network writes the disk and says "run noteflow push": the app of the same PC uploads it by itself on GitHub (sha against base), not on Cloud (it leaves files the CLI journaled to the CLI)',
+    why: 'O1: `noteflow set` without network writes the disk and says "run noteflow push": the app of the same PC left what the CLI journaled to the next noteflow command, in both backends (on Cloud the stamps of note.md, which its base hash leaves out, never went up either)',
     seed: 100197,
     devices: ['A'],
     steps: [
       { t: 'edit', dev: 'A', via: 'cli', note: 'plan', sec: 's1', e: { k: 'text', key: 'k14', word: 'w1' }, net: { faults: OFFLINE } },
+    ],
+  },
+  // ── O1, variant `base0` (F1): an agent.md the CLI wrote without network, with the app open ──
+  'cli-offline-report-waits-for-noteflow-push': {
+    why: 'O1 (base0): `noteflow task report` without network writes only agent.md; the app of the same PC never sent it (nothing of the folder\'s note.md moved, and the CLI journaled it)',
+    seed: 100197,
+    devices: ['A'],
+    steps: [
+      { t: 'task', dev: 'A', cmd: 'report', id: '@k12', note: 'plan', sec: 's1', token: 'r1', net: { faults: OFFLINE } },
+    ],
+  },
+  'cli-offline-queue-waits-for-noteflow-push': {
+    why: 'O1 (base0): `noteflow task queue` without network writes the line and a new agent.md (no base anywhere); the app of the same PC never sent them',
+    seed: 100197,
+    devices: ['A'],
+    steps: [
+      { t: 'queue', dev: 'A', via: 'cli', note: 'plan', sec: 's1', key: 'k14', id: 'zzzzz', net: { faults: OFFLINE } },
     ],
   },
 }
@@ -301,12 +318,17 @@ const KNOWN: Record<string, { github: string[]; cloud: string[]; orphan?: Partia
   'note-delete-answer-lost-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'note-delete-answer-lost-then-phone-edit': { github: ['inv2/diverged', 'inv9/files-without-note'], cloud: [], parity: 'differs' },
   'section-delete-vs-edit-then-cli-deletes-another': { github: ['inv9/file-unlisted'], cloud: ['inv9/file-unlisted'] },
-  'app-note-delete-failed-then-cli-pull-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
+  // F1: the pull of GitHub of the CLI skips a folder the app has a deleteDir pending for while GitHub still holds it as deleted.
+  'app-note-delete-failed-then-cli-pull-github': { github: [], cloud: [] },
   'two-cli-writes-then-note-deleted-elsewhere-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'stale-listing-refuses-own-note-delete-github': { github: ['inv5/note-resurrected'], cloud: [], orphan: { github: true }, parity: 'differs' },
   'note-deleted-while-an-edit-waits': { github: [], cloud: [], parity: 'differs' },
   'encrypt-over-a-section-delete': { github: [], cloud: [], parity: 'differs' },
-  'cli-offline-write-waits-for-noteflow-push': { github: [], cloud: [], orphan: { github: true, cloud: true } },
+  // F1: the app's journal drain takes over what the CLI left pending (cliLeftoversToTakeOver), in both backends.
+  'cli-offline-write-waits-for-noteflow-push': { github: [], cloud: [] },
+  // (Both orphan in both backends before F1.)
+  'cli-offline-report-waits-for-noteflow-push': { github: [], cloud: [] },
+  'cli-offline-queue-waits-for-noteflow-push': { github: [], cloud: [] },
 }
 
 const scenario = (c: Case, backend: Backend): Scenario => ({

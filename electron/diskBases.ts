@@ -419,6 +419,24 @@ export function cliCloudPending(userId: string | null): Set<string> {
 }
 
 /**
+ * The note files the CLI has not been able to upload to GitHub yet, for this repo and
+ * notes dir (pendingUpserts of its cli-github-state.json; without its notes dir, none).
+ * Best effort: unreadable → none.
+ */
+export function cliGithubPending(remote: { owner: string; repo: string; notesDir: string }): Set<string> {
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(cliSettingsDir(), 'cli-github-state.json'), 'utf-8')) as {
+      owner?: unknown; repo?: unknown; notesDir?: unknown; pendingUpserts?: unknown
+    }
+    if (data?.owner !== remote.owner || data.repo !== remote.repo || !Array.isArray(data.pendingUpserts)) return new Set()
+    if (typeof data.notesDir !== 'string' || storeNotesDir(data.notesDir) !== storeNotesDir(remote.notesDir)) return new Set()
+    return new Set(data.pendingUpserts.filter((rel): rel is string => typeof rel === 'string'))
+  } catch {
+    return new Set()
+  }
+}
+
+/**
  * The note folders `noteflow delete` removed from this disk and has not deleted
  * on the remote yet (its `pendingDirDeletes`, written BEFORE the folder goes),
  * each with the versions it is deleting: settings.json's cliCloud for this

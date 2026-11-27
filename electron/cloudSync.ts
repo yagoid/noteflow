@@ -55,7 +55,7 @@ import { planCloudMetadataRow } from './githubMetadata'
 import { NOTE_MD, listNoteDirs } from './noteFormat'
 import { AGENT_MD, isAgentFilePath, userFacingSectionFiles } from './agentTasks'
 import { isLocalOnlyDir, isLocalOnlyNoteMd, isLocalOnlySyncPath } from './localOnlyNotes'
-import { type LiveCatchUpPlan, selectLiveCatchUpFiles } from './liveCatchUpLogic'
+import { type LiveCatchUpPlan, cliLeftoversToTakeOver, selectLiveCatchUpFiles } from './liveCatchUpLogic'
 import { generateNoteKey, derivePathKeyHmac, unwrapKey, decryptContent } from './cloudCrypto'
 import {
   CLOUD_METADATA_FILENAMES,
@@ -4082,6 +4082,48 @@ function requeueDirForUpload(notesDir: string, dir: string): void {
   }
 }
 
+// The CLI's leftovers this app took over in this session: relPath → the text journaled.
+const cliLeftoversTaken = new Map<string, string>()
+
+/**
+ * Journals as uploads of this app what a command of the CLI of this computer
+ * could not upload to Cloud (cliCloud.pendingUpserts of this account: cut off
+ * by the network, killed) — see cliLeftoversToTakeOver. The drain sends them
+ * like the app's own: conditioned to the shared base, resolved by the pull if
+ * the server moved. A note.md goes even when its base hash says nothing
+ * changed: that hash leaves the `updated` stamps out, and the ones the command
+ * wrote would otherwise never go up. Returns whether the journal changed.
+ */
+function takeOverCliLeftovers(notesDir: string): boolean {
+  const pending = cliCloudPending(account.getUserId() ?? null)
+  if (pending.size === 0) return false
+  const state = getState()
+  const picked = cliLeftoversToTakeOver(pending, {
+    sending: (dir) => cliSending(dir).size > 0,
+    skip: (relPath, dir) => state.ops[relPath] !== undefined || state.ops[dir] !== undefined || pushTimers.has(relPath) || isLocalOnlySyncPath(notesDir, relPath),
+    read: (relPath) => {
+      try {
+        return fs.readFileSync(path.join(notesDir, relPath), 'utf-8')
+      } catch {
+        return null
+      }
+    },
+    matchesBase: (relPath, content) => {
+      if (isAnchorPath(relPath)) return false
+      const base = state.bases[relPath]
+      return base ? hashForBase(relPath, content) === base.hash : null
+    },
+    taken: cliLeftoversTaken,
+  })
+  let changed = false
+  for (const f of picked) {
+    cliLeftoversTaken.set(f.relPath, f.content)
+    if (journalRecord(state, f.relPath, 'upsert', new Date().toISOString())) changed = true
+  }
+  if (picked.length > 0) console.log(`[CloudSync] uploading ${picked.length} file(s) a noteflow command could not upload`)
+  return changed
+}
+
 // ── Journal retry (durability for failed remote mutations) ───────────────────
 
 /**
@@ -4108,6 +4150,8 @@ export async function retrySyncJournal(notesDir: string): Promise<void> {
   if (!cloudKeys.getDek()) return // locked — ops stay journaled until unlock
 
   const state = getState()
+  // What a command of the CLI could not upload goes with this drain (takeOverCliLeftovers).
+  if (takeOverCliLeftovers(notesDir)) persistState()
   const entries = Object.entries(state.ops).sort((a, b) => a[1].queuedAt.localeCompare(b[1].queuedAt))
   if (entries.length === 0) return
 

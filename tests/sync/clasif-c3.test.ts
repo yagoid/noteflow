@@ -99,7 +99,8 @@ const CASES: Record<string, Case> = {
       { t: 'task', dev: 'A', cmd: 'dismiss', id: '@k20', note: 'plan', sec: 's4', dt: 2000 },
       { t: 'task', dev: 'A', cmd: 'dismiss', id: '@k11', note: 'plan', sec: 's1', dt: 2000 },
     ],
-    known: { github: ['inv9/agent-block-mismatch'], cloud: [] },
+    // F1: settleNoteWrite gives a merged agent.md the states of the lines of the sections it settles (step 3b).
+    known: { github: [], cloud: [] },
   },
   // R6 — production (CLI): claimStateThere takes a `waiting` line as an ask over this claim,
   // also when it is the state from BEFORE the claim (the claim's line never got there).
