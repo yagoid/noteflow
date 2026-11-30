@@ -621,7 +621,7 @@ Jerarquía de organización de un solo nivel de anidación: **grupo → carpeta 
 
 ## Vista de contenido (todo el contenido y cada grupo)
 
-Una sola vista amplia que **sustituye el área del editor** (el sidebar sigue visible) para recorrer el
+Una sola vista amplia que **sustituye el área del editor** para recorrer el
 contenido por **lugares**: todo, favoritas, cada grupo, cada carpeta o las notas sin grupo. Sustituye a
 las antiguas vista de grupo y "All content".
 
@@ -631,6 +631,10 @@ las antiguas vista de grupo y "All content".
   grupo como lugar.
 - Al entrar **no hay ninguna nota elegida**: ninguna fila desplegada y la vista previa cerrada (la lista
   ocupa el ancho). Elegir una nota (clic o teclado) la despliega y abre la vista previa.
+- Al entrar en **Todo el contenido**, el sidebar pasa a flotante y mantiene ese modo al recorrer los
+  grupos, carpetas y otros lugares de la vista. Si fijas o pliegas el sidebar manualmente, ese modo
+  queda guardado también para cuando salgas. Si sales sin tocar el interruptor, recupera el modo
+  que tenías antes de entrar.
 
 **Cómo salir:** `Esc` (cuando ya no queda nada que cerrar, ver Teclado), abrir una nota en el editor
 (doble clic, `Intro` o "Open in the editor"), crear una nota, o seleccionar cualquier nota en el sidebar.

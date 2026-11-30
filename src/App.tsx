@@ -27,6 +27,7 @@ import { useSyncChatEditorTarget } from './components/AiPanel/useChatEditorTarge
 import { reconcileHandoff } from './lib/chatHandoff'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { HoverPreviewProvider } from './components/SectionPreview/HoverPreviewProvider'
+import { ALL_PLACE } from './lib/contentView'
 import { MINI_SIDEBAR_RESERVE } from './lib/miniSidebar'
 import { ownsKeys } from './lib/keyScope'
 import { flushPendingEdits } from './lib/pendingEdits'
@@ -116,7 +117,12 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
   // mini-view at the content's left edge). Persisted in settings.json → uiState
   // (local, not synced). Docked until the saved mode loads; the width animation
   // stays off until then so a floating start doesn't play the collapse.
-  const [sidebarPinned, setSidebarPinned] = useState(true)
+  const [preferredSidebarPinned, setPreferredSidebarPinned] = useState<boolean | null>(null)
+  // Reaching All starts floating for the rest of this visit to the content view.
+  const [contentSidebarPinned, setContentSidebarPinned] = useState<boolean | null>(null)
+  if (contentPlace === ALL_PLACE && contentSidebarPinned === null) setContentSidebarPinned(false)
+  if (contentPlace === null && contentSidebarPinned !== null) setContentSidebarPinned(null)
+  const sidebarPinned = contentSidebarPinned ?? preferredSidebarPinned ?? true
   const [sidebarAnimate, setSidebarAnimate] = useState(false)
   // Notes sidebar inside the brain view — collapsed by default, toggled independently
   // from the editor sidebar so it doesn't change the editor's layout. It always starts
@@ -149,7 +155,7 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
     window.noteflow.getUiState()
       .then((state) => {
         if (cancelled) return
-        if (state.sidebarMode === 'floating') setSidebarPinned(false)
+        setPreferredSidebarPinned((current) => current ?? (state.sidebarMode !== 'floating'))
         enableAnimation()
       })
       .catch(() => { if (!cancelled) enableAnimation() })
@@ -158,9 +164,10 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
 
   const toggleSidebarPinned = useCallback(() => {
     const next = !sidebarPinned
-    setSidebarPinned(next)
+    if (contentSidebarPinned !== null) setContentSidebarPinned(next)
+    setPreferredSidebarPinned(next)
     void window.noteflow.setUiState({ sidebarMode: next ? 'pinned' : 'floating' })
-  }, [sidebarPinned])
+  }, [sidebarPinned, contentSidebarPinned])
 
   // Entering the brain view always starts with the notes sidebar hidden.
   useEffect(() => {

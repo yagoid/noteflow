@@ -3702,6 +3702,10 @@ Piezas: `lib/miniSidebar.ts` (lógica pura con tests en `tests/lib/miniSidebar.t
 - **Persistencia:** `settings.json → uiState.sidebarMode` (`'pinned' | 'floating'`, local, no
   sincroniza). Arranca fijado hasta que llega `getUiState`; las transiciones del shell están
   desactivadas hasta entonces (`sidebarAnimate`) para que un arranque flotante no reproduzca el plegado.
+  `App.tsx` pasa a flotante al llegar por primera vez a `ALL_PLACE` en una visita a la vista de
+  contenido. El modo se conserva al recorrer sus lugares hasta que se cierra la vista (`contentPlace`
+  vuelve a `null`). El interruptor y `Ctrl+'` cambian el modo de la visita y guardan la preferencia.
+  Al cerrar la vista se aplica la preferencia guardada.
 - **Posición vertical medida (solo la mini-vista).** La franja de la mini-vista ocupa solo la **zona de
   contenido** del pane más a la izquierda: su top/bottom salen del **ancla de contenido** visible más a
   la izquierda (`pickSidebarAnchor` + `floatingSidebarBounds`, inset 12 px como el TOC, altura mínima
