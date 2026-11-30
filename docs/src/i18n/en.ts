@@ -48,8 +48,7 @@ export const en = {
     bestForLabel: 'Best for',
     bestFor: 'Documentation and tracking project progress in real time.',
     mosaicAria: 'NoteFlow in short clips',
-    // Theme switch under the mosaic: every clip swaps to its dark/light take.
-    toggleTheme: 'Switch theme — every clip follows',
+    toggleTheme: 'Switch theme',
     // Global pause/play for the stage and its auto-rotation (WCAG 2.2.2).
     pauseClips: 'Pause clips',
     playClips: 'Play clips',

@@ -242,6 +242,19 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
             </p>
           </div>
 
+          <div class="nf-mosaic-toolbar">
+            <button type="button" data-theme-toggle class="nf-edge nf-what-btn">
+              <svg class="nf-mosaic-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+              </svg>
+              <svg class="nf-mosaic-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z"/>
+              </svg>
+              {t.intro.toggleTheme}
+            </button>
+          </div>
+
           {/* A stage + a pinboard of thumbnails. The stage plays one clip near its native size,
               lifted above the board; the thumbnails (posters only, no video) are its selectors and
               the order of the auto-rotation. Sources are assigned by the controller script
@@ -314,13 +327,9 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
             </div>
           </div>
 
-          {/* Under the mosaic: the theme switch (the whole board swaps to its light/dark takes),
-              a pause for the stage and its rotation, and the contextual docs CTAs. */}
+          {/* Under the mosaic: a pause for the stage and its rotation, and the contextual docs CTAs. */}
           <div class="nf-what-foot" data-reveal>
             <div class="nf-what-controls">
-              <button data-theme-toggle class="nf-edge nf-what-btn">
-                <span style="width:9px;height:9px;border-radius:50%;background:var(--detail);box-shadow:0 0 12px var(--detail);"></span>{t.intro.toggleTheme} <span class="nf-theme-icon">☀</span>
-              </button>
               <button type="button" class="nf-edge nf-what-btn" data-mosaic-pause data-label-pause={t.intro.pauseClips} data-label-play={t.intro.playClips} hidden>
                 <svg class="nf-ico-pause" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>
                 <svg class="nf-ico-play" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.6-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>
@@ -531,6 +540,14 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
        selectors. Posters are CSS backgrounds (--poster-dark / --poster-light) so only the
        current theme's file loads and a theme switch needs no script. */
     .nf-anchor { position: absolute; top: 0; left: 0; width: 0; height: 0; }
+    .nf-mosaic-toolbar {
+      display: flex;
+      justify-content: flex-end;
+      margin-block: clamp(28px, 4vw, 56px) 16px;
+    }
+    .nf-mosaic-moon,
+    [data-theme='light'] .nf-mosaic-sun { display: none; }
+    [data-theme='light'] .nf-mosaic-moon { display: block; }
     .nf-mosaic {
       --k: 1;
       --thumb-w: clamp(118px, 9.7vw, 140px);
@@ -538,7 +555,6 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
       grid-template-columns: var(--thumb-w) minmax(0, 1fr) var(--thumb-w);
       column-gap: clamp(22px, 2.2vw, 30px);
       align-items: stretch;
-      margin-top: clamp(56px, 7vw, 92px);
     }
     .nf-stage { position: relative; z-index: 2; grid-column: 2; grid-row: 1; align-self: center; min-width: 0; }
     .nf-stage-glow {
@@ -768,7 +784,7 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
       }
     }
 
-    /* Under the mosaic: theme switch + pause on the left, docs CTAs on the right */
+    /* Under the mosaic: pause on the left, docs CTAs on the right */
     .nf-what-foot {
       display: flex;
       flex-wrap: wrap;
@@ -819,7 +835,7 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
     @media (max-width: 639px) {
       .nf-mosaic { --k: 0; }
       /* Every pixel counts here: the stage bleeds into the section padding, short of the edges */
-      .nf-stage { margin-inline: calc(-1 * clamp(22px, 5vw, 64px) + 8px); }
+      .nf-stage, .nf-mosaic-toolbar { margin-inline: calc(-1 * clamp(22px, 5vw, 64px) + 8px); }
       .nf-stage-card { border-radius: 10px; }
       .nf-stage-chip { left: 10px; bottom: -12px; max-width: calc(100% - 20px); padding: 5px 9px; font-size: 10.5px; gap: 8px; }
       .nf-stage-play { width: 52px; height: 52px; margin: -26px 0 0 -26px; }

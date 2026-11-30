@@ -40,7 +40,7 @@ export const es: Content = {
     bestForLabel: 'Recomendado para',
     bestFor: 'Documentación y progreso de proyectos en tiempo real.',
     mosaicAria: 'NoteFlow en clips cortos',
-    toggleTheme: 'Cambia el tema — todos los clips le siguen',
+    toggleTheme: 'Cambia de tema',
     pauseClips: 'Pausar clips',
     playClips: 'Reproducir clips',
     cliCta: 'Referencia del CLI →',
