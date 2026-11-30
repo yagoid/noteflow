@@ -2077,8 +2077,13 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
   contra la fecha **local** (`todayISO`); el antiguo `badgeColorClass` usaba la fecha UTC. El punto de
   importancia no cambia.
 - **Informe** (`AgentReportPopover`, "R1 · Ficha" con la línea de tiempo de "R2"; `role="dialog"`,
-  portal a `<body>`, **360 px**, alto máximo 600 px con el centro en scroll, se encoge en ventanas
+  portal a `<body>`, **360 px al abrir**, alto máximo 600 px con el centro en scroll, se encoge en ventanas
   pequeñas):
+  - **Ancho durante la visita.** Los tiradores laterales permiten mover un borde conservando el
+    opuesto. Con foco, las flechas mueven ese borde e Inicio/Fin llevan al ancho mínimo/máximo
+    disponible. El mínimo es de 280 px cuando cabe, y el máximo deja 8 px hasta el borde de la
+    ventana. El cambio conserva el anclaje vertical, recalcula si el informe cabe en la vista previa
+    y se descarta al cerrar la ficha.
   - **Cabecera**: glifo Órbita del estado a 20 px + nombre del estado en su color (600, 13 px) y debajo,
     en mono 11 px apagado, `máquina · duración` (mientras el agente trabaja, `12m so far` /
     `lleva 12m`) y una segunda línea con lo gastado y, ya terminada, el agente (abajo, "Tokens y coste");

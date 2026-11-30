@@ -313,6 +313,8 @@ export const editor = {
     },
     // The report menu.
     report: 'Agent report',
+    resizeReportLeft: 'Resize the report from the left edge',
+    resizeReportRight: 'Resize the report from the right edge',
     untitled: 'Untitled task',
     // Under the state's name: "machine · {time} so far" while the agent works ({time} = "12m").
     elapsed: '{time} so far',

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, CircleCheck, ClipboardCopy, Hash, MessageSquareShare, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
 import { isSameDay } from 'date-fns'
@@ -95,6 +95,20 @@ interface AgentReportPopoverProps {
 
 /** What a report's control belongs to: a task list item or a kanban card. */
 const TASK_OWNER = 'li[data-type="taskItem"], [data-kanban-card]'
+const REPORT_EDGES = ['left', 'right'] as const
+// Matches taskMenuPosition and the report's CSS max-width.
+const REPORT_MARGIN = 8
+const REPORT_MIN_WIDTH = 280
+const REPORT_RESIZE_STEP = 24
+
+type ReportEdge = (typeof REPORT_EDGES)[number]
+type ReportSize = { left: number; width: number }
+
+function reportWidthLimits(edge: ReportEdge, size: ReportSize) {
+  const available = edge === 'left' ? size.left + size.width : window.innerWidth - size.left
+  const max = Math.max(0, Math.floor(available - REPORT_MARGIN))
+  return { min: Math.min(REPORT_MIN_WIDTH, max), max }
+}
 
 const ACTION_ICONS: Record<AgentReportAction, ReactNode> = {
   markDone: <CircleCheck size={14} aria-hidden />,
@@ -137,9 +151,12 @@ export function AgentReportPopover({
   const [unfolded, setUnfolded] = useState(false)
   const [clipped, setClipped] = useState(false)
   const footRef = useRef<HTMLElement>(null)
+  const [reportSize, setReportSize] = useState<ReportSize | null>(null)
+  const [renderedWidth, setRenderedWidth] = useState(0)
+  const resizeDrag = useRef<{ pointerId: number; startX: number; size: ReportSize } | null>(null)
   // The foot's actions that did not fit on one line: the secondary folds into its icon too.
-  // Remembered per set of actions (another state, or the feature switched, measures again).
-  const [foldedFor, setFoldedFor] = useState<string | null>(null)
+  // Allow the label back when more space is available or the actions change.
+  const [foldedFor, setFoldedFor] = useState<{ key: string; width: number } | null>(null)
 
   // Back in the queue, what the block still holds (started, the agent, why it
   // failed, its report…) is from an earlier attempt: an agent's `task start`
@@ -161,7 +178,7 @@ export function AgentReportPopover({
     .filter((a) => (a !== 'copyPrompt' || !!onCopyPrompt) && (a !== 'run' || (!!onRun && runVisible)) && (a !== 'reopen' || !!onReopen))
   const layout = agentFootLayout(display, actions)
   const footKey = `${display}|${actions.join(',')}`
-  const folded = foldedFor === footKey
+  const folded = foldedFor?.key === footKey && renderedWidth <= foldedFor.width
   const foot = folded && layout.secondary ? { ...layout, secondary: null, icons: [layout.secondary, ...layout.icons] } : layout
 
   // ── Dismiss: Escape (window capture: the editor stops keydown), a press outside
@@ -204,21 +221,32 @@ export function AgentReportPopover({
     }
     const anchor = anchorRef.current
     const place = (reopen: boolean) => {
-      const target = liveAnchor(anchor, agentId)
-      if (!target) return
-      const box = target.getBoundingClientRect()
-      // Hung from a task's box (left of the text): left edges aligned, not right ones.
-      const rect = target.dataset.agentAnchor === 'start' ? { top: box.top, bottom: box.bottom, right: box.left + el.offsetWidth } : box
       const size = { width: el.offsetWidth, height: el.offsetHeight }
       const viewport = { width: window.innerWidth, height: window.innerHeight }
-      const { top, left } =
-        reopen || !placed.current
-          ? (placed.current = taskMenuPosition(rect, size, viewport))
-          : followTaskMenu(placed.current, rect, size, viewport)
-      el.style.top = `${top}px`
-      el.style.left = `${left}px`
+      const target = liveAnchor(anchor, agentId)
+      if (target) {
+        const box = target.getBoundingClientRect()
+        // Hung from a task's box (left of the text): left edges aligned, not right ones.
+        const rect = target.dataset.agentAnchor === 'start' ? { top: box.top, bottom: box.bottom, right: box.left + size.width } : box
+        if (reopen || !placed.current) placed.current = taskMenuPosition(rect, size, viewport)
+        const { top, left } = followTaskMenu({ ...placed.current, left: reportSize?.left ?? placed.current.left }, rect, size, viewport)
+        el.style.top = `${top}px`
+        el.style.left = `${left}px`
+      } else if (reportSize) {
+        el.style.left = `${Math.max(REPORT_MARGIN, Math.min(reportSize.left, viewport.width - REPORT_MARGIN - size.width))}px`
+      }
+      const bounds = el.getBoundingClientRect()
+      for (const handle of el.querySelectorAll<HTMLElement>('[data-report-resize-edge]')) {
+        const { min, max } = reportWidthLimits(handle.dataset.reportResizeEdge as ReportEdge, bounds)
+        handle.setAttribute('aria-valuemin', String(min))
+        handle.setAttribute('aria-valuemax', String(max))
+        handle.setAttribute('aria-valuenow', String(Math.round(bounds.width)))
+      }
     }
-    const onResize = () => place(true)
+    const onResize = () => {
+      resizeDrag.current = null
+      place(true)
+    }
     const onScroll = (e: Event) => {
       // Its own scrolling middle is not the page moving.
       if (e.target instanceof Node && el.contains(e.target)) return
@@ -233,19 +261,28 @@ export function AgentReportPopover({
     }
   })
 
+  useLayoutEffect(() => {
+    const el = popoverRef.current
+    if (!el) return
+    const observer = new ResizeObserver(() => setRenderedWidth(el.offsetWidth))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
   // A foot that wraps (long names, another language): the secondary action folds into its icon.
   useLayoutEffect(() => {
     const el = footRef.current
-    if (!el || confirming || folded || !layout.secondary) return
+    const popover = popoverRef.current
+    if (!el || !popover || confirming || folded || !layout.secondary) return
     const buttons = Array.from(el.querySelectorAll('button'))
-    if (buttons.some((b) => b.offsetTop !== buttons[0].offsetTop)) setFoldedFor(footKey)
-  }, [confirming, folded, layout.secondary, footKey])
+    if (buttons.some((b) => b.offsetTop !== buttons[0].offsetTop)) setFoldedFor({ key: footKey, width: popover.offsetWidth })
+  }, [confirming, folded, layout.secondary, footKey, renderedWidth])
 
   // Is the folded report taller than its preview? Only then it offers to unfold.
   useLayoutEffect(() => {
     const el = bodyRef.current
     setClipped(!!el && !unfolded && el.scrollHeight > el.clientHeight + 1)
-  }, [html, unfolded])
+  }, [html, unfolded, renderedWidth])
 
   // The focus moves into the menu when it opens (the dialog itself: its name is
   // read, and Tab goes to the first action), and to "Cancel" when it asks.
@@ -289,7 +326,7 @@ export function AgentReportPopover({
     if (e.key !== 'Tab') return
     const root = popoverRef.current
     if (!root) return
-    const focusables = Array.from(root.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]'))
+    const focusables = Array.from(root.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], [data-report-resize-edge]'))
       .filter((el) => el.tabIndex >= 0)
     if (focusables.length === 0) {
       e.preventDefault()
@@ -305,6 +342,43 @@ export function AgentReportPopover({
       e.preventDefault()
       first.focus()
     }
+  }
+
+  function resizeReport(edge: ReportEdge, size: ReportSize, requestedWidth: number) {
+    const { min, max } = reportWidthLimits(edge, size)
+    const width = Math.max(min, Math.min(max, Math.round(requestedWidth)))
+    const left = edge === 'left' ? size.left + size.width - width : size.left
+    setReportSize((previous) => previous?.width === width && previous.left === left ? previous : { left, width })
+  }
+
+  function startResize(e: ReactPointerEvent<HTMLDivElement>) {
+    const size = popoverRef.current?.getBoundingClientRect()
+    if (!size || !e.isPrimary || e.button !== 0) return
+    e.preventDefault()
+    e.currentTarget.focus({ preventScroll: true })
+    e.currentTarget.setPointerCapture(e.pointerId)
+    resizeDrag.current = { pointerId: e.pointerId, startX: e.clientX, size }
+  }
+
+  function moveResize(e: ReactPointerEvent<HTMLDivElement>, edge: ReportEdge) {
+    const drag = resizeDrag.current
+    if (!drag || drag.pointerId !== e.pointerId) return
+    const delta = e.clientX - drag.startX
+    resizeReport(edge, drag.size, drag.size.width + (edge === 'left' ? -delta : delta))
+  }
+
+  function resizeWithKeys(e: ReactKeyboardEvent<HTMLDivElement>, edge: ReportEdge) {
+    const size = popoverRef.current?.getBoundingClientRect()
+    if (!size) return
+    const step = edge === 'left' ? -REPORT_RESIZE_STEP : REPORT_RESIZE_STEP
+    switch (e.key) {
+      case 'ArrowLeft': resizeReport(edge, size, size.width - step); break
+      case 'ArrowRight': resizeReport(edge, size, size.width + step); break
+      case 'Home': resizeReport(edge, size, 0); break
+      case 'End': resizeReport(edge, size, Infinity); break
+      default: return
+    }
+    e.preventDefault()
   }
 
   // Links of the report open in the browser, never inside the app's window.
@@ -494,6 +568,7 @@ export function AgentReportPopover({
     <div
       ref={popoverRef}
       className={`agent-report agent-tone--${tone}`}
+      style={reportSize ? { width: reportSize.width } : undefined}
       role="dialog"
       aria-label={s.report}
       aria-describedby={titleId}
@@ -607,6 +682,22 @@ export function AgentReportPopover({
           </>
         )}
       </footer>
+      {REPORT_EDGES.map((edge) => (
+        <div
+          key={edge}
+          className={`agent-report-resize is-${edge}`}
+          data-report-resize-edge={edge}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={edge === 'left' ? s.resizeReportLeft : s.resizeReportRight}
+          title={edge === 'left' ? s.resizeReportLeft : s.resizeReportRight}
+          tabIndex={0}
+          onPointerDown={startResize}
+          onPointerMove={(e) => moveResize(e, edge)}
+          onLostPointerCapture={() => { resizeDrag.current = null }}
+          onKeyDown={(e) => resizeWithKeys(e, edge)}
+        />
+      ))}
     </div>,
     document.body,
   )

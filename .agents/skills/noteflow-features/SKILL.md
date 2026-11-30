@@ -103,7 +103,7 @@ principios (es un ejemplo del nivel, no una receta que copiar en otras features)
 - **Fecha límite en texto, sin pastilla**: gris si queda lejos, color solo si urge (hoy, vencida).
 - **Q1 · Recuento** (barra de cola): glifo + número por estado, acciones secundarias como icono y un
   solo botón principal partido.
-- **R1 · Ficha** (informe): ventana pequeña (360 px); lo vivo arriba con el glifo grande; los datos en
+- **R1 · Ficha** (informe): ventana de 360 px al abrir; lo vivo arriba con el glifo grande; los datos en
   una línea; el informe plegado con «ver más»; acciones de poco peso como iconos y una sola principal.
 
 ---
@@ -1157,7 +1157,7 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   **Interrupted** (interrumpida) y **No signal** (sin señal: estaba en curso y lleva demasiado sin dar
   noticias). Cambian solos mientras el agente trabaja. Las animaciones se apagan con "reducir movimiento"
   del sistema.
-- **Informe** (una ficha de 360 px anclada a la casilla o a la etiqueta): arriba el estado (glifo, nombre
+- **Informe** (una ficha que abre a 360 px, anclada a la casilla o a la etiqueta): arriba el estado (glifo, nombre
   y `máquina · duración`) y el texto de la tarea; mientras el agente trabaja, a la derecha del
   estado, una **barra fina con el porcentaje** que el agente estima que lleva (`task report --percent`;
   en el color del estado). Bajo esos datos, **los tokens gastados y su coste estimado**
@@ -1175,7 +1175,9 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   lado o como iconos con tooltip. **Discard** retira la tarea de los agentes y
   borra su informe (la tarea se queda en la nota — si el agente puede seguir trabajando, pregunta antes).
   En una tarea **hecha y marcada** ofrece **Reopen** (desmarca la casilla, ya que esa casilla abre el
-  informe). `Esc` o un clic fuera lo cierran.
+  informe). Arrastra cualquiera de los tiradores laterales para ajustar el ancho. Con el foco en un
+  tirador, usa las flechas izquierda/derecha o Inicio/Fin. `Esc` o un clic fuera cierran la ficha. Al
+  volver a abrirla recupera el ancho inicial.
 - **Open in Claude**: si el agente trabaja (o trabajó) en **Claude Desktop** en **este** equipo, el
   informe ofrece abrir su conversación allí — la acción principal mientras la tiene (en curso, *te
   necesita*: se le contesta allí, sin señal) y la secundaria después (para revisar, fallida, interrumpida,

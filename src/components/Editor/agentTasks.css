@@ -234,6 +234,31 @@ html[data-color-scheme="light"] .agent-report {
   outline: none;
   box-shadow: inset 0 0 0 1.5px rgb(var(--accent));
 }
+.agent-report-resize {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  width: 12px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+.agent-report-resize.is-left { left: 0; }
+.agent-report-resize.is-right { right: 0; }
+.agent-report-resize::after {
+  content: '';
+  width: 2px;
+  height: 18px;
+  border-radius: 2px;
+  background: rgb(var(--text) / 0.22);
+}
+.agent-report-resize:hover::after,
+.agent-report-resize:active::after,
+.agent-report-resize:focus-visible::after { background: rgb(var(--accent)); }
+.agent-report-resize:focus-visible { outline-offset: -2px; }
 
 /* Head: the state's glyph and name, then where / how long, then what it spent (and, once over, the agent). */
 .agent-report-head {

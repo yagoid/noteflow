@@ -247,6 +247,8 @@ export const editor = {
       unknown: 'Agente',
     },
     report: 'Informe del agente',
+    resizeReportLeft: 'Cambiar el ancho del informe desde el borde izquierdo',
+    resizeReportRight: 'Cambiar el ancho del informe desde el borde derecho',
     untitled: 'Tarea sin título',
     elapsed: 'lleva {time}',
     effortShown: 'esfuerzo {level}',
