@@ -1682,6 +1682,9 @@ html[data-color-scheme="light"] .task-menu {
   --pm-pad-r: 0.75rem;
   padding: 0.5rem var(--pm-pad-r) 2.5rem var(--pm-pad-l);
 }
+.sticky-editor .ProseMirror > :is(h1, h2, h3):first-child {
+  margin-top: 0;
+}
 
 /* Sticky note: a smaller deadline so it fits inline without wrapping */
 .sticky-editor .task-due { font-size: 10.5px; }
