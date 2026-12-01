@@ -48,6 +48,39 @@ interface Case {
 const PLAN = 'plan-abc12345'
 const OTRA = 'otra-def67890'
 
+// Review F3-2: a section another device added crosses the encryption. The structure gives way
+// to it (the device that encrypts can't put a section it never held inside the ciphertext from
+// the sync engine: the password is only in the editor): the section's text goes to a copy apart.
+// The oracle counts that section as lost from its note (`inv1/lost-section`) although its text is
+// in the copy — whether it accepts «moved to a copy» is F4's to decide; pinned here as it is today.
+const SECTION_ADDED_NOTES: NoteInit[] = [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: '- [ ] item k11' }] }]
+const SECTION_ADDED_CASES: Record<string, Case> = {
+  'F3-2: a section added on another device and up before the encryption: its text goes to a copy': {
+    why: 'B adds c2 and it goes up; A, which has not pulled it, encrypts the note',
+    devices: ['A', 'B'],
+    notes: SECTION_ADDED_NOTES,
+    steps: [
+      { t: 'secAdd', dev: 'B', via: 'app', note: 'plan', sec: 'c2', name: 'Nueva c2', content: 'nota k90 w7' },
+      { t: 'encrypt', dev: 'A', note: 'plan', dt: 6000 },
+    ],
+    known: { github: ['inv1/lost-section'], cloud: ['inv1/lost-section'] },
+    encrypted: PLAN,
+    apart: ['w7'],
+  },
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((hold) => [`F3-2: a section added on another device whose upload is held at request ${hold} while the note is encrypted: its text is kept`, {
+    why: `B adds c2; request ${hold} of its upload is held while A encrypts the note`,
+    devices: ['A', 'B'] as Dev[],
+    notes: SECTION_ADDED_NOTES,
+    steps: [
+      { t: 'secAdd', dev: 'B', via: 'app', note: 'plan', sec: 'c2', name: 'Nueva c2', content: 'nota k90 w7', dt: 500 },
+      { t: 'fire', dev: 'B', dt: 500, net: { hold, during: [{ t: 'encrypt', dev: 'A', note: 'plan', dt: 500 }] } },
+    ] as Step[],
+    known: { github: ['inv1/lost-section'], cloud: ['inv1/lost-section'] },
+    encrypted: PLAN,
+    apart: ['w7'],
+  } satisfies Case])),
+}
+
 const CASES: Record<string, Case> = {
   'edit crossing an encryption: the section written back over its deletion is kept apart, not left next to the ciphertext (C1-P2)': {
     why: 'A types in s1 while B deletes s1 and encrypts the note',
@@ -195,6 +228,7 @@ const CASES: Record<string, Case> = {
     parity: true,
     noCopy: true,
   },
+  ...SECTION_ADDED_CASES,
 }
 
 const encryptedAnchor = (text: string | undefined) => text !== undefined && /^encryption:/m.test(text)

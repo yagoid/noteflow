@@ -9787,6 +9787,32 @@ function wholeFile(snap, f, extra = {}) {
 }
 
 /** The order the files of a note go up in: its sections, agent.md, note.md — the one that lists them — last. */
+/**
+ * Folders of `rels` whose password was taken off here (in the app: the CLI never
+ * decrypts): note.md plain on disk, its base an encrypted one (`baseTextOf`: the
+ * text of a base, null = unknown → not counted). Their note.md goes up first and the
+ * rest of the folder only once it is up: next to the encrypted note.md, the device
+ * that encrypted would take those files for sections it never held and keep them
+ * apart — the decrypted note left empty. Mirror of the app's awaitsDecryptedAnchor.
+ */
+function decryptedFolders(rels, baseTextOf) {
+  const out = new Set()
+  for (const dir of new Set(rels.filter(r => r.includes('/')).map(r => r.slice(0, r.indexOf('/'))))) {
+    let local
+    try { local = fs.readFileSync(path.join(NOTES_DIR, dir, NOTE_MD), 'utf-8') } catch { continue }
+    if (/^encryption:/m.test(local)) continue
+    const base = baseTextOf(`${dir}/${NOTE_MD}`)
+    if (typeof base === 'string' && /^encryption:/m.test(base)) out.add(dir)
+  }
+  return out
+}
+
+/** `rels` with the note.md of the folders in `first` ahead of everything else (stable). */
+function anchorsOfFirst(rels, first) {
+  const lead = rel => (first.has(rel.slice(0, rel.indexOf('/'))) && rel.endsWith(`/${NOTE_MD}`) ? 0 : 1)
+  return [...rels].sort((a, b) => lead(a) - lead(b))
+}
+
 function uploadOrder(files) {
   const rank = f => (f === NOTE_MD ? 2 : f === AGENT_MD ? 1 : 0)
   return [...files].sort((a, b) => rank(a) - rank(b))
@@ -14446,11 +14472,19 @@ async function cmdCloudPush() {
       forceUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().forceUpserts, [], uploaded)),
     }))
   }
-  for (const relPath of relPaths) {
+  const decrypted = decryptedFolders(relPaths, rel => {
+    const base = cliCloudBase(rel)
+    return base ? readCliBaseContent(base.hash) : null
+  })
+  const anchorUp = new Set(), waiting = []
+  for (const relPath of anchorsOfFirst(relPaths, decrypted)) {
+    const dir = noteDirOf(relPath)
+    if (dir && decrypted.has(dir) && !isAnchorPath(relPath) && !anchorUp.has(dir)) { waiting.push(relPath); continue }
     try {
       const noteKey = await cloudGetNoteKey(dek, noteDirOf(relPath) || relPath)
       const force = isPendingUpsert(forced, relPath)
       if ((await cloudPushFile(dek, noteKey, relPath, { force })) === 'stale') { stale.push(relPath); continue }
+      if (dir && isAnchorPath(relPath)) anchorUp.add(dir)
       uploaded.push(relPath)
       pushed++
       process.stdout.write(`\r  ${pushed}/${relPaths.length}`)
@@ -14462,6 +14496,8 @@ async function cmdCloudPush() {
     }
   }
   savePending()
+  if (waiting.length) out(`
+  ${waiting.length} file(s) wait for the note.md of their note to go up first (its password was taken off) — run 'noteflow push' again`)
   if (viaWrite.size > 0) {
     out('')
     errors += await pushNoteFoldersAsWrites(viaWrite)
@@ -20015,12 +20051,16 @@ async function cmdPush() {
   const restoredDirs = new Set() // deleted on GitHub: uploaded again whole
   let pushed = 0, errors = 0, done = 0
   const up = [] // pending uploads of earlier commands that this carries
-  for (const relPath of relPaths) {
+  const decrypted = decryptedFolders(relPaths, rel => (bases[rel] ? githubStore(sync).getContent(bases[rel]) : null))
+  const anchorUp = new Set(), waiting = []
+  for (const relPath of anchorsOfFirst(relPaths, decrypted)) {
     const dir = relPath.includes('/') ? relPath.slice(0, relPath.indexOf('/')) : null
     if (dir && (conflictDirs.has(dir) || restoredDirs.has(dir))) continue // the whole folder is resolved below / went up already
+    if (dir && decrypted.has(dir) && relPath !== `${dir}/${NOTE_MD}` && !anchorUp.has(dir)) { waiting.push(relPath); continue }
     try {
       const content = fs.readFileSync(path.join(NOTES_DIR, relPath), 'utf-8')
       const outcome = await upsertRemoteFile(token, sync.owner, sync.repo, relPath, content, bases)
+      if (dir && relPath === `${dir}/${NOTE_MD}` && outcome !== 'conflict' && outcome !== 'goneThere') anchorUp.add(dir)
       if (outcome === 'conflict') conflictDirs.add(dir)
       else if (outcome === 'noteGone') {
         const whole = await restoreGithubDir(token, sync, dir, bases)
@@ -20039,6 +20079,8 @@ async function cmdPush() {
       if (dir) failedDirs.add(dir)
     }
   }
+  if (waiting.length) out(`
+  ${waiting.length} file(s) wait for the note.md of their note to go up first (its password was taken off) — run 'noteflow push' again`)
   // Root metadata: merged with GitHub's and put only over that version (githubSendMetadata).
   const meta = await githubSendMetadata(token, sync, bases, METADATA_FILES)
   pushed += meta.uploaded.length

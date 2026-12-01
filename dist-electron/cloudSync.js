@@ -1231,6 +1231,8 @@ async function uploadFileRow(relPath, content, force = false) {
             return 'superseded';
         if (!force && (0, cloudSyncLogic_1.isAnchorPath)(relPath) && anchorAwaitsSectionDeletes(relPath, content))
             return 'held';
+        if (!force && !(0, cloudSyncLogic_1.isAnchorPath)(relPath) && awaitsDecryptedAnchor(relPath))
+            return 'held';
         if (!force && (0, cloudSyncLogic_1.isAnchorPath)(relPath) && (await dropsSectionBackThere(relPath, content, writtenOn))) {
             notifyStaleUpload(gen);
             return 'stale';
@@ -1789,14 +1791,16 @@ async function recoverSectionOfEncryptedNote(relPath, gen) {
     if (!isEncryptedOnDisk(relPath))
         return false;
     const dek = requireDek();
-    // Only next to an encrypted note.md there (as on GitHub): a plain one (the password
-    // removed on another device, whose sections came first) or none — the pull resolves the note.
-    const anchor = await readLiveRow(dek, await (0, cloudCrypto_1.derivePathKeyHmac)(dek, `${(0, cloudSyncLogic_1.noteDirOf)(relPath)}/${noteFormat_1.NOTE_MD}`));
-    if (!anchor || anchor.content === null || !/^encryption:/m.test(anchor.content) || gen !== stateGeneration)
-        return false;
     const pathKey = await (0, cloudCrypto_1.derivePathKeyHmac)(dek, relPath);
     const row = await readLiveRow(dek, pathKey);
     if (!row || row.content === null || row.seq === null || gen !== stateGeneration)
+        return false;
+    // Only next to an encrypted note.md there (as on GitHub): a plain one (the password removed
+    // on another device) or none — the pull resolves the note. Read AFTER the row: a section of a
+    // decryption only goes up after its plain note.md (awaitsDecryptedAnchor), so a note.md still
+    // encrypted now says this row is not one.
+    const anchor = await readLiveRow(dek, await (0, cloudCrypto_1.derivePathKeyHmac)(dek, `${(0, cloudSyncLogic_1.noteDirOf)(relPath)}/${noteFormat_1.NOTE_MD}`));
+    if (!anchor || anchor.content === null || !/^encryption:/m.test(anchor.content) || gen !== stateGeneration)
         return false;
     const notesDir = requireNotesDir();
     const op = getState().ops[relPath];
@@ -2136,12 +2140,83 @@ async function scheduleDelete(relPath, contents) {
     await runScheduledDelete(relPath);
 }
 /**
- * The encrypted note.md of a note is up: the plain sections of it that its
- * encryption is waiting to delete (scheduleDelete) go now, not at the next cycle.
+ * A file of a note whose password was taken off here — the note.md on disk is a
+ * plain one, its base (what the server has) an encrypted one — waits for that
+ * plain note.md to go up ('held'): reaching the server before it, next to the
+ * encrypted note.md, the device that encrypted would take it for a section it
+ * never held and keep it apart (recoverSectionOfEncryptedNote) — a note taken out
+ * of its password, left empty. The mirror of an encryption's order (note.md
+ * first, its deletions after). Base text unknown: not held. Mirror of githubSync's.
+ */
+function awaitsDecryptedAnchor(relPath) {
+    const dir = (0, cloudSyncLogic_1.noteDirOf)(relPath);
+    if (dir === null)
+        return false;
+    const anchorRel = `${dir}/${noteFormat_1.NOTE_MD}`;
+    const base = (0, syncState_1.getCloudBase)(getState(), anchorRel);
+    if (!base)
+        return false;
+    let local;
+    try {
+        local = fs_1.default.readFileSync(path_1.default.join(requireNotesDir(), anchorRel), 'utf-8');
+    }
+    catch {
+        return false;
+    }
+    if (/^encryption:/m.test(local) || (0, cloudSyncLogic_1.hashForBase)(anchorRel, local) === base.hash)
+        return false;
+    const text = readBaseContent(base.hash);
+    const held = text !== null && /^encryption:/m.test(text);
+    if (held)
+        heldForDecryptedAnchor.add(relPath);
+    return held;
+}
+// Files held for the plain note.md of their note to go up first (awaitsDecryptedAnchor): sent as soon as it is.
+const heldForDecryptedAnchor = new Set();
+/** The uploads a decryption held for the plain note.md that just went up (awaitsDecryptedAnchor), still journaled. */
+async function sendHeldFiles(anchorRel) {
+    const gen = stateGeneration;
+    const prefix = `${(0, cloudSyncLogic_1.noteDirOf)(anchorRel)}/`;
+    const held = [...heldForDecryptedAnchor].filter((key) => key.startsWith(prefix));
+    for (const key of held)
+        heldForDecryptedAnchor.delete(key);
+    const ops = getState().ops;
+    for (const rel of held.filter((key) => ops[key]?.op === 'upsert' && !ops[key]?.stale && !pushTimers.has(key))) {
+        let content;
+        try {
+            content = fs_1.default.readFileSync(path_1.default.join(requireNotesDir(), rel), 'utf-8');
+        }
+        catch {
+            continue;
+        }
+        try {
+            const outcome = await pushSingleFile(rel, content, isForcedUpload(rel));
+            if (gen !== stateGeneration)
+                return;
+            if (outcome === 'uploaded' && (0, syncState_1.journalComplete)(getState(), rel, 'upsert'))
+                persistState();
+            else if (outcome === 'stale' && (0, syncState_1.journalMarkStale)(getState(), rel))
+                persistState();
+        }
+        catch {
+            if (gen !== stateGeneration)
+                return; // (any other failure: the op stays for the drain)
+        }
+    }
+}
+/**
+ * An own note.md is up. The files of its note a decryption held for it
+ * (awaitsDecryptedAnchor) go now, not at the next cycle; and if it is an
+ * encrypted one, the plain sections its encryption is waiting to delete
+ * (scheduleDelete) too.
  */
 async function deletePlainSections(anchorRel) {
-    if (!(0, cloudSyncLogic_1.isAnchorPath)(anchorRel) || !isEncryptedOnDisk(anchorRel))
+    if (!(0, cloudSyncLogic_1.isAnchorPath)(anchorRel))
         return;
+    if (!isEncryptedOnDisk(anchorRel)) {
+        await sendHeldFiles(anchorRel);
+        return;
+    }
     const prefix = `${(0, cloudSyncLogic_1.noteDirOf)(anchorRel)}/`;
     for (const [key, op] of Object.entries(getState().ops)) {
         if (op.op === 'delete' && key.startsWith(prefix) && !(0, syncState_1.sectionDeleteWaitsForAnchor)(getState(), key))

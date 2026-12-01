@@ -691,6 +691,21 @@ conservada sigue listada.
      borraba una y otra vez). Sin nada sin subir, sus secciones en claro ceden (se aplican las lápidas). Abierto:
      un cambio de título hecho aquí que llega después del cifrado no se lleva al `note.md` cifrado (copia de
      conflicto; `encryptionCrossing.test.ts` lo fija).
+   - **Quien quita la contraseña** (el orden inverso al de cifrar): mientras su `note.md` en claro no haya
+     subido —su base sigue siendo la cifrada—, las secciones de esa nota no suben (`awaitsDecryptedAnchor`,
+     `'held'`, GitHub y Cloud); en cuanto sube el `note.md`, salen las retenidas (`sendHeldFiles`, desde
+     `deletePlainSections`). Si no, con un corte de red en la subida del `note.md`, las secciones llegarían
+     antes, quien cifró las tomaría por sueltas y la nota descifrada quedaría vacía, con su texto en copias. El
+     `noteflow push` del CLI (que no descifra, pero sube lo que la app dejó en disco) hace lo mismo
+     (`decryptedFolders`): el `note.md` de esa nota primero y el resto solo si subió. La recuperación de una
+     suelta (`recoverSectionOfEncryptedNote`) lee la sección **antes** que el `note.md` de allí: con ese orden,
+     un `note.md` aún cifrado garantiza que la sección no es de un descifrado.
+   - **Límite: la estructura cede ante el cifrado.** El motor de sync no tiene la contraseña (vive en el
+     editor), así que no puede meter en el cifrado lo que cambió allí de las secciones: una sección **nueva**
+     de allí va a una copia sin cifrar (su texto no se pierde), y un **renombre o un cambio de orden** de
+     secciones hecho allí se pierde sin copia ni aviso. Solo los campos en claro (título, etiquetas, grupo…)
+     se llevan. El oráculo del arnés cuenta la sección nueva como `inv1/lost-section` aunque esté en la copia
+     (fijado en `encryptionCrossing.test.ts`, «F3-2»).
    - **CLI:** no toca una nota cifrada aquí que aún no ha subido, ni en Cloud (`cloudApplyThreeWay`) ni en
      el `noteflow pull` de GitHub (antes le aplicaba la regla histórica de `updated:` y pisaba el cifrado);
      tampoco escribe en disco una sección suelta junto a un `note.md` cifrado.
