@@ -2426,8 +2426,9 @@ login|logout|status|setup|push|pull`), sin dependencias (webcrypto + `fetch` de 
     entera si las anclas no se pueden fusionar; `Conflict: local changes kept as "…"`, y la sube), borrados,
     escrituras (secciones primero, por ítems; `note.md` el último; todo bajo el lock de la nota), bases; con
     marcas imprime `Merged with conflicts: "<título>" — both versions kept, look for the ⚠️ markers`. Una
-    carpeta cifrada aquí que aún no ha subido y cuyo `note.md` remoto solo cambió sellos se deja como está
-    (es de la app).
+    carpeta cifrada aquí que aún no ha subido, con el `note.md` remoto en claro (cambiara lo que cambiara),
+    se deja como está (es de la app: su cifrado gana, `sync.md` § "La edición gana al borrado" → 7); una
+    sección en claro suelta junto a un `note.md` cifrado no se escribe en disco.
   - **Subidas:** `cloudPushFile` usa la v2 con la base de lo que el disco tiene (sin base: `0` para un JSON de
     raíz o un `agent.md`, `null` para el resto; un `agent.md` sobre una lápida sube encima de su `seq`;
     número → nueva base con el hash de lo subido; `null` → `stale`; fallback 0011 → base borrada; forzadas,

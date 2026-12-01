@@ -374,14 +374,27 @@ describe('planRefusedAnchorUpload', () => {
     expect(up).toMatchObject({ kind: 'upload', holds: true })
     expect(up.kind === 'upload' && load(up.content)).toMatchObject({ title: 'Mine', updated: iso(T0 + 10) })
   })
-  it('encrypted here over a version there that only changed its stamps: the encryption goes up (also from the CLI); anything else there: a conflict', () => {
+  it('encrypted here over a plain version there (of a plain base): the encryption goes up, whatever that version changed (also from the CLI); no base, an encrypted one, or encrypted there: a conflict', () => {
     const plain = (updated: string, title = 'T') => appText({ id: 'x', title, tags: [], created: iso(T0), updated, formatVersion: 2, sections: [{ id: 'a', name: 'A', file: 'a.md' }] })
-    const enc = appText({ id: 'x', title: 'T', tags: [], created: iso(T0), updated: iso(T0 + 5), formatVersion: 2, encryption: { v: 1, ct: 'c', iv: 'i' } })
+    const encAt = (updated: string, ct = 'c') => appText({ id: 'x', title: 'T', tags: [], created: iso(T0), updated, formatVersion: 2, encryption: { v: 1, ct, iv: 'i' } })
+    const enc = encAt(iso(T0 + 5))
     const o = { local: enc, remote: plain(iso(T0 + 9)), baseHash: hashForBase(ANCHOR, plain(iso(T0))), baseContent: plain(iso(T0)), nowIso: NOW }
     expect(planRefusedAnchorUpload(o)).toEqual({ kind: 'upload', content: enc, holds: true })
     expect(cli.planRefusedAnchorUpload(o)).toEqual(planRefusedAnchorUpload(o))
-    expect(planRefusedAnchorUpload({ ...o, remote: plain(iso(T0 + 9), 'Renamed') }).kind).toBe('conflict')
+    // A plain field changed there (the title) goes into the encrypted note.md, just after both.
+    const renamed = { ...o, remote: plain(iso(T0 + 9), 'Renamed') }
+    const up = planRefusedAnchorUpload(renamed)
+    expect(up).toMatchObject({ kind: 'upload', holds: true })
+    expect(up.kind === 'upload' && load(up.content)).toMatchObject({ title: 'Renamed', updated: iso(T0 + 10), encryption: { ct: 'c' } })
+    expect(cli.planRefusedAnchorUpload(renamed)).toEqual(up)
+    // A change of its sections there gives way to the encryption (they would be inside it).
+    const noSections = appText({ id: 'x', title: 'T', tags: [], created: iso(T0), updated: iso(T0 + 9), formatVersion: 2, sections: [] })
+    expect(planRefusedAnchorUpload({ ...o, remote: noSections })).toEqual({ kind: 'upload', content: enc, holds: true })
     expect(planRefusedAnchorUpload({ ...o, baseHash: null, baseContent: null }).kind).toBe('conflict')
+    // Decrypted there while this side edited the encrypted note: two contents, a conflict.
+    expect(planRefusedAnchorUpload({ ...o, baseHash: hashForBase(ANCHOR, encAt(iso(T0), 'c0')), baseContent: encAt(iso(T0), 'c0') }).kind).toBe('conflict')
+    // Encrypted on both sides: a conflict.
+    expect(planRefusedAnchorUpload({ ...o, remote: encAt(iso(T0 + 9), 'c2') }).kind).toBe('conflict')
   })
   it('both renamed, or no base to tell: a conflict', () => {
     expect(plan(at(iso(T0 + 1), 'A'), at(iso(T0 + 9), 'B')).kind).toBe('conflict')

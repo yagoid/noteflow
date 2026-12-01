@@ -468,6 +468,45 @@ describe('a note deleted on another device', () => {
     expect(state().ops).toEqual({})
   })
 
+  // An edit here whose upload the deletion itself refused ('lost': stale): whoever deleted the note
+  // never saw it. It beats the deletion: the note comes back in its place, whole — as on GitHub — no copy.
+  const refusedByTheDeletion = async () => {
+    await otherDeviceDeletes(DIR)
+    save(S2, 'second, edited here\n')
+    await vi.advanceTimersByTimeAsync(6000)
+    await idle()
+    expect(state().ops[S2]).toMatchObject({ op: 'upsert', stale: true })
+  }
+  const copies = () => fs.readdirSync(notesDir).filter((d) => d !== DIR && fs.existsSync(path.join(notesDir, d, 'note.md')))
+
+  it("an edit refused by the deletion itself ('lost'): the note comes back in its place, whole, no copy (F3, C2-P1)", async () => {
+    await refusedByTheDeletion()
+    await cycles(4)
+    expect(await server(ANCHOR)).toBe(disk(ANCHOR))
+    expect(await server(S1)).toBe(ONE)
+    expect(await server(S2)).toBe('second, edited here\n')
+    expect(copies()).toEqual([])
+    expect(state().ops).toEqual({})
+  })
+
+  it("…also with no base left for any of its files ('lost' and unknown, review F3-3): it comes back, nothing deleted, no copy", async () => {
+    await refusedByTheDeletion()
+    const st = state()
+    for (const rel of Object.keys(st.bases)) if (rel.startsWith(`${DIR}/`)) delete st.bases[rel]
+    fs.writeFileSync(statePath(), JSON.stringify(st))
+    fs.rmSync(`${statePath()}.bak`, { force: true })
+    fs.rmSync(path.join(process.env.APPDATA as string, 'noteflow', 'sync-bases'), { recursive: true, force: true }) // the shared bases too
+    fs.rmSync(path.join(env.userData, 'cloud-base-content'), { recursive: true, force: true })
+    await load()
+    await cycles(4)
+    expect(disk(S2)).toBe('second, edited here\n')
+    expect(await server(S1)).toBe(ONE)
+    expect(await server(S2)).toBe('second, edited here\n')
+    expect(await server(ANCHOR)).toBe(disk(ANCHOR))
+    expect(copies()).toEqual([])
+    expect(state().ops).toEqual({})
+  })
+
   it('a file it never had there (agent.md) goes up with the rest, nothing stays pending for ever', async () => {
     fs.writeFileSync(path.join(notesDir, DIR, 'agent.md'), 'report\n')
     await otherDeviceDeletes(DIR)
@@ -708,16 +747,33 @@ describe('a note encrypted here while another device edits it', () => {
     expect(state().ops).toEqual({})
   })
 
-  it('its note.md changed there too: it wins whole, with every section it lists; the encrypted one is the copy', async () => {
+  it('its note.md changed there too (renamed): the encryption still goes up over it, and the edit made there is kept apart, unencrypted (as on GitHub)', async () => {
     await otherDevice(S1, `${ONE}phone\n`)
     await otherDevice(ANCHOR, withUpdated(disk(ANCHOR), later(1000)).replace('title: Plan', 'title: Renamed'))
     await encrypt()
     await cycles(5)
-    expect(disk(ANCHOR)).toContain('Renamed')
-    expect(disk(S1)).toContain('phone')
-    expect(disk(S2)).toBe(TWO)
-    expect(await server(S2)).toBe(TWO)
-    expect(allText()).toContain('LOCAL')
+    expect(await server(ANCHOR)).toContain('LOCAL')
+    expect(disk(ANCHOR)).toContain('LOCAL')
+    expect([await server(S1), await server(S2)]).toEqual([null, null])
+    expect(fs.readdirSync(path.join(notesDir, DIR))).toEqual(['note.md'])
+    expect(allText()).toContain('phone')
+    expect(others().length).toBe(1)
+    expect(cloud.getCloudSyncStatus().unencryptedCopies).toMatchObject({ count: 1, titles: [expect.stringContaining('unencrypted copy')] })
+    expect(cloud.getCloudSyncStatus().conflictCopies).toBeUndefined()
+    expect(state().ops).toEqual({})
+  })
+
+  it('a section created there meanwhile (listed by the note.md there): kept apart, unencrypted — never left in plain next to the ciphertext', async () => {
+    const S3 = `${DIR}/s3.md`
+    await otherDevice(S3, 'nota nueva\n')
+    await otherDevice(ANCHOR, filesOf({ s1: ONE, s2: TWO, s3: 'nota nueva\n' }, later(1000))['note.md'])
+    await encrypt()
+    await cycles(6)
+    expect(await server(ANCHOR)).toContain('LOCAL')
+    expect([await server(S1), await server(S2), await server(S3)]).toEqual([null, null, null])
+    expect(fs.readdirSync(path.join(notesDir, DIR))).toEqual(['note.md'])
+    expect(allText()).toContain('nota nueva')
+    expect(cloud.getCloudSyncStatus().unencryptedCopies).toMatchObject({ count: 1 })
     expect(state().ops).toEqual({})
   })
 })

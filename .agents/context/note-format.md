@@ -637,7 +637,10 @@ mismo que la del CLI** con la misma entrada — `parseAgentDoc`/`serializeAgentD
 - **Notas cifradas: las tareas con agentes no aplican.** Al guardar una nota con contraseña (el `note.md`
   escrito lleva `encryption:`), main **borra su `agent.md`** (`purgeAgentFileIfEncrypted`, desde
   `applyNoteWrite`) y propaga el borrado al sync como el de cualquier fichero: los informes en claro
-  (títulos, `cwd`, `machine`, el informe) no se quedan junto a una nota cifrada. **Los informes de esa
+  (títulos, `cwd`, `machine`, el informe) no se quedan junto a una nota cifrada. Ese borrado remoto,
+  como el de las secciones en claro, **espera a que el `note.md` cifrado esté arriba** (GitHub y Cloud,
+  `sectionDeleteWaitsForAnchor`): si el cifrado pierde y la nota queda en claro, `agent.md` sigue con
+  ella (antes se borraba igual y se perdían los informes de la nota que quedaba). **Los informes de esa
   nota se pierden** (no hay copia). Si un pull lo trae de vuelta (otra máquina lo cambió antes de recibir
   el cifrado: el borrado remoto de `agent.md` es condicionado), se borra otra vez tras el pull
   (`broadcastPulledNotes`). `agent-tasks:read` de una nota cifrada devuelve vacío. Los marcadores van

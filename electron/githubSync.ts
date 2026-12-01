@@ -838,6 +838,7 @@ async function upsertRemoteFileNow(
   }
   if (superseded()) return 'superseded'
   if (conditional && opts.notesDir && isAnchorPath(relPath) && anchorAwaitsSectionDeletes(opts.notesDir, relPath, content)) return 'held'
+  if (conditional && opts.notesDir && !isAnchorPath(relPath) && (await awaitsDecryptedAnchor(token, owner, repo, opts.notesDir, relPath))) return 'held'
   if (conditional && opts.notesDir && isAnchorPath(relPath) && (await dropsSectionBackThere(token, owner, repo, relPath, content))) throw new RemoteChangedError(relPath)
 
   let sha: string | undefined
@@ -3186,6 +3187,8 @@ async function pullNotesNow(notesDir: string): Promise<{
     const sent = sentVersions() // (read once: a version sent since only waits for the next pull)
     // Folders `noteflow delete` removed here and has not deleted on GitHub yet: not brought back.
     const cliDeleting = cliPendingDirDeletes({ backend: 'github', owner: s.owner, repo: s.repo, notesDir })
+    // Folders with something journaled here (an encryption not up yet has its note.md and deletions there).
+    const journaledDirs = new Set(Object.keys(state.ops).filter((k) => k.includes('/')).map((k) => k.slice(0, k.indexOf('/'))))
     let folders = 0
     for (const [dir, allRemoteFilesInDir] of remoteNoteDirs) {
       // The pull runs in the main process: the window and its IPC get their turn now and then.
@@ -3201,6 +3204,54 @@ async function pullNotesNow(notesDir: string): Promise<{
 
         const anchorRel = `${dir}/${NOTE_MD}`
         const anchorTreeSha = treeShaByPath.get(anchorRel)
+        // (Only for a folder that moved there or has something journaled here: the steady state reads nothing.)
+        const encryptionMayCross = journaledDirs.has(dir) ||
+          [...allRemoteFilesInDir].some((f) => getCachedSha(state, `${dir}/${f}`) !== treeShaByPath.get(`${dir}/${f}`))
+        const localAnchorSha = encryptionMayCross ? localBlobSha(notesDir, anchorRel) : null
+        // Encrypted here and not up yet (of a plain base), GitHub's note.md being a
+        // plain one — its base, or one that moved since: the encryption wins. Its
+        // upload goes on top of that version (settleAnchorUpload) and its section
+        // deletions, conditioned to what it encrypted, keep apart unencrypted an
+        // edit made there. The folder is not resolved now (that would turn it
+        // remote and put the encryption in a copy, for a section changed there):
+        // the upload is armed again for the drain.
+        if (anchorTreeSha && localAnchorSha !== null && localAnchorSha !== anchorTreeSha && isEncryptedNoteDir(notesDir, anchorRel)) {
+          const base = getCachedSha(state, anchorRel)
+          if (base !== undefined && base !== localAnchorSha && !dirMutatedSince(dir, treeSeq)) {
+            const baseBlob = await readBase(token, s.owner, s.repo, base)
+            const remoteAnchor = baseBlob.kind !== 'ok' || /^encryption:/m.test(baseBlob.content) ? null
+              : base === anchorTreeSha ? { content: baseBlob.content }
+                : await getRemoteFile(token, s.owner, s.repo, anchorRel)
+            let localAnchor: string | null = null
+            try {
+              localAnchor = fs.readFileSync(path.join(notesDir, anchorRel), 'utf-8')
+            } catch { /* unreadable: resolved below */ }
+            // (Only when that upload will go up — the same decision it takes then.)
+            const goesUp = remoteAnchor !== null && baseBlob.kind === 'ok' && localAnchor !== null && planRefusedAnchorUpload({
+              local: localAnchor, remote: remoteAnchor.content, baseHash: hashForBase(anchorRel, baseBlob.content), baseContent: baseBlob.content, nowIso: new Date().toISOString(),
+            }).kind === 'upload'
+            if (goesUp) {
+              const op = state.ops[anchorRel]
+              if ((!op || op.op !== 'upsert' || op.stale) && journalRecord(state, anchorRel, 'upsert', new Date().toISOString())) stateChanged = true
+              incomplete = true
+              continue
+            }
+          }
+        }
+        // Encrypted here and, the same, on GitHub: a plain section file next to it
+        // that this disk never held (not here, no base, no deletion journaled) is
+        // not part of what was encrypted here — a section created, or written back
+        // over a deletion, on another device. Its deletion is journaled: refused
+        // (this disk never held it), the drain keeps it apart, unencrypted
+        // (recoverSectionOfEncryptedNote).
+        if (anchorTreeSha && localAnchorSha !== null && localAnchorSha === anchorTreeSha && isEncryptedNoteDir(notesDir, anchorRel)) {
+          for (const f of allRemoteFilesInDir) {
+            const rel = `${dir}/${f}`
+            if (rel === anchorRel || isAgentFilePath(rel) || state.ops[rel] || getCachedSha(state, rel) !== undefined) continue
+            if (fs.existsSync(path.join(notesDir, rel))) continue
+            if (journalRecord(state, rel, 'delete', new Date().toISOString())) stateChanged = true
+          }
+        }
         // Encrypted here and, the same, on GitHub: the plain sections still to
         // be deleted there are the journal's (recoverSectionOfEncryptedNote),
         // never brought back next to the ciphertext.
@@ -4456,7 +4507,11 @@ export function planLiveCatchUp(notesDir: string, dir: string, changed: Readonly
 
 /** Is the note this section belonged to encrypted on disk (its note.md holds everything now)? */
 function isEncryptedNoteDir(notesDir: string, relPath: string): boolean {
-  if (isAgentFilePath(relPath)) return false
+  return !isAgentFilePath(relPath) && noteDirEncryptedOnDisk(notesDir, relPath)
+}
+
+/** Is the note of this file (a section or agent.md) encrypted on disk? */
+function noteDirEncryptedOnDisk(notesDir: string, relPath: string): boolean {
   try {
     return /^encryption:/m.test(fs.readFileSync(path.join(notesDir, relPath.slice(0, relPath.indexOf('/')), NOTE_MD), 'utf-8'))
   } catch {
@@ -4492,19 +4547,89 @@ export async function scheduleDelete(relPath: string, contents?: Readonly<Record
   // section resurrect on the next pull. Also supersedes any journaled upsert
   // for this path.
   if (journalRecord(getState(), relPath, 'delete', new Date().toISOString(), { disk: deletedShas(contents) })) persistState()
-  // The note has just been encrypted: its sections go once the encrypted note.md
-  // is up (the drain, sectionDeleteWaitsForAnchor) — if GitHub's note wins
-  // instead, they must still be there.
-  if (notesDirPath && isEncryptedNoteDir(notesDirPath, relPath)) return
+  // The note has just been encrypted: its sections — and its agent.md — go once
+  // the encrypted note.md is up (the drain, sectionDeleteWaitsForAnchor) — if
+  // GitHub's note wins instead, they must still be there.
+  if (notesDirPath && noteDirEncryptedOnDisk(notesDirPath, relPath)) return
   await runScheduledDelete(relPath)
 }
 
+// Files held for the plain note.md of their note to go up first (awaitsDecryptedAnchor): sent as soon as it is.
+const heldForDecryptedAnchor = new Set<string>()
+
+/** The uploads a decryption held for the plain note.md that just went up (awaitsDecryptedAnchor), still journaled. */
+async function sendHeldFiles(anchorRel: string): Promise<void> {
+  const notesDir = notesDirPath
+  const s = syncSettings ?? loadSyncSettings()
+  if (!notesDir || !s.enabled || !s.encryptedToken || !s.owner || !s.repo) return
+  const prefix = anchorRel.slice(0, -NOTE_MD.length)
+  const held = [...heldForDecryptedAnchor].filter((key) => key.startsWith(prefix))
+  for (const key of held) heldForDecryptedAnchor.delete(key)
+  const ops = getState().ops
+  const due = held.filter((key) => ops[key]?.op === 'upsert' && !ops[key]?.stale && !pushTimers.has(key))
+  if (due.length === 0) return
+  let token: string
+  try {
+    token = decryptToken(s.encryptedToken)
+  } catch {
+    return
+  }
+  for (const rel of due) {
+    let content: string
+    try {
+      content = fs.readFileSync(path.join(notesDir, rel), 'utf-8')
+    } catch {
+      continue
+    }
+    try {
+      const outcome = await upsertRemoteFile(token, s.owner, s.repo, rel, content, { notesDir })
+      if ((outcome === 'written' || outcome === 'identical') && journalComplete(getState(), rel, 'upsert')) persistState()
+    } catch (err) {
+      if (err instanceof RemoteChangedError) holdBackForRemoteChange(rel, 'upsert')
+      // (Any other failure: the op stays for the drain.)
+    }
+  }
+}
+
 /**
- * The encrypted note.md of a note is up: the plain sections of it that its
- * encryption is waiting to delete (scheduleDelete) go now, not at the next tick.
+ * A file of a note whose password was taken off here — the note.md on disk is a
+ * plain one, its base (what GitHub has) an encrypted one — waits for that plain
+ * note.md to go up ('held'): reaching GitHub before it, next to the encrypted
+ * note.md, the device that encrypted would take it for a section it never held
+ * and keep it apart (recoverSectionOfEncryptedNote) — a note taken out of its
+ * password, left empty. The mirror of an encryption's order (note.md first, its
+ * deletions after: sectionDeleteWaitsForAnchor). Base unreadable: not held.
+ */
+async function awaitsDecryptedAnchor(token: string, owner: string, repo: string, notesDir: string, relPath: string): Promise<boolean> {
+  if (!isNoteFilePath(relPath)) return false
+  const anchorRel = `${relPath.slice(0, relPath.indexOf('/'))}/${NOTE_MD}`
+  const base = getCachedSha(getState(), anchorRel)
+  if (base === undefined) return false
+  let local: string
+  try {
+    local = fs.readFileSync(path.join(notesDir, anchorRel), 'utf-8')
+  } catch {
+    return false
+  }
+  if (/^encryption:/m.test(local) || gitBlobSha(local) === base) return false
+  const blob = await readBase(token, owner, repo, base)
+  const held = blob.kind === 'ok' && /^encryption:/m.test(blob.content)
+  if (held) heldForDecryptedAnchor.add(relPath)
+  return held
+}
+
+/**
+ * An own note.md is up. The files of its note a decryption held for it
+ * (awaitsDecryptedAnchor) go now, not at the next tick; and if it is an
+ * encrypted one, the plain sections its encryption is waiting to delete
+ * (scheduleDelete) too.
  */
 async function deletePlainSections(anchorRel: string): Promise<void> {
-  if (!anchorRel.endsWith(`/${NOTE_MD}`) || !notesDirPath || !isEncryptedNoteDir(notesDirPath, anchorRel)) return
+  if (!anchorRel.endsWith(`/${NOTE_MD}`) || !notesDirPath) return
+  if (!isEncryptedNoteDir(notesDirPath, anchorRel)) {
+    await sendHeldFiles(anchorRel)
+    return
+  }
   const prefix = anchorRel.slice(0, -NOTE_MD.length)
   for (const [key, op] of Object.entries(getState().ops)) {
     if (op.op === 'delete' && !op.stale && key.startsWith(prefix) && !sectionDeleteWaitsForAnchor(getState(), key)) {
@@ -4525,10 +4650,14 @@ async function recoverSectionOfEncryptedNote(token: string, owner: string, repo:
   const notesDir = notesDirPath
   if (!notesDir || !isEncryptedNoteDir(notesDir, relPath)) return false
   const anchorRel = `${relPath.slice(0, relPath.indexOf('/'))}/${NOTE_MD}`
+  // The file first, its note.md after: a section of a decryption only goes up after its
+  // plain note.md (awaitsDecryptedAnchor), so a note.md still encrypted when read after
+  // the file says that file is not one.
+  const read = await getRemoteFile(token, owner, repo, relPath)
   const anchor = await getRemoteFile(token, owner, repo, anchorRel)
   if (anchor && !/^encryption:/m.test(anchor.content)) return false // the pull resolves the note
   if (!anchor && !(await remoteNoteExists(token, owner, repo, relPath))) return false
-  const file = anchor && (await getRemoteFile(token, owner, repo, relPath))
+  const file = anchor && read
   if (!file) throw new Error(`could not be read on GitHub: ${relPath}`)
   const op = getState().ops[relPath]
   if (op?.recovered !== file.sha) {
@@ -4828,7 +4957,7 @@ export async function retrySyncJournal(notesDir: string): Promise<void> {
       // note.md (pending, or held back): if GitHub's note wins instead, they
       // must still be there. Any other section goes first, and the note.md
       // that no longer lists it after (anchorAwaitsSectionDeletes).
-      if (entry.op === 'delete' && sectionDeleteWaitsForAnchor(state, key) && isEncryptedNoteDir(notesDir, key)) continue
+      if (entry.op === 'delete' && sectionDeleteWaitsForAnchor(state, key) && noteDirEncryptedOnDisk(notesDir, key)) continue
 
       const action = resolveRetryAction(entry.op, fs.existsSync(path.join(notesDir, key)))
       if (action === 'discard') {

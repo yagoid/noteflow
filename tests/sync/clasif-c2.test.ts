@@ -314,8 +314,8 @@ const KNOWN: Record<string, { github: string[]; cloud: string[]; orphan?: Partia
   'state-lost-after-a-section-delete': { github: [], cloud: ['inv9/listed-without-file'], parity: 'differs' },
   'dismiss-twice-second-cut': { github: [], cloud: ['inv2/diverged'] },
   'touch-then-note-delete': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
-  // (F4: inv9/plain-beside-encrypted is checked whatever the oracle can tell of the note: on Cloud too, c2.md stays in clear.)
-  'encrypt-over-a-new-section-github': { github: ['inv2/diverged', 'inv9/plain-beside-encrypted'], cloud: ['inv9/plain-beside-encrypted'], orphan: { cloud: true } },
+  // F3 (R8): the new plain section is a stray the encrypting device keeps apart, unencrypted.
+  'encrypt-over-a-new-section-github': { github: [], cloud: [] },
   'note-delete-answer-lost-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'note-delete-answer-lost-then-phone-edit': { github: ['inv2/diverged', 'inv9/files-without-note'], cloud: [], parity: 'differs' },
   // R10, fixed (F2): a CLI write keeps listed a section an edit wrote back over its deletion (liveSectionsThere).
@@ -324,8 +324,10 @@ const KNOWN: Record<string, { github: string[]; cloud: string[]; orphan?: Partia
   'app-note-delete-failed-then-cli-pull-github': { github: [], cloud: [] },
   'two-cli-writes-then-note-deleted-elsewhere-github': { github: ['inv5/note-resurrected'], cloud: [], parity: 'differs' },
   'stale-listing-refuses-own-note-delete-github': { github: ['inv5/note-resurrected'], cloud: [], orphan: { github: true }, parity: 'differs' },
-  'note-deleted-while-an-edit-waits': { github: [], cloud: [], parity: 'differs' },
-  'encrypt-over-a-section-delete': { github: [], cloud: [], parity: 'differs' },
+  // F3 (P1): Cloud puts the note back in its place too (the edit beats the deletion), no copy.
+  'note-deleted-while-an-edit-waits': { github: [], cloud: [] },
+  // F3 (P2): the encryption goes up over a plain note.md there whatever it changed, in both.
+  'encrypt-over-a-section-delete': { github: [], cloud: [] },
   // F1: the app's journal drain takes over what the CLI left pending (cliLeftoversToTakeOver), in both backends.
   'cli-offline-write-waits-for-noteflow-push': { github: [], cloud: [] },
   // (Both orphan in both backends before F1.)

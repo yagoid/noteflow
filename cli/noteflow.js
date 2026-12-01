@@ -1850,7 +1850,7 @@ function baseStoreText(relPath, content) {
 }
 
 // <generated electron/anchorMerge.ts — edit that file and run: node scripts/gen-cli-section-merge.cjs>
-const { mergeAnchorTexts, anchorsUnmergeable, anchorOnlyStamps, relistAnchorSections, settleAnchorUpload } = (() => {
+const { mergeAnchorTexts, anchorsUnmergeable, anchorOnlyStamps, relistAnchorSections, settleAnchorUpload, encryptedOverPlain } = (() => {
 const KEY_RE = /^([A-Za-z_][\w-]*):(.*)$/;
 const TRUE_RE = /^(true|True|TRUE)$/;
 const FALSE_RE = /^(false|False|FALSE)$/;
@@ -2517,6 +2517,29 @@ function relistAnchorSections(anchor, from, files, nowIso, normalize) {
     const items = [...(doc.items ?? []), ...extras];
     return render({ ...doc, blocks: setBlock(setBlock(doc.blocks, sectionsBlock(items, [])), updatedBlock(nowIso)) });
 }
+const PLAIN_NOTE_FIELDS = ['title', 'tags', 'archived', 'favorited', 'group', 'folder', 'expiresAt', 'localOnly'];
+function encryptedOverPlainDoc(l, r, b) {
+    let blocks = l.blocks;
+    for (const key of PLAIN_NOTE_FIELDS) {
+        const [bb, lb, rb] = [findBlock(b.blocks, key), findBlock(l.blocks, key), findBlock(r.blocks, key)];
+        const [bv, lv, rv] = [meaning(bb, key), meaning(lb, key), meaning(rb, key)];
+        if (rv === bv || lv !== bv || rv === lv)
+            continue;
+        blocks = rb ? setBlock(blocks, rb) : blocks.filter((x) => x.key !== key);
+    }
+    if (blocks === l.blocks)
+        return null;
+    const late = Math.max(stampMs(l.blocks), stampMs(r.blocks));
+    const stamp = Number.isFinite(late) ? updatedBlock(new Date(after(late)).toISOString()) : findBlock(l.blocks, 'updated');
+    return render({ ...l, blocks: stamp ? setBlock(blocks, stamp) : blocks });
+}
+function encryptedOverPlain(o) {
+    const [l, r] = [read(o.local, o.normalize), read(o.remote, o.normalize)];
+    const b = o.base === null ? null : read(o.base, o.normalize);
+    if (!l || !r || !b || !l.encrypted || r.encrypted || b.encrypted)
+        return null;
+    return encryptedOverPlainDoc(l, r, b) ?? o.local;
+}
 function settleAnchorUpload(o) {
     const [l, r] = [read(o.local, o.normalize), read(o.remote, o.normalize)];
     if (!l || !r)
@@ -2524,8 +2547,8 @@ function settleAnchorUpload(o) {
     const b = o.base === null ? null : read(o.base, o.normalize);
     const [lm, rm] = [docMeaning(l), docMeaning(r)];
     const bm = b ? docMeaning(b) : null;
-    if (l.encrypted && !r.encrypted && b && !b.encrypted && rm === bm)
-        return { kind: 'upload', content: o.local, holds: true };
+    if (l.encrypted && !r.encrypted && b && !b.encrypted)
+        return { kind: 'upload', content: encryptedOverPlainDoc(l, r, b) ?? o.local, holds: true };
     if (lm !== rm) {
         if (lm !== bm && rm !== bm)
             return { kind: 'conflict' };
@@ -2549,7 +2572,7 @@ function settleAnchorUpload(o) {
         return { kind: 'conflict' };
     return { kind: merged.content === o.remote ? 'done' : 'upload', content: merged.content, holds: lm === rm || rm === bm };
 }
-return { mergeAnchorTexts, anchorsUnmergeable, anchorOnlyStamps, relistAnchorSections, settleAnchorUpload };
+return { mergeAnchorTexts, anchorsUnmergeable, anchorOnlyStamps, relistAnchorSections, settleAnchorUpload, encryptedOverPlain };
 })()
 // </generated>
 
@@ -6226,10 +6249,11 @@ function keepAliveSections(input, prefix, localAnchor, remoteAnchor, onDisk, lis
  * seq, content (null = tombstone), updatedAtMs }]), bases, pendingUpserts,
  * staleUpserts, copiedUpserts, pendingDeletes (Sets), inFlightHashes?,
  * baseContent? ((relPath, hash) → text | null), conflictLabels?,
- * keepLocalUpdated? (the local `updated` may not have been uploaded), nowIso }.
+ * keepLocalUpdated? (the local `updated` may not have been uploaded),
+ * encryptionWins? (an encryption is kept over plain changes), nowIso }.
  * Returns { writes (sections first, note.md last), removes, bases (null =
  * drop), settle, upload, force, copySections, copyWhole,
- * conflictMarkerSections, baseContents }.
+ * conflictMarkerSections, baseContents, strays }.
  */
 function planThreeWayDir(input) {
   const { dir } = input
@@ -6237,7 +6261,7 @@ function planThreeWayDir(input) {
   const anchorRel = `${dir}/${NOTE_MD}`
   const plan = {
     writes: [], removes: [], bases: {}, settle: [], upload: [], force: [], copySections: [], copyWhole: false,
-    conflictMarkerSections: [], baseContents: {},
+    conflictMarkerSections: [], baseContents: {}, strays: [],
   }
   const localAnchor = input.local[anchorRel]
   if (localAnchor === undefined) throw new Error('three-way reconcile: the local folder has no note.md')
@@ -6266,7 +6290,18 @@ function planThreeWayDir(input) {
   // 1. The anchor's verdict first: an unmergeable conflict turns the whole folder remote.
   let anchorAction = 'keep'
   let whole = false
-  if (anchorRow) {
+  const localEncrypted = anchorLooksEncrypted(localAnchor)
+  const remoteEncrypted = anchorRow !== null && anchorLooksEncrypted(anchorRow.content)
+  // Encrypted here (not up yet) over a plain note.md there that moved since its plain base: the encryption wins.
+  const encryptsOver = input.encryptionWins === true && anchorRow !== null && localEncrypted && !remoteEncrypted &&
+    anchorBase !== undefined && hashForBase(anchorRel, localAnchor) !== anchorBase.hash &&
+    anchorBaseText !== null && !anchorLooksEncrypted(anchorBaseText) && anchorRow.seq !== null && anchorRow.seq > anchorBase.seq
+  // The note encrypted here is the one there (or this one goes up over it): a plain section row next to it is a stray.
+  const encryptedHere = input.encryptionWins === true && localEncrypted &&
+    (encryptsOver || anchorRow === null || hashForBase(anchorRel, anchorRow.content) === hashForBase(anchorRel, localAnchor) ||
+      (!remoteEncrypted && anchorBase !== undefined && anchorRow.seq !== null && anchorRow.seq <= anchorBase.seq))
+  let encryptedThere = false
+  if (anchorRow && !encryptsOver) {
     anchorAction = planFileReconcile({
       base: anchorBase,
       localHash: hashForBase(anchorRel, localAnchor),
@@ -6279,10 +6314,15 @@ function planThreeWayDir(input) {
       remote: anchorRow.content,
       base: anchorBaseOf({ local: localAnchor, remote: anchorRow.content, baseHash: anchorBase.hash, baseContent: anchorBaseText }),
     })
-    // Encrypted here (its sections deleted) while a section of it was edited there.
-    whole = whole || (anchorAction === 'keep' && anchorLooksEncrypted(localAnchor) && !anchorLooksEncrypted(anchorRow.content) &&
+    // Encrypted here (its sections deleted) while a section of it was edited there (with encryptionWins: strays).
+    whole = whole || (!encryptedHere && anchorAction === 'keep' && localEncrypted && !remoteEncrypted &&
       input.remote.some(r => r.relPath !== anchorRel && r.content !== null && input.local[r.relPath] === undefined &&
         !input.pendingDeletes.has(r.relPath) && r.seq !== (input.bases[r.relPath] ? input.bases[r.relPath].seq : null)))
+    // (Encrypted there since a plain base: not this side taking the password off, whose base is encrypted.)
+    encryptedThere = input.encryptionWins === true && remoteEncrypted && !localEncrypted && (anchorAction === 'apply' || anchorAction === 'conflict') &&
+      anchorBaseText !== null && !anchorLooksEncrypted(anchorBaseText)
+    // Encrypted there while a section of it was written here and not sent: the encrypted note wins, that goes to the copy.
+    whole = whole || (encryptedThere && unsentSections(input, prefix, anchorRel).length > 0)
   }
 
   // 2. Sections, one file at a time.
@@ -6321,6 +6361,10 @@ function planThreeWayDir(input) {
     const rel = row.relPath
     if (rel === anchorRel || !rel.startsWith(prefix) || input.pendingDeletes.has(rel)) continue
     const local = input.local[rel] ?? null
+    if (encryptedHere && row.content !== null && local === null && rel !== `${dir}/${AGENT_MD}` && (encryptsOver || input.bases[rel] === undefined)) {
+      plan.strays.push(rel)
+      continue
+    }
     const pending = input.pendingUpserts.has(rel)
     const base = echoBase(rel, row)
     let action = planFileReconcile({
@@ -6336,7 +6380,8 @@ function planThreeWayDir(input) {
     if (action === 'apply' && base === undefined && local !== null && input.keepUnknown) action = row.content === null ? 'keep-local' : 'conflict'
     // agent.md without a base that differs there: the blocks of both, never one over the other by dates.
     if (action === 'keep' && base === undefined && rel === `${dir}/${AGENT_MD}` && local !== null && row.content !== null && local !== row.content) action = 'conflict'
-    if (whole && action !== 'outdated') action = local === row.content ? 'adopt' : 'apply'
+    // (Encrypted there: no plain version of a section stays here over the server's.)
+    if ((whole || encryptedThere) && action !== 'outdated') action = local === row.content ? 'adopt' : 'apply'
     // A section deleted there (its note alive) while what is here is exactly its base
     // (only an upload of it still journaled): nothing of this disk to keep over the
     // deletion — it stands. (A whole note kept over its deletion goes up whole: forced.)
@@ -6414,12 +6459,18 @@ function planThreeWayDir(input) {
   }
 
   // 3. The anchor, once the sections are known.
-  if (anchorRow && anchorAction !== 'outdated' && (whole || anchorAction !== 'keep')) {
+  if (encryptsOver && anchorRow) {
+    // The encryption goes up on top of the version there (its base now), with what that one changed of its plain fields.
+    recordBase(anchorRel, anchorRow.seq, anchorRow.content)
+    const final = encryptedOverPlain({ local: localAnchor, remote: anchorRow.content, base: anchorBaseText }) ?? localAnchor
+    if (final !== localAnchor) plan.writes.push({ relPath: anchorRel, content: final })
+    plan.upload.push(anchorRel)
+  } else if (anchorRow && anchorAction !== 'outdated' && (whole || anchorAction !== 'keep')) {
     const remote = anchorRow.content
     let final
     if (anchorAction === 'legacy' || anchorBase === undefined) {
       final = shouldApplyRemoteDir(updatedMsOf(remote), localUpdatedMs) ? remote : localAnchor
-    } else if (whole) {
+    } else if (whole || encryptedThere) {
       final = remote
     } else {
       const onDisk = new Set()
@@ -6465,7 +6516,7 @@ function planThreeWayDir(input) {
 
   // 3b. agent.md ends with the states of the task lines the folder ends with: a
   // task's state is its line's, and the two files were merged each on its own.
-  if (!whole) agentStatesOfLines(plan, input, after, prefix, anchorRel)
+  if (!whole && !encryptedThere && !encryptedHere) agentStatesOfLines(plan, input, after, prefix, anchorRel)
 
   // 4. Conflict copy.
   if (whole) {
@@ -6474,10 +6525,31 @@ function planThreeWayDir(input) {
     plan.force = []
     const pendingUnder = [...input.pendingUpserts].filter(rel => rel.startsWith(prefix))
     plan.copyWhole = !(pendingUnder.length > 0 && pendingUnder.every(rel => input.copiedUpserts.has(rel)))
+    // Encrypted there: a plain section written here (in the copy now) does not stay next to the ciphertext.
+    if (input.encryptionWins === true && remoteEncrypted && !localEncrypted) {
+      for (const rel of unsentSections(input, prefix, anchorRel)) {
+        if (after.has(rel)) continue
+        plan.removes.push(rel)
+        plan.bases[rel] = null
+      }
+    }
   } else {
     plan.copySections = conflicts.filter(rel => !input.copiedUpserts.has(rel)).map(fileName)
   }
   return plan
+}
+
+/** Mirror of unsentSections (electron/cloudSyncLogic.ts): local section files holding something the server never had. */
+function unsentSections(input, prefix, anchorRel) {
+  return Object.entries(input.local)
+    .filter(([rel, content]) => {
+      if (rel === anchorRel || !rel.startsWith(prefix) || rel === `${prefix}${AGENT_MD}`) return false
+      if (input.remote.some(r => r.relPath === rel && r.content === content)) return false
+      const base = input.bases[rel]
+      if (base !== undefined && base.hash !== TOMBSTONE_BASE_HASH && base.hash !== UNKNOWN_BASE_HASH) return hashForBase(rel, content) !== base.hash
+      return input.pendingUpserts.has(rel)
+    })
+    .map(([rel]) => rel)
 }
 
 /** Mirror of step 3b of planThreeWayDir: agent.md as it ends, with the states of the lines (agentDocWithLineStates); it goes up when that changes it. */
@@ -9724,6 +9796,32 @@ function wholeFile(snap, f, extra = {}) {
 }
 
 /** The order the files of a note go up in: its sections, agent.md, note.md — the one that lists them — last. */
+/**
+ * Folders of `rels` whose password was taken off here (in the app: the CLI never
+ * decrypts): note.md plain on disk, its base an encrypted one (`baseTextOf`: the
+ * text of a base, null = unknown → not counted). Their note.md goes up first and the
+ * rest of the folder only once it is up: next to the encrypted note.md, the device
+ * that encrypted would take those files for sections it never held and keep them
+ * apart — the decrypted note left empty. Mirror of the app's awaitsDecryptedAnchor.
+ */
+function decryptedFolders(rels, baseTextOf) {
+  const out = new Set()
+  for (const dir of new Set(rels.filter(r => r.includes('/')).map(r => r.slice(0, r.indexOf('/'))))) {
+    let local
+    try { local = fs.readFileSync(path.join(NOTES_DIR, dir, NOTE_MD), 'utf-8') } catch { continue }
+    if (/^encryption:/m.test(local)) continue
+    const base = baseTextOf(`${dir}/${NOTE_MD}`)
+    if (typeof base === 'string' && /^encryption:/m.test(base)) out.add(dir)
+  }
+  return out
+}
+
+/** `rels` with the note.md of the folders in `first` ahead of everything else (stable). */
+function anchorsOfFirst(rels, first) {
+  const lead = rel => (first.has(rel.slice(0, rel.indexOf('/'))) && rel.endsWith(`/${NOTE_MD}`) ? 0 : 1)
+  return [...rels].sort((a, b) => lead(a) - lead(b))
+}
+
 function uploadOrder(files) {
   const rank = f => (f === NOTE_MD ? 2 : f === AGENT_MD ? 1 : 0)
   return [...files].sort((a, b) => rank(a) - rank(b))
@@ -13300,14 +13398,14 @@ function cloudApplyThreeWay(dir, allRows, readAgain, fetchErrors, pending, dirBa
     }
     bases = { ...synth.assumed, ...dirBases, ...synth.seen }
   }
-  // Encrypted on this disk (the app, not up yet) over a note.md there that only
-  // changed its stamps since: the app's to sync — its encryption goes up and it
-  // deletes the plain sections conditionally (what was edited there is kept
-  // apart, unencrypted). The CLI leaves the folder as it is.
+  // Encrypted on this disk (the app, not up yet: not its base) over a plain
+  // note.md there: the app's to sync — its encryption goes up over that version
+  // whatever it changed, and it deletes the plain sections conditionally (what
+  // was edited there is kept apart, unencrypted). The CLI leaves the folder as it is.
   const anchorRel = `${dir}/${NOTE_MD}`
   const anchorRow = remote.find(r => r.relPath === anchorRel && r.content !== null)
   if (local[anchorRel] !== undefined && anchorLooksEncrypted(local[anchorRel]) && anchorRow && !anchorLooksEncrypted(anchorRow.content) &&
-      bases[anchorRel] && hashForBase(anchorRel, anchorRow.content) === bases[anchorRel].hash) {
+      bases[anchorRel] && hashForBase(anchorRel, local[anchorRel]) !== bases[anchorRel].hash) {
     return { changed: 0, copy: null, errors: fetchErrors, settle: [], upload: [], conflictMarkerSections: [] }
   }
   const store = cloudStore(getCliCloud().userId)
@@ -13325,6 +13423,9 @@ function cloudApplyThreeWay(dir, allRows, readAgain, fetchErrors, pending, dirBa
     baseContent: (_rel, hash) => readCliBaseContent(hash),
     conflictLabels: conflictMarkerLabels(),
     revived: new Set(Object.keys(revivedMarksIn(store, dir))),
+    // (A plain section next to a note encrypted here that it does not hold — a
+    // stray — is never written next to the ciphertext: the app keeps it apart.)
+    encryptionWins: true,
     nowIso: new Date().toISOString(),
   })
 
@@ -14484,11 +14585,19 @@ async function cmdCloudPush() {
       forceUpserts: storedPendingUpserts(nextPendingUpserts(getCliCloud().forceUpserts, [], uploaded)),
     }))
   }
-  for (const relPath of relPaths) {
+  const decrypted = decryptedFolders(relPaths, rel => {
+    const base = cliCloudBase(rel)
+    return base ? readCliBaseContent(base.hash) : null
+  })
+  const anchorUp = new Set(), waiting = []
+  for (const relPath of anchorsOfFirst(relPaths, decrypted)) {
+    const dir = noteDirOf(relPath)
+    if (dir && decrypted.has(dir) && !isAnchorPath(relPath) && !anchorUp.has(dir)) { waiting.push(relPath); continue }
     try {
       const noteKey = await cloudGetNoteKey(dek, noteDirOf(relPath) || relPath)
       const force = isPendingUpsert(forced, relPath)
       if ((await cloudPushFile(dek, noteKey, relPath, { force })) === 'stale') { stale.push(relPath); continue }
+      if (dir && isAnchorPath(relPath)) anchorUp.add(dir)
       uploaded.push(relPath)
       pushed++
       process.stdout.write(`\r  ${pushed}/${relPaths.length}`)
@@ -14500,6 +14609,8 @@ async function cmdCloudPush() {
     }
   }
   savePending()
+  if (waiting.length) out(`
+  ${waiting.length} file(s) wait for the note.md of their note to go up first (its password was taken off) — run 'noteflow push' again`)
   if (viaWrite.size > 0) {
     out('')
     errors += await pushNoteFoldersAsWrites(viaWrite)
@@ -20056,12 +20167,16 @@ async function cmdPush() {
   const restoredDirs = new Set() // deleted on GitHub: uploaded again whole
   let pushed = 0, errors = 0, done = 0
   const up = [] // pending uploads of earlier commands that this carries
-  for (const relPath of relPaths) {
+  const decrypted = decryptedFolders(relPaths, rel => (bases[rel] ? githubStore(sync).getContent(bases[rel]) : null))
+  const anchorUp = new Set(), waiting = []
+  for (const relPath of anchorsOfFirst(relPaths, decrypted)) {
     const dir = relPath.includes('/') ? relPath.slice(0, relPath.indexOf('/')) : null
     if (dir && (conflictDirs.has(dir) || restoredDirs.has(dir))) continue // the whole folder is resolved below / went up already
+    if (dir && decrypted.has(dir) && relPath !== `${dir}/${NOTE_MD}` && !anchorUp.has(dir)) { waiting.push(relPath); continue }
     try {
       const content = fs.readFileSync(path.join(NOTES_DIR, relPath), 'utf-8')
       const outcome = await upsertRemoteFile(token, sync.owner, sync.repo, relPath, content, bases)
+      if (dir && relPath === `${dir}/${NOTE_MD}` && outcome !== 'conflict' && outcome !== 'goneThere') anchorUp.add(dir)
       if (outcome === 'conflict') conflictDirs.add(dir)
       else if (outcome === 'noteGone') {
         const whole = await restoreGithubDir(token, sync, dir, bases)
@@ -20080,6 +20195,8 @@ async function cmdPush() {
       if (dir) failedDirs.add(dir)
     }
   }
+  if (waiting.length) out(`
+  ${waiting.length} file(s) wait for the note.md of their note to go up first (its password was taken off) — run 'noteflow push' again`)
   // Root metadata: merged with GitHub's and put only over that version (githubSendMetadata).
   const meta = await githubSendMetadata(token, sync, bases, METADATA_FILES)
   pushed += meta.uploaded.length
@@ -20465,7 +20582,15 @@ async function cmdPull(opts = {}) {
             continue
           }
           // Not mergeable (encrypted note changed on both sides, unreadable
-          // local file): the historical rule below, as before.
+          // local file): the historical rule below, as before — except a note
+          // encrypted here that is not up yet (its note.md is not its base): the
+          // CLI leaves it as it is. The app's upload goes over GitHub's version
+          // (the encryption wins) and keeps apart, unencrypted, what was written
+          // there; a newer `updated` there must not put the plain note over it.
+          const anchorRel = `${dir}/${NOTE_MD}`
+          let localAnchor = null
+          try { localAnchor = fs.readFileSync(localAnchorPath, 'utf-8') } catch { /* unreadable: the rule below */ }
+          if (localAnchor !== null && /^encryption:/m.test(localAnchor) && localShaOf(anchorRel) !== prevBases[anchorRel]) { skipped++; continue }
         }
       }
       const remoteAnchor = await fetchRemote(`${dir}/${NOTE_MD}`)
