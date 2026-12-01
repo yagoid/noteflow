@@ -652,6 +652,7 @@ async function upsertRemoteFileNow(token, owner, repo, relPath, content, opts = 
         await adoptSentVersion(token, owner, repo, relPath, sha);
     let putting = content;
     let holds = true;
+    let strays = [];
     if (conditional && (0, syncState_1.planConditionalUpsert)((0, syncState_1.getCachedSha)(lockedState(), relPath), sha ?? null, localSha) === 'conflict') {
         const settled = sha !== undefined && remoteText !== null && opts.notesDir && (0, cloudSyncLogic_1.isAnchorPath)(relPath)
             ? await settleRefusedAnchor(token, owner, repo, relPath, content, remoteText)
@@ -669,6 +670,10 @@ async function upsertRemoteFileNow(token, owner, repo, relPath, content, opts = 
         }
         putting = settled.content;
         holds = settled.holds;
+        // An encryption going up over a plain note.md there: what that one lists and this disk never held.
+        if (opts.notesDir && /^encryption:/m.test(putting) && !/^encryption:/m.test(remoteText)) {
+            strays = await readStraysOfEncryption(token, owner, repo, opts.notesDir, relPath, remoteText);
+        }
     }
     // Until the one-time repair of files emptied by the 1 MB Contents API bug
     // has run (planEmptyFileRepair, in the pull): never send EMPTY content over
@@ -717,6 +722,8 @@ async function upsertRemoteFileNow(token, owner, repo, relPath, content, opts = 
         recordPushedBase(relPath, (0, mirrorPlan_1.gitBlobSha)(putting), putting);
     else
         noteOwnRemoteMutation(relPath); // the base stays: the pull still has to bring what changed there
+    if (strays.length > 0 && opts.notesDir)
+        keepStraysApart(opts.notesDir, relPath, strays);
     // An own note.md landed: from now on one that drops a section it lists goes up over an older base.
     if ((0, cloudSyncLogic_1.isAnchorPath)(relPath))
         settleRevivedByUpload(relPath, putting, (0, mirrorPlan_1.gitBlobSha)(putting));
@@ -4332,16 +4339,10 @@ async function recoverSectionOfEncryptedNote(token, owner, repo, relPath) {
         throw new Error(`could not be read on GitHub: ${relPath}`);
     const op = getState().ops[relPath];
     if (op?.recovered !== file.sha) {
-        const now = new Date();
-        const title = (0, cloudSyncLogic_1.conflictCopyTitle)((0, cloudSyncLogic_1.anchorTitle)(fs_1.default.readFileSync(path_1.default.join(notesDir, anchorRel), 'utf-8')), unencryptedCopyLabel(), now);
-        const copy = (0, conflictCopy_1.writeRecoveredNote)(notesDir, title, file.content, now);
-        if (op?.op === 'delete')
-            op.recovered = file.sha; // before anything else can fail: one copy of each version
-        persistState();
-        for (const [name, content] of Object.entries(copy.files))
-            schedulePushUnguarded(`${copy.dir}/${name}`, content);
-        unencryptedCopies = (0, conflictCopy_1.appendConflictCopyNotice)(unencryptedCopies, copy.title, now.toISOString());
-        statusListener?.();
+        writeUnencryptedCopy(notesDir, anchorRel, file.content, undefined, () => {
+            if (op?.op === 'delete')
+                op.recovered = file.sha; // before anything else can fail: one copy of each version
+        });
     }
     try {
         await removeRemoteFile(token, owner, repo, relPath, { diskSha: file.sha });
@@ -4354,6 +4355,66 @@ async function recoverSectionOfEncryptedNote(token, owner, repo, relPath) {
     }
     persistState();
     return true;
+}
+/**
+ * Writes `content`, a section of the note encrypted here (`anchorRel`) that its
+ * ciphertext does not hold, as a note of its own — NOT encrypted, and said so
+ * (notice, title) — and queues its upload. `sectionName`: that section's name,
+ * when known. `written` runs once the copy is on disk, before anything else.
+ */
+function writeUnencryptedCopy(notesDir, anchorRel, content, sectionName, written) {
+    const now = new Date();
+    const title = (0, cloudSyncLogic_1.conflictCopyTitle)((0, cloudSyncLogic_1.anchorTitle)(fs_1.default.readFileSync(path_1.default.join(notesDir, anchorRel), 'utf-8')), unencryptedCopyLabel(), now);
+    const copy = (0, conflictCopy_1.writeRecoveredNote)(notesDir, title, content, now, sectionName);
+    written();
+    persistState();
+    for (const [name, text] of Object.entries(copy.files))
+        schedulePushUnguarded(`${copy.dir}/${name}`, text);
+    unencryptedCopies = (0, conflictCopy_1.appendConflictCopyNotice)(unencryptedCopies, copy.title, now.toISOString());
+    statusListener?.();
+}
+/**
+ * The note.md encrypted here is about to go up over GitHub's plain one
+ * (`remoteAnchor`), which lists sections this disk never held (no file, no
+ * base, nothing journaled): created on another device meanwhile. They are not
+ * in the ciphertext (the structure gives way to the encryption), so they are
+ * read NOW, while that plain note.md still lists them: once the encrypted one
+ * is up, any device may take them for leftovers of the encryption and delete
+ * them. Kept apart after the upload (keepStraysApart). A file not there (yet)
+ * is left to the pull (its `strays`).
+ */
+async function readStraysOfEncryption(token, owner, repo, notesDir, anchorRel, remoteAnchor) {
+    const dir = anchorRel.slice(0, anchorRel.indexOf('/'));
+    const state = getState();
+    const out = [];
+    for (const { file, name } of (0, cloudSyncLogic_1.listAnchorSections)(remoteAnchor)) {
+        const rel = `${dir}/${file}`;
+        if ((0, agentTasks_1.isAgentFilePath)(rel) || state.ops[rel] || (0, syncState_1.getCachedSha)(state, rel) !== undefined || fs_1.default.existsSync(path_1.default.join(notesDir, rel)))
+            continue;
+        const read = await getRemoteFile(token, owner, repo, rel);
+        if (read)
+            out.push({ relPath: rel, name, content: read.content, sha: read.sha });
+    }
+    return out;
+}
+/**
+ * The encryption is up: the sections readStraysOfEncryption read are kept as
+ * notes of their own (with their names) and their deletion journaled, that
+ * version recovered already — the drain deletes them, after this note.md
+ * (deletePlainSections), through recoverSectionOfEncryptedNote: a version
+ * written over them meanwhile gets its own copy.
+ */
+function keepStraysApart(notesDir, anchorRel, strays) {
+    for (const stray of strays) {
+        if (getState().ops[stray.relPath])
+            continue;
+        writeUnencryptedCopy(notesDir, anchorRel, stray.content, stray.name, () => {
+            (0, syncState_1.journalRecord)(getState(), stray.relPath, 'delete', new Date().toISOString());
+            const op = getState().ops[stray.relPath];
+            if (op?.op === 'delete')
+                op.recovered = stray.sha;
+        });
+    }
 }
 /**
  * The journaled `delete` of one file, now. A version of it this disk never held
