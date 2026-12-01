@@ -879,6 +879,55 @@ el disco bajo el lock de la nota sin pisar lo que la app escribió entretanto. C
   [--phone old|new|none] [--strict]` (`scripts/sync-fuzz.cjs`; informe en el temporal). `--strict` falla
   también con una diferencia entre GitHub y Cloud.
 
+#### Límites conocidos (auditoría de sync, diseño B, diciembre de 2026)
+
+Esta sección resume lo que la auditoría midió y **decidió no arreglar**. El criterio fue arreglar lo real que es viable que ocurra en el uso normal (1–2 PCs, agentes con el CLI en el mismo PC, móvil, GitHub o Cloud). Lo que queda necesita coincidencias de milisegundos, perder el estado de sync o choques concurrentes poco frecuentes. Cada caso está fijado como test en `tests/sync/clasif-c{1,2,3}.test.ts` con la firma de hoy: si un cambio lo arregla, el test lo dice. Las cifras de medida están al final.
+
+**Pueden perder un cambio o duplicar una línea (viabilidad baja)**
+- **Fusión sin base tras perder el estado de sync (Cloud).** Se funde a dos vías y la copia vieja local de líneas que solo cambió otro dispositivo puede ganar: marcadores, casillas, orden, tablas o un claim de agente. GitHub recupera la base del blob y lo hace mejor. Los dos conservan el texto.
+- **Mover una línea en un lado y escribir en ella en el otro.** Quedan dos copias sin marcas (el «duplicado silencioso» del emparejado por posición).
+- **Editar una línea que en el remoto ya está dentro de un bloque ⚠️.** Puede quedar un bloque dentro de otro.
+- **Un `task dismiss` retenido mientras otro dispositivo termina y reempieza otra tarea de la sección (GitHub).** La app sube luego la tarea en `review` encima del claim nuevo.
+- **Renombrar un grupo justo entre que `noteflow pull` escribe `groups.json` y guarda sus bases.** El nombre nuevo queda solo en la copia de seguridad.
+
+**Estructura a medias (viabilidad baja; el texto se conserva)**
+- **Un borrado de nota que pierde contra una edición** puede dejar a medias el cambio de estructura propio: una sección listada sin fichero, o un fichero sin listar.
+- **Un comando del CLI en vuelo mientras el mismo PC borra la nota o la sección.** Puede quedar media nota.
+- **El borrado de nota del CLI de Cloud** no repone las secciones si `note.md` vuelve a mitad (la app y el CLI de GitHub sí).
+- **GitHub: la nota borrada vuelve** en casos de borrado a medias por la red, dos escrituras del CLI a la vez o un listado atrasado. También si un `note.md` que solo cambió de fecha compite con el borrado (Cloud lo hace bien).
+
+**Cifrado**
+- **La estructura cede ante el cifrado.** Véase la regla 7 de arriba. Un renombre o un cambio de orden hecho en otro dispositivo mientras se cifra se pierde sin aviso. Las secciones en claro editadas o creadas durante el cruce van a una «copia sin cifrar». La copia lleva el nombre de la sección si quien cifra la leyó antes de subir el cifrado; si no, se llama «Note».
+- **Quien cifra lee las secciones nuevas de allí antes de subir el cifrado.** Hay dos casos en los que, si otro dispositivo borra esa sección justo después de llegar el cifrado, su texto puede perderse (viabilidad baja; antes de este arreglo pasaba siempre):
+  - **Falla esa lectura por red.** El cifrado sube igual y la sección solo se recupera en el pull siguiente. En GitHub, `getRemoteFile` se traga el error; en Cloud, la lectura devuelve `[]`.
+  - **Se pierde la respuesta de la subida cifrada.** Lo leído se descarta.
+- **GitHub: `noteflow push` deshace un cifrado de la app que aún no ha subido** si el `note.md` remoto cambió, aunque solo sea el título. Escribe en disco la versión en claro y manda el cifrado a una copia de conflicto. El guardián de `noteflow pull` no cubre `push`. Cloud no lo hace. No se pierde texto, pero la nota queda en claro hasta que se vuelve a cifrar. Viabilidad media-baja: hace falta un `noteflow push` justo en la ventana entre cifrar y subir.
+- **Móvil:** si el cifrado le llega antes que su propio `note.md`, el móvil puede borrar del remoto una sección suya ya subida antes de que quien cifra la recupere. El móvil no debe borrar en el remoto secciones en claro junto a un cifrado que no hizo él.
+
+**Tareas de agentes y mensajes del CLI (cosmético o de contabilidad)**
+- **`report` y `ask` concurrentes en el mismo PC sobre la misma tarea:** uno de los dos puede pisar al otro.
+- **Un `task start` rechazado** sobre una línea que ya estaba `running` sin bloque.
+- **El CLI dice «Synced» en casos en los que lo suyo llega más tarde** con la subida de la app, o en los que la sección se borró mientras el comando esperaba.
+- **Un `section delete` rechazado** deja un pendiente rancio que se limpia con `pull`+`push`.
+- **CLI de Cloud:** tras un borrado de nota rechazado, vuelve a subir ficheros sin cambios (versiones de más).
+- **Lo que la app deja pendiente** solo lo termina `noteflow push`. Una nota con un borrado pendiente de la app queda oculta en el CLI hasta abrir la app.
+
+**Móvil (requisitos para la app móvil, no límites del escritorio)**
+El modelo del móvil nuevo del arnés reproduce fallos que el móvil real evitará si implementa lo mismo que el escritorio:
+- `keepAliveSections`, `revived` y `ownSectionDeletions`;
+- el paso 3b (alinear `agent.md` con los marcadores);
+- claim con `agentClaimId` confirmado leyendo el remoto;
+- fusión por ítems;
+- no volver a subir en claro una sección junto a una nota cifrada.
+
+**Medida (campaña de 10.000 semillas, generador `full`, sobre el código final)**
+- Cuántas secuencias violan algún invariante: 0,7–1,4 % según backend y móvil.
+- La mayoría son choques reales en los que el sistema conserva los dos lados, pero el oráculo exige más.
+- Lo que solo convergía con `pull`+`push` manual bajó de 150–470 a 19–43 secuencias por variante.
+- No todas las firmas de la última campaña están clasificadas.
+
+Para medirlo de nuevo: § «Pruebas: el arnés de sync» (`npm run test:sync:long -- --gen full --phone none|new`).
+
 ### Catch-up en vivo de cambios externos (el CLI con la app abierta)
 
 Ficheros de una carpeta de nota que **otro proceso** cambia en disco mientras la app corre — el CLI
