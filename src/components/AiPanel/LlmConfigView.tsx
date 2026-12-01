@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Check, ChevronDown, Cpu, KeyRound, Loader2, RefreshCw, Sparkles } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Cpu, KeyRound, Loader2, RefreshCw, Sparkles, UserRound } from 'lucide-react'
 import { useAiChatStore } from '../../stores/aiChatStore'
 import { useT } from '../../i18n/useT'
 import { tf } from '../../i18n/format'
@@ -12,6 +12,7 @@ import {
 } from '../../lib/llmSources'
 import { clearLlmVerified, isLlmVerified, markLlmVerified } from '../../lib/llmVerified'
 import { FIELD_INPUT } from './ui'
+import { SubscriptionConnection } from './SubscriptionConnection'
 import { PlanDetail, PlanTag, PlanUnknownNotice } from '../Settings/PlanOffers'
 import { useOfferTag } from '../Settings/planOffersShared'
 import { SettingsListSection, StatusBadge, settingsButtonClass } from '../Settings/ui'
@@ -27,7 +28,7 @@ const SMALL_BUTTON = `px-2.5 py-1 rounded-md text-[11px] font-mono ${settingsBut
  * The assistant's provider config — Settings → AI ("Assistant" section, `embedded`) and the brain
  * panel's settings tab (narrow: every label + control row stacks).
  *
- * One bordered list with the three sources (NoteFlow AI, your API key, a local model), each a radio
+ * One bordered list with the four sources (managed, API key, subscription, local), each a radio
  * row. The PICKED row (view state) unfolds into its form; the source IN USE (llmConfig.active, only
  * when it can answer) carries the green "In use" pill — the two are independent, so the user can
  * read or fill in a source without switching to it. Every field is shown before activating: edits go
@@ -67,12 +68,12 @@ export function LlmConfigView({
   // Provider each BYO row points at (its <select>). Decoupled from llmConfig.active.
   const [byoIds, setByoIds] = useState<Record<ByoSource, string>>(() => {
     const s = useAiChatStore.getState()
-    return { key: byoPresetFor('key', s.llmConfig, s.presets), local: byoPresetFor('local', s.llmConfig, s.presets) }
+    return { key: byoPresetFor('key', s.llmConfig, s.presets), local: byoPresetFor('local', s.llmConfig, s.presets), subscription: byoPresetFor('subscription', s.llmConfig, s.presets) }
   })
   // Public config of the presets on screen that are NOT active (the active one is llmConfig).
   const [presetViews, setPresetViews] = useState<Record<string, LlmConfigPublic>>({})
   // Models listed by a non-active provider ("Load list" / "Detect"); the active one's are the store's.
-  const [listed, setListed] = useState<Record<string, string[]>>({})
+  const [listed, setListed] = useState<Record<string, { models: string[]; revision?: number }>>({})
   const [listing, setListing] = useState<string | null>(null)
   const [listErrors, setListErrors] = useState<Record<string, string>>({})
   const [tests, setTests] = useState<Record<string, TestState | undefined>>({})
@@ -104,7 +105,7 @@ export function LlmConfigView({
     return useAiChatStore.subscribe((s) => {
       if (!s.llmConfig) return
       setView(initialSource(s.llmConfig, s.presets, !!initialOffer))
-      setByoIds({ key: byoPresetFor('key', s.llmConfig, s.presets), local: byoPresetFor('local', s.llmConfig, s.presets) })
+      setByoIds({ key: byoPresetFor('key', s.llmConfig, s.presets), local: byoPresetFor('local', s.llmConfig, s.presets), subscription: byoPresetFor('subscription', s.llmConfig, s.presets) })
     })
   }, [view, initialOffer])
 
@@ -113,12 +114,12 @@ export function LlmConfigView({
   useEffect(() => {
     if (!llmConfig) return
     let cancelled = false
-    const ids = [...new Set(['noteflow', byoIds.key, byoIds.local])].filter((id) => id !== llmConfig.active)
+    const ids = [...new Set(['noteflow', ...Object.values(byoIds)])].filter((id) => id !== llmConfig.active)
     void Promise.all(ids.map((id) => window.noteflow.aiLlmGetConfig(id))).then((list) => {
       if (!cancelled) setPresetViews(Object.fromEntries(list.map((c) => [c.active, c])))
     })
     return () => { cancelled = true }
-  }, [llmConfig, byoIds.key, byoIds.local, presets])
+  }, [llmConfig, byoIds, presets])
 
   const activePreset = presets.find((p) => p.id === llmConfig?.active) ?? null
   if (!llmConfig || !activePreset || view === undefined) {
@@ -176,9 +177,10 @@ export function LlmConfigView({
       return
     }
     setListing(id)
+    const revision = cfgOf(id)?.subscriptionRevision
     const res = await window.noteflow.aiLlmListModels(id)
     setListing(null)
-    if (res.ok) setListed((l) => ({ ...l, [id]: res.models }))
+    if (res.ok) setListed((l) => (l[id]?.revision ?? 0) > (revision ?? 0) ? l : { ...l, [id]: { models: res.models, revision } })
     else setListErrors((e) => ({ ...e, [id]: res.error ?? t.aiPanel.provider.error }))
   }
 
@@ -196,7 +198,8 @@ export function LlmConfigView({
       <ModelPicker
         key={preset.id}
         value={cfg.model}
-        options={modelOptions(preset, preset.id === llmConfig.active ? activeModels : listed[preset.id] ?? [], cfg.model)}
+        options={modelOptions(preset, preset.id === llmConfig.active ? activeModels :
+          listed[preset.id]?.revision === cfg.subscriptionRevision ? listed[preset.id]?.models ?? [] : [], cfg.model)}
         meta={preset.modelMeta}
         loading={preset.id === llmConfig.active ? activeModelsLoading : listing === preset.id}
         error={listErrors[preset.id]}
@@ -311,9 +314,10 @@ export function LlmConfigView({
     const cfg = cfgOf(id)
     const choices = presets.filter((p) => fitsSource(p, source))
     const providerSelect = (
-      <FormRow label={source === 'key' ? t.aiPanel.provider.provider : t.aiPanel.provider.server} stacked={!embedded}>
+      <FormRow label={source === 'local' ? t.aiPanel.provider.server : t.aiPanel.provider.provider} stacked={!embedded}>
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <select
+            aria-label={source === 'local' ? t.aiPanel.provider.server : t.aiPanel.provider.provider}
             value={id}
             onChange={(e) => setByoIds((b) => ({ ...b, [source]: e.target.value }))}
             className={`${FIELD_INPUT} py-1.5 text-[12px] max-w-full`}
@@ -331,6 +335,27 @@ export function LlmConfigView({
       </FormRow>
     )
     if (!preset || !cfg) return <>{providerSelect}{pendingForm}</>
+    if (source === 'subscription') return (
+      <>
+        {providerSelect}
+        <FormRow label={t.aiPanel.provider.connection} stacked={!embedded}>
+          <SubscriptionConnection key={id} id={id} linked={!!cfg.subscriptionLinked} revision={cfg.subscriptionRevision}
+            onChanged={async (models) => {
+              clearLlmVerified(id)
+              setTests(s => ({ ...s, [id]: undefined }))
+              const next = await window.noteflow.aiLlmGetConfig(id)
+              setListed(l => ({ ...l, [id]: { models, revision: next.subscriptionRevision } }))
+              await loadConfig()
+            }}
+          />
+        </FormRow>
+        {cfg.subscriptionLinked && <>
+          {modelRow(preset, cfg, t.aiPanel.provider.loadList)}
+          {connectionRow(id)}
+          {activateFooter(id, presetLabel(preset))}
+        </>}
+      </>
+    )
     const urlRow = preset.editableBaseUrl && (
       <FormRow label={t.aiPanel.provider.url} stacked={!embedded}>
         <BaseUrlField
@@ -382,6 +407,7 @@ export function LlmConfigView({
   const rows: { id: LlmSource; icon: ReactNode; title: string; desc: string; tag: string | null; form: () => ReactNode }[] = [
     { id: 'noteflow', icon: <Sparkles size={14} />, title: 'NoteFlow AI', desc: t.aiPanel.provider.noteflowCard.subtitle, tag: aiTag, form: () => noteflowForm },
     { id: 'key', icon: <KeyRound size={14} />, title: t.aiPanel.provider.keyCard.title, desc: t.aiPanel.provider.keyCard.subtitle, tag: t.settings.plans.free, form: () => byoForm('key') },
+    { id: 'subscription', icon: <UserRound size={14} />, title: t.aiPanel.provider.subscription.title, desc: t.aiPanel.provider.subscription.subtitle, tag: null, form: () => byoForm('subscription') },
     { id: 'local', icon: <Cpu size={14} />, title: t.aiPanel.provider.localCard.title, desc: t.aiPanel.provider.localCard.subtitle, tag: t.settings.plans.free, form: () => byoForm('local') },
   ]
 

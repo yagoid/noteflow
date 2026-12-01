@@ -3,22 +3,25 @@
 import type { LlmConfigPublic, LlmPreset } from '../types'
 
 /**
- * The three ways of powering the assistant, offered at the same level: the managed plan, your
- * own API key (presets that need one) or a model on your computer (presets that don't — Ollama,
- * Custom).
+ * The managed plan, your API key, an external subscription, or a local model.
  */
-export type LlmSource = 'noteflow' | 'key' | 'local'
+export type LlmSource = 'noteflow' | 'key' | 'local' | 'subscription'
 export type ByoSource = Exclude<LlmSource, 'noteflow'>
 
 /** Provider preselected in each BYO source when neither the active provider nor the remembered
  *  lastByoProvider belongs to it (main's presetOf() falls back to 'anthropic' for unknown ids too). */
-export const DEFAULT_BYO_PRESET: Record<ByoSource, string> = { key: 'anthropic', local: 'ollama' }
+export const DEFAULT_BYO_PRESET: Record<ByoSource, string> = { key: 'anthropic', local: 'ollama', subscription: 'chatgpt' }
 
-export const fitsSource = (p: LlmPreset | undefined, source: ByoSource): boolean =>
-  !!p && p.id !== 'noteflow' && (source === 'key' ? p.needsKey : !p.needsKey)
+function sourceOf(p: LlmPreset | undefined): LlmSource {
+  if (p?.id === 'noteflow') return 'noteflow'
+  if (p?.impl === 'chatgpt' || p?.impl === 'claude-plan' || p?.impl === 'copilot') return 'subscription'
+  return p?.needsKey === false ? 'local' : 'key'
+}
+
+export const fitsSource = (p: LlmPreset | undefined, source: ByoSource): boolean => !!p && sourceOf(p) === source
 
 export const sourceOfPreset = (id: string, presets: LlmPreset[]): LlmSource =>
-  id === 'noteflow' ? 'noteflow' : presets.find((p) => p.id === id)?.needsKey === false ? 'local' : 'key'
+  id === 'noteflow' ? 'noteflow' : sourceOf(presets.find((p) => p.id === id))
 
 /**
  * Source unfolded when the section opens: the one in use, or NoteFlow AI when nothing usable is
@@ -32,7 +35,8 @@ export function initialSource(
   openOnOffer = false,
 ): LlmSource | undefined {
   if (!cfg) return undefined
-  if (openOnOffer || cfg.active === 'noteflow' || !cfg.configured) return 'noteflow'
+  if (openOnOffer || cfg.active === 'noteflow') return 'noteflow'
+  if (!cfg.configured && sourceOfPreset(cfg.active, presets) !== 'subscription') return 'noteflow'
   return sourceOfPreset(cfg.active, presets)
 }
 

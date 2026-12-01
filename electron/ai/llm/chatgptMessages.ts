@@ -1,0 +1,55 @@
+import type { Lang } from '../../i18n'
+
+const en = {
+  keyring: 'Unlock the system keychain to connect ChatGPT.',
+  store: 'The saved ChatGPT account could not be opened.',
+  busy: 'Another ChatGPT account operation is in progress.',
+  signIn: 'Continue with ChatGPT in AI settings to connect your account.',
+  identity: 'OpenAI could not verify the selected ChatGPT account. Sign in again.',
+  denied: 'ChatGPT plan access was not granted. You can enable it in AI settings.',
+  timeout: 'ChatGPT sign-in expired. Start again in AI settings.',
+  browser: 'Return to NoteFlow to finish signing in.',
+  remoteLogout: 'Signed out locally. To confirm disconnection, open ChatGPT Settings → Usage.',
+  service: 'ChatGPT could not complete the request.',
+  quota: 'ChatGPT usage limit reached. Review your app limit in ChatGPT Settings → Usage.',
+  stream: 'ChatGPT stopped before completing the response.',
+  tools: 'ChatGPT returned an invalid note action.',
+  textOnly: 'This connection accepts text attachments only.',
+  models: 'No ChatGPT models are available for this account.',
+}
+
+const es: typeof en = {
+  keyring: 'Desbloquea el llavero del sistema para conectar ChatGPT.',
+  store: 'No se pudo abrir la cuenta de ChatGPT guardada.',
+  busy: 'Hay otra operación de cuenta de ChatGPT en curso.',
+  signIn: 'Pulsa Continuar con ChatGPT en los ajustes de IA para conectar tu cuenta.',
+  identity: 'OpenAI no pudo verificar la cuenta de ChatGPT seleccionada. Vuelve a iniciar sesión.',
+  denied: 'No se concedió acceso al plan de ChatGPT. Puedes habilitarlo en los ajustes de IA.',
+  timeout: 'El inicio de sesión de ChatGPT ha caducado. Inícialo de nuevo en los ajustes de IA.',
+  browser: 'Vuelve a NoteFlow para terminar de iniciar sesión.',
+  remoteLogout: 'Se cerró la sesión local. Para confirmar la desconexión, abre Ajustes → Uso en ChatGPT.',
+  service: 'ChatGPT no pudo completar la petición.',
+  quota: 'Has alcanzado un límite de uso de ChatGPT. Revisa el límite de la aplicación en Ajustes → Uso de ChatGPT.',
+  stream: 'ChatGPT se detuvo antes de completar la respuesta.',
+  tools: 'ChatGPT devolvió una acción de notas no válida.',
+  textOnly: 'Esta conexión solo admite adjuntos de texto.',
+  models: 'Esta cuenta no tiene modelos de ChatGPT disponibles.',
+}
+
+export function chatGptMessages(lang: Lang) { return lang === 'es' ? es : en }
+
+// Only known-format service codes are shown. Never echo token payloads or request bodies.
+export class ChatGptHttpError extends Error {
+  constructor(lang: Lang, public readonly status: number, public readonly code: string) {
+    const m = chatGptMessages(lang)
+    const message = code === 'subscription_sharing_usage_limit_exceeded' ? m.quota : m.service
+    super([message, status || '', /^[a-z][a-z0-9_]{0,80}$/.test(code) ? code : ''].filter(Boolean).join(' '))
+  }
+}
+
+export async function assertChatGptResponse(res: Response, lang: Lang) {
+  if (res.ok) return
+  const body = await res.json().catch(() => null) as { error?: string | { code?: string } } | null
+  const code = typeof body?.error === 'string' ? body.error : body?.error?.code
+  throw new ChatGptHttpError(lang, res.status, typeof code === 'string' ? code : '')
+}

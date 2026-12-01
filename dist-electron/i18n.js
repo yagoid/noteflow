@@ -13,6 +13,16 @@ exports.resolveLang = resolveLang;
 exports.getMessages = getMessages;
 exports.getTrayMessages = getTrayMessages;
 const en = {
+    subscription: { pending: 'A connection change is already in progress.', invalid: 'Invalid subscription connection.', noModels: 'Your ChatGPT account has no available models.', connect: 'Connect your subscription and choose a model in Settings → AI.', changed: 'The connected account has changed. Check the selected account and try again.' },
+    claudePlan: {
+        install: 'Install the current native Claude Code CLI, then sign in with claude auth login.',
+        changed: 'The signed-in Claude account has changed. Disconnect and reconnect Claude in NoteFlow to use this account.',
+        session: 'Sign in with your Claude plan using claude auth login. Update Claude Code if already signed in.',
+        cancelled: 'Claude request cancelled.', timeout: 'Claude Code took too long to respond.',
+        reply: 'Claude Code returned an incomplete or invalid response. Please retry.',
+        failure: 'Claude Code could not complete the request. Check your connection, plan usage and selected model.',
+        textOnly: 'The Claude subscription connection accepts text. Remove image and PDF attachments.',
+    },
     tray: {
         tooltip: 'NoteFlow — quick notes',
         tooltipShortcutUnavailable: 'NoteFlow — shortcut unavailable (Ctrl+Shift+Space)',
@@ -70,6 +80,16 @@ const en = {
 };
 // `: Messages` forces key parity with English at compile time.
 const es = {
+    subscription: { pending: 'Ya hay un cambio de conexión en curso.', invalid: 'Conexión de suscripción no válida.', noModels: 'Tu cuenta de ChatGPT no tiene modelos disponibles.', connect: 'Conecta tu suscripción y elige un modelo en Ajustes → IA.', changed: 'La cuenta conectada ha cambiado. Revisa la cuenta elegida y vuelve a intentarlo.' },
+    claudePlan: {
+        install: 'Instala la versión actual del CLI nativo de Claude Code e inicia sesión con claude auth login.',
+        changed: 'La cuenta de Claude ha cambiado. Para usar esta cuenta, desconecta Claude en NoteFlow y vuelve a conectarlo.',
+        session: 'Inicia sesión con tu plan de Claude mediante claude auth login. Si ya lo hiciste, actualiza Claude Code.',
+        cancelled: 'Petición a Claude cancelada.', timeout: 'Claude Code tardó demasiado en responder.',
+        reply: 'Claude Code devolvió una respuesta incompleta o inválida. Inténtalo otra vez.',
+        failure: 'Claude Code no pudo completar la petición. Comprueba la conexión, el consumo del plan y el modelo elegido.',
+        textOnly: 'La conexión por suscripción de Claude admite texto. Quita las imágenes y los PDF adjuntos.',
+    },
     tray: {
         tooltip: 'NoteFlow — notas rápidas',
         tooltipShortcutUnavailable: 'NoteFlow — atajo no disponible (Ctrl+Shift+Space)',

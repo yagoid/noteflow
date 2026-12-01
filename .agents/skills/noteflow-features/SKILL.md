@@ -1867,9 +1867,9 @@ La mitad izquierda de la vista cerebro. Su UI sigue el idioma de la app (EN/ES).
   respuesta todavía, **"<modelo> · not tested yet"**; sin configurar (p. ej. recién instalada: Anthropic
   elegido **sin clave**), **"Not set up"**. Una prueba fallida o cambiar la clave lo devuelve a «sin
   probar» (cambiar modelo o URL también: es otra configuración). NoteFlow AI no necesita prueba: sin
-  clave tuya que pueda fallar, basta con el plan. Debajo, **una lista con borde y tres filas con radio** —
+  clave tuya que pueda fallar, basta con el plan. Debajo, **una lista con borde y cuatro filas con radio** —
   **NoteFlow AI** (etiqueta "€5.99/month"; "In your plan" si lo tienes; "Add to your plan" si pagas
-  Cloud), **Your API key** ("Free" — pagas a tu proveedor) y **Local model** ("Free", Ollama) —; la del
+  Cloud), **Your API key** ("Free" — pagas a tu proveedor), **Your subscription** y **Local model** ("Free", Ollama) —; la del
   proveedor en uso lleva la pastilla verde **"In use · <proveedor>"** (solo si de verdad ha respondido;
   hasta entonces, una neutra **"Not tested · <proveedor>"** con la pista de pulsar Test). La
   fila elegida (al abrir: la que está en uso, o NoteFlow AI si no hay nada configurado) se despliega
@@ -1918,6 +1918,13 @@ La mitad izquierda de la vista cerebro. Su UI sigue el idioma de la app (EN/ES).
     de subir no se pierden y GitHub Sync se reanuda si lo tenías conectado) y el asistente vuelve a tu
     último proveedor propio. Si no se pudo verificar el plan (sin red), no se apaga nada. Volver a
     suscribirte con la app abierta lo reactiva solo.
+  - **Your subscription / Tu suscripción:** permite usar una cuenta de ChatGPT, Claude o GitHub Copilot.
+    ChatGPT abre el consentimiento en el navegador y muestra los modelos de la cuenta. Claude requiere
+    el CLI nativo de Claude Code y una sesión iniciada con `claude auth login`. Copilot se autoriza
+    en el navegador mediante un código de dispositivo. Tras conectar, elige modelo y pulsa **Usar**.
+    La cuota del proveedor cubre el chat y la generación del perfil al solicitarla. Estas conexiones
+    admiten texto y las acciones habituales sobre las notas. **Desconectar de NoteFlow** desvincula
+    el proveedor en este equipo.
   - **Your API key / Local model (gratis):** "Your API key" lista en **Provider** los proveedores con
     clave (Anthropic/Claude, OpenAI, DeepSeek, MiniMax, Moonshot, OpenRouter, OpenCode Zen) y "Local
     model" en **Server** los que no la necesitan (**Ollama** preseleccionado, o Custom

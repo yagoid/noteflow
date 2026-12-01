@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  byoPresetFor, initialSource, modelDisplayName, modelOptions, quotaChipTone, usagePercent, usageResetDate,
+  byoPresetFor, fitsSource, initialSource, modelDisplayName, modelOptions, quotaChipTone, usagePercent, usageResetDate,
 } from '../../src/lib/llmSources'
 import type { LlmConfigPublic, LlmPreset } from '../../src/types'
 
@@ -20,6 +20,9 @@ const presets: LlmPreset[] = [
   preset('deepseek', true, { suggestedModels: ['deepseek-chat'] }),
   preset('ollama', false),
   preset('custom', false),
+  preset('chatgpt', false, { impl: 'chatgpt' }),
+  preset('claude-plan', false, { impl: 'claude-plan' }),
+  preset('copilot', false, { impl: 'copilot' }),
 ]
 const cfg = (active: string, configured: boolean, extra: Partial<LlmConfigPublic> = {}): LlmConfigPublic => ({
   active, model: 'm', baseUrl: '', hasKey: false, configured, capabilities: { images: false, pdf: false }, ...extra,
@@ -43,6 +46,14 @@ describe('initialSource', () => {
 })
 
 describe('byoPresetFor', () => {
+  it('keeps subscriptions separate from local and key presets, including disconnected accounts', () => {
+    for (const p of presets.slice(-3)) {
+      expect(fitsSource(p, 'local')).toBe(false)
+      expect(fitsSource(p, 'key')).toBe(false)
+      expect(initialSource(cfg(p.id, false), presets)).toBe('subscription')
+      expect(byoPresetFor('subscription', cfg('noteflow', true, { lastByoProvider: p.id }), presets)).toBe(p.id)
+    }
+  })
   it('prefers the active provider when it belongs to the source', () => {
     expect(byoPresetFor('key', cfg('deepseek', true), presets)).toBe('deepseek')
     expect(byoPresetFor('local', cfg('custom', true), presets)).toBe('custom')

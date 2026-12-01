@@ -2,7 +2,11 @@
 // this module turns a stored config into a runnable provider and a renderer-safe public view.
 // Each preset keeps its own baseUrl/model/key, so switching providers never mixes credentials.
 import type { LlmConfigStored, LlmConfigPublic, ResolvedLlmConfig, LlmProvider, ProviderCapabilities } from './types'
-import { presetOf, PRESETS as ALL_PRESETS, type LlmPreset } from './presets'
+import { isSubscription, presetOf, PRESETS as ALL_PRESETS, type LlmPreset } from './presets'
+import { ChatGptProvider, hasChatGptSession } from './chatgpt'
+import { ClaudePlanProvider } from './claudePlan'
+import { subscriptionSessions } from './subscriptionSessions'
+import { CopilotProvider, hasCopilotSession } from './copilot'
 import { decryptSecret, encryptSecret } from './secret'
 import { AnthropicProvider } from './anthropic'
 import { OpenAiCompatibleProvider } from './openaiCompatible'
@@ -10,7 +14,7 @@ import { OpenAiCompatibleProvider } from './openaiCompatible'
 // settingsFile), never this module.
 import { getAccessTokenResult, getAccountStatus, invalidateAccessToken } from '../../account'
 import { isManagedAiUsable } from '../../entitlementsRetry'
-import { getMessages, type ChatErrorMessages } from '../../i18n'
+import { getMessages, type ChatErrorMessages, type Lang } from '../../i18n'
 import { managedTokenFailureMessage } from './managedErrors'
 import { MANAGED_PRESET_ID, sanitizeManagedCatalog, withManagedCatalog, type ManagedCatalog } from './managedCatalog'
 
@@ -18,7 +22,7 @@ export type {
   LlmConfigStored, LlmConfigPublic, ResolvedLlmConfig, LlmProvider, ChatMessage,
   ToolSchema, ToolCall, ToolResult, AgentMessage, AgentTurnResult, Attachment, ProviderCapabilities,
 } from './types'
-export { PRESETS } from './presets'
+export { isSubscription, PRESETS } from './presets'
 export type { LlmPreset } from './presets'
 export { encryptSecret, decryptSecret } from './secret'
 export {
@@ -121,9 +125,10 @@ export function resolveConfig(cfg: LlmConfigStored): ResolvedLlmConfig {
   const ps = cfg.byPreset[preset.id] ?? {}
   return {
     impl: preset.impl,
+    ...(preset.id === 'claude-plan' ? { claudeAccount: ps.claudeAccount } : {}),
     model: effectiveModel(cfg),
     baseUrl: effectiveBaseUrl(cfg),
-    apiKey: ps.encryptedApiKey ? decryptSecret(ps.encryptedApiKey) : '',
+    apiKey: !isSubscription(preset.id) && ps.encryptedApiKey ? decryptSecret(ps.encryptedApiKey) : '',
   }
 }
 
@@ -195,7 +200,10 @@ export function toPublic(cfg: LlmConfigStored): LlmConfigPublic {
   const ps = cfg.byPreset[preset.id] ?? {}
   const model = effectiveModel(cfg)
   const hasKey = !!ps.encryptedApiKey
+  const subscriptionLinked = preset.id === 'chatgpt' ? hasChatGptSession()
+    : preset.id === 'copilot' ? hasCopilotSession() : Boolean(ps.claudeAccount)
   let configured = (!preset.needsKey || hasKey) && !!model
+  if (isSubscription(preset.id)) configured = configured && subscriptionLinked
   if (preset.id === 'noteflow') {
     // The managed plan needs a signed-in account AND an active 'ai' (or
     // 'bundle') subscription — otherwise the proxy answers 401/403. Entitlements
@@ -209,6 +217,7 @@ export function toPublic(cfg: LlmConfigStored): LlmConfigPublic {
     baseUrl: effectiveBaseUrl(cfg),
     hasKey,
     configured,
+    ...(isSubscription(preset.id) ? { subscriptionLinked, subscriptionRevision: subscriptionSessions.revision(preset.id) } : {}),
     capabilities: providerCapabilities(preset, model),
     ...(cfg.lastByoProvider && byoFallbackProvider(cfg) === cfg.lastByoProvider
       ? { lastByoProvider: cfg.lastByoProvider }
@@ -266,12 +275,13 @@ export function withPresetFields(cfg: LlmConfigStored, presetId: string, patch: 
     else console.warn(`[LLM] ignored a baseUrl for preset "${presetId}" (its endpoint is fixed)`)
   }
   if (patch.clearKey) ps.encryptedApiKey = undefined
-  else if (typeof patch.apiKey === 'string' && patch.apiKey.length > 0) ps.encryptedApiKey = encryptSecret(patch.apiKey)
+  else if (!isSubscription(presetId) && typeof patch.apiKey === 'string' && patch.apiKey.length > 0) ps.encryptedApiKey = encryptSecret(patch.apiKey)
   return { ...cfg, byPreset: { ...cfg.byPreset, [presetId]: ps } }
 }
 
 /** User-facing reason why toPublic().configured is false — tailored for the managed preset. */
-export function notConfiguredMessage(cfg: LlmConfigStored): string {
+export function notConfiguredMessage(cfg: LlmConfigStored, lang: Lang = 'en'): string {
+  if (isSubscription(cfg.active)) return getMessages(lang).subscription.connect
   if (presetOf(cfg.active).id === 'noteflow') {
     const status = getAccountStatus()
     if (!status.signedIn) return 'NoteFlow AI needs your NoteFlow account — sign in from Settings → Account.'
@@ -281,7 +291,10 @@ export function notConfiguredMessage(cfg: LlmConfigStored): string {
   return 'No LLM provider configured'
 }
 
-export function getProvider(resolved: ResolvedLlmConfig): LlmProvider {
+export function getProvider(resolved: ResolvedLlmConfig, lang: Lang = 'en'): LlmProvider {
+  if (resolved.impl === 'chatgpt') return new ChatGptProvider(resolved.model, lang)
+  if (resolved.impl === 'claude-plan') return new ClaudePlanProvider(resolved.model, lang, resolved.claudeAccount)
+  if (resolved.impl === 'copilot') return new CopilotProvider(resolved.model, lang)
   if (resolved.impl === 'anthropic') return new AnthropicProvider(resolved)
   return new OpenAiCompatibleProvider(resolved)
 }

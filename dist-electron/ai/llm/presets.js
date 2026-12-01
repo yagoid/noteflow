@@ -1,5 +1,5 @@
 "use strict";
-// Catalog of LLM provider presets. Two underlying implementations cover everything:
+// Catalog of LLM provider presets. The key-based and local transports are:
 //   - 'anthropic'  → official SDK (Claude)
 //   - 'openai'     → OpenAI-compatible /chat/completions + /models (OpenAI, DeepSeek, MiniMax,
 //                    OpenRouter, Ollama, and any custom server)
@@ -7,9 +7,14 @@
 // providers never mixes credentials. Base URLs are editable so users can point at regional
 // endpoints (e.g. MiniMax China) or self-hosted gateways.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.PRESET_BY_ID = exports.PRESETS = exports.NOTEFLOW_AI_MODEL_META = exports.NOTEFLOW_AI_MODELS = void 0;
+exports.PRESET_BY_ID = exports.PRESETS = exports.NOTEFLOW_AI_MODEL_META = exports.NOTEFLOW_AI_MODELS = exports.CLAUDE_PLAN_MODELS = void 0;
+exports.isSubscription = isSubscription;
 exports.presetOf = presetOf;
 const cloudConfig_1 = require("../../cloudConfig");
+exports.CLAUDE_PLAN_MODELS = ['sonnet', 'opus', 'haiku'];
+function isSubscription(id) {
+    return id === 'chatgpt' || id === 'claude-plan' || id === 'copilot';
+}
 /**
  * BACKUP catalog of the managed NoteFlow AI plan (OpenRouter model ids). The live
  * catalog is served by the proxy (GET /models, from the Supabase table
@@ -61,6 +66,9 @@ exports.PRESETS = [
     { id: 'opencode', label: 'OpenCode Zen', impl: 'openai', baseUrl: 'https://opencode.ai/zen/go/v1', needsKey: true, editableBaseUrl: true, suggestedModels: [] },
     { id: 'ollama', label: 'Ollama (local)', impl: 'openai', baseUrl: 'http://localhost:11434/v1', needsKey: false, editableBaseUrl: true, suggestedModels: [] },
     { id: 'custom', label: 'Custom (OpenAI-compatible)', impl: 'openai', baseUrl: '', needsKey: false, editableBaseUrl: true, suggestedModels: [] },
+    { id: 'chatgpt', label: 'ChatGPT', impl: 'chatgpt', baseUrl: '', needsKey: false, editableBaseUrl: false, suggestedModels: [], images: false },
+    { id: 'claude-plan', label: 'Claude', impl: 'claude-plan', baseUrl: '', needsKey: false, editableBaseUrl: false, suggestedModels: exports.CLAUDE_PLAN_MODELS, images: false },
+    { id: 'copilot', label: 'GitHub Copilot', impl: 'copilot', baseUrl: '', needsKey: false, editableBaseUrl: false, suggestedModels: ['auto'], images: false },
 ];
 exports.PRESET_BY_ID = Object.fromEntries(exports.PRESETS.map((p) => [p.id, p]));
 function presetOf(id) {

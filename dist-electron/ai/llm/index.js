@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DEFAULT_LLM_CONFIG = exports.effectiveManagedCatalog = exports.getCachedManagedCatalog = exports.setCachedManagedCatalog = exports.sameManagedCatalog = exports.toStoredManagedCatalog = exports.parseStoredManagedCatalog = exports.sanitizeManagedCatalog = exports.decryptSecret = exports.encryptSecret = exports.PRESETS = void 0;
+exports.DEFAULT_LLM_CONFIG = exports.effectiveManagedCatalog = exports.getCachedManagedCatalog = exports.setCachedManagedCatalog = exports.sameManagedCatalog = exports.toStoredManagedCatalog = exports.parseStoredManagedCatalog = exports.sanitizeManagedCatalog = exports.decryptSecret = exports.encryptSecret = exports.PRESETS = exports.isSubscription = void 0;
 exports.withActiveProvider = withActiveProvider;
 exports.byoFallbackProvider = byoFallbackProvider;
 exports.listPresets = listPresets;
@@ -18,6 +18,10 @@ exports.withPresetFields = withPresetFields;
 exports.notConfiguredMessage = notConfiguredMessage;
 exports.getProvider = getProvider;
 const presets_1 = require("./presets");
+const chatgpt_1 = require("./chatgpt");
+const claudePlan_1 = require("./claudePlan");
+const subscriptionSessions_1 = require("./subscriptionSessions");
+const copilot_1 = require("./copilot");
 const secret_1 = require("./secret");
 const anthropic_1 = require("./anthropic");
 const openaiCompatible_1 = require("./openaiCompatible");
@@ -29,6 +33,7 @@ const i18n_1 = require("../../i18n");
 const managedErrors_1 = require("./managedErrors");
 const managedCatalog_1 = require("./managedCatalog");
 var presets_2 = require("./presets");
+Object.defineProperty(exports, "isSubscription", { enumerable: true, get: function () { return presets_2.isSubscription; } });
 Object.defineProperty(exports, "PRESETS", { enumerable: true, get: function () { return presets_2.PRESETS; } });
 var secret_2 = require("./secret");
 Object.defineProperty(exports, "encryptSecret", { enumerable: true, get: function () { return secret_2.encryptSecret; } });
@@ -130,9 +135,10 @@ function resolveConfig(cfg) {
     const ps = cfg.byPreset[preset.id] ?? {};
     return {
         impl: preset.impl,
+        ...(preset.id === 'claude-plan' ? { claudeAccount: ps.claudeAccount } : {}),
         model: effectiveModel(cfg),
         baseUrl: effectiveBaseUrl(cfg),
-        apiKey: ps.encryptedApiKey ? (0, secret_1.decryptSecret)(ps.encryptedApiKey) : '',
+        apiKey: !(0, presets_1.isSubscription)(preset.id) && ps.encryptedApiKey ? (0, secret_1.decryptSecret)(ps.encryptedApiKey) : '',
     };
 }
 /**
@@ -199,7 +205,11 @@ function toPublic(cfg) {
     const ps = cfg.byPreset[preset.id] ?? {};
     const model = effectiveModel(cfg);
     const hasKey = !!ps.encryptedApiKey;
+    const subscriptionLinked = preset.id === 'chatgpt' ? (0, chatgpt_1.hasChatGptSession)()
+        : preset.id === 'copilot' ? (0, copilot_1.hasCopilotSession)() : Boolean(ps.claudeAccount);
     let configured = (!preset.needsKey || hasKey) && !!model;
+    if ((0, presets_1.isSubscription)(preset.id))
+        configured = configured && subscriptionLinked;
     if (preset.id === 'noteflow') {
         // The managed plan needs a signed-in account AND an active 'ai' (or
         // 'bundle') subscription — otherwise the proxy answers 401/403. Entitlements
@@ -213,6 +223,7 @@ function toPublic(cfg) {
         baseUrl: effectiveBaseUrl(cfg),
         hasKey,
         configured,
+        ...((0, presets_1.isSubscription)(preset.id) ? { subscriptionLinked, subscriptionRevision: subscriptionSessions_1.subscriptionSessions.revision(preset.id) } : {}),
         capabilities: providerCapabilities(preset, model),
         ...(cfg.lastByoProvider && byoFallbackProvider(cfg) === cfg.lastByoProvider
             ? { lastByoProvider: cfg.lastByoProvider }
@@ -262,12 +273,14 @@ function withPresetFields(cfg, presetId, patch) {
     }
     if (patch.clearKey)
         ps.encryptedApiKey = undefined;
-    else if (typeof patch.apiKey === 'string' && patch.apiKey.length > 0)
+    else if (!(0, presets_1.isSubscription)(presetId) && typeof patch.apiKey === 'string' && patch.apiKey.length > 0)
         ps.encryptedApiKey = (0, secret_1.encryptSecret)(patch.apiKey);
     return { ...cfg, byPreset: { ...cfg.byPreset, [presetId]: ps } };
 }
 /** User-facing reason why toPublic().configured is false — tailored for the managed preset. */
-function notConfiguredMessage(cfg) {
+function notConfiguredMessage(cfg, lang = 'en') {
+    if ((0, presets_1.isSubscription)(cfg.active))
+        return (0, i18n_1.getMessages)(lang).subscription.connect;
     if ((0, presets_1.presetOf)(cfg.active).id === 'noteflow') {
         const status = (0, account_1.getAccountStatus)();
         if (!status.signedIn)
@@ -278,7 +291,13 @@ function notConfiguredMessage(cfg) {
     }
     return 'No LLM provider configured';
 }
-function getProvider(resolved) {
+function getProvider(resolved, lang = 'en') {
+    if (resolved.impl === 'chatgpt')
+        return new chatgpt_1.ChatGptProvider(resolved.model, lang);
+    if (resolved.impl === 'claude-plan')
+        return new claudePlan_1.ClaudePlanProvider(resolved.model, lang, resolved.claudeAccount);
+    if (resolved.impl === 'copilot')
+        return new copilot_1.CopilotProvider(resolved.model, lang);
     if (resolved.impl === 'anthropic')
         return new anthropic_1.AnthropicProvider(resolved);
     return new openaiCompatible_1.OpenAiCompatibleProvider(resolved);

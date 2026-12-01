@@ -60,6 +60,10 @@ const accountTransition_1 = require("./accountTransition");
 const cloudConfig_1 = require("./cloudConfig");
 const aiIndex = __importStar(require("./ai/aiIndex"));
 const llm = __importStar(require("./ai/llm"));
+const chatgpt_1 = require("./ai/llm/chatgpt");
+const copilot_1 = require("./ai/llm/copilot");
+const subscriptionSessions_1 = require("./ai/llm/subscriptionSessions");
+const claudePlan_1 = require("./ai/llm/claudePlan");
 const agentTools = __importStar(require("./ai/llm/tools"));
 const chatUndo = __importStar(require("./ai/chatUndo"));
 const chatContext = __importStar(require("./ai/chatContext"));
@@ -4700,6 +4704,65 @@ function llmConfigFor(preset) {
     const cfg = readLlmSettings();
     return llm.isKnownPreset(preset) ? llm.asActivePreset(cfg, preset) : cfg;
 }
+electron_1.ipcMain.handle('ai:chatgpt-accounts', () => (0, chatgpt_1.listChatGptAccounts)());
+electron_1.ipcMain.handle('ai:llm-link-subscription', async (_event, preset, connect, registration) => {
+    const lang = currentTrayLang();
+    const msg = mainMessages().subscription;
+    if (!llm.isSubscription(preset) || typeof connect !== 'boolean' ||
+        (registration != null && typeof registration !== 'string'))
+        return { ok: false, error: msg.invalid };
+    if (!subscriptionSessions_1.subscriptionSessions.beginChange(preset))
+        return { ok: false, error: msg.pending };
+    try {
+        let models;
+        let claudeAccount;
+        const cfg = llmConfigFor(preset);
+        if (preset === 'chatgpt') {
+            if (connect) {
+                await (0, chatgpt_1.signInChatGpt)(lang, registration);
+                // The authorized workspace determines the model catalog. Keep a saved model
+                // only if the new account can use it. A failed fetch must not carry it over.
+                const fresh = readLlmSettings();
+                writeLlmSettings(llm.withPresetFields(fresh, preset, { model: '' }));
+                models = await llm.getProvider(llm.resolveConfig(cfg), lang).listModels();
+                if (!models.length)
+                    throw new Error(msg.noModels);
+            }
+            else {
+                if (registration && (0, chatgpt_1.listChatGptAccounts)().find(a => a.active)?.id !== registration)
+                    throw new Error(msg.changed);
+                await (0, chatgpt_1.signOutChatGpt)(lang);
+            }
+        }
+        else if (preset === 'copilot') {
+            if (connect)
+                await (0, copilot_1.signInCopilot)(lang);
+            else
+                await (0, copilot_1.signOutCopilot)();
+        }
+        else if (connect) {
+            claudeAccount = await new claudePlan_1.ClaudePlanProvider('', lang).accountFingerprint();
+        }
+        const latest = readLlmSettings();
+        const state = { ...latest.byPreset[preset] };
+        if (preset === 'chatgpt') {
+            const previous = cfg.byPreset[preset]?.model ?? '';
+            state.model = models?.includes(previous) ? previous : models?.[0] ?? '';
+        }
+        else if (preset === 'claude-plan') {
+            state.claudeAccount = claudeAccount;
+        }
+        writeLlmSettings({ ...latest, byPreset: { ...latest.byPreset, [preset]: state } });
+        return { ok: true, models };
+    }
+    catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : msg.invalid };
+    }
+    finally {
+        subscriptionSessions_1.subscriptionSessions.endChange(preset);
+        electron_1.BrowserWindow.getAllWindows().forEach(win => win.webContents.send('ai:llm-presets-changed'));
+    }
+});
 electron_1.ipcMain.handle('ai:llm-list-models', async (_event, preset) => {
     const cfg = llmConfigFor(preset);
     // NoteFlow AI: "Load" re-downloads the catalog (forced) and answers with the effective
@@ -4711,7 +4774,7 @@ electron_1.ipcMain.handle('ai:llm-list-models', async (_event, preset) => {
             : { ok: false, models: [], error: res.error };
     }
     try {
-        const models = await llm.getProvider(await llm.resolveConfigAsync(cfg, mainMessages().chatErrors)).listModels();
+        const models = await llm.getProvider(await llm.resolveConfigAsync(cfg, mainMessages().chatErrors), currentTrayLang()).listModels();
         return { ok: true, models };
     }
     catch (err) {
@@ -4722,7 +4785,7 @@ electron_1.ipcMain.handle('ai:llm-test', async (_event, preset) => {
     try {
         // resolveConfigAsync throws for the NoteFlow AI preset without a signed-in
         // session — surface that through the same {ok, error} contract as test().
-        return await llm.getProvider(await llm.resolveConfigAsync(llmConfigFor(preset), mainMessages().chatErrors)).test();
+        return await llm.getProvider(await llm.resolveConfigAsync(llmConfigFor(preset), mainMessages().chatErrors), currentTrayLang()).test();
     }
     catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -5017,23 +5080,26 @@ electron_1.ipcMain.handle('ai:chat', async (event, req) => {
     const stored = readLlmSettings();
     const pub = llm.toPublic(stored);
     if (!pub.configured) {
-        send('ai:chat-error', { requestId, error: llm.notConfiguredMessage(stored) });
+        send('ai:chat-error', { requestId, error: llm.notConfiguredMessage(stored, currentTrayLang()) });
         return;
     }
     const caps = pub.capabilities;
     const controller = new AbortController();
+    const signal = subscriptionSessions_1.subscriptionSessions.signal(stored.active, controller.signal);
     chatAborts.set(requestId, controller);
     const myConfirmIds = new Set();
     let sentImages = false; // tracked here so the catch can tailor the error message
     try {
         // Notes are read from disk below (context + tools): land the editor's pending keystrokes first.
         await flushMainWindowEdits();
+        signal.throwIfAborted();
         const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
         // `context` only comes from the editor sidebar / chat window; without it → brain chat (RAG).
         const { system, sources } = await buildChatContext(lastUser, req.context === undefined ? null : chatContext.sanitizeContextRequest(req.context));
+        signal.throwIfAborted();
         if (sources.length > 0)
             send('ai:chat-sources', { requestId, sources });
-        const provider = llm.getProvider(await llm.resolveConfigAsync(stored, mainMessages().chatErrors));
+        const provider = llm.getProvider(await llm.resolveConfigAsync(stored, mainMessages().chatErrors), currentTrayLang());
         const ctx = buildToolContext();
         // Seed the agentic conversation from the renderer's messages, resolving each user message's
         // attachment ids from the in-main cache: text/code files inline into the text, pdf/image go native.
@@ -5062,7 +5128,10 @@ electron_1.ipcMain.handle('ai:chat', async (event, req) => {
             convo.push(attachments.length ? { role: 'user', content, attachments } : { role: 'user', content });
         }
         for (let step = 0; step < MAX_AGENT_STEPS; step++) {
-            const { text, toolCalls, reasoningDetails } = await provider.streamTurn({ system, messages: convo, tools: agentTools.TOOLS, signal: controller.signal }, (delta) => send('ai:chat-delta', { requestId, delta }));
+            signal.throwIfAborted();
+            const { text, toolCalls, reasoningDetails } = await provider.streamTurn({ system, messages: convo, tools: agentTools.TOOLS, signal }, (delta) => { if (!signal.aborted)
+                send('ai:chat-delta', { requestId, delta }); });
+            signal.throwIfAborted();
             if (toolCalls.length === 0) {
                 send('ai:chat-done', { requestId });
                 return;
@@ -5075,18 +5144,20 @@ electron_1.ipcMain.handle('ai:chat', async (event, req) => {
                 : { role: 'assistant', content: text, toolCalls });
             const results = [];
             for (const call of toolCalls) {
+                signal.throwIfAborted();
                 send('ai:chat-tool-call', { requestId, toolCallId: call.id, name: call.name, input: call.input, label: agentTools.describeAction(call.name, call.input, ctx) });
                 if (agentTools.DESTRUCTIVE_TOOLS.has(call.name)) {
                     const target = agentTools.describeTarget(call.name, call.input, ctx);
                     send('ai:chat-confirm-request', { requestId, toolCallId: call.id, name: call.name, input: call.input, target });
                     myConfirmIds.add(call.id);
                     const approved = await new Promise((resolve) => {
-                        if (controller.signal.aborted)
+                        if (signal.aborted)
                             return resolve(false);
                         chatConfirms.set(call.id, resolve);
-                        controller.signal.addEventListener('abort', () => resolve(false), { once: true });
+                        signal.addEventListener('abort', () => resolve(false), { once: true });
                     });
                     chatConfirms.delete(call.id);
+                    signal.throwIfAborted();
                     if (!approved) {
                         send('ai:chat-tool-result', { requestId, toolCallId: call.id, status: 'cancelled', summary: 'Cancelled' });
                         results.push({ toolCallId: call.id, content: 'The user declined this action. Do not retry it.' });
@@ -5121,7 +5192,7 @@ electron_1.ipcMain.handle('ai:chat', async (event, req) => {
         send('ai:chat-done', { requestId });
     }
     catch (err) {
-        if (controller.signal.aborted)
+        if (signal.aborted)
             send('ai:chat-done', { requestId, aborted: true });
         else
             send('ai:chat-error', { requestId, error: friendlyChatError(err instanceof Error ? err.message : String(err), sentImages, stored.active === 'noteflow') });
@@ -5678,11 +5749,12 @@ electron_1.ipcMain.handle('ai:chat-remove-file', (_event, id) => {
 });
 electron_1.ipcMain.handle('ai:profile-generate', async (_event, req) => {
     const stored = readLlmSettings();
+    const signal = subscriptionSessions_1.subscriptionSessions.signal(stored.active);
     if (!llm.toPublic(stored).configured)
-        return { ok: false, error: llm.notConfiguredMessage(stored) };
+        return { ok: false, error: llm.notConfiguredMessage(stored, currentTrayLang()) };
     let provider;
     try {
-        provider = llm.getProvider(await llm.resolveConfigAsync(stored, mainMessages().chatErrors));
+        provider = llm.getProvider(await llm.resolveConfigAsync(stored, mainMessages().chatErrors), currentTrayLang());
     }
     catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -5775,7 +5847,9 @@ electron_1.ipcMain.handle('ai:profile-generate', async (_event, req) => {
         const userText = parts.join('\n\n') || 'Build my profile from the attached files.';
         // A multi-section profile in the user's language can run long; 3072 left some models
         // truncating mid-JSON, which then failed to parse and lost the whole generation.
-        await provider.chat({ system, messages: [{ role: 'user', content: userText }], maxTokens: 6144, attachments }, (d) => { text += d; });
+        signal?.throwIfAborted();
+        await provider.chat({ system, messages: [{ role: 'user', content: userText }], maxTokens: 6144, attachments, signal }, (d) => { text += d; });
+        signal?.throwIfAborted();
         const parsed = extractJson(text);
         if (!parsed)
             return { ok: false, error: 'Could not parse the model output' };

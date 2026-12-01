@@ -356,7 +356,7 @@ export interface IndexStaleInfo {
 export interface LlmPreset {
   id: string
   label: string
-  impl: 'anthropic' | 'openai'
+  impl: 'anthropic' | 'openai' | 'chatgpt' | 'claude-plan' | 'copilot'
   baseUrl: string
   needsKey: boolean
   editableBaseUrl: boolean
@@ -382,6 +382,8 @@ export interface ProviderCapabilities {
 
 // Renderer-safe view of the ACTIVE preset's config — never carries the API key
 export interface LlmConfigPublic {
+  subscriptionLinked?: boolean
+  subscriptionRevision?: number
   active: string       // active preset id
   model: string
   baseUrl: string
@@ -1131,6 +1133,8 @@ declare global {
       // set-config only edits fields — it never switches the active provider.
       aiLlmGetConfig: (preset?: string) => Promise<LlmConfigPublic>
       aiLlmPresets: () => Promise<LlmPreset[]>
+      aiChatGptAccounts: () => Promise<{ id: string; label: string; active: boolean; connected: boolean }[]>
+      aiLlmLinkSubscription: (id: string, connect: boolean, registration?: string | null) => Promise<{ ok: boolean; error?: string; models?: string[] }>
       // Fired when NoteFlow AI's model catalog (the managed preset's suggestedModels/modelMeta)
       // changes after main downloads it from the proxy — re-pull aiLlmPresets/aiLlmGetConfig
       onAiLlmPresetsChanged: (cb: () => void) => () => void

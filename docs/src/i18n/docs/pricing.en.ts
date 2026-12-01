@@ -46,7 +46,7 @@ export const pricingEn = {
       },
       {
         title: 'AI chat & agent',
-        html: 'Bring your own model: run <strong>Ollama</strong> locally (no key, fully offline) or use your own API key from any of the <a href="%AI_PROVIDERS_URL%">9 supported providers</a>.',
+        html: 'Free NoteFlow includes connections to eligible <strong>ChatGPT</strong>, Claude and GitHub Copilot subscriptions. Usage counts toward your provider’s plan. You can also use your own API key or run Ollama locally. <a href="%AI_PROVIDERS_URL%">See supported providers</a>.',
       },
       {
         title: 'Encryption',

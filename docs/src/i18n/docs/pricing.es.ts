@@ -44,7 +44,7 @@ export const pricingEs: PricingContent = {
       },
       {
         title: 'Chat y agente de IA',
-        html: 'Trae tu propio modelo: ejecuta <strong>Ollama</strong> en local (sin key, totalmente offline) o usa tu propia API key de cualquiera de los <a href="%AI_PROVIDERS_URL%">9 proveedores soportados</a>.',
+        html: 'NoteFlow gratuito permite conectar suscripciones compatibles de <strong>ChatGPT</strong>, Claude y GitHub Copilot. El consumo cuenta para el plan de tu proveedor. También puedes usar tu propia clave API o ejecutar Ollama en local. <a href="%AI_PROVIDERS_URL%">Ver proveedores compatibles</a>.',
       },
       {
         title: 'Cifrado',

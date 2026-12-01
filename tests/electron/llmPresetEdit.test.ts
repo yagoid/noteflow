@@ -40,6 +40,14 @@ describe('isKnownPreset', () => {
 })
 
 describe('withPresetFields', () => {
+  it('links the Claude subscription explicitly and never accepts a key or URL for it', () => {
+    const base: LlmConfigStored = { active: 'claude-plan', byPreset: {} }
+    expect(toPublic(base)).toMatchObject({ configured: false, subscriptionLinked: false, capabilities: { images: false, pdf: false } })
+    const linked = { ...base, byPreset: { 'claude-plan': { claudeAccount: 'account-digest' } } }
+    const edited = withPresetFields(linked, 'claude-plan', { apiKey: 'not-used', model: 'opus' })
+    expect(toPublic(edited)).toMatchObject({ model: 'opus', configured: true, hasKey: false })
+    expect(resolveConfig(edited)).toMatchObject({ impl: 'claude-plan', baseUrl: '', apiKey: '' })
+  })
   it('edits only the given preset and never touches active nor the BYO memory', () => {
     const next = withPresetFields(cfg, 'openai', { model: 'gpt-4o', apiKey: 'sk-test' })
     expect(next.active).toBe('noteflow')

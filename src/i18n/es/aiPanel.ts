@@ -47,7 +47,7 @@ export const aiPanel: Messages['aiPanel'] = {
     stop: 'Detener',
     send: 'Enviar',
 
-    notConfigured: 'Conecta un modelo (tu clave de Anthropic/OpenAI o un Ollama local) para chatear con tus notas.',
+    notConfigured: 'Elige NoteFlow AI, tu suscripción, una clave API o un modelo local para chatear con tus notas.',
     configureProvider: 'Configurar proveedor',
 
     historyTooltip: 'Historial de chats',
@@ -166,6 +166,19 @@ export const aiPanel: Messages['aiPanel'] = {
       subtitle: 'Plan gestionado — chatea con tus notas sin ninguna clave API.',
       usage: 'Has usado el {percent} % de la asignación de IA de este mes',
       viewPlan: 'Ver plan',
+    },
+    subscription: {
+      title: 'Tu suscripción', subtitle: 'Usa tu plan de ChatGPT, Claude o GitHub Copilot.',
+      account: 'Cuenta de ChatGPT', addAccount: 'Añadir otra cuenta', continueChatGpt: 'Continuar con ChatGPT',
+      chatGptHint: 'Autoriza un plan ChatGPT Plus o Pro compatible en tu navegador. Las peticiones de texto consumen cuota del plan que elijas.',
+      chatGptLinked: 'Tu cuenta de ChatGPT está conectada. Al usarla, las peticiones consumen cuota de tu plan de ChatGPT.',
+      usage: 'Gestionar el consumo en ChatGPT', usingChatGpt: 'Usando tu plan de ChatGPT ↗',
+      welcome: 'ChatGPT está listo. Elige un modelo y pulsa Usar ChatGPT para empezar a usar tu plan en NoteFlow.',
+      gotIt: 'Entendido',
+      claudeHint: 'Instala el CLI nativo actual de Claude Code. En una terminal, inicia sesión con tu plan de Claude mediante',
+      copilotHint: 'Autoriza tu cuenta de GitHub con acceso a Copilot en el navegador mediante un código de dispositivo.',
+      continueGitHub: 'Continuar con GitHub', providerLinked: 'Cuenta conectada. Las peticiones de texto consumen cuota de tu plan con el proveedor.',
+      linkSession: 'Conectar cuenta del CLI', disconnect: 'Desconectar de NoteFlow', working: 'Actualizando conexión…',
     },
     keyCard: {
       title: 'Tu clave API',

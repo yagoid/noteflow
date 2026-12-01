@@ -1,4 +1,4 @@
-// Catalog of LLM provider presets. Two underlying implementations cover everything:
+// Catalog of LLM provider presets. The key-based and local transports are:
 //   - 'anthropic'  → official SDK (Claude)
 //   - 'openai'     → OpenAI-compatible /chat/completions + /models (OpenAI, DeepSeek, MiniMax,
 //                    OpenRouter, Ollama, and any custom server)
@@ -8,7 +8,12 @@
 
 import { AI_PROXY_URL } from '../../cloudConfig'
 
-export type LlmImpl = 'anthropic' | 'openai'
+export type LlmImpl = 'anthropic' | 'openai' | 'chatgpt' | 'claude-plan' | 'copilot'
+export const CLAUDE_PLAN_MODELS = ['sonnet', 'opus', 'haiku']
+
+export function isSubscription(id: unknown): id is 'chatgpt' | 'claude-plan' | 'copilot' {
+  return id === 'chatgpt' || id === 'claude-plan' || id === 'copilot'
+}
 
 /**
  * BACKUP catalog of the managed NoteFlow AI plan (OpenRouter model ids). The live
@@ -102,6 +107,9 @@ export const PRESETS: LlmPreset[] = [
   { id: 'opencode',   label: 'OpenCode Zen',                 impl: 'openai',    baseUrl: 'https://opencode.ai/zen/go/v1',  needsKey: true,  editableBaseUrl: true,  suggestedModels: [] },
   { id: 'ollama',     label: 'Ollama (local)',               impl: 'openai',    baseUrl: 'http://localhost:11434/v1',      needsKey: false, editableBaseUrl: true,  suggestedModels: [] },
   { id: 'custom',     label: 'Custom (OpenAI-compatible)',   impl: 'openai',    baseUrl: '',                               needsKey: false, editableBaseUrl: true,  suggestedModels: [] },
+  { id: 'chatgpt', label: 'ChatGPT', impl: 'chatgpt', baseUrl: '', needsKey: false, editableBaseUrl: false, suggestedModels: [], images: false },
+  { id: 'claude-plan', label: 'Claude', impl: 'claude-plan', baseUrl: '', needsKey: false, editableBaseUrl: false, suggestedModels: CLAUDE_PLAN_MODELS, images: false },
+  { id: 'copilot', label: 'GitHub Copilot', impl: 'copilot', baseUrl: '', needsKey: false, editableBaseUrl: false, suggestedModels: ['auto'], images: false },
 ]
 
 export const PRESET_BY_ID: Record<string, LlmPreset> = Object.fromEntries(PRESETS.map((p) => [p.id, p]))

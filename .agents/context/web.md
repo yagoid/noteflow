@@ -439,7 +439,7 @@ Anclas: `#providers` `#embeddings` `#relations` `#rag` `#profile` `#agent` `#pri
 
 | Sección | Documenta | Sincronizar si cambia |
 |---|---|---|
-| `#providers` | Los 9 presets LLM, baseUrl, capacidades (PDF solo Anthropic; sin imágenes DeepSeek/MiniMax/Moonshot), keys con safeStorage | `electron/ai/llm/presets.ts` |
+| `#providers` | Las cuatro fuentes de IA (gestionada, clave API, suscripción externa y modelo local), sus transportes, conexiones y adjuntos compatibles | `electron/ai/llm/presets.ts` |
 | `#embeddings` | Modelo mpnet 768-d, Transformers.js+onnx, SQLite/sqlite-vec/FTS5, por sección, 2000 chars, debounce 2.5s, cifradas fuera | `electron/ai/aiWorker.ts`, `aiIndex.ts` |
 | `#relations` | Anti-anisotropía + coseno; related minScore 0.03; grafo centroide 0.05 + top-6 mutual | `aiWorker.ts` (`relatedBySection`, `contentEdges`) |
 | `#rag` | Búsqueda híbrida RRF k=60, top-6 hits + 3 vecinos, bloques 1500 chars, **system prompt del chat VERBATIM** | `electron/main.ts` (`CHAT_SYSTEM_BASE`, `buildChatContext`) |

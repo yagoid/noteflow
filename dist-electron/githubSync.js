@@ -42,6 +42,7 @@ const electron_1 = require("electron");
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const https_1 = __importDefault(require("https"));
+const githubClientId_1 = require("./githubClientId");
 const settingsFile_1 = require("./settingsFile");
 const noteFormat_1 = require("./noteFormat");
 const localOnlyNotes_1 = require("./localOnlyNotes");
@@ -148,7 +149,6 @@ function decryptToken(encrypted) {
     }
     return Buffer.from(encrypted, 'base64').toString('utf-8');
 }
-const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR';
 // ── GitHub REST API (raw https, no external deps) ─────────────────────────────
 /** An error answer of the GitHub API: GitHub's own `message` plus the HTTP status. */
 class GitHubApiError extends Error {
@@ -1489,7 +1489,7 @@ async function initiateDeviceFlow(repo, notesDir, onComplete) {
     cancelDeviceFlow();
     try {
         const data = await githubAuthPost('/login/device/code', {
-            client_id: GITHUB_CLIENT_ID,
+            client_id: githubClientId_1.GITHUB_CLIENT_ID,
             scope: 'repo',
         });
         if (data.error) {
@@ -1530,7 +1530,7 @@ function schedulePoll(notesDir, onComplete) {
         }
         try {
             const data = await githubAuthPost('/login/oauth/access_token', {
-                client_id: GITHUB_CLIENT_ID,
+                client_id: githubClientId_1.GITHUB_CLIENT_ID,
                 device_code: deviceFlow.deviceCode,
                 grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
             });

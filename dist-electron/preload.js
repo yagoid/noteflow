@@ -343,6 +343,8 @@ const api = {
     // one — Settings → AI edits a source before activating it. Never switches the provider.
     aiLlmGetConfig: (preset) => electron_1.ipcRenderer.invoke('ai:llm-get-config', preset),
     aiLlmPresets: () => electron_1.ipcRenderer.invoke('ai:llm-presets'),
+    aiChatGptAccounts: () => electron_1.ipcRenderer.invoke('ai:chatgpt-accounts'),
+    aiLlmLinkSubscription: (id, connect, registration) => electron_1.ipcRenderer.invoke('ai:llm-link-subscription', id, connect, registration),
     // NoteFlow AI's model catalog changed (downloaded from the proxy) → re-pull the presets.
     onAiLlmPresetsChanged: (cb) => {
         const wrapper = () => cb();

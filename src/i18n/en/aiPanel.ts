@@ -53,7 +53,7 @@ export const aiPanel = {
     send: 'Send',
 
     // Not-configured empty state.
-    notConfigured: 'Connect a model (your Anthropic/OpenAI key or a local Ollama) to chat with your notes.',
+    notConfigured: 'Choose NoteFlow AI, your subscription, an API key or a local model to chat with your notes.',
     configureProvider: 'Configure provider',
 
     // Top bar + history.
@@ -167,7 +167,7 @@ export const aiPanel = {
 
   provider: {
     // Settings → AI "Assistant" section (also the brain panel's settings tab): one bordered
-    // list with the three sources (NoteFlow AI, your API key, a local model). The picked row
+    // list with four sources (NoteFlow AI, API key, subscription, local model). The picked row
     // unfolds into a label + control form; the source in use carries the "In use" pill.
     assistantTitle: 'Assistant',
     // Summary on the right of the section title: the model that answers, or not set up.
@@ -200,6 +200,19 @@ export const aiPanel = {
       // the real cost of each request, so only a percentage is shown ({percent}: 0-100).
       usage: '{percent}% of this month’s AI allowance used',
       viewPlan: 'View plan',
+    },
+    subscription: {
+      title: 'Your subscription', subtitle: 'Use your ChatGPT, Claude or GitHub Copilot plan.',
+      account: 'ChatGPT account', addAccount: 'Add another account', continueChatGpt: 'Continue with ChatGPT',
+      chatGptHint: 'Authorize an eligible ChatGPT Plus or Pro plan in your browser. Text requests count toward the plan you choose.',
+      chatGptLinked: 'Your ChatGPT account is connected. Using this source counts toward your ChatGPT plan.',
+      usage: 'Manage usage in ChatGPT', usingChatGpt: 'Using ChatGPT plan ↗',
+      welcome: 'ChatGPT is ready. Choose a model and select Use ChatGPT to start using your plan in NoteFlow.',
+      gotIt: 'Got it',
+      claudeHint: 'Install the current native Claude Code CLI. In a terminal, sign in with your Claude plan using',
+      copilotHint: 'Authorize your GitHub account with Copilot access in the browser using a device code.',
+      continueGitHub: 'Continue with GitHub', providerLinked: 'Connected. Text requests count toward your plan with this provider.',
+      linkSession: 'Connect signed-in account', disconnect: 'Disconnect from NoteFlow', working: 'Updating connection…',
     },
     keyCard: {
       title: 'Your API key',

@@ -9,6 +9,8 @@ export interface ChatMessage {
 
 /** Per-preset stored state (each provider keeps its own key/model/baseUrl). */
 export interface LlmPresetState {
+  /** Digest of the local Claude account and workspace that the user explicitly linked. */
+  claudeAccount?: string
   baseUrl?: string
   model?: string
   encryptedApiKey?: string
@@ -34,6 +36,8 @@ export interface ProviderCapabilities {
 
 /** Renderer-safe view of the ACTIVE preset — never carries the key. */
 export interface LlmConfigPublic {
+  subscriptionLinked?: boolean
+  subscriptionRevision?: number
   active: string
   model: string
   baseUrl: string
@@ -51,6 +55,7 @@ export interface LlmConfigPublic {
 
 /** Resolved config handed to a provider (key in clear; in-memory only). */
 export interface ResolvedLlmConfig {
+  claudeAccount?: string
   impl: LlmImpl
   model: string
   baseUrl: string

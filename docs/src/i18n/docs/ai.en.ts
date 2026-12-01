@@ -57,10 +57,28 @@ export const aiEn = {
   providers: {
     title: 'Bring your own model',
     intro: [
-      'NoteFlow ships no bundled model — you plug in <strong>your</strong> provider, and with your own key or a local Ollama nothing routes through NoteFlow’s servers (only the optional managed <strong>NoteFlow AI</strong> subscription uses NoteFlow’s proxy). Two implementations cover everything: Anthropic through the <strong>official SDK</strong>, and an <strong>OpenAI-compatible</strong> client (streaming <code>/chat/completions</code>) that talks to everyone else, from OpenAI itself down to a local Ollama.',
-      'Each preset keeps its <strong>own</strong> API key, model and base URL, so switching providers never mixes credentials. The base URL is editable on every preset except Anthropic — point it at a regional endpoint or a self-hosted gateway.',
+      'Choose NoteFlow AI, your API key, a local model or your own subscription in Settings → AI. Only NoteFlow AI routes requests through the NoteFlow proxy.',
+      'Each provider keeps its model and credentials separately. Connect an account under Your subscription, then choose Use to make it the assistant’s provider. Text requests consume that account’s plan allowance.',
     ],
     cards: [
+      {
+        name: 'ChatGPT',
+        endpoint: 'Responses API',
+        note: 'Authorize an eligible Plus or Pro plan in your browser. The model list comes from your account.',
+        badges: ['subscription', 'text only'],
+      },
+      {
+        name: 'Claude',
+        endpoint: 'Claude Code',
+        note: 'Install the native Claude Code CLI and sign in with <code>claude auth login</code>. NoteFlow uses that local account for text and note actions.',
+        badges: ['subscription', 'text only'],
+      },
+      {
+        name: 'GitHub Copilot',
+        endpoint: 'Copilot SDK',
+        note: 'Authorize your GitHub account with Copilot access in the browser. NoteFlow lists the models available to that account.',
+        badges: ['subscription', 'text only'],
+      },
       {
         name: 'Anthropic (Claude)',
         endpoint: 'official SDK',

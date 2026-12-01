@@ -160,6 +160,8 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
 
   // A fresh conversation's context: the section open now, following it until pinned.
   const freshContext = () => ({ context: defaultContext(get().editorTarget), contextPinned: false })
+  let modelRequest = 0
+  let configRequest = 0
 
   return {
   llmConfig: null,
@@ -169,13 +171,18 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
   modelsLoading: false,
 
   loadConfig: async () => {
+    const request = ++configRequest
     try {
       const [cfg, presets] = await Promise.all([window.noteflow.aiLlmGetConfig(), window.noteflow.aiLlmPresets()])
+      if (request !== configRequest) return
       // Main may have switched the active provider on its own (sign-out falls back to the BYO
       // one, subscribing activates NoteFlow AI): the loaded model list belonged to the old one.
       const prev = get().llmConfig
-      const switched = !!prev && prev.active !== cfg.active
-      set({ llmConfig: cfg, presets, configLoaded: true, ...(switched ? { models: [] } : {}) })
+      const sessionChanged = prev?.active === cfg.active && prev.subscriptionRevision !== cfg.subscriptionRevision
+      const switched = !!prev && (prev.active !== cfg.active || sessionChanged)
+      if (switched) modelRequest++
+      set({ llmConfig: cfg, presets, configLoaded: true, ...(switched ? { models: [], modelsLoading: false } : {}) })
+      if (sessionChanged && cfg.configured) void get().refreshModels()
     } catch (err) {
       console.error('Failed to load LLM config:', err)
       set({ configLoaded: true })
@@ -198,7 +205,8 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
     }
     const switching = patch.active !== undefined && patch.active !== get().llmConfig?.active
     const cfg = await window.noteflow.aiLlmSetConfig(patch)
-    set({ llmConfig: cfg, ...(switching ? { models: [] } : {}) })
+    if (switching) { modelRequest++; configRequest++ }
+    set({ llmConfig: cfg, ...(switching ? { models: [], modelsLoading: false } : {}) })
     // Saving an API key (or switching to a configured provider) — load the provider's
     // models automatically so the user doesn't have to hit the refresh button.
     if ((patch.apiKey || switching) && cfg.configured) void get().refreshModels()
@@ -206,9 +214,10 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
   },
 
   refreshModels: async () => {
+    const request = ++modelRequest
     set({ modelsLoading: true })
-    const res = await window.noteflow.aiLlmListModels()
-    set({ modelsLoading: false, models: res.ok ? res.models : [] })
+    const res = await window.noteflow.aiLlmListModels(get().llmConfig?.active)
+    if (request === modelRequest) set({ modelsLoading: false, models: res.ok ? res.models : [] })
     return { ok: res.ok, error: res.error }
   },
 

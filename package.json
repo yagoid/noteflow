@@ -21,6 +21,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.104.1",
     "@huggingface/transformers": "^4.2.0",
+    "@microsoft/copilot-sdk": "2.0.5",
     "@tiptap/core": "^2.27.2",
     "@tiptap/extension-blockquote": "^2.27.2",
     "@tiptap/extension-bold": "^2.27.2",
@@ -236,6 +237,7 @@
       }
     ],
     "asarUnpack": [
+      "**/node_modules/@microsoft/copilot-sdk-*/**",
       "**/node_modules/better-sqlite3/**",
       "**/node_modules/bindings/**",
       "**/node_modules/file-uri-to-path/**",

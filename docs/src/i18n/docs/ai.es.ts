@@ -31,10 +31,28 @@ export const aiEs: AiContent = {
   providers: {
     title: 'Trae tu propio modelo',
     intro: [
-      'NoteFlow no incluye ningún modelo — conectas <strong>tu</strong> proveedor, y con tu propia key o un Ollama local nada pasa por servidores de NoteFlow (solo la suscripción gestionada opcional <strong>NoteFlow AI</strong> usa el proxy de NoteFlow). Dos implementaciones lo cubren todo: Anthropic mediante el <strong>SDK oficial</strong>, y un cliente <strong>OpenAI-compatible</strong> (streaming de <code>/chat/completions</code>) que habla con todos los demás, desde la propia OpenAI hasta un Ollama local.',
-      'Cada preset guarda su <strong>propia</strong> API key, modelo y base URL, así que cambiar de proveedor nunca mezcla credenciales. La base URL es editable en todos los presets salvo Anthropic — apúntala a un endpoint regional o a un gateway autoalojado.',
+      'Elige NoteFlow AI, tu clave API, un modelo local o tu suscripción en Ajustes → IA. Solo NoteFlow AI envía peticiones a través del proxy de NoteFlow.',
+      'Cada proveedor conserva su modelo y sus credenciales por separado. En Tu suscripción, conecta tu cuenta y pulsa Usar para activar el proveedor. Las peticiones de texto consumen cuota de esa cuenta.',
     ],
     cards: [
+      {
+        name: 'ChatGPT',
+        endpoint: 'Responses API',
+        note: 'Autoriza un plan Plus o Pro compatible en tu navegador. La lista de modelos procede de tu cuenta.',
+        badges: ['suscripción', 'solo texto'],
+      },
+      {
+        name: 'Claude',
+        endpoint: 'Claude Code',
+        note: 'Instala el CLI nativo de Claude Code e inicia sesión con <code>claude auth login</code>. NoteFlow usa esa cuenta local para texto y acciones sobre notas.',
+        badges: ['suscripción', 'solo texto'],
+      },
+      {
+        name: 'GitHub Copilot',
+        endpoint: 'Copilot SDK',
+        note: 'Autoriza en el navegador tu cuenta de GitHub con acceso a Copilot. NoteFlow lista los modelos disponibles para esa cuenta.',
+        badges: ['suscripción', 'solo texto'],
+      },
       {
         name: 'Anthropic (Claude)',
         endpoint: 'SDK oficial',

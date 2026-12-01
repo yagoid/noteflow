@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { AlertTriangle, ArrowUp, Check, FileText, History, Image as ImageIcon, Loader2, Paperclip, Plus, RefreshCw, RotateCcw, Settings, Square, Trash2, Wrench, X } from 'lucide-react'
 import { useAiChatStore } from '../../stores/aiChatStore'
+import { CHATGPT_USAGE_URL } from './SubscriptionConnection'
 import { useNotesStore } from '../../stores/notesStore'
 import { proseFontStack, useEditorSettingsStore } from '../../stores/editorSettingsStore'
 import { useSectionHoverPreview } from '../SectionPreview/hoverPreviewContext'
@@ -421,6 +422,10 @@ export function ChatView({
       )}
 
       {/* History overlay */}
+      {llmConfig?.active === 'chatgpt' && <button type="button" onClick={() => void window.noteflow.openUrl(CHATGPT_USAGE_URL)}
+        className="self-end mx-2 mt-1 text-[10px] text-text-muted hover:text-text hover:underline">
+        {t.aiPanel.provider.subscription.usingChatGpt}
+      </button>}
       {historyOpen && (
         <>
           <div className="absolute inset-0 z-10" onClick={() => setHistoryOpen(false)} />

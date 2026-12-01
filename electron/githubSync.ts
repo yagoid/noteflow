@@ -2,6 +2,7 @@ import { app, safeStorage } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import https from 'https'
+import { GITHUB_CLIENT_ID } from './githubClientId'
 import { readSettingsFile, writeSettingsFile } from './settingsFile'
 import {
   NOTE_MD,
@@ -262,8 +263,6 @@ function decryptToken(encrypted: string): string {
   }
   return Buffer.from(encrypted, 'base64').toString('utf-8')
 }
-
-const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR'
 
 // ── GitHub REST API (raw https, no external deps) ─────────────────────────────
 

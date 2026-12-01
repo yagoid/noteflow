@@ -263,7 +263,23 @@ Capa de **LLM** sobre el índice, independiente del flag de embeddings. **Dos in
 
 - **El LLM corre en el proceso main**, NO en el `aiWorker` (que sigue solo embeddings+SQLite). La
   API key se cifra por proveedor con `safeStorage` y **nunca llega al renderer** (solo `hasKey`).
-- **Proveedores (presets, `electron/ai/llm/presets.ts`):** dos implementaciones —
+- **Suscripciones externas** en Ajustes → IA → Tu suscripción. Los presets de texto `chatgpt`,
+  `claude-plan` y `copilot` comparten la interfaz `LlmProvider`. Conectar y seleccionar el proveedor
+  son acciones independientes. El chat y la generación explícita del perfil usan el proveedor activo.
+  El autocompletado sigue usando el proxy de NoteFlow AI. El proceso principal conserva las credenciales
+  fuera del directorio de notas; la interfaz recibe el estado de conexión y los modelos disponibles.
+  - **ChatGPT:** OAuth en el navegador (PKCE, nonce y callback de loopback), registro por equipo/cuenta,
+    tokens cifrados con el llavero, renovación y revocación. Usa el catálogo de la cuenta y Responses API
+    con streaming. Ajustes permite elegir otra cuenta y el chat enlaza a su consumo.
+  - **Claude:** binario oficial de Claude Code instalado por el usuario, con sesión de claude.ai.
+    Cada turno se inicia en un directorio temporal, con herramientas nativas, personalizaciones
+    y MCP desactivados. Recibe el contexto por stdin. Una solicitud de acción delimitada por un
+    identificador aleatorio por turno vuelve al despachador de NoteFlow, que aplica sus confirmaciones.
+  - **Copilot:** autorización por dispositivo en GitHub para una cuenta con acceso a Copilot. El
+    SDK oficial usa esa autorización específica. Las operaciones sobre notas pasan por NoteFlow.
+  - **IPC:** `ai:llm-link-subscription` conecta o desconecta en el equipo y `ai:chatgpt-accounts`
+    lista las identidades públicas guardadas. Se emite `ai:llm-presets-changed` en todas las ventanas.
+- **Proveedores (presets, `electron/ai/llm/presets.ts`):** transportes de API —
   `anthropic` (SDK oficial `@anthropic-ai/sdk`, `messages.stream`) y `openai` (fetch SSE a
   `/chat/completions`). Presets: **NoteFlow AI** (gestionado, primero de la lista en `PRESETS`),
   Anthropic, OpenAI, DeepSeek, MiniMax, Moonshot, OpenRouter, Ollama (local), Custom. **Cada preset
@@ -329,9 +345,9 @@ Capa de **LLM** sobre el índice, independiente del flag de embeddings. **Dos in
   cambiar modelo o URL lo invalida por huella. `noteflow` cuenta siempre como verificado si está
   `configured` (no hay clave del usuario que pueda fallar). Es solo una pista de la etiqueta: no bloquea
   el chat, y la app **no hace llamadas propias con la clave** para comprobarla. Debajo, **un solo
-  bloque con borde y tres filas con radio** (`role="radiogroup"`): **NoteFlow AI** (etiqueta de precio
+  bloque con borde y cuatro filas con radio** (`role="radiogroup"`): **NoteFlow AI** (etiqueta de precio
   `useOfferTag`: "€5.99/month", "In your plan" o "Add to your plan"), **Your API key** (presets con
-  `needsKey`; "Free") y **Local model** (presets sin clave: Ollama, Custom; "Free"). Dos estados
+  `needsKey`; "Free"), **Your subscription** y **Local model** (presets sin clave: Ollama, Custom; "Free"). Dos estados
   **independientes**: la fila **elegida** (`view`, estado de vista) se despliega dentro de sí misma con
   un **formulario etiqueta + control** (`FormRow`: rejilla `112px | control` en Ajustes; en el panel
   estrecho del cerebro —sin `embedded`— la etiqueta va encima del control), y la fuente **en uso**
