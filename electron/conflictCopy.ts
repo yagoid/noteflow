@@ -44,11 +44,14 @@ export interface WrittenConflictCopy {
   files: Record<string, string>
 }
 
-/** A new note with one section, holding `content` (text that has no note to go back to). Same care as writeConflictCopy. */
-export function writeRecoveredNote(notesDir: string, title: string, content: string, now: Date): WrittenConflictCopy {
+/**
+ * A new note with one section, holding `content` (text that has no note to go back to). Same care as
+ * writeConflictCopy. `sectionName`: the name that section had, when it is known ('Note' otherwise).
+ */
+export function writeRecoveredNote(notesDir: string, title: string, content: string, now: Date, sectionName?: string): WrittenConflictCopy {
   const id = newNoteId()
   const iso = now.toISOString()
-  const note = { id, title, tags: [], created: iso, updated: iso, sections: [{ id: 's1', name: 'Note', content }] }
+  const note = { id, title, tags: [], created: iso, updated: iso, sections: [{ id: 's1', name: sectionName || 'Note', content }] }
   const { files } = serializeNoteFolder(note, { preserveUpdated: true })
   const dir = noteDirname(id, title)
   const dirPath = path.join(notesDir, dir)

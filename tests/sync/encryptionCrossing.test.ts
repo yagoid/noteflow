@@ -37,6 +37,8 @@ interface Case {
   title?: string
   /** Words that must be in a note apart from the original (a copy). */
   apart?: string[]
+  /** Section names a note apart from the original (a copy) must list. */
+  apartNamed?: string[]
   /** Only these backends (the case is about one). */
   only?: Backend
   /** GitHub and Cloud end alike (the text of the tracked notes). */
@@ -50,9 +52,9 @@ const OTRA = 'otra-def67890'
 
 // Review F3-2: a section another device added crosses the encryption. The structure gives way
 // to it (the device that encrypts can't put a section it never held inside the ciphertext from
-// the sync engine: the password is only in the editor): the section's text goes to a copy apart.
-// The oracle counts that section as lost from its note (`inv1/lost-section`) although its text is
-// in the copy — whether it accepts «moved to a copy» is F4's to decide; pinned here as it is today.
+// the sync engine: the password is only in the editor): the section goes to a copy apart.
+// F5: that copy keeps the section's name (read from the plain note.md the encryption goes up
+// over), so the section is in it — before, a section named "Note", and `inv1/lost-section`.
 const SECTION_ADDED_NOTES: NoteInit[] = [{ key: 'plan', dir: 'plan-abc12345', title: 'Plan', sections: [{ id: 's1', name: 'Tasks', content: '- [ ] item k11' }] }]
 const SECTION_ADDED_CASES: Record<string, Case> = {
   'F3-2: a section added on another device and up before the encryption: its text goes to a copy': {
@@ -63,9 +65,9 @@ const SECTION_ADDED_CASES: Record<string, Case> = {
       { t: 'secAdd', dev: 'B', via: 'app', note: 'plan', sec: 'c2', name: 'Nueva c2', content: 'nota k90 w7' },
       { t: 'encrypt', dev: 'A', note: 'plan', dt: 6000 },
     ],
-    known: { github: ['inv1/lost-section'], cloud: ['inv1/lost-section'] },
     encrypted: PLAN,
     apart: ['w7'],
+    apartNamed: ['Nueva c2'],
   },
   ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((hold) => [`F3-2: a section added on another device whose upload is held at request ${hold} while the note is encrypted: its text is kept`, {
     why: `B adds c2; request ${hold} of its upload is held while A encrypts the note`,
@@ -75,10 +77,69 @@ const SECTION_ADDED_CASES: Record<string, Case> = {
       { t: 'secAdd', dev: 'B', via: 'app', note: 'plan', sec: 'c2', name: 'Nueva c2', content: 'nota k90 w7', dt: 500 },
       { t: 'fire', dev: 'B', dt: 500, net: { hold, during: [{ t: 'encrypt', dev: 'A', note: 'plan', dt: 500 }] } },
     ] as Step[],
-    known: { github: ['inv1/lost-section'], cloud: ['inv1/lost-section'] },
     encrypted: PLAN,
     apart: ['w7'],
+    apartNamed: ['Nueva c2'],
   } satisfies Case])),
+}
+
+// F5 (fix-f5.md): the same crossing from the 10,000-seed campaign on dd01097 (`inv1/lost-section`,
+// and with the new phone on GitHub `inv1/lost-line`: its text lost). The phone pushes its new section
+// and its note.md, then pulls in the same cycle: it finds the encrypted note.md and deletes, as a plain
+// section of an encrypted note, the section it just created — before the device that encrypted pulls
+// and keeps it apart (its `strays`). The device that encrypts now reads those sections before its
+// note.md goes up over the plain one that lists them, and keeps them apart, named, right after.
+const CREATED_WHILE_ENCRYPTING: Record<string, Case> = {
+  'F5: a section created on another device that went up just before the encryption: kept apart with its name (seed 305020)': {
+    why: 'A adds c1 and it goes up; B, which has not pulled it, encrypts the note',
+    seed: 305020,
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'secAdd', dev: 'A', via: 'app', note: 'plan', sec: 'c1', name: 'Nueva c1', content: '- [ ] item k33', dt: 2000 },
+      { t: 'encrypt', dev: 'B', note: 'plan', dt: 2000 },
+    ],
+    encrypted: PLAN,
+    apart: ['k33'],
+    apartNamed: ['Nueva c1'],
+  },
+  'F5: the same, the device that encrypts going up later (seed 306813)': {
+    why: 'B adds c1 and it goes up; A encrypts the note six seconds later',
+    seed: 306813,
+    devices: ['A', 'B'],
+    steps: [
+      { t: 'secAdd', dev: 'B', via: 'app', note: 'plan', sec: 'c1', name: 'Nueva c1', content: 'nota k28', dt: 6000 },
+      { t: 'encrypt', dev: 'A', note: 'plan', dt: 6000 },
+    ],
+    encrypted: PLAN,
+    apart: ['k28'],
+    apartNamed: ['Nueva c1'],
+  },
+  'F5: a section the new phone created while the note is encrypted: the phone deletes it, its text is not lost (seed 309735)': {
+    why: 'M adds c1 (and pulls the encrypted note.md in the same cycle); A encrypts the note',
+    seed: 309735,
+    phone: 'new',
+    devices: ['A', 'M'],
+    steps: [
+      { t: 'secAdd', dev: 'M', via: 'app', note: 'plan', sec: 'c1', name: 'Nueva c1', content: '- [ ] item k30', dt: 6000 },
+      { t: 'encrypt', dev: 'A', note: 'plan', dt: 6000 },
+    ],
+    encrypted: PLAN,
+    apart: ['k30'],
+    apartNamed: ['Nueva c1'],
+  },
+  'F5: the same with three devices, another one encrypting (seed 308312)': {
+    why: 'M adds c2; B encrypts the note',
+    seed: 308312,
+    phone: 'new',
+    devices: ['A', 'B', 'M'],
+    steps: [
+      { t: 'secAdd', dev: 'M', via: 'app', note: 'plan', sec: 'c2', name: 'Nueva c2', content: '- [ ] item k25', dt: 2000 },
+      { t: 'encrypt', dev: 'B', note: 'plan', dt: 6000 },
+    ],
+    encrypted: PLAN,
+    apart: ['k25'],
+    apartNamed: ['Nueva c2'],
+  },
 }
 
 const CASES: Record<string, Case> = {
@@ -229,6 +290,7 @@ const CASES: Record<string, Case> = {
     noCopy: true,
   },
   ...SECTION_ADDED_CASES,
+  ...CREATED_WHILE_ENCRYPTING,
 }
 
 const encryptedAnchor = (text: string | undefined) => text !== undefined && /^encryption:/m.test(text)
@@ -266,6 +328,8 @@ describe('encrypting while the note changes elsewhere (F3)', () => {
         const copies = [...remote.keys()].filter((rel) => !rel.startsWith(`${PLAN}/`) && !rel.startsWith(`${OTRA}/`) && rel.includes('/'))
         const apart = copies.map((rel) => remote.get(rel) ?? '').join('\n')
         for (const word of c.apart ?? []) expect(apart, `${word} kept apart\n${o.report}`).toMatch(new RegExp(`\\b${word}\\b`))
+        const copyAnchors = copies.filter((rel) => rel.endsWith('/note.md')).map((rel) => remote.get(rel) ?? '').join('\n')
+        for (const name of c.apartNamed ?? []) expect(copyAnchors, `"${name}" kept apart with its name\n${o.report}`).toMatch(new RegExp(`^\\s+name: "?${name}"?$`, 'm'))
         if (c.noCopy) expect(copies.filter((rel) => /copy/.test(rel)), o.report).toEqual([])
       }, 120_000)
     }

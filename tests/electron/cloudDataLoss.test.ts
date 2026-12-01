@@ -776,4 +776,54 @@ describe('a note encrypted here while another device edits it', () => {
     expect(cloud.getCloudSyncStatus().unencryptedCopies).toMatchObject({ count: 1 })
     expect(state().ops).toEqual({})
   })
+
+  // F5: such a section is read while the plain note.md there still lists it — before the encrypted one is
+  // up, when any device may take it for a leftover of the encryption and delete it (the new phone does) —
+  // and kept apart with its name.
+  async function createdThere(): Promise<string> {
+    const S3 = `${DIR}/s3.md`
+    await otherDevice(S3, 'nota nueva\n')
+    await otherDevice(ANCHOR, filesOf({ s1: ONE, s2: TWO, s3: 'nota nueva\n' }, later(1000))['note.md'])
+    return S3
+  }
+  /** Another device deletes `rel` as soon as the encrypted note.md is on the server. */
+  function deletedOnceEncrypted(rel: string) {
+    const rest = env.rest!
+    env.rest = async (endpoint, opts) => {
+      const res = await rest(endpoint, opts)
+      if (endpoint.startsWith('/rest/v1/rpc/cloud_upsert_file_v2') && (await server(ANCHOR))?.includes('LOCAL') && (await server(rel))) {
+        put({ ...(await rowOf(rel)), deleted: true, content_ct: '', updated_at: new Date().toISOString() })
+      }
+      return res
+    }
+  }
+  const copyAnchors = () => others().map((d) => disk(`${d}/note.md`)).join('\n')
+
+  it('a section created there, the encryption going up over the note.md that lists it: kept apart with its name, though another device deletes it right after', async () => {
+    const S3 = await createdThere()
+    deletedOnceEncrypted(S3)
+    await encrypt()
+    await vi.advanceTimersByTimeAsync(6000) // its upload, before any pull
+    await idle()
+    await cycles(4)
+    expect(await server(ANCHOR)).toContain('LOCAL')
+    expect(await server(S3)).toBeNull()
+    expect(allText()).toContain('nota nueva')
+    expect(copyAnchors()).toMatch(/^\s+name: S3$/m)
+    expect(cloud.getCloudSyncStatus().unencryptedCopies).toMatchObject({ count: 1 })
+    expect(state().ops).toEqual({})
+  })
+
+  it('…and with a pull before that upload (it goes up over the note.md that pull brought): the same', async () => {
+    const S3 = await createdThere()
+    deletedOnceEncrypted(S3)
+    await encrypt()
+    await cycles(5) // the pull first
+    expect(await server(ANCHOR)).toContain('LOCAL')
+    expect(await server(S3)).toBeNull()
+    expect(allText()).toContain('nota nueva')
+    expect(copyAnchors()).toMatch(/^\s+name: S3$/m)
+    expect(cloud.getCloudSyncStatus().unencryptedCopies).toMatchObject({ count: 1 })
+    expect(state().ops).toEqual({})
+  })
 })

@@ -1418,12 +1418,15 @@ async function settleStaleAnchor(relPath, content, gen, writtenOn) {
             return 'stale';
         let seq = row.seq;
         if (settled.kind === 'upload') {
+            // An encryption going up over a plain note.md there: what that one lists and this disk never held.
+            const strays = /^encryption:/m.test(settled.content) && !/^encryption:/m.test(row.content) ? await readStraysOfEncryption(relPath, row.content, gen) : [];
             let landed = null;
             const outcome = await uploadFileRowNow(relPath, settled.content, false, gen, row.seq, undefined, (s) => { landed = s; });
             assertGeneration(gen);
             if (outcome === 'stale')
                 continue; // it moved again
             seq = landed;
+            keepStraysApart(relPath, strays);
         }
         if (settled.holds)
             holdSettledAnchor(relPath, content, settled, seq);
@@ -1802,19 +1805,12 @@ async function recoverSectionOfEncryptedNote(relPath, gen) {
     const anchor = await readLiveRow(dek, await (0, cloudCrypto_1.derivePathKeyHmac)(dek, `${(0, cloudSyncLogic_1.noteDirOf)(relPath)}/${noteFormat_1.NOTE_MD}`));
     if (!anchor || anchor.content === null || !/^encryption:/m.test(anchor.content) || gen !== stateGeneration)
         return false;
-    const notesDir = requireNotesDir();
     const op = getState().ops[relPath];
     if (op?.recovered !== row.hash) {
-        const now = new Date();
-        const title = (0, cloudSyncLogic_1.conflictCopyTitle)((0, cloudSyncLogic_1.anchorTitle)(fs_1.default.readFileSync(path_1.default.join(notesDir, `${(0, cloudSyncLogic_1.noteDirOf)(relPath)}/${noteFormat_1.NOTE_MD}`), 'utf-8')), unencryptedCopyLabel(), now);
-        const copy = (0, conflictCopy_1.writeRecoveredNote)(notesDir, title, row.content, now);
-        if (op?.op === 'delete')
-            op.recovered = row.hash; // before anything else can fail: one copy of each version
-        persistState();
-        for (const [name, content] of Object.entries(copy.files))
-            schedulePushUnguarded(`${copy.dir}/${name}`, content);
-        unencryptedCopies = (0, conflictCopy_1.appendConflictCopyNotice)(unencryptedCopies, copy.title, now.toISOString());
-        statusListener?.();
+        writeUnencryptedCopy(`${(0, cloudSyncLogic_1.noteDirOf)(relPath)}/${noteFormat_1.NOTE_MD}`, row.content, undefined, () => {
+            if (op?.op === 'delete')
+                op.recovered = row.hash; // before anything else can fail: one copy of each version
+        });
     }
     await deleteRowAt(pathKey, row.seq); // written again meanwhile: the next drain keeps that version too
     if (gen !== stateGeneration)
@@ -1825,6 +1821,91 @@ async function recoverSectionOfEncryptedNote(relPath, gen) {
     }
     persistState();
     return true;
+}
+/**
+ * Writes `content`, a section of the note encrypted here (`anchorRel`) that its
+ * ciphertext does not hold, as a note of its own — NOT encrypted, and said so
+ * (notice, title) — and queues its upload. `sectionName`: that section's name,
+ * when known. `written` runs once the copy is on disk, before anything else.
+ */
+function writeUnencryptedCopy(anchorRel, content, sectionName, written) {
+    const notesDir = requireNotesDir();
+    const now = new Date();
+    const title = (0, cloudSyncLogic_1.conflictCopyTitle)((0, cloudSyncLogic_1.anchorTitle)(fs_1.default.readFileSync(path_1.default.join(notesDir, anchorRel), 'utf-8')), unencryptedCopyLabel(), now);
+    const copy = (0, conflictCopy_1.writeRecoveredNote)(notesDir, title, content, now, sectionName);
+    written();
+    persistState();
+    for (const [name, text] of Object.entries(copy.files))
+        schedulePushUnguarded(`${copy.dir}/${name}`, text);
+    unencryptedCopies = (0, conflictCopy_1.appendConflictCopyNotice)(unencryptedCopies, copy.title, now.toISOString());
+    statusListener?.();
+}
+/** A section file this disk never held: not here, no base, nothing journaled. */
+function neverHeldHere(rel) {
+    const state = getState();
+    return !(0, agentTasks_1.isAgentFilePath)(rel) && !state.ops[rel] && (0, syncState_1.getCloudBase)(state, rel) === undefined && !fs_1.default.existsSync(path_1.default.join(requireNotesDir(), rel));
+}
+/**
+ * The sections a plain note.md there (`remoteAnchor`) lists that this disk
+ * never held — created on another device — with their rows' content (`rows`,
+ * read on the server). Mirror of GitHub's readStraysOfEncryption.
+ */
+function straysListedBy(anchorRel, remoteAnchor, rows) {
+    const dir = (0, cloudSyncLogic_1.noteDirOf)(anchorRel);
+    const out = [];
+    for (const { file, name } of (0, cloudSyncLogic_1.listAnchorSections)(remoteAnchor)) {
+        const rel = `${dir}/${file}`;
+        if (!neverHeldHere(rel))
+            continue;
+        const content = rows.find((r) => r.relPath === rel)?.content;
+        if (typeof content === 'string')
+            out.push({ relPath: rel, name, content, hash: (0, cloudSyncLogic_1.hashForBase)(rel, content) });
+    }
+    return out;
+}
+/**
+ * The note.md encrypted here is about to go up over the plain one there
+ * (`remoteAnchor`), which lists sections this disk never held: not in the
+ * ciphertext (the structure gives way to the encryption). They are read NOW,
+ * while that plain note.md still lists them: once the encrypted one is up, any
+ * device may take them for leftovers of the encryption and delete them. Kept
+ * apart after the upload (keepStraysApart). A row not there (yet), or not
+ * readable now, is left to the pull (its `strays`).
+ */
+async function readStraysOfEncryption(anchorRel, remoteAnchor, gen) {
+    const dir = (0, cloudSyncLogic_1.noteDirOf)(anchorRel);
+    const rels = (0, cloudSyncLogic_1.listAnchorSections)(remoteAnchor).map(({ file }) => `${dir}/${file}`).filter(neverHeldHere);
+    if (rels.length === 0)
+        return [];
+    let rows;
+    try {
+        rows = (await fetchRemoteRows(requireDek(), rels)).entries;
+    }
+    catch {
+        return [];
+    }
+    assertGeneration(gen);
+    return straysListedBy(anchorRel, remoteAnchor, rows.map((r) => ({ relPath: r.relPath, content: r.deleted ? null : r.content })));
+}
+/**
+ * The encryption is up (or goes up over that plain note.md: the pull's
+ * `strays`): the sections it does not hold are kept as notes of their own (with
+ * their names) and their deletion journaled, that version recovered already —
+ * the drain deletes them after the encrypted note.md (deletePlainSections),
+ * through recoverSectionOfEncryptedNote: a version written over them meanwhile
+ * gets its own copy.
+ */
+function keepStraysApart(anchorRel, strays) {
+    for (const stray of strays) {
+        if (getState().ops[stray.relPath])
+            continue;
+        writeUnencryptedCopy(anchorRel, stray.content, stray.name, () => {
+            (0, syncState_1.journalRecord)(getState(), stray.relPath, 'delete', new Date().toISOString());
+            const op = getState().ops[stray.relPath];
+            if (op?.op === 'delete')
+                op.recovered = stray.hash;
+        });
+    }
 }
 /** hashForBase of the note files a deletion removed from disk (SyncJournalOp.disk). */
 function deletedHashes(contents) {
@@ -2954,6 +3035,13 @@ function applyRowsThreeWay(notesDir, dir, rows, bootstrap) {
     // deletion, which this disk never held a version of — refused, they are kept
     // apart unencrypted (remoteEditBeatsDelete → recoverSectionOfEncryptedNote),
     // after the encrypted note.md if it is still going up (sectionDeleteWaitsForAnchor).
+    // The ones the plain note.md there lists (it goes up over that one: encryptsOver)
+    // are kept apart now, with their names, while that note.md still lists them
+    // (readStraysOfEncryption says why).
+    const anchorThere = remote.find((r) => r.relPath === `${dir}/${noteFormat_1.NOTE_MD}`)?.content;
+    if (plan.strays.length > 0 && typeof anchorThere === 'string' && !/^encryption:/m.test(anchorThere)) {
+        keepStraysApart(`${dir}/${noteFormat_1.NOTE_MD}`, straysListedBy(`${dir}/${noteFormat_1.NOTE_MD}`, anchorThere, remote.filter((r) => plan.strays.includes(r.relPath))));
+    }
     let straysJournaled = false;
     for (const rel of plan.strays) {
         if (!state.ops[rel])

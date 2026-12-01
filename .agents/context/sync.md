@@ -701,6 +701,15 @@ conservada sigue listada.
      ve rechazado (este disco nunca tuvo esa versión) y la guarda aparte. Cloud: `plan.strays`; GitHub: el
      pull, con el `note.md` local cifrado igual al de allí. Solo la ve así quien cifró (otro dispositivo
      tiene esas secciones en disco y con base hasta que llega su borrado).
+     Las que **lista el `note.md` en claro sobre el que sube el cifrado** (la sección creada allí justo antes)
+     no esperan a ese pull: quien cifra las **lee antes de subir** su `note.md` cifrado y, en cuanto sube, las
+     guarda aparte **con el nombre que tenían** y apunta su borrado con esa versión ya recuperada
+     (`readStraysOfEncryption` + `keepStraysApart`; GitHub en `upsertRemoteFileNow`, Cloud en
+     `settleStaleAnchor` y, si el pull llega antes, en el ejecutor de `plan.strays` con el `note.md` de allí en
+     claro). Antes se leían solo en la recuperación, después de que el cifrado estuviera arriba, y otro
+     dispositivo que ve el `note.md` cifrado puede borrarlas antes como restos del cifrado (el modelo del móvil
+     nuevo lo hace con la sección que acaba de crear): el texto se perdía (F5, `encryptionCrossing.test.ts`).
+     Una versión escrita encima mientras tanto la recupera el borrado condicionado, con su propia copia.
    - **Quien edita:** cuando el `note.md` de allí pasa a estar cifrado (desde una base en claro: no si es este
      lado el que quita la contraseña) y aquí hay secciones en claro **sin
      subir** (`unsentSections`: distintas de su base conocida o, sin ella, con subida en el journal; no las que
@@ -721,10 +730,11 @@ conservada sigue listada.
      un `note.md` aún cifrado garantiza que la sección no es de un descifrado.
    - **Límite: la estructura cede ante el cifrado.** El motor de sync no tiene la contraseña (vive en el
      editor), así que no puede meter en el cifrado lo que cambió allí de las secciones: una sección **nueva**
-     de allí va a una copia sin cifrar (su texto no se pierde), y un **renombre o un cambio de orden** de
+     de allí va a una copia sin cifrar (su texto no se pierde; con su nombre si el `note.md` en claro que la
+     listaba se leyó al subir el cifrado, si no «Note»), y un **renombre o un cambio de orden** de
      secciones hecho allí se pierde sin copia ni aviso. Solo los campos en claro (título, etiquetas, grupo…)
-     se llevan. El oráculo del arnés cuenta la sección nueva como `inv1/lost-section` aunque esté en la copia
-     (fijado en `encryptionCrossing.test.ts`, «F3-2»).
+     se llevan. El oráculo del arnés acepta la sección en una copia si la copia la lista con su id o su nombre
+     (`encryptionCrossing.test.ts`, «F3-2» y «F5»).
    - **CLI:** no toca una nota cifrada aquí que aún no ha subido, ni en Cloud (`cloudApplyThreeWay`) ni en
      el `noteflow pull` de GitHub (antes le aplicaba la regla histórica de `updated:` y pisaba el cifrado);
      tampoco escribe en disco una sección suelta junto a un `note.md` cifrado.

@@ -25,11 +25,14 @@ function appendConflictCopyNotice(prev, title, at) {
         at,
     };
 }
-/** A new note with one section, holding `content` (text that has no note to go back to). Same care as writeConflictCopy. */
-function writeRecoveredNote(notesDir, title, content, now) {
+/**
+ * A new note with one section, holding `content` (text that has no note to go back to). Same care as
+ * writeConflictCopy. `sectionName`: the name that section had, when it is known ('Note' otherwise).
+ */
+function writeRecoveredNote(notesDir, title, content, now, sectionName) {
     const id = (0, noteFormat_1.newNoteId)();
     const iso = now.toISOString();
-    const note = { id, title, tags: [], created: iso, updated: iso, sections: [{ id: 's1', name: 'Note', content }] };
+    const note = { id, title, tags: [], created: iso, updated: iso, sections: [{ id: 's1', name: sectionName || 'Note', content }] };
     const { files } = (0, noteFormat_1.serializeNoteFolder)(note, { preserveUpdated: true });
     const dir = (0, noteFormat_1.noteDirname)(id, title);
     const dirPath = path_1.default.join(notesDir, dir);

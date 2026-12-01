@@ -884,4 +884,28 @@ describe('a note encrypted here while another device edits it', () => {
     expect(fs.readdirSync(path.join(notesDir, DIR))).toEqual(['note.md'])
     expect(state().ops).toEqual({})
   })
+
+  // F5: such a section, listed by the plain note.md the encryption goes up over, is read before that upload —
+  // once the encrypted note.md is up, any device may take it for a leftover of the encryption and delete it
+  // (the new phone does) — and kept apart with its name.
+  for (const pullFirst of [false, true]) {
+    it(`a section created there, the encryption going up over the note.md that lists it${pullFirst ? ' (a pull first)' : ''}: kept apart with its name, though another device deletes it right after`, async () => {
+      await synced(noteFiles(T1, { s1: 'milk', s2: 'eggs' }))
+      remoteSave(noteFiles(T2, { s1: 'milk', s2: 'eggs', s3: 'bread' }))
+      fake.onRequest = () => {
+        if (remote.get(ANCHOR)?.includes('LOCAL')) remote.delete(`${DIR}/s3.md`)
+      }
+      await encrypt()
+      if (pullFirst) await gh.pullNotes(notesDir)
+      await fire()
+      await settle()
+      await settle()
+      expect(remoteUnder()).toEqual([ANCHOR])
+      expect(remote.get(ANCHOR)).toContain('LOCAL')
+      expect(copies().map((d) => readLocal(`${d}/s1.md`))).toEqual(['bread'])
+      expect(copies().map((d) => readLocal(`${d}/note.md`)).join('\n')).toMatch(/^\s+name: S3$/m)
+      expect(gh.getSyncStatus().unencryptedCopies).toMatchObject({ count: 1 })
+      expect(state().ops).toEqual({})
+    })
+  }
 })
