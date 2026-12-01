@@ -89,7 +89,7 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
 .counts button:hover{background:rgb(var(--text)/.07)}
 
 /* work area: ganglia + fan */
-.work{position:absolute;inset:0 0 0 35%;display:grid;grid-template-columns:226px minmax(0,1fr);gap:44px;padding:0 20px 0 0;pointer-events:none;transition:left .46s cubic-bezier(.2,.8,.2,1),right .46s cubic-bezier(.2,.8,.2,1)}
+.work{position:absolute;inset:0 0 0 var(--wl);display:grid;grid-template-columns:218px minmax(0,1fr);gap:44px;padding:0 20px 0 0;pointer-events:none;transition:left .46s cubic-bezier(.2,.8,.2,1),right .46s cubic-bezier(.2,.8,.2,1)}
 .work>*{pointer-events:auto}
 .gang{display:flex;flex-direction:column;justify-content:center;gap:9px;min-width:0}
 .chip{border-radius:9px;transition:border-color .2s,box-shadow .2s}
@@ -98,8 +98,8 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
 .chip:not(.foc) .chip-h b{font-weight:500;color:rgb(var(--text)/.82)}
 .chip:not(.foc):hover{border-color:rgb(var(--text)/.28)}
 .chip.foc{border-color:rgb(var(--c)/.55);box-shadow:inset 0 1px 0 rgb(var(--text)/.04),0 0 26px rgb(var(--c)/.12),0 10px 30px rgb(0 0 0/var(--shadow))}
-.tab{width:13px;height:10px;border-radius:2px;background:rgb(var(--text)/.14);position:relative;flex:none;overflow:hidden}
-.tab::after{content:"";position:absolute;top:0;right:0;border:4px solid rgb(var(--c));border-left-color:transparent;border-bottom-color:transparent}
+.tab{width:11px;height:11px;border-radius:2.5px;flex:none;display:inline-block;background:linear-gradient(225deg,rgb(var(--c)) 0 36%,rgb(var(--text)/.16) 36%)}
+
 .dots{display:flex;gap:3px;flex:none}
 .dots i{width:5px;height:5px;border-radius:50%;background:rgb(var(--c))}
 .dots i.hollow{background:none;box-shadow:inset 0 0 0 1px rgb(var(--c))}
@@ -116,7 +116,7 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
 .newp:hover{color:rgb(var(--text));border-color:rgb(var(--text)/.4)}
 .newp-in{width:100%;border-radius:9px;padding:7px 10px;outline:0}
 
-.fan{overflow-y:auto;scrollbar-width:none;padding:34px 0 56px 16px;display:flex;flex-direction:column;gap:5px;min-width:0;
+.fan{position:relative;overflow-y:auto;scrollbar-width:none;padding:34px 0 56px 32px;display:flex;flex-direction:column;gap:5px;min-width:0;
   -webkit-mask-image:linear-gradient(transparent,#000 46px,#000 calc(100% - 46px),transparent);mask-image:linear-gradient(transparent,#000 46px,#000 calc(100% - 46px),transparent)}
 .fan::-webkit-scrollbar{display:none}
 .fan::before,.fan::after{content:"";margin:auto 0 0}.fan::after{margin:0 0 auto}
@@ -126,7 +126,9 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
 .card.glass.sel{background:rgb(var(--card))}
 .fan.has-sel .card:not(.sel),.fan.has-sel .addt,.fan.has-sel .more{opacity:.5}
 .card:not(.sel):hover{border-color:rgb(var(--text)/.3)}
-.port{position:absolute;left:-10px;top:6px;width:20px;height:20px;display:grid;place-items:center;border-radius:6px;background:rgb(var(--bg-editor))}
+.port{position:absolute;left:-8px;top:8px;width:16px;height:16px;display:grid;place-items:center;border-radius:5px;background:rgb(var(--bg-editor))}
+#brain{transition:opacity .6s cubic-bezier(.2,.8,.2,1)}
+.stage.dim #brain{opacity:.78}
 .card-b{display:block;width:100%;padding:7px 36px 7px 16px;min-width:0}
 .card-b .t{font-size:12.5px;line-height:1.4}
 .card-b .t{display:block}
@@ -134,7 +136,10 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
 .card-b .m{display:block;font:500 11px var(--mono);color:rgb(var(--c));margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card.glass{background:rgb(var(--card)/var(--card-a))}
 .card.s-open{border:1px dashed rgb(var(--text)/.2)}
-.card.s-done{border-color:rgb(var(--accent-2)/.5)}
+/* done: as in variant A, no card of its own, the title greyed and struck through */
+.card.s-done{background:none!important;border-color:rgb(var(--text)/.07);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.card.s-done .t{color:rgb(var(--text-muted));text-decoration:line-through;text-decoration-color:rgb(var(--text-muted)/.45)}
+.card.s-done:not(.sel):hover{border-color:rgb(var(--text)/.16)}
 .card.s-open .t{color:rgb(var(--text-muted))}
 .card.s-running{border-color:rgb(var(--cyan)/.4)}.card.s-waiting{border-color:rgb(var(--accent-3)/.55)}
 .bar{display:block;height:2px;border-radius:2px;background:rgb(var(--c)/.18);overflow:hidden}
@@ -155,7 +160,7 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
 .more:hover{color:rgb(var(--text))}
 
 /* dock: leader + prompt */
-.dock{position:absolute;left:18px;bottom:16px;width:min(400px,calc(35% - 34px));display:flex;flex-direction:column;gap:8px}
+.dock{position:absolute;left:18px;bottom:16px;width:min(400px,calc(var(--wl) - 34px));display:flex;flex-direction:column;gap:8px}
 .leader{border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
 .leader-h{display:flex;align-items:center;gap:8px;font:500 11.5px var(--mono);color:rgb(var(--text-muted))}
 .leader.on .leader-h{color:rgb(var(--cyan))}
@@ -251,14 +256,18 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
 .det .bar{height:3px}
 .desc.clamp{max-height:8.2em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}
 .pil{color:rgb(var(--text-muted));margin-left:7px;vertical-align:-2px;display:inline-block}
+/* section names in the task column: brighter than other small labels */
+.fan .gh.sh{color:rgb(var(--text)/.88)}
+.fan .gh.sh em{color:rgb(var(--text-muted))}
 .gh{display:flex;align-items:center;gap:7px;font:500 11.5px var(--sans);color:rgb(var(--text-muted));margin:0 0 1px 2px;animation:rise .3s cubic-bezier(.2,.8,.2,1) backwards}
 .gh em{font:400 11px var(--mono);font-style:normal;opacity:.7}
 .gh::after{content:"";flex:0 1 90px;height:1px;background:linear-gradient(90deg,rgb(var(--text)/.16),transparent)}
 .fan .grp{margin-bottom:14px}
 .col2{display:flex;flex-direction:column;min-width:0;min-height:0}
 .col2 .fan{flex:1;min-height:0}
-.fanhead{position:relative;z-index:4;display:flex;align-items:center;gap:10px;padding:16px 0 0 16px;transition:padding .46s cubic-bezier(.2,.8,.2,1)}
+.fanhead{position:relative;z-index:4;display:flex;align-items:center;gap:10px;padding:54px 0 0 32px;transition:padding .46s cubic-bezier(.2,.8,.2,1)}
 .has-det .fanhead{padding-top:54px}
+.dock{min-width:200px}
 .fanhead small{font:400 11px var(--mono);color:rgb(var(--text-muted));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cfg.down{bottom:auto;top:calc(100% + 8px);left:16px;width:min(400px,calc(100% - 16px))}
 .card.s-queued .qa{opacity:1}
@@ -294,6 +303,125 @@ button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
 .trow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trow small{font:400 10.5px var(--mono);color:rgb(var(--text-muted));white-space:nowrap}
 .trow:hover,.trow:focus-visible{background:rgb(var(--text)/.08)}
+/* ---- rounds 3–5 and the leader card, brought over from variant A ---- */
+.grip{position:absolute;left:-27px;top:7px;width:13px;height:20px;display:grid;place-items:center;border-radius:4px;color:rgb(var(--text-muted)/.7);opacity:0;cursor:grab;touch-action:none;transition:opacity .15s}
+.card:hover .grip{opacity:1}
+.grip:hover{color:rgb(var(--text));background:rgb(var(--text)/.07)}
+.card.dragging{opacity:.32}
+.ghost-card{background:rgb(var(--card))!important;box-shadow:0 0 0 1px rgb(var(--text)/.16),0 18px 40px -14px rgb(0 0 0/calc(var(--shadow) + .15))!important;opacity:.96;animation:none!important}
+.ghost-card .grip{opacity:1}.ghost-card .stl{display:none}
+.drop-line{position:absolute;height:2px;border-radius:2px;background:rgb(var(--accent));pointer-events:none;box-shadow:0 0 8px rgb(var(--accent)/.6);transition:top .08s}
+.drop-line::before{content:"";position:absolute;left:-3px;top:-2px;width:6px;height:6px;border-radius:50%;background:rgb(var(--accent))}
+body.is-dragging,body.is-dragging *{cursor:grabbing!important;user-select:none}
+.stl{position:absolute;top:8px;left:calc(100% + 4px);display:flex;align-items:center;gap:7px;font:500 11.5px var(--sans);white-space:nowrap;color:rgb(var(--c));pointer-events:none;opacity:0;transition:opacity .25s}
+.stl::before{content:"";width:calc(12px + var(--dxm,0px) - var(--dx,0px));border-top:1px dotted rgb(var(--c)/.6)}
+.card.s-open .stl{color:rgb(var(--text-muted)/.75);font-weight:400}
+.card.s-done .stl{font-weight:400;color:rgb(var(--accent-2)/.8)}
+.fan.roomy .stl{opacity:1}
+/* with the labels on, the cards give up up to 96 px so the label always fits beside them */
+.fan.roomy .card,.fan.roomy .addf{width:min(332px,calc(100% - 160px))}
+.has-det .stl,.fan.has-sel .stl{opacity:0!important}
+.lead2{padding:10px 12px;display:grid;gap:7px;font-size:12px;border-radius:12px}
+.lead2-h{display:flex;align-items:center;gap:7px;color:rgb(var(--text-muted))}
+.lead2-h b{color:rgb(var(--text));font-weight:500}
+.lane2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;width:100%;padding:3px 4px;border-radius:6px;font-size:12px}
+.lane2:hover{background:rgb(var(--text)/.05)}
+.lane2 span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lane2 em{font-style:normal;color:rgb(var(--cyan));font-variant-numeric:tabular-nums}
+.lane2 i{grid-column:1/-1;height:2px;border-radius:2px;background:rgb(var(--cyan)/.15);overflow:hidden}
+.lane2 i b{display:block;height:100%;background:rgb(var(--cyan));transition:width .6s}
+.has-det .dock{display:none}
+.runrows{grid-column:1/3;display:grid;gap:2px;padding-bottom:8px;margin-bottom:2px;border-bottom:1px solid rgb(var(--text)/.1)}
+.rr{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;font-size:12.5px}
+.rr:hover:not(:disabled){background:rgb(var(--text)/.07)}
+.rr:disabled{opacity:.45;cursor:default}
+.rr em{margin-left:auto;font-style:normal;color:rgb(var(--text-muted));font-variant-numeric:tabular-nums}
+/* detail open: ganglia | cards | detail with four equal gaps; gaps measured from the cards themselves (fan padding and arc slack subtracted) */
+/* the work area starts at 35%, or further left (down to 22%) so the tasks keep ~560 px for cards + state labels */
+#ui{--wl:clamp(22%,calc(100% - 850px),35%);--gw:clamp(176px,17cqw,218px);--cw:clamp(260px,28cqw,375px);--dw:clamp(300px,33cqw,448px);--g:max(22px,calc((100cqw - var(--gw) - var(--cw) - var(--dw) + 18px) / 4))}
+.has-det .work{left:var(--g);right:auto;width:calc(var(--gw) + var(--g) + var(--cw));grid-template-columns:var(--gw) minmax(0,1fr);gap:max(0px,calc(var(--g) - 43px));padding:0}
+.has-det .det{left:calc(var(--g) * 3 + var(--gw) + var(--cw) - 18px);right:auto;width:var(--dw)}
+/* ---- detail card and column header, from variant A ---- */
+.tc{color:rgb(var(--c))}
+.ib{width:24px;height:24px;display:inline-grid;place-items:center;border-radius:6px;color:rgb(var(--text-muted));flex:none}
+.ib:hover{background:rgb(var(--text)/.08);color:rgb(var(--text))}
+.dA{flex:1;min-height:0;display:flex;flex-direction:column;animation:rise .34s cubic-bezier(.2,.8,.2,1) backwards}
+.d-scroll{overflow:auto;min-height:0;flex:1;padding:16px 18px 10px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start}
+.d-scroll>*,.d-files,.d-files div{min-width:0}
+.d-head{display:flex;align-items:center;gap:8px;font-size:12px}
+.d-st{font-weight:600}
+.d-when{color:rgb(var(--text-muted))}
+.d-head .ib{margin-left:auto}
+.d-title{display:block;width:100%;resize:none;border:0;background:none;outline:none;font:600 17px/1.35 var(--sans);letter-spacing:-.01em;color:inherit;padding:4px 6px;margin:-4px -6px;border-radius:7px;field-sizing:content;overflow:hidden}
+.d-title:hover{background:rgb(var(--text)/.04)}
+.d-title:focus{background:rgb(var(--text)/.05);box-shadow:inset 0 0 0 1px rgb(var(--accent)/.4)}
+.d-path{display:flex;align-items:center;gap:2px;font-size:12px;color:rgb(var(--text-muted));margin-top:4px;flex-wrap:wrap}
+.d-path .tab{margin-right:4px}
+.d-path select{appearance:none;-webkit-appearance:none;background:none;border:0;padding:2px 5px;border-radius:5px;color:rgb(var(--text-muted));cursor:pointer;font:12px var(--sans)}
+.d-path select:hover{background:rgb(var(--text)/.07);color:rgb(var(--text))}
+.d-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:rgb(var(--text-muted))}
+.d-meta>span{display:inline-flex;align-items:center;gap:5px}
+.impd{display:inline-block;width:6px;height:6px;border-radius:50%;background:rgb(var(--c))}
+.d-lbl{font-size:11.5px;font-weight:600;color:rgb(var(--text-muted));margin-bottom:5px;display:flex;align-items:center;gap:6px}
+.d-lbl .ib{width:20px;height:20px;margin-left:auto}
+.d-body{font-size:13px;line-height:1.6;color:rgb(var(--text)/.92);border-radius:7px;padding:4px 6px;margin:-4px -6px;cursor:text}
+.d-body:hover{background:rgb(var(--text)/.04)}
+.d-body p{margin:0 0 .6em}.d-body p:last-child{margin:0}
+.d-body ul{margin:0 0 .6em;padding-left:1.2em}
+.d-body code,.d-tl code{font:500 .9em var(--mono);background:rgb(var(--text)/.07);padding:.05em .35em;border-radius:4px}
+.d-body.empty{color:rgb(var(--text-muted));font-style:italic}
+.d-edit{width:100%;min-height:120px;resize:vertical;border:0;outline:none;border-radius:8px;padding:8px 10px;background:rgb(var(--text)/.05);box-shadow:inset 0 0 0 1px rgb(var(--accent)/.4);font:13px/1.6 var(--sans);color:inherit;field-sizing:content}
+.d-say{border-left:2px solid rgb(var(--c));padding:2px 0 2px 12px;font-size:13px;line-height:1.55}
+.d-say small{display:block;color:rgb(var(--text-muted));font-size:11.5px;margin-top:4px}
+.d-prog{display:grid;gap:6px;font-size:12.5px}
+.d-prog div{display:flex;justify-content:space-between;gap:10px}
+.d-prog i{height:3px;border-radius:3px;background:rgb(var(--cyan)/.15);overflow:hidden}
+.d-prog i b{display:block;height:100%;background:rgb(var(--cyan));transition:width .6s}
+.d-tl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px;font-size:12px;margin:0}
+.d-tl dt{color:rgb(var(--text-muted));font-variant-numeric:tabular-nums}
+.d-tl dd{margin:0}
+.d-files{display:grid;gap:3px;font-size:11.5px}
+.d-files div{display:flex;gap:10px}
+.d-files span:first-child{font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.d-files .add{color:rgb(var(--accent-2))}.d-files .del{color:rgb(var(--red))}
+.d-foot{display:flex;align-items:center;gap:4px;padding:10px 14px;border-top:1px solid rgb(var(--text)/.08)}
+.d-foot .prim{margin-left:auto}
+.d-hint{font-size:12px;color:rgb(var(--text-muted))}
+.fh{display:flex;align-items:flex-start;gap:10px;width:min(332px,calc(100% - 64px))}
+.fh-t{flex:1;min-width:0}
+.fh h3{margin:0;font:600 15px/1.3 var(--sans);letter-spacing:-.01em;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fold2{display:inline-flex;align-items:center;gap:5px;max-width:100%;margin:3px 0 0 -4px;padding:1px 4px;border-radius:5px;color:rgb(var(--text-muted));font:400 11px var(--mono)}
+.fold2 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fold2:hover{background:rgb(var(--text)/.06);color:rgb(var(--text))}
+.fold2.miss{color:rgb(var(--accent-3))}
+.fh .prim{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;font-size:12.5px}
+.fh .split .prim+.prim{padding-inline:6px}
+/* ---- ganglia from variant A ---- */
+.gang{gap:3px}
+#ui .chip{border:0;border-radius:10px;background:none;box-shadow:none;transition:background .2s,box-shadow .2s}
+#ui .chip.foc{background:rgb(var(--glass)/var(--glass-a));-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px rgb(var(--c)/.45),0 0 26px -10px rgb(var(--c)/.7);padding-bottom:6px}
+#ui .chip-h{display:flex;align-items:center;gap:9px;width:100%;height:34px;padding:0 10px;border-radius:10px;font-size:13px}
+#ui .chip:not(.foc) .chip-h{background:rgb(var(--glass)/.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#ui .chip:not(.foc) .chip-h:hover{background:rgb(var(--glass)/.85)}
+#ui .chip-h b{font-weight:500;font-size:13px;color:rgb(var(--text));flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ui .chip.foc .chip-h b{font-weight:600}
+.sig{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-variant-numeric:tabular-nums;color:rgb(var(--text-muted))}
+#ui .secs{display:grid;margin:0 8px 0 15px;padding:0 0 0 6px;border-left:1px solid rgb(var(--c)/.4)}
+#ui .sec{display:flex;align-items:center;gap:8px;height:26px;padding:0 6px;border-radius:6px;font:400 12.5px var(--sans);color:rgb(var(--text-muted))}
+#ui .sec:hover{background:rgb(var(--text)/.06);color:rgb(var(--text))}
+#ui .sec span{flex:1}
+#ui .sec em{font-style:normal;font-size:11.5px;opacity:1;font-variant-numeric:tabular-nums}
+#ui .sec u{text-decoration:none;opacity:0;display:grid}#ui .sec:hover u{opacity:1}#ui .sec:hover em{display:none}
+#ui .newp{height:32px;padding:0 10px;border:0;border-radius:10px;font-size:12.5px;color:rgb(var(--text-muted));display:flex;align-items:center;gap:8px;box-shadow:inset 0 0 0 1px rgb(var(--text)/.12)}
+#ui .newp:hover{color:rgb(var(--text))}
+#ui .newp-in{background:none;border:0;outline:none;width:100%;padding:0;box-shadow:none;font-size:12.5px;color:rgb(var(--text))}
+/* ---- card content from variant A's rows ---- */
+.card-b .cl{display:flex;align-items:flex-start;gap:8px}
+.card-b .cl .t{flex:1;min-width:0}
+.card-b .cm{flex:none;font-size:11.5px;line-height:1.5;font-variant-numeric:tabular-nums}
+.card-b .cs{display:block;font-size:11.5px;color:rgb(var(--text-muted));margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-b .cs.tc{color:rgb(var(--c))}
+.card-b .imp{width:6px;height:6px;margin-right:6px;vertical-align:1px}
 /* disk */
 .md{max-width:1320px;margin:24px auto 0;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:26px}
 .md h3{font:500 13px var(--mono);margin:0 0 4px}
@@ -303,36 +431,56 @@ pre .k{color:rgb(var(--text-muted))}pre .n{color:rgb(var(--accent))}pre .hl{back
 .notes dt{font:500 12px var(--mono);margin-top:10px}.notes dt:first-child{margin-top:0}.notes dd{margin:2px 0 0;color:rgb(var(--text-muted));max-width:60ch}
 
 @container (max-width:1100px){
-  .has-det .work{left:14px}
   .has-det .dock{display:none}
 }
+/* Narrow (< 820 px): the same layout as variant A. Brain band on top, then the header, the ganglia in a strip
+   that scrolls sideways, the detail (when open) and the task column as one panel of rows. No leader card,
+   no state labels, no section→task synapses; only the nerves from the brain to the ganglia. */
 @container (max-width:820px){
   .stage{height:auto;overflow:visible}
-  #brain{position:relative;inset:auto;height:310px}
-  .work{position:relative;inset:auto;display:flex;flex-direction:column;gap:22px;padding:6px 14px 0}
-  .gang{flex-direction:row;justify-content:flex-start;align-items:flex-start;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
-  .chip,.newp,.newp-in{flex:none;width:176px}
-  .fan{overflow:visible;padding:0 0 0 30px;-webkit-mask-image:none;mask-image:none}
-  .card,.card.sel{width:100%}
-  .fanhead,.has-det .fanhead{padding:0 0 0 30px}
-  .cfg.down{position:relative;top:auto;left:auto;width:100%;order:0}
-  .dock{position:relative;left:auto;bottom:auto;width:auto;margin:18px 14px 14px}
-  .hud{flex-wrap:wrap;right:14px}
-  .cfg{position:relative;bottom:auto;order:-1}
-  .det{position:relative;top:auto;right:auto;bottom:auto;width:auto;margin:16px 14px 0;transform:none;display:none}
+  #brain{position:relative;inset:auto;height:250px}
+  #ui{display:flex;flex-direction:column;gap:12px;padding:0 12px 14px}
+  .hud{position:relative;left:auto;top:auto;order:-2;flex-wrap:wrap;z-index:6}
+  .det,.has-det .det{position:relative;top:auto;right:auto;bottom:auto;left:auto;width:auto;margin:0;transform:none;opacity:1;display:none;order:-1}
   .has-det .det{display:flex}
-  .has-det .work{left:auto;right:auto}
-  .has-det .dock{display:flex;width:auto}
-  .has-det .dock .lane{display:grid}.has-det .dock .cfgline,.has-det .dock .prompt{display:flex}
+  .work,.has-det .work{position:relative;inset:auto;left:auto;right:auto;width:auto;display:flex;flex-direction:column;gap:12px;padding:0}
+  .gang{flex-direction:row;justify-content:flex-start;align-items:flex-start;overflow-x:auto;gap:6px;padding-bottom:4px}
+  #ui .chip{flex:none;width:auto;min-width:150px}
+  #ui .chip.foc{min-width:200px}
+  #ui .newp{flex:none;width:auto}
+  .col2{background:rgb(var(--glass)/var(--glass-a));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgb(var(--text)/var(--hair));border-radius:14px}
+  .fanhead,.has-det .fanhead{padding:14px 14px 10px 16px}
+  .fh{width:100%}
+  .fan{overflow:visible;padding:2px 10px 14px 18px;-webkit-mask-image:none;mask-image:none;gap:0}
+  .fan::before,.fan::after{display:none}
+  .fan .grp{gap:0;margin:0;padding:8px 0 4px}
+  .fan .grp+.grp{border-top:1px solid rgb(var(--text)/.07)}
+  .fan .gh.sh{padding:2px 2px 4px 8px;margin:0;font-size:12px;font-weight:600}
+  .fan .gh::after{display:none}
+  /* each task as one of A's rows */
+  .card,.card.sel,.card.glass,.has-det .card.glass{width:100%;translate:none!important;display:grid;grid-template-columns:22px minmax(0,1fr) auto;column-gap:6px;align-items:start;padding:5px 6px 5px 4px;border:0;border-radius:8px;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .card:hover{background:rgb(var(--text)/.045)}
+  .card.glass.sel,.card.sel{background:rgb(var(--accent)/.1)!important;box-shadow:inset 0 0 0 1px rgb(var(--accent)/.42)!important}
+  .card.s-open,.card.s-done{border:0}
+  .fan.has-sel .card:not(.sel){opacity:1}
+  .port{position:static;width:22px;height:22px;background:none;border-radius:6px}
+  .card-b,.card.s-queued .card-b{padding:2px 0 1px}
+  .qas{position:static;align-self:start}
+  .card>.bar{left:32px;right:8px;bottom:1px}
+  .grip{left:-15px;top:6px}
+  .stl,.dock{display:none}
+  .addt,.more{margin:2px 0 0 6px}
   .addf{width:100%}
+  .cfg.down{position:relative;top:auto;left:auto;width:100%}
+  .cfg{position:relative;bottom:auto}
 }
 @media (max-width:820px){.md{grid-template-columns:minmax(0,1fr)}}
 </style>
 
 <div id="app">
   <div class="top">
-    <h1>Vista de Agentes · v6</h1>
-    <p>El cerebro es el render real de la app. Arrástralo para girarlo; encola, pulsa Run, abre una tarea, escribe en el prompt.</p>
+    <h1>Vista de Agentes · v7</h1>
+    <p>El cerebro es el render real de la app. Arrástralo para girarlo; encola, pulsa Run, abre una tarea, arrastra el asa ⋮⋮ para reordenar, escribe en el prompt. La variante descartada A · Eje está en <a href="variante-a.html" style="color:inherit">variante-a.html</a>.</p>
     <div class="seg" id="segL" role="group" aria-label="Trazo de las sinapsis"><button data-l="ang">Trazo angular</button><button data-l="curve">Curvo</button></div>
     <div class="seg" id="segT" role="group" aria-label="Tema"><button data-t="dark">Dark</button><button data-t="light">Light</button></div>
     <div class="seg" id="segW" role="group" aria-label="Ancho"><button data-w="">Normal</button><button data-w="narrow">Estrecho</button></div>
@@ -350,18 +498,16 @@ pre .k{color:rgb(var(--text-muted))}pre .n{color:rgb(var(--accent))}pre .hl{back
     <dl class="notes">
       <dt>Cómo se lee</dt>
       <dd>Cada proyecto es una nota del cerebro. De su nodo sale un nervio hasta su ganglio; el ganglio enfocado se abre en secciones y de cada sección sale una sinapsis por tarea.</dd>
-      <dt>El estado va en la sinapsis</dt>
-      <dd>Discontinua: en cola. Con impulsos: un agente trabaja. Ámbar que late: te necesita. Cortada: falló. Punteada y gris: aún sin encargar.</dd>
-      <dt>El líder</dt>
-      <dd>Vive en el núcleo. Al pulsar Run, el impulso sale del núcleo hacia cada proyecto con trabajo y las notas implicadas se encienden en el cerebro.</dd>
-      <dt>La cola del proyecto</dt>
-      <dd>Dentro de cada sección las tareas van juntas por estado. Las que están en cola llevan su número, se quitan con la ×, y sobre la columna de tareas está el Run del proyecto, que lanza solo su cola. El Run de abajo a la izquierda lanza la de todos.</dd>
-      <dt>Detalle a la derecha</dt>
-      <dd>La tarjeta enseña la tarea y poco más. Al pulsarla se abre a la derecha su columna de detalle (línea de tiempo, pregunta o informe con los cambios) y todo se desplaza para hacerle sitio.</dd>
-      <dt>Crear y ejecutar</dt>
-      <dd>«+ tarea» bajo cada sección, o el prompt (tecla /). Enter la pone en cola; Ctrl/⌘+Enter además la ejecuta; Mayús+Enter añade líneas: la primera es el título y el resto la descripción. Run lanza toda la cola; el Run de un ganglio, solo la suya.</dd>
-      <dt>Ajustes</dt>
-      <dd>La flecha junto a Run abre cómo trabajan los agentes: aplicación, modelo, esfuerzo, en paralelo o una tras otra, qué hacer al terminar, git e informes. La carpeta va en cada ganglio.</dd>
+      <dt>El estado, en la casilla, en la sinapsis y en palabras</dt>
+      <dd>La casilla es la del editor. Con la ficha cerrada, el nombre del estado va a la derecha de cada tarjeta. La sinapsis lo repite: discontinua, en cola; con impulsos, un agente trabaja; ámbar que late, te necesita; cortada, falló; punteada y gris, sin encargar.</dd>
+      <dt>Orden</dt>
+      <dd>Las tareas se quedan donde las añadiste, cambien de estado o no. Se reordenan arrastrando el asa ⋮⋮ (también a otra sección) o con Alt+↑/↓. Run las lanza en ese orden.</dd>
+      <dt>Run</dt>
+      <dd>En la cabecera de la columna, junto al nombre del proyecto. Su ▾ ofrece «Solo este proyecto», «Todos los proyectos» y cómo trabajan los agentes (aplicación, modelo, esfuerzo, en paralelo o una tras otra, al terminar, git, informes, carpeta).</dd>
+      <dt>Ficha a la derecha</dt>
+      <dd>Al pulsar una tarjeta se abre su ficha: título, proyecto y sección editables, el encargo, línea de tiempo, pregunta o informe con los cambios. Las tres columnas se reparten el ancho con huecos iguales.</dd>
+      <dt>Crear</dt>
+      <dd>«+ tarea» bajo cada sección, el + de una sección del ganglio, o el prompt (tecla /). Enter la pone en cola; Ctrl/⌘+Enter además la ejecuta; Mayús+Enter añade líneas: la primera es el título y el resto la descripción.</dd>
     </dl>
   </div>
 </div>
@@ -419,13 +565,14 @@ let P=[
  {id:'port',folder:'~/dev/portfolio',sections:[{name:'Diseño',tasks:[T('Modo claro del terminal','open')]},{name:'Contenido',tasks:[T('Ficha de NoteFlow con capturas nuevas','running',{host:'rpi-taller',pct:12,now:'Leyendo el encargo',branch:'content/noteflow'})]}]},
 ];
 P.forEach(p=>{const x=noteOf(p.id);p.name=x.n[1];p.c=CV[x.c]});
-let focus='desk', sel=null, secSel=0, newp=false, lineStyle='ang', model=buildModel(), adding=null, hoverSec=null, showDone=false, listOpen=false, cfgOpen=false, repOpen=null, solo=false, copied=null;
+let focus='desk', sel=null, secSel=0, newp=false, lineStyle='ang', model=buildModel(), adding=null, hoverSec=null, showDone=false, listOpen=false, cfgOpen=false, repOpen=null, solo=false, copied=null, dimBrain=true;
+window.setDim=v=>{dimBrain=v;render()};
 const CFG={agent:'Claude Code',model:'Opus',effort:'high',multi:'parallel',finish:'review',git:'leave',days:30};
 const AG={Terminal:['Claude Code','Codex CLI','Gemini CLI','OpenCode','Comando propio'],'App de escritorio':['Claude Desktop','Codex app','Enlace propio']};
 const MODELS={'Claude Code':['Default','Opus','Sonnet','Haiku'],'Codex CLI':['Default','gpt-5.2-codex'],'Gemini CLI':['Default','gemini-3-pro']};
 const EFF=['low','medium','high','xhigh','max'];
 const agentName=()=>CFG.agent+(MODELS[CFG.agent]&&CFG.model!=='Default'?` (${CFG.model}${CFG.agent==='Claude Code'&&CFG.effort!=='default'?' · '+CFG.effort:''})`:'');
-const I={play:'<path d="M5.5 4l6 4-6 4z" fill="currentColor" stroke="none"/>',check:'<path d="M3.5 8.5l3 3 6-7"/>',retry:'<path d="M12.5 8a4.5 4.5 0 1 1-1.4-3.2M12.5 3v2.6H9.9"/>',term:'<path d="M3 4.5l3.5 3.5L3 11.5M8.5 11.5H13"/>',plus:'<path d="M8 3.5v9M3.5 8h9"/>',cal:'<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',folder:'<path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/>',eye:'<path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/>',gear:'<path d="M3 5h4M11 5h2M3 11h2M9 11h4"/><circle cx="9" cy="5" r="1.8"/><circle cx="7" cy="11" r="1.8"/>',sub:'<path d="M3 4h10M5.5 8H13M5.5 12H13"/>',x:'<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',minus:'<path d="M4 8h8"/>',boxcheck:'<rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M5.3 8.2l1.9 1.9 3.5-3.9"/>',down:'<path d="M4 6.5l4 4 4-4"/>'};
+const I={play:'<path d="M5.5 4l6 4-6 4z" fill="currentColor" stroke="none"/>',check:'<path d="M3.5 8.5l3 3 6-7"/>',retry:'<path d="M12.5 8a4.5 4.5 0 1 1-1.4-3.2M12.5 3v2.6H9.9"/>',term:'<path d="M3 4.5l3.5 3.5L3 11.5M8.5 11.5H13"/>',plus:'<path d="M8 3.5v9M3.5 8h9"/>',cal:'<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',folder:'<path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/>',eye:'<path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/>',gear:'<path d="M3 5h4M11 5h2M3 11h2M9 11h4"/><circle cx="9" cy="5" r="1.8"/><circle cx="7" cy="11" r="1.8"/>',sub:'<path d="M3 4h10M5.5 8H13M5.5 12H13"/>',x:'<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',minus:'<path d="M4 8h8"/>',boxcheck:'<rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M5.3 8.2l1.9 1.9 3.5-3.9"/>',down:'<path d="M4 6.5l4 4 4-4"/>',copy:'<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5"/>',trash:'<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',pen:'<path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/>',ext:'<path d="M9 3h4v4M13 3L7.5 8.5M11 9.5V13H3V5h3.5"/>',xx:'<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>'};
 const ic=(n,z=14)=>`<svg width="${z}" height="${z}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 const all=()=>P.flatMap(p=>p.sections.flatMap((s,si)=>s.tasks.map(t=>({t,p,s,si}))));
 const find=id=>all().find(x=>x.t.id===id);
@@ -441,8 +588,8 @@ function G(s,z=16){let b='';
  if(s==='done')b='<circle cx="8" cy="8" r="5.5" fill="currentColor"/><path d="M5.6 8.2l1.7 1.7 3.2-3.6" stroke="rgb(var(--bg-editor))"/>';
  if(s==='failed')b='<circle cx="8" cy="8" r="5.5"/><path d="M6 6l4 4M10 6l-4 4"/>';
  return `<svg class="g c-${S[s].c}" width="${z}" height="${z}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">${b}</svg>`}
-const SPARK=(x,y,r)=>{const a=+(r*.3).toFixed(3),b=+(r*.7).toFixed(3);return `M${x} ${y-r}l${a} ${b} ${b} ${a} -${b} ${a} -${a} ${b} -${a} -${b} -${b} -${a} ${b} -${a}z`};
-function B(s,z=16){const R='x="0.75" y="0.75" width="12.5" height="12.5" rx="2.25"',dot=p=>`<circle cx="12.95" cy="1.05" r="2.6" fill="currentColor" class="bx-dot ${p?'bx-pulse':''}"/>`;let b='',c=S[s].c;
+const SPARK0=(x,y,r)=>{const a=+(r*.3).toFixed(3),b=+(r*.7).toFixed(3);return `M${x} ${y-r}l${a} ${b} ${b} ${a} -${b} ${a} -${a} ${b} -${a} -${b} -${b} -${a} ${b} -${a}z`};
+function B(s,z=16){const sm=z<=12,R='x="0.75" y="0.75" width="12.5" height="12.5" rx="2.25"',dot=p=>`<circle cx="12.95" cy="1.05" r="${sm?2.1:2.6}" fill="currentColor" class="bx-dot ${p?'bx-pulse':''}"/>`,SPARK=(x,y,r)=>SPARK0(x,y,sm?r*.8:r);let b='',c=S[s].c;
  if(s==='open')b=`<rect ${R} opacity=".7"/>`;
  if(s==='queued')b=`<rect ${R} stroke-dasharray="2.2 2.2"/><path d="${SPARK(12.8,1.2,4)}" class="bx-spark" style="fill:rgb(var(--accent))" stroke="none"/>`;
  if(s==='running')b=`<rect ${R} opacity=".35" stroke-width="1.1"/><rect ${R} pathLength="40" stroke-dasharray="9 31" stroke-width="1.4" class="march"/>`;
@@ -452,12 +599,12 @@ function B(s,z=16){const R='x="0.75" y="0.75" width="12.5" height="12.5" rx="2.2
  return `<svg class="bx c-${c}" width="${z}" height="${z}" viewBox="0 0 14 14" aria-hidden="true">${b}</svg>`}
 const gtitle=t=>t.s==='open'?'Poner en cola':t.s==='queued'?'Quitar de la cola':S[t.s].l;
 
-function chip(p){const f=p.id===focus,q=cnt(p,'queued');
- const dots=p.sections.flatMap(s=>s.tasks).filter(t=>t.s!=='done'&&t.s!=='open').map(t=>`<i class="c-${S[t.s].c} ${t.s==='queued'?'hollow':''} ${t.s==='running'||t.s==='waiting'?'live':''}" title="${S[t.s].l}"></i>`).join('');
- return `<div class="chip glass c-${p.c} ${f?'foc':''}" data-chip="${p.id}" data-k="c-${p.id}" data-flip><button class="chip-h" data-act="focus" data-pid="${p.id}" aria-expanded="${f}"><span class="tab"></span><b>${esc(p.name)}</b><span class="dots">${dots}</span></button>
-  ${f?`<div class="secs">${p.sections.map((s,i)=>`<button class="sec" data-act="add" data-sec="${i}" title="Nueva tarea en ${esc(s.name)}"><span>${esc(s.name)}</span><u>+</u><em>${s.tasks.filter(t=>t.s!=='done').length||''}</em></button>`).join('')}</div>
-   <button class="fold ${p.folder?'':'miss'}" data-act="folder" title="${p.folder?'Carpeta donde trabaja el agente. Solo en este equipo. Clic para cambiarla':'Run necesita una carpeta de trabajo'}">${ic('folder',12)}<span>${p.folder?esc(p.folder):'Elegir carpeta de trabajo…'}</span></button>
-   ${false?`<div class="chip-f"><button class="run" data-act="run" data-pid="${p.id}" title="Ejecuta solo las de este proyecto">▶ Run ${q}</button></div>`:''}`:''}</div>`}
+/* Ganglia: the same cards as variant A. One signal per project (the most urgent, up to two), the focused one
+   opens its sections on a guide of the group's colour; a section shows a + on hover and starts a task there. */
+function sig(p){return ['waiting','failed','running','review','queued'].filter(s=>cnt(p,s)).slice(0,2).map(s=>`<span class="sig" title="${S[s].l}">${G(s,12)}${cnt(p,s)}</span>`).join('')}
+function chip(p){const f=p.id===focus;
+ return `<div class="chip c-${p.c} ${f?'foc':''}" data-chip="${p.id}" data-k="c-${p.id}" data-flip><button class="chip-h" data-act="focus" data-pid="${p.id}" aria-expanded="${f}"><span class="tab"></span><b>${esc(p.name)}</b>${sig(p)}</button>
+  ${f?`<div class="secs">${p.sections.map((s,i)=>`<button class="sec" data-act="add" data-sec="${i}" title="Nueva tarea en ${esc(s.name)}"><span>${esc(s.name)}</span><em>${s.tasks.filter(t=>t.s!=='done').length||''}</em><u>${ic('plus',12)}</u></button>`).join('')}</div>`:''}</div>`}
 
 const IMP={high:['red','alta'],medium:['amber','media'],low:['teal','baja']};
 function extras(t,p){const a=[];
@@ -478,47 +625,69 @@ const mdlite=s=>esc(s).split(/\n\n+/).map(b=>/^- /.test(b)?`<ul>${b.split('\n').
 
 /* Card: the task itself first. A second line only when something is alive or needs you. */
 function card(t,p,si,qpos,sname){const c=S[t.s].c,on=sel===t.id;
- const m={running:`<span class="m"><span data-pct="${t.id}">${t.pct}</span>% · ${esc(t.now||'')}</span>`,waiting:'<span class="m">Te necesita</span>',failed:'<span class="m">Falló</span>'}[t.s]||'';
+ const meta=t.s==='running'?`<span class="tc c-cyan"><span data-pct="${t.id}">${t.pct}</span>%</span>`:t.due==='hoy'?'<span class="tc c-amber">Hoy</span>':t.due==='vencida'?'<span class="tc c-red">Vencida</span>':'';
+ const sub=t.s==='waiting'?`<span class="cs tc c-amber">${esc(t.q||'')}</span>`:t.s==='failed'?`<span class="cs tc c-red">${esc(t.why||'')}</span>`:t.s==='running'?`<span class="cs">${esc(t.now||'')}</span>`:'';
  const Q={open:[['queue','plus','Poner en cola']],queued:[['unqueue','minus','Quitar de la cola'],['run1','play','Ejecutar solo esta']],waiting:[['answer','term','Responder en su terminal']],review:[['done','check','Marcar como hecha']],failed:[['queue','retry','Volver a la cola']]}[t.s]||[];
- const urgent=t.due==='hoy'||t.due==='vencida';
- const left=(t.body?`<span class="pil" title="Tiene descripción">${ic('sub',12)}</span>`:'')+(urgent?`<span class="tag c-${t.due==='hoy'?'amber':'red'}">${t.due}</span>`:'')+m;
- const r2=left?`<span class="r2">${left}</span>`:'';
- return `<article class="card ${t.s==='open'?'':'glass'} s-${t.s} c-${c} ${on?'sel':''}" data-k="${t.id}" data-flip data-port="${t.id}" data-sec="${si}" data-st="${t.s}">
-  <button class="port" data-act="glyph" data-id="${t.id}" title="${gtitle(t)}" aria-label="${gtitle(t)}">${B(t.s,14)}</button>
-  <button class="card-b" data-act="sel" data-id="${t.id}" aria-expanded="${on}"><span class="t">${t.imp==='high'?'<i class="imp c-red" title="Importancia alta"></i>':''}${esc(t.t)}</span>${r2}</button>
-  ${Q.length?`<span class="qas">${Q.map(q=>`<button class="qa" data-act="${q[0]}" data-id="${t.id}" title="${q[2]}" aria-label="${q[2]}">${ic(q[1],13)}</button>`).join('')}</span>`:''}
-  ${t.s==='running'?`<i class="bar"><b data-bar="${t.id}" style="width:${t.pct}%"></b></i>`:''}</article>`}
 
-/* Detail column: everything about the selected task. Keeps its last content while it slides out. */
-let lastDet='';
-function det(){const x=sel&&find(sel);if(!x)return lastDet;const {t,p,s}=x,c=S[t.s].c;let mid='';
- if(t.s==='running')mid=`<div class="fl">${esc(t.now||'')} · <span data-pct="${t.id}">${t.pct}</span>%<i class="bar" style="margin-top:6px"><b data-bar="${t.id}" style="width:${t.pct}%"></b></i></div>`;
- if(t.s==='waiting')mid=`<h4>Su pregunta</h4><div class="fl">${esc(t.q)}</div><div class="fl dim c-muted">Se le contesta en su terminal.</div>`;
- if(t.s==='failed')mid=`<h4>Por qué falló</h4><div class="fl">${esc(t.why||'Sin motivo.')}</div>`;
- if(t.s==='open')mid=`<div class="fl dim c-muted">Aún no se la has encargado a ningún agente.</div>`;
- if(t.s==='queued')mid=`<div class="fl dim c-muted">Espera en la cola. Trabajará en ${esc(p.folder||'la carpeta que elijas')}.</div>`;
- if(t.s==='review'||t.s==='done'){const ch=t.changes||[['src/…/'+(t.branch||'cambios').split('/').pop()+'.ts',24,7],['tests/'+(t.branch||'cambios').split('/').pop()+'.test.ts',38,0]];
-  mid=`<h4>Informe</h4><div class="rep">${mdlite(t.rep||'Terminada. El agente no dejó informe.')}</div>
-   <h4>Cambios</h4><ul class="chg">${ch.map(f=>`<li><span>${esc(f[0])}</span><b>+${f[1]}</b><i>−${f[2]}</i></li>`).join('')}</ul>`}
- const A={open:['queue','Poner en cola'],queued:['run1','▶ Ejecutar ahora'],waiting:['answer','Abrir su terminal'],review:['done','Marcar como hecha'],failed:['queue','Volver a la cola'],done:['reopen','Reabrir']}[t.s];
- return lastDet=`<div class="det-in c-${c}" data-k="d${t.id}"><div class="det-h">${G(t.s,18)}<strong>${S[t.s].l}</strong><button class="tool" data-act="close" title="Cerrar" aria-label="Cerrar el detalle">✕</button></div>
-  <h3>${esc(t.t)}</h3><p class="det-meta">${esc(p.name)} / ${esc(s.name)}</p>${extras(t,p)}
-  ${t.body?`<h4>Encargo</h4><div class="rep desc">${mdlite(t.body)}</div>`:''}${timeline(t)}${mid}</div>
-  <div class="ff"><button class="ghost" data-act="md" title="Ver su línea en la nota">↗ nota</button>${t.s!=='done'?`<button class="ghost" data-act="copy" data-id="${t.id}" title="Copia el encargo para pegarlo en cualquier agente">${copied===t.id?'Copiado':'Copiar prompt'}</button>`:''}
-  ${t.s!=='open'&&t.s!=='done'?`<button class="ghost" data-act="discard" data-id="${t.id}" title="La retira de los agentes y borra su informe">Descartar</button>`:''}
-  <span class="sp"></span>${A?`<button class="prim" data-act="${A[0]}" data-id="${t.id}">${A[1]}</button>`:''}</div>`}
+ return `<article class="card ${t.s==='open'?'':'glass'} s-${t.s} c-${c} ${on?'sel':''}" data-k="${t.id}" data-flip data-port="${t.id}" data-sec="${si}" data-st="${t.s}">
+  <span class="grip" data-grip="${t.id}" title="Arrastra para reordenar (o Alt+↑/↓)" aria-hidden="true"><svg width="8" height="12" viewBox="0 0 8 12" fill="currentColor"><circle cx="2" cy="2" r="1.1"/><circle cx="6" cy="2" r="1.1"/><circle cx="2" cy="6" r="1.1"/><circle cx="6" cy="6" r="1.1"/><circle cx="2" cy="10" r="1.1"/><circle cx="6" cy="10" r="1.1"/></svg></span>
+  <button class="port" data-act="glyph" data-id="${t.id}" title="${gtitle(t)}" aria-label="${gtitle(t)}">${B(t.s,12)}</button>
+  <button class="card-b" data-act="sel" data-id="${t.id}" aria-expanded="${on}"><span class="cl"><span class="t">${t.imp==='high'?'<i class="imp c-red" title="Importancia alta"></i>':''}${esc(t.t)}</span>${meta?`<span class="cm">${meta}</span>`:''}</span>${sub}</button>
+  ${Q.length?`<span class="qas">${Q.map(q=>`<button class="qa" data-act="${q[0]}" data-id="${t.id}" title="${q[2]}" aria-label="${q[2]}">${ic(q[1],13)}</button>`).join('')}</span>`:''}
+  ${t.s==='running'?`<i class="bar"><b data-bar="${t.id}" style="width:${t.pct}%"></b></i>`:''}<span class="stl" aria-hidden="true">${TAG[t.s]}</span></article>`}
+const TAG={open:'Sin encargar',queued:'En cola',running:'En curso',waiting:'Te necesita',review:'Para revisar',failed:'Falló',done:'Hecha'};
+
+/* Detail column: the same card as variant A (editable title, project / section, the brief, timeline, report).
+   Keeps its last content while it slides out. */
+let lastDet='',detailEdit=null;
+const WHEN={running:'12 min',waiting:'hace 8 min',review:'hace 1 h',failed:'hace 20 min',done:'hace 2 d'};
+const IMPA={high:['red','Importancia alta'],medium:['amber','Importancia media'],low:['teal','Importancia baja']};
+const dueTxt=t=>t.due==='vencida'?'Vencida':t.due==='hoy'?'Hoy':t.due;
+function md(s){return s.split(/\n{2,}/).map(b=>{const l=b.split('\n'),il=x=>esc(x).replace(/`([^`]+)`/g,'<code>$1</code>');
+ return l.every(x=>/^- /.test(x))?`<ul>${l.map(x=>`<li>${il(x.slice(2))}</li>`).join('')}</ul>`:l.length>1&&/^- /.test(l[1])?`<p>${il(l[0])}</p><ul>${l.slice(1).map(x=>`<li>${il(x.replace(/^- /,''))}</li>`).join('')}</ul>`:`<p>${l.map(il).join('<br>')}</p>`}).join('')}
+function det(){const x=sel&&find(sel);if(!x)return lastDet;const {t,p,si}=x,c=S[t.s].c;
+ const stb=t.s==='running'?`<div class="d-prog"><div><span>${esc(t.now||'')}</span><span class="tc c-cyan"><span data-pct="${t.id}">${t.pct}</span>%</span></div><i><b data-bar="${t.id}" style="width:${t.pct}%"></b></i></div>`
+  :t.s==='waiting'?`<div class="d-say c-amber"><b class="tc">Su pregunta</b><br>${esc(t.q)}<small>Se le contesta en su terminal.</small></div>`
+  :t.s==='failed'?`<div class="d-say c-red"><b class="tc">Por qué falló</b><br>${esc(t.why||'Sin motivo.')}</div>`
+  :t.s==='queued'?`<div class="d-hint">En cola. La hará ${esc(agentName())} cuando pulses Run.</div>`
+  :t.s==='open'?`<div class="d-hint">Sin encargar. Ponla en cola para que la coja un agente.</div>`:'';
+ const ch=t.changes||[['src/…/'+(t.branch||'cambios').split('/').pop()+'.ts',24,7],['tests/'+(t.branch||'cambios').split('/').pop()+'.test.ts',38,0]];
+ const rep=(t.s==='review'||t.s==='done')?`<div><div class="d-lbl">Informe</div><div class="d-body" style="cursor:default">${md(t.rep||'Terminada. El agente no dejó informe.')}</div></div>
+  <div><div class="d-lbl">Cambios · ${ch.length} ficheros${t.commits?` · ${t.commits} commit`:''}</div><div class="d-files">${ch.map(f=>`<div><span>${esc(f[0])}</span><span class="add">+${f[1]}</span><span class="del">−${f[2]}</span></div>`).join('')}</div></div>`:'';
+ const tl=['running','waiting','failed','review','done'].includes(t.s)?`<div><div class="d-lbl">Línea de tiempo</div><dl class="d-tl"><dt>10:02</dt><dd>Empezó${t.branch?` en <code>${esc(t.branch)}</code>`:''}</dd>
+  ${t.s==='running'?`<dt>ahora</dt><dd>${esc(t.now||'')}</dd>`:t.s==='waiting'?`<dt>10:11</dt><dd>Preguntó y espera tu respuesta</dd>`:t.s==='failed'?`<dt>10:09</dt><dd>Se detuvo con un error</dd>`:`<dt>10:14</dt><dd>Terminó · ${ch.length} ficheros</dd>`}</dl></div>`:'';
+ const meta=[t.imp?`<span><i class="impd c-${IMPA[t.imp][0]}"></i>${IMPA[t.imp][1]}</span>`:'',
+  t.due?`<span>${ic('cal',12)}<span class="${t.due==='hoy'?'tc c-amber':t.due==='vencida'?'tc c-red':''}">${esc(dueTxt(t))}</span></span>`:'',t.sub?`<span>${ic('sub',12)}${t.sub} subtareas</span>`:'',
+  ['running','waiting','review','failed','done'].includes(t.s)?`<span>${esc(t.agent||CFG.agent)} · ${esc(t.host||'este equipo')}</span>`:''].filter(Boolean).join('');
+ const prim={open:['queue','Poner en cola'],queued:['run1','▶ Ejecutar ahora'],waiting:['answer','Abrir su terminal'],review:['done','Marcar como hecha'],failed:['queue','Volver a la cola'],done:['reopen','Reabrir']}[t.s];
+ const body=detailEdit===t.id?`<textarea class="d-edit" id="db-${t.id}" data-edit="body" data-tid="${t.id}" aria-label="Encargo">${esc(t.body||'')}</textarea>`
+  :`<div class="d-body ${t.body?'':'empty'}" data-act="editbody" data-id="${t.id}" role="button" tabindex="0" title="Editar el encargo">${t.body?md(t.body):'Añade el contexto que necesita el agente…'}</div>`;
+ return lastDet=`<div class="dA" data-k="d${t.id}"><div class="d-scroll">
+  <div class="d-head">${B(t.s,15)}<span class="d-st tc c-${c}">${S[t.s].l}</span>${WHEN[t.s]?`<span class="d-when">· ${WHEN[t.s]}</span>`:''}<button class="ib" data-act="close" title="Cerrar la ficha" aria-label="Cerrar la ficha">${ic('xx')}</button></div>
+  <div><textarea class="d-title" id="dt-${t.id}" data-tid="${t.id}" rows="1" aria-label="Título de la tarea">${esc(t.t)}</textarea>
+   <div class="d-path"><span class="tab c-${p.c}"></span><select data-move="p" data-tid="${t.id}" aria-label="Proyecto">${P.map(q=>`<option value="${q.id}" ${q===p?'selected':''}>${esc(q.name)}</option>`).join('')}</select>/<select data-move="s" data-tid="${t.id}" aria-label="Sección">${p.sections.map((z,i)=>`<option value="${i}" ${i===si?'selected':''}>${esc(z.name)}</option>`).join('')}</select></div></div>
+  ${meta?`<div class="d-meta">${meta}</div>`:''}${stb}
+  <div><div class="d-lbl">Encargo${detailEdit===t.id?'':`<button class="ib" data-act="editbody" data-id="${t.id}" title="Editar" aria-label="Editar el encargo">${ic('pen',12)}</button>`}</div>${body}</div>
+  ${tl}${rep}</div>
+  <div class="d-foot"><button class="ib" data-act="md" title="Ver su línea en la nota" aria-label="Ver su línea en la nota">${ic('ext',14)}</button>
+   ${t.s!=='done'?`<button class="ib" data-act="copy" data-id="${t.id}" title="${copied===t.id?'Copiado':'Copiar prompt'}" aria-label="Copiar prompt">${ic(copied===t.id?'check':'copy',14)}</button>`:''}
+   ${t.s!=='open'&&t.s!=='done'?`<button class="ib" data-act="discard" data-id="${t.id}" title="Descartar: la retira de los agentes y borra su informe" aria-label="Descartar">${ic('trash',14)}</button>`:''}
+   ${prim?`<button class="prim" data-act="${prim[0]}" data-id="${t.id}">${prim[1]}</button>`:`<span class="d-hint" style="margin-left:auto">Trabajando · ${esc(t.agent||CFG.agent)}</span>`}</div></div>`}
 
 const GORD=['waiting','running','queued','review','failed','open','done'];
 /* One group per section; inside it the tasks sit together by state, without state titles. */
 function fan(){const p=FP();let qn=0;
- const addEl=si=>adding===si?`<form class="addf" id="af" data-flip data-k="af${si}" data-port="add${si}" data-sec="${si}" data-st="add"><span class="port">${B('queued')}</span><textarea id="ai" rows="1" placeholder="Nueva tarea en ${esc(p.sections[si].name)}" aria-label="Nueva tarea en ${esc(p.sections[si].name)}"></textarea><kbd>⏎</kbd></form>`
+ const addEl=si=>adding===si?`<form class="addf" id="af" data-flip data-k="af${si}" data-port="add${si}" data-sec="${si}" data-st="add"><span class="port">${B('queued',12)}</span><textarea id="ai" rows="1" placeholder="Nueva tarea en ${esc(p.sections[si].name)}" aria-label="Nueva tarea en ${esc(p.sections[si].name)}"></textarea><kbd>⏎</kbd></form>`
   :`<button class="addt" data-flip data-k="ab${si}" data-port="add${si}" data-sec="${si}" data-st="add" data-act="add">+ tarea en ${esc(p.sections[si].name)}</button>`;
  return `<div class="fan ${sel&&find(sel)&&find(sel).p===p?'has-sel':''}" id="fan">${p.sections.map((s,si)=>{
-   const ts=s.tasks.filter(t=>t.s!=='done'||showDone||t.id===sel).sort((a,b)=>GORD.indexOf(a.s)-GORD.indexOf(b.s)),d=s.tasks.filter(t=>t.s==='done').length;
-   return `<div class="grp" data-k="g-${p.id}-${si}"><div class="gh c-muted" data-k="hs${si}">${esc(s.name)}<em>${s.tasks.filter(t=>t.s!=='done').length||''}</em></div>${ts.map(t=>card(t,p,si,t.s==='queued'?++qn:0,'')).join('')}${d&&!showDone?`<button class="more" data-k="m${si}" data-flip data-act="done-toggle">${d} hecha${d>1?'s':''}</button>`:''}${addEl(si)}</div>`}).join('')}</div>`}
+   const ts=s.tasks.filter(t=>t.s!=='done'||showDone||t.id===sel),d=s.tasks.filter(t=>t.s==='done').length;
+   return `<div class="grp" data-k="g-${p.id}-${si}" data-si="${si}"><div class="gh sh c-muted" data-k="hs${si}">${esc(s.name)}<em>${s.tasks.filter(t=>t.s!=='done').length||''}</em></div>${ts.map(t=>card(t,p,si,t.s==='queued'?++qn:0,'')).join('')}${d&&!showDone?`<button class="more" data-k="m${si}" data-flip data-act="done-toggle">${d} hecha${d>1?'s':''}</button>`:''}${addEl(si)}</div>`}).join('')}</div>`}
+/* Column header like variant A: the project's name and folder, and its Run. Sits where the Run used to be. */
 function fanhead(){const p=FP(),n=cnt(p,'queued');
- return `<div class="fanhead" id="fanhead"><div class="split"><button class="prim" data-act="run" data-pid="${p.id}" ${n?'':'disabled'} title="${n?`Ejecuta las ${n} en cola de ${esc(p.name)}`:'Este proyecto no tiene nada en cola'}">▶ Run${n?' '+n:''}</button><button class="prim" data-act="cfg" data-at="col" aria-expanded="${cfgOpen==='col'}" title="Cómo trabajan los agentes" aria-label="Ajustes de ejecución">${ic('down',12)}</button></div>
-  <small>${n?`la cola de ${esc(p.name)}`:'nada en cola aquí'}</small>${cfgOpen==='col'?cfg():''}</div>`}
+ return `<div class="fanhead" id="fanhead"><div class="fh"><div class="fh-t"><h3><span class="tab c-${p.c}"></span>${esc(p.name)}</h3>
+  <button class="fold2 ${p.folder?'':'miss'}" data-act="folder" title="${p.folder?'Carpeta donde trabaja el agente. Solo en este equipo. Clic para cambiarla':'Run necesita una carpeta de trabajo'}">${ic('folder',12)}<span>${p.folder?esc(p.folder):'Elegir carpeta de trabajo…'}</span></button></div>
+  <div class="split"><button class="prim" data-act="run" data-pid="${p.id}" ${n?'':'disabled'} title="${n?`Ejecuta las ${n} en cola de ${esc(p.name)}`:'Este proyecto no tiene nada en cola'}">${ic('play',12)}Run ${n}</button><button class="prim" data-act="cfg" data-at="col" aria-expanded="${cfgOpen==='col'}" title="Cómo trabajan los agentes" aria-label="Ajustes de ejecución">${ic('down',12)}</button></div></div>
+  ${cfgOpen==='col'?cfg():''}</div>`}
 
 const GN={waiting:'Te necesitan',running:'En curso',queued:'En cola',review:'Para revisar',failed:'Fallidas'};
 /* Every handed-over task of every project, by state: the way across projects. */
@@ -527,6 +696,7 @@ function tasklist(){return `<div class="tlist glass" id="tlist" role="dialog" ar
 function seg(k,opts){return `<div class="sg" role="group">${opts.map(([v,l,tt])=>`<button type="button" data-act="set" data-k="${k}" data-v="${v}" aria-pressed="${CFG[k]===v}" title="${tt||''}">${l}</button>`).join('')}</div>`}
 function cfg(){const p=FP(),term=AG.Terminal.includes(CFG.agent),ms=MODELS[CFG.agent];
  return `<div class="cfg glass ${cfgOpen==='col'?'down':''}" id="cfg" role="dialog" aria-label="Cómo trabajan los agentes">
+  <div class="runrows"><button type="button" class="rr" data-act="run" data-pid="${p.id}" ${cnt(p,'queued')?'':'disabled'}>${ic('play',12)}Solo ${esc(p.name)}<em>${cnt(p,'queued')}</em></button><button type="button" class="rr" data-act="runall" ${all().some(x=>x.t.s==='queued')?'':'disabled'}>${ic('play',12)}Todos los proyectos<em>${all().filter(x=>x.t.s==='queued').length}</em></button></div>
   <span class="lb">Agente</span><select id="ag" aria-label="Agente">${Object.entries(AG).map(([g,l])=>`<optgroup label="${g}">${l.map(a=>`<option ${a===CFG.agent?'selected':''}>${a}</option>`).join('')}</optgroup>`).join('')}</select>
   ${ms?`<span class="lb">Modelo</span>${seg('model',ms.map(m=>[m,m]))}`:''}
   ${CFG.agent==='Claude Code'?`<span class="lb">Esfuerzo</span><div class="row"><div class="eff">${EFF.map((e,i)=>`<button type="button" class="${EFF.indexOf(CFG.effort)>=i?'on':''}" style="height:${8+i*3}px" data-act="set" data-k="effort" data-v="${e}" title="${e}" aria-label="Esfuerzo ${e}"></button>`).join('')}</div><small>${CFG.effort==='default'?'el suyo':CFG.effort}</small>${CFG.effort!=='default'?'<button type="button" class="ghost" data-act="set" data-k="effort" data-v="default">Por defecto</button>':''}</div>`:''}
@@ -537,12 +707,11 @@ function cfg(){const p=FP(),term=AG.Terminal.includes(CFG.agent),ms=MODELS[CFG.a
   <span class="lb">Carpeta</span><div class="row"><button type="button" class="ghost" data-act="folder" style="font-family:var(--mono);font-size:11px">${p.folder?esc(p.folder):'Elegir…'}</button><small>de ${esc(p.name)} · solo en este equipo</small></div>
   ${term?'':'<small style="grid-column:1/3">Con una app de escritorio el prompt llega escrito y pulsas Enter allí.</small>'}</div>`}
 
-function dock(){const run=all().filter(x=>x.t.s==='running'),q=all().filter(x=>x.t.s==='queued'),p=FP();
- const qp=new Set(q.map(x=>x.p.id)).size,par=CFG.multi==='parallel';
- return `<div class="dock" id="dock">${cfgOpen==='dock'?cfg():''}<div class="leader glass ${run.length?'on':''}"><div class="leader-h"><i></i><span>${run.length?`${esc(CFG.agent)} dirige ${run.length} tarea${run.length>1?'s':''}`:'Ningún agente trabajando'}</span><span class="sp"></span>
-   <div class="split"><button class="prim all" data-act="runall" ${q.length?'':'disabled'} title="${q.length?`${q.length} en cola en ${qp} proyecto${qp>1?'s':''}`:'No hay nada en cola'}">▶ Run all${q.length?' · '+q.length:''}</button><button class="prim all" data-act="cfg" data-at="dock" aria-expanded="${cfgOpen==='dock'}" title="Cómo trabajan los agentes" aria-label="Ajustes de ejecución">${ic('down',12)}</button></div></div>
-   <button class="cfgline" data-act="cfg" data-at="dock" title="Cambiar cómo trabajan los agentes">${ic('gear',12)}<span>${esc(agentName())} · ${par?'en paralelo':'una tras otra'} · ${CFG.finish==='review'?'deja para revisar':'marca al acabar'} · ${CFG.git==='commit'?'con commit':'sin commit'}</span></button>
-   ${run.map(x=>`<button class="lane c-cyan" data-k="l${x.t.id}" data-act="goto" data-id="${x.t.id}"><span>${esc(x.t.t)}</span><em><span data-pct="${x.t.id}">${x.t.pct}</span>%</em><i class="bar"><b data-bar="${x.t.id}" style="width:${x.t.pct}%"></b></i></button>`).join('')}</div>
+/* Bottom left: who is working right now, like variant A. Run all now lives in the Run ▾ menu. */
+function dock(){const run=all().filter(x=>x.t.s==='running'),p=FP();
+ return `<div class="dock" id="dock"><div class="lead2 glass" data-k="lead">${run.length?`<div class="lead2-h">${G('running',13)}<span><b>${esc(CFG.agent)}</b> trabaja en ${run.length} ${run.length>1?'tareas':'tarea'}</span></div>
+  ${run.map(x=>`<button class="lane2" data-k="l${x.t.id}" data-act="goto" data-id="${x.t.id}"><span>${esc(x.t.t)}</span><em><span data-pct="${x.t.id}">${x.t.pct}</span>%</em><i><b data-bar="${x.t.id}" style="width:${x.t.pct}%"></b></i></button>`).join('')}`
+  :`<div class="lead2-h">${G('open',13)}<span>Ningún agente trabajando</span></div>`}</div>
   <form class="prompt glass" id="pf"><span class="pr" aria-hidden="true">›</span><textarea id="ct" rows="1" placeholder="Encarga una tarea a un agente" aria-label="Nueva tarea. La primera línea es el título"></textarea>
    <span class="scope">en<select id="cp" aria-label="Proyecto">${P.map(x=>`<option value="${x.id}" ${x===p?'selected':''}>${esc(x.name)}</option>`).join('')}</select>/
    <select id="cs" aria-label="Sección">${p.sections.map((s,i)=>`<option value="${i}" ${i===secSel?'selected':''}>${esc(s.name)}</option>`).join('')}</select><span class="sp"></span><kbd title="Enter: a la cola">⏎</kbd>cola<kbd title="Ctrl o ⌘ + Enter: a la cola y ejecutar">⌘⏎</kbd>ejecutar<kbd title="Mayús + Enter: otra línea. La primera es el título; el resto, la descripción">⇧⏎</kbd>línea</span></form></div>`}
@@ -563,19 +732,19 @@ function kids(a,b){const key=n=>n.nodeType===1?(n.dataset.k||n.id||null):null,ma
   if(m){if(k)map.delete(k);if(m!==ref)a.insertBefore(m,ref);else ref=ref.nextSibling;morph(m,nb)}else a.insertBefore(nb,ref)}
  while(ref){const d=ref;ref=ref.nextSibling;d.remove()}}
 const tpl=document.createElement('div');let lastFocus=null,fresh=true;
-function render(){const ui=$('#ui'),c=Object.fromEntries(ORDER.map(s=>[s,all().filter(x=>x.t.s===s).length]));
+function render(){if(drag){pendingR=true;return}const ui=$('#ui'),c=Object.fromEntries(ORDER.map(s=>[s,all().filter(x=>x.t.s===s).length]));
  const first=new Map(),prev=new Map();
  ui.querySelectorAll('[data-flip]').forEach(e=>first.set(e.dataset.k,e.getBoundingClientRect().top));
  ui.querySelectorAll('[data-st][data-k]').forEach(e=>prev.set(e.dataset.k,e.dataset.st));
  const open=!!(sel&&find(sel));
- tpl.innerHTML=`<div class="work" id="work"><div class="gang" id="gang">${P.map(chip).join('')}${newp?'<form id="npf"><input class="newp-in glass" id="cn" placeholder="Nombre del proyecto" aria-label="Nombre del proyecto" autocomplete="off"></form>':'<button class="newp" id="newp" data-act="newp">+ proyecto</button>'}</div><div class="col2" id="col2">${fanhead()}${fan()}</div></div>
+ tpl.innerHTML=`<div class="work" id="work"><div class="gang" id="gang">${P.map(chip).join('')}${newp?`<form id="npf" class="newp">${ic('plus',13)}<input class="newp-in" id="cn" placeholder="Nombre del proyecto" aria-label="Nombre del proyecto" autocomplete="off"></form>`:`<button class="newp" id="newp" data-act="newp">${ic('plus',13)}Proyecto</button>`}</div><div class="col2" id="col2">${fanhead()}${fan()}</div></div>
   <div class="hud" id="hud"><h2>Agentes</h2>
   <button class="pill glass" data-act="list" aria-expanded="${listOpen}" title="Ver todas las tareas encargadas, de todos los proyectos">${ORDER.filter(s=>s!=='done'&&c[s]).map(s=>`<span class="c-${S[s].c}" data-k="n${s}" title="${c[s]} ${S[s].l.toLowerCase()}">${G(s,14)}${c[s]}</span>`).join('')||'<span class="c-muted">Sin tareas</span>'}${ic('down',12)}</button>
   ${c.done?`<button class="chipt c-teal" data-act="done-toggle" aria-pressed="${showDone}" title="${showDone?'Ocultar las tareas hechas':'Mostrar las tareas hechas'}">${B('done',13)}${c.done} hecha${c.done>1?'s':''}</button>`:''}
-  <button class="chipt" data-act="solo" aria-pressed="${solo}">${ic('eye',14)}${solo?'Volver a las tareas':'Solo el cerebro'}</button>
+  <button class="chipt" data-act="solo" aria-pressed="${solo}" title="${solo?'Vuelve a la vista de tareas':'Vuelve a la vista cerebro de siempre, con el cerebro en el centro'}">${solo?ic('sub',14):ic('eye',14)}${solo?'Volver a las tareas':'Ver solo el cerebro'}</button>
   ${listOpen?tasklist():''}</div>${dock()}
   <aside class="det glass" id="det" aria-hidden="${!open}" ${open?'':'inert'}>${det()}</aside>`;
- ui.className=(solo?'solo ':'')+(open&&!solo?'has-det':'');$('#stage').classList.toggle('veiled',open&&!solo);
+ ui.className=(solo?'solo ':'')+(open&&!solo?'has-det':'');$('#stage').classList.toggle('veiled',open&&!solo&&$('#stage').clientWidth>=820);$('#stage').classList.toggle('dim',dimBrain&&!open&&!solo);
  kids(ui,tpl);
  if(focus!==lastFocus){lastFocus=focus;fresh=true;for(const k in born)delete born[k]}
  if(!RM){let i=0;ui.querySelectorAll('[data-flip]').forEach(e=>{const f=first.get(e.dataset.k);
@@ -600,11 +769,11 @@ function start(t,p){t.s='running';t.pct=0;t.now='Leyendo el encargo';t.batch=fal
 function runBatch(list){if(!list.length)return;if(CFG.multi==='parallel')list.forEach(x=>start(x.t,x.p));else{list.forEach(x=>x.t.batch=true);start(list[0].t,list[0].p)}}
 function act(a,d){const x=d.id&&find(d.id),t=x&&x.t;
  if(a==='focus'){if(focus!==d.pid){focus=d.pid;secSel=0;adding=null}}
- if(a==='sel'){sel=sel===d.id?null:d.id;repOpen=null}
+ if(a==='sel'){sel=sel===d.id?null:d.id;repOpen=null;detailEdit=null}
  if(a==='glyph'){if(t.s==='open')t.s='queued';else if(t.s==='queued')t.s='open';else sel=t.id}
  if(a==='queue'){t.s='queued';t.pct=0}
- if(a==='run')runBatch(all().filter(y=>y.p.id===d.pid&&y.t.s==='queued'));
- if(a==='runall')runBatch(all().filter(y=>y.t.s==='queued'));
+ if(a==='run'){runBatch(all().filter(y=>y.p.id===d.pid&&y.t.s==='queued'));cfgOpen=false}
+ if(a==='runall'){runBatch(all().filter(y=>y.t.s==='queued'));cfgOpen=false}
  if(a==='run1')start(t,x.p);
  if(a==='answer'){t.s='running';t.pct=40;t.now='Sigue con tu respuesta'}
  if(a==='done')t.s='done'; if(a==='reopen')t.s='open'; if(a==='discard')t.s='open';
@@ -614,7 +783,8 @@ function act(a,d){const x=d.id&&find(d.id),t=x&&x.t;
  if(a==='list')listOpen=!listOpen;
  if(a==='next'){const l=all().filter(y=>y.t.s===d.st2),i=l.findIndex(y=>y.t.id===sel),n=l[(i+1)%l.length];if(n){focus=n.p.id;sel=n.t.id}}
  if(a==='cfg')cfgOpen=cfgOpen===d.at?false:d.at;
- if(a==='close')sel=null;
+ if(a==='close'){sel=null;detailEdit=null}
+ if(a==='editbody'){detailEdit=d.id;render();const ta=document.getElementById('db-'+d.id);if(ta){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}return}
  if(a==='unqueue')t.s='open';
  
  if(a==='set')CFG[d.k]=d.v;
@@ -627,6 +797,15 @@ function act(a,d){const x=d.id&&find(d.id),t=x&&x.t;
  if((a==='goto'||a==='next'||a==='sel')&&sel){const e=document.querySelector(`[data-port="${sel}"]`);e&&setTimeout(()=>e.scrollIntoView({block:'nearest',behavior:RM?'auto':'smooth'}),a==='sel'?60:0)}}
 function addTask(v,si,go){const ls=v.split('\n'),p=FP(),t=T(ls[0].trim(),'queued',{body:ls.slice(1).join('\n').trim()||undefined});p.sections[si].tasks.push(t);if(go)start(t,p);else wave('n:'+p.id);return t}
 $('#ui').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)act(b.dataset.act,b.dataset)});
+$('#ui').addEventListener('change',e=>{const el=e.target;if(el.dataset&&el.dataset.move){const x=find(el.dataset.tid);if(!x)return;x.s.tasks.splice(x.s.tasks.indexOf(x.t),1);
+  if(el.dataset.move==='p'){const q=P.find(y=>y.id===el.value);q.sections[0].tasks.push(x.t);focus=q.id}else x.p.sections[+el.value].tasks.push(x.t);render();return}});
+/* editing in the detail: the title updates its card as you type; the brief opens as a text box */
+$('#ui').addEventListener('input',e=>{const el=e.target;if(el.classList.contains('d-title')){const x=find(el.dataset.tid);if(x){x.t.t=el.value.replace(/\n/g,' ');render()}}});
+$('#ui').addEventListener('keydown',e=>{const el=e.target;if(el.classList.contains('d-title')&&e.key==='Enter'){e.preventDefault();el.blur()}
+ if(el.classList.contains('d-edit')&&e.key==='Escape'){e.stopPropagation();el.blur()}
+ if(el.classList.contains('d-body')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();el.click()}},true);
+$('#ui').addEventListener('focusout',e=>{const el=e.target;if(el.classList.contains('d-edit')){const x=find(el.dataset.tid);if(x)x.t.body=el.value.trim()||undefined;detailEdit=null;setTimeout(render,0)}});
+$('#ui').addEventListener('dblclick',e=>{const b=e.target.closest('.card-b');if(!b)return;sel=b.dataset.id;render();const d=document.getElementById('dt-'+sel);d&&d.focus()});
 $('#ui').addEventListener('change',e=>{const id=e.target.id;if(id==='cs')secSel=+e.target.value;
  if(id==='cp'){focus=e.target.value;secSel=0;adding=null;render();$('#ct').focus()}
  if(id==='ag'){CFG.agent=e.target.value;CFG.model='Default';render()}
@@ -654,6 +833,41 @@ function setTheme(t){dark=t==='dark';document.documentElement.dataset.nf=t;press
  const cs=getComputedStyle(document.documentElement);['text','text-muted','cyan','purple','accent-2','pink','orange','accent','accent-3','red','bg-editor'].forEach(k=>vars[k]=cs.getPropertyValue('--'+k).trim().split(/\s+/).map(Number));
  window.NFBrain&&NFBrain.setTheme('nf-'+t)}
 
+/* Reorder: drag a card by its grip (like a task in a note) or Alt+↑/↓. The order is the user's; Run follows it. */
+let drag=null,pendingR=false;
+function moveTask(id,si,before){const x=find(id);if(!x||before===id)return;const ts=x.p.sections[si].tasks;
+ x.s.tasks.splice(x.s.tasks.indexOf(x.t),1);const i=before?ts.findIndex(t=>t.id===before):-1;i<0?ts.push(x.t):ts.splice(i,0,x.t)}
+const visT=ts=>ts.filter(t=>t.s!=='done'||showDone||t.id===sel);
+function nudge(id,d){const x=find(id);if(!x)return;const v=visT(x.s.tasks),i=v.indexOf(x.t),j=i+d;
+ if(j>=0&&j<v.length){const a=x.s.tasks;a.splice(a.indexOf(x.t),1);const k=a.indexOf(v[j]);a.splice(d<0?k:k+1,0,x.t)}
+ else{const si=x.si+d;if(si<0||si>=x.p.sections.length)return;const ts=x.p.sections[si].tasks;x.s.tasks.splice(x.s.tasks.indexOf(x.t),1);d<0?ts.push(x.t):ts.unshift(x.t)}
+ render();const m=document.querySelector(`[data-k="${id}"] .card-b`);m&&m.focus()}
+function dropAt(){const fan=drag.fan,y=drag.y,grps=[...fan.querySelectorAll('.grp')];let g=grps[0];
+ for(const q of grps)if(q.getBoundingClientRect().top<=y)g=q;
+ const cards=[...g.querySelectorAll('.card')].filter(c=>c!==drag.card),before=cards.find(c=>{const q=c.getBoundingClientRect();return q.top+q.height/2>y});
+ const ref=before||cards[cards.length-1],fr=fan.getBoundingClientRect();let ly,lx,lw;
+ if(ref){const q=ref.getBoundingClientRect();ly=before?q.top-3:q.bottom+2;lx=q.left;lw=q.width}else{const h=g.querySelector('.gh').getBoundingClientRect(),q=drag.card.getBoundingClientRect();ly=h.bottom+3;lx=h.left+8;lw=q.width}
+ Object.assign(drag.line.style,{top:(ly-fr.top+fan.scrollTop-1)+'px',left:(lx-fr.left)+'px',width:lw+'px'});
+ drag.target={si:+g.dataset.si,before:before?before.dataset.k:null}}
+function dragTick(){if(!drag)return;const br=drag.fan.getBoundingClientRect(),y=drag.y,e=50;
+ if(y<br.top+e)drag.fan.scrollTop-=Math.ceil((br.top+e-y)/5);else if(y>br.bottom-e)drag.fan.scrollTop+=Math.ceil((y-br.bottom+e)/5);
+ dropAt();requestAnimationFrame(dragTick)}
+function endDrag(ok){const d=drag;if(!d)return;drag=null;d.ghost.parentNode&&d.ghost.parentNode.removeChild(d.ghost);d.line.parentNode&&d.line.parentNode.removeChild(d.line);
+ d.card.classList.toggle('dragging',false);document.body.classList.toggle('is-dragging',false);
+ if(ok&&d.target)moveTask(d.id,d.target.si,d.target.before);pendingR=false;render()}
+$('#ui').addEventListener('pointerdown',e=>{const gp=e.target.closest('.grip');if(!gp||e.button!==0)return;e.preventDefault();
+ const card=gp.closest('.card'),fan=card.closest('.fan'),r=card.getBoundingClientRect(),ghost=card.cloneNode(true);
+ ghost.classList.add('ghost-card');ghost.classList.toggle('sel',false);ghost.style.translate='';
+ Object.assign(ghost.style,{position:'fixed',left:r.left+'px',top:r.top+'px',width:r.width+'px',zIndex:60,pointerEvents:'none',margin:0});
+ document.body.appendChild(ghost);card.classList.add('dragging');document.body.classList.add('is-dragging');
+ const line=document.createElement('div');line.className='drop-line';fan.appendChild(line);
+ drag={id:card.dataset.k,card,fan,ghost,line,dy:e.clientY-r.top,y:e.clientY,target:null};dragTick()});
+addEventListener('pointermove',e=>{if(!drag)return;drag.y=e.clientY;drag.ghost.style.top=(e.clientY-drag.dy)+'px'});
+addEventListener('pointerup',()=>{if(drag)endDrag(true)});
+addEventListener('pointercancel',()=>{if(drag)endDrag(false)});
+addEventListener('keydown',e=>{if(drag&&e.key==='Escape'){e.stopPropagation();endDrag(false)}},true);
+$('#ui').addEventListener('keydown',e=>{const b=e.target.closest&&e.target.closest('.card-b');if(!b||!e.altKey||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;e.preventDefault();nudge(b.dataset.id,e.key==='ArrowUp'?-1:1)});
+
 /* progress: a running task advances and lands in "para revisar" */
 setInterval(()=>{let ch=false;all().forEach(({t,p})=>{if(t.s!=='running')return;t.pct=Math.min(100,t.pct+1+Math.random()*4|0);
   const n=t.pct>85?'Pasando lint y tests':t.pct>25&&t.now==='Leyendo el encargo'?'Editando ficheros':t.now;if(n!==t.now){t.now=n;ch=true}
@@ -673,7 +887,7 @@ $('#brain').addEventListener('pointerdown',()=>{orbit=true});
 function syncCamera(narrow){const h=window.NFBrain&&NFBrain.handle();if(!h)return null;const el=$('#brain'),W=el.clientWidth,H=el.clientHeight;if(!W||!H)return null;
  if(h.camera!==cam){cam=h.camera;const tg=h.controls.target,p=cam.position.clone().sub(tg),c=Math.cos(BASE_AZ),s=Math.sin(BASE_AZ);
   cam.position.set((p.x*c+p.z*s)*ZOOM,p.y*ZOOM,(-p.x*s+p.z*c)*ZOOM).add(tg);h.controls.update();az0=h.controls.getAzimuthalAngle();camKey='';orbit=false}
- const key=W+'x'+H+narrow;if(key!==camKey){camKey=key;cam.setViewOffset(W,H,narrow?0:W*.262,narrow?-H*.04:H*.05,W,H);h.setHover(null)}
+ const key=W+'x'+H+narrow+solo;if(key!==camKey){camKey=key;cam.setViewOffset(W,H,narrow||solo?0:W*.262,solo?0:narrow?-H*.04:H*.05,W,H);h.setHover(null)}
  if(!RM&&!orbit){h.controls.autoRotate=true;let d=h.controls.getAzimuthalAngle()-az0;d=Math.atan2(Math.sin(d),Math.cos(d));
   if(Math.abs(d)>.2&&Math.abs(d)>Math.abs(lastD))h.controls.autoRotateSpeed=-h.controls.autoRotateSpeed;lastD=d}
  return h}
@@ -690,7 +904,9 @@ function path(a,b,key,ta,tb){const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)
   const tx=3*u*u*(c1[0]-a[0])+6*u*t*(c2[0]-c1[0])+3*t*t*(b[0]-c2[0]),ty=3*u*u*(c1[1]-a[1])+6*u*t*(c2[1]-c1[1])+3*t*t*(b[1]-c2[1]),tl=Math.hypot(tx,ty)||1,o=j[i%14]*amp*Math.sin(Math.PI*t);
   pts.push([x-ty/tl*o,y+tx/tl*o])}return pts}
 function at(pts,u){const f=Math.max(0,Math.min(.9999,u))*(pts.length-1),i=f|0,r=f-i;return[pts[i][0]+(pts[i+1][0]-pts[i][0])*r,pts[i][1]+(pts[i+1][1]-pts[i][1])*r]}
-function syn(pts,k,alpha,o={}){if(alpha<=.01)return;const end=o.cut?Math.max(1,Math.floor((pts.length-1)*.7)):pts.length-1;
+/* all connectors a touch softer than before (x0.72), so they read as context and the cards lead */
+const SYN_DIM=.72;
+function syn(pts,k,alpha,o={}){alpha*=SYN_DIM;if(alpha<=.01)return;const end=o.cut?Math.max(1,Math.floor((pts.length-1)*.7)):pts.length-1;
  const stroke=(w,a)=>{ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<=end;i++)ctx.lineTo(pts[i][0],pts[i][1]);ctx.lineWidth=w;ctx.strokeStyle=col(k,a);ctx.stroke()};
  ctx.setLineDash(o.dash||[]);if(dark&&alpha>.3){ctx.globalCompositeOperation='lighter';stroke(4,alpha*.1);ctx.globalCompositeOperation='source-over'}
  stroke(1,alpha);ctx.setLineDash([]);
@@ -711,7 +927,8 @@ function frame(ts){requestAnimationFrame(frame);const t=ts/1000,st=stage.getBoun
   const dx=narrow?0:Math.round(Math.max(0,Math.sqrt(Math.max(0,R*R-cy*cy))-edge));
   const fade=narrow?1:Math.max(0,Math.min(1,(py-fr.top-14)/34))*Math.max(0,Math.min(1,(fr.bottom-14-py)/34));
   ports.push({r:rc[i].right-(c._dx||0)+dx-st.left,ds:c.classList.contains('dimsec'),x:rc[i].left-(c._dx||0)+dx-st.left-(add&&!frm?2:0),y:py-st.top,fade,st:c.dataset.st,sec:c.dataset.sec,id:c.dataset.port});
-  if(c._dx!==dx){c._dx=dx;c.style.translate=dx?dx+'px 0':''}});
+  if(c._dx!==dx){c._dx=dx;c.style.translate=dx?dx+'px 0':'';c.style.setProperty('--dx',dx+'px')}});
+ {const dxm=narrow?0:Math.round(R-edge);if(fan._dxm!==dxm){fan._dxm=dxm;fan.style.setProperty('--dxm',dxm+'px')}fan.classList.toggle('roomy',!narrow&&!document.querySelector('#ui.has-det')&&fr.width>=400)}
  /* leader: core → each project that has an agent working */
  const core=bp('g:ai');
  P.forEach(p=>{const a=bp('n:'+p.id),chipEl=document.querySelector(`[data-chip="${p.id}"] .chip-h`);if(!a||!chipEl)return;
@@ -725,7 +942,7 @@ function frame(ts){requestAnimationFrame(frame);const t=ts/1000,st=stage.getBoun
  if(core&&all().some(x=>x.t.s==='running')){node(core,'cyan',3.4,1);const g=RM?.4:(t*.6)%1;ctx.beginPath();ctx.arc(core[0],core[1],4+g*14,0,7);ctx.strokeStyle=col('cyan',.6*(1-g));ctx.lineWidth=1;ctx.stroke()}
  /* focused project: section → task */
  const hasSel=fan.classList.contains('has-sel');
- document.querySelectorAll('.chip.foc .sec').forEach(se=>{const r=se.getBoundingClientRect(),a=narrow?[r.left+14-st.left,r.bottom-st.top+1]:[r.right-st.left+8,r.top+r.height/2-st.top];let used=false;
+ if(!narrow)document.querySelectorAll('.chip.foc .sec').forEach(se=>{const r=se.getBoundingClientRect(),a=narrow?[r.left+14-st.left,r.bottom-st.top+1]:[r.right-st.left+8,r.top+r.height/2-st.top];let used=false;
   ports.forEach((q,qi)=>{if(q.sec!==se.dataset.sec)return;used=true;const b=[q.x,q.y],dim=q.fade*(q.ds?.25:1)*(hasSel&&q.id!==sel?.45:1);let pts=path(a,b,'T'+q.id,narrow?'v':'h','h');
    const g=RM?1:Math.min(1,(t-(born[q.id]??(born[q.id]=t+(fresh?qi*.045:0))))/.5);if(g<1){if(g<=0)return;pts=cut(pts,1-Math.pow(1-g,3));if(pts.length<2)return}
    if(q.st==='add')syn(pts,adding===+q.sec?'accent':'text-muted',(adding===+q.sec?.8:.3)*dim,{dash:adding===+q.sec?[4,4]:[1,4]});
