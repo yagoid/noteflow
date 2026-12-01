@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   changedExpectedFiles,
+  groupsMetadataChanged,
+  isMissingFileError,
   GROUPS_METADATA_FILES,
   isGroupsMetadataFile,
   OWN_WRITE_TTL_MS,
@@ -135,10 +137,32 @@ describe('changedExpectedFiles — conditional note writes', () => {
     expect(changedExpectedFiles({ 'b.md': '' }, () => null)).toEqual([])
     expect(changedExpectedFiles({ 'b.md': '' }, () => 'created elsewhere')).toEqual(['b.md'])
     expect(changedExpectedFiles({ 'note.md': 'meta' }, () => null)).toEqual(['note.md'])
+    // Locked is not missing: an edit that recreates a deleted note must not take it for one.
+    expect(changedExpectedFiles({ 'note.md': '' }, () => undefined)).toEqual(['note.md'])
+    expect(isMissingFileError(Object.assign(new Error(), { code: 'ENOENT' }))).toBe(true)
+    for (const code of ['EBUSY', 'EPERM', 'EACCES', undefined]) expect(isMissingFileError(Object.assign(new Error(), { code }))).toBe(false)
   })
 
   it('compares like the renderer reads: BOM and CRLF do not count', () => {
     expect(sameNoteFileText('﻿a\r\nb', 'a\nb')).toBe(true)
     expect(sameNoteFileText('a\nb ', 'a\nb')).toBe(false)
+  })
+})
+
+describe('groupsMetadataChanged (the windows reload their groups on any write not ours, told by content)', () => {
+  const enc = (s: string) => new TextEncoder().encode(s)
+  it('our own write is an echo; a CLI write right after it is not, however soon', () => {
+    const own = new OwnNoteWrites()
+    own.recordFile('groups.json', '[1]', 1000)
+    const disk = new Map<string, string>([['groups.json', '[1]']])
+    const read = (rel: string) => (disk.has(rel) ? enc(disk.get(rel) as string) : null)
+    expect(groupsMetadataChanged(own, ['groups.json'], read, 1100)).toBe(false)
+    disk.set('groups.json', '[1,2]') // `noteflow group create`, 100 ms after our save
+    expect(groupsMetadataChanged(own, ['groups.json'], read, 1200)).toBe(true)
+    // A file we never wrote (folders.json by the CLI) reloads too.
+    disk.set('groups.json', '[1]')
+    own.recordFile('groups.json', '[1]', 1300)
+    disk.set('folders.json', '[]')
+    expect(groupsMetadataChanged(own, ['groups.json', 'folders.json'], read, 1400)).toBe(true)
   })
 })

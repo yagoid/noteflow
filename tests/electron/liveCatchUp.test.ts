@@ -1,19 +1,17 @@
 // Live catch-up of note files changed on disk by another process while the app
 // runs (electron/liveCatchUpLogic.ts): which watcher events count, which files
-// of a folder go up, and when the CLI of this machine syncs by itself (skip).
+// of a folder go up.
 import { describe, it, expect } from 'vitest'
 import {
   LIVE_CATCH_UP_MAX_RETRIES,
   canRetryLiveCatchUp,
-  cliSyncsBackend,
+  cliLeftoversToTakeOver,
   githubLiveCatchUpGate,
   liveCatchUpTarget,
   selectLiveCatchUpFiles,
 } from '../../electron/liveCatchUpLogic'
 import { hashForBase } from '../../electron/cloudSyncLogic'
 import { gitBlobSha } from '../../electron/mirrorPlan'
-
-const b64 = (s: string) => Buffer.from(s, 'utf-8').toString('base64')
 
 describe('liveCatchUpTarget', () => {
   it('takes the .md files directly inside a note folder', () => {
@@ -77,64 +75,6 @@ describe('selectLiveCatchUpFiles', () => {
   })
 })
 
-describe('cliSyncsBackend', () => {
-  const app = { cloudUserId: 'user-1', githubOwner: 'Me', githubRepo: 'notes' }
-  const cliCloudOn = { cliCloud: { enabled: true }, cliAccount: { refreshToken: 'r', userId: 'user-1' } }
-
-  it('unreadable or empty CLI settings → the app catches up', () => {
-    expect(cliSyncsBackend(null, 'cloud', app)).toBe(false)
-    expect(cliSyncsBackend({}, 'cloud', app)).toBe(false)
-    expect(cliSyncsBackend({}, 'github', app)).toBe(false)
-  })
-
-  describe('Cloud', () => {
-    it('CLI on Cloud (cliCloud.enabled + a session) → it syncs by itself', () => {
-      expect(cliSyncsBackend(cliCloudOn, 'cloud', app)).toBe(true)
-    })
-
-    it('a session without cliCloud.enabled, or enabled without a session → not syncing', () => {
-      expect(cliSyncsBackend({ cliAccount: { refreshToken: 'r' } }, 'cloud', app)).toBe(false)
-      expect(cliSyncsBackend({ cliCloud: { enabled: true } }, 'cloud', app)).toBe(false)
-      expect(cliSyncsBackend({ cliCloud: { enabled: true }, cliAccount: { email: 'x' } }, 'cloud', app)).toBe(false)
-    })
-
-    it('a session of another account does not count; an unknown account does', () => {
-      const other = { ...cliCloudOn, cliAccount: { refreshToken: 'r', userId: 'user-2' } }
-      expect(cliSyncsBackend(other, 'cloud', app)).toBe(false)
-      expect(cliSyncsBackend(other, 'cloud', { ...app, cloudUserId: null })).toBe(true)
-      expect(cliSyncsBackend({ ...cliCloudOn, cliAccount: { refreshToken: 'r' } }, 'cloud', app)).toBe(true)
-    })
-  })
-
-  describe('GitHub', () => {
-    const ghOwn = { githubSync: { enabled: true, owner: 'me', repo: 'Notes', encryptedToken: b64('ghp_token') } }
-
-    it('the CLI with a readable token for the same repo → it syncs by itself', () => {
-      expect(cliSyncsBackend(ghOwn, 'github', app)).toBe(true)
-    })
-
-    it("the app's safeStorage token (shared settings.json on Windows) is not the CLI's", () => {
-      const appOnly = { githubSync: { enabled: true, owner: 'Me', repo: 'notes', encryptedToken: 'safe:AAAA' } }
-      expect(cliSyncsBackend(appOnly, 'github', app)).toBe(false)
-      // …unless the app gave the CLI its own copy (Settings → Sync → "Connect the CLI too").
-      const withCopy = { ...appOnly, cliGithubToken: { owner: 'Me', token: b64('ghp_token') } }
-      expect(cliSyncsBackend(withCopy, 'github', app)).toBe(true)
-      expect(cliSyncsBackend({ ...appOnly, cliGithubToken: { owner: 'other', token: b64('t') } }, 'github', app)).toBe(false)
-    })
-
-    it('another repo, a disabled connection, or a CLI routed to Cloud → not syncing GitHub', () => {
-      expect(cliSyncsBackend({ githubSync: { ...ghOwn.githubSync, repo: 'other' } }, 'github', app)).toBe(false)
-      expect(cliSyncsBackend({ githubSync: { ...ghOwn.githubSync, enabled: false } }, 'github', app)).toBe(false)
-      expect(cliSyncsBackend({ ...ghOwn, ...cliCloudOn }, 'github', app)).toBe(false)
-      expect(cliSyncsBackend(ghOwn, 'github', { cloudUserId: 'user-1' })).toBe(false)
-    })
-
-    it('a CLI on GitHub does not sync Cloud', () => {
-      expect(cliSyncsBackend(ghOwn, 'cloud', app)).toBe(false)
-    })
-  })
-})
-
 describe('githubLiveCatchUpGate', () => {
   it('waits for the first pull instead of dropping the change (an agent.md-only change would never go up)', () => {
     expect(githubLiveCatchUpGate('pending')).toBe('retry')
@@ -151,5 +91,44 @@ describe('canRetryLiveCatchUp', () => {
     expect(canRetryLiveCatchUp(1)).toBe(true)
     expect(canRetryLiveCatchUp(LIVE_CATCH_UP_MAX_RETRIES)).toBe(true)
     expect(canRetryLiveCatchUp(LIVE_CATCH_UP_MAX_RETRIES + 1)).toBe(false)
+  })
+})
+
+describe('cliLeftoversToTakeOver', () => {
+  const disk: Record<string, string> = {
+    'plan-a/s1.md': 'edited by the CLI',
+    'plan-a/agent.md': 'a report',
+    'plan-a/note.md': 'anchor with new stamps',
+    'plan-a/s2.md': 'as synced',
+    'busy-b/s1.md': 'being sent',
+    'mine-c/s1.md': 'the app has it',
+  }
+  const io = (over: Partial<Parameters<typeof cliLeftoversToTakeOver>[1]> = {}): Parameters<typeof cliLeftoversToTakeOver>[1] => ({
+    sending: (dir) => dir === 'busy-b',
+    skip: (relPath) => relPath === 'mine-c/s1.md',
+    read: (relPath) => disk[relPath] ?? null,
+    matchesBase: (relPath) => (relPath === 'plan-a/s2.md' ? true : relPath === 'plan-a/agent.md' ? null : false),
+    taken: new Map(),
+    ...over,
+  })
+  const all = ['plan-a/s1.md', 'plan-a/agent.md', 'plan-a/note.md', 'plan-a/s2.md', 'busy-b/s1.md', 'mine-c/s1.md', 'plan-a/gone.md', 'groups.json']
+
+  it('takes the note files that differ from their base (or have none), with their text', () => {
+    expect(cliLeftoversToTakeOver(all, io())).toEqual([
+      { relPath: 'plan-a/s1.md', content: 'edited by the CLI' },
+      { relPath: 'plan-a/agent.md', content: 'a report' },
+      { relPath: 'plan-a/note.md', content: 'anchor with new stamps' },
+    ])
+  })
+
+  it('leaves a note a live command is sending, what the app sends itself, what is gone, what is at its base and the root JSONs', () => {
+    const picked = cliLeftoversToTakeOver(all, io()).map((f) => f.relPath)
+    for (const rel of ['busy-b/s1.md', 'mine-c/s1.md', 'plan-a/gone.md', 'plan-a/s2.md', 'groups.json']) expect(picked).not.toContain(rel)
+  })
+
+  it('does not take the same text twice (a Cloud note.md whose base cannot tell its stamps), but takes a newer one', () => {
+    const taken = new Map([['plan-a/note.md', 'anchor with new stamps']])
+    expect(cliLeftoversToTakeOver(['plan-a/note.md'], io({ taken }))).toEqual([])
+    expect(cliLeftoversToTakeOver(['plan-a/note.md'], io({ taken: new Map([['plan-a/note.md', 'an older anchor']]) }))).toHaveLength(1)
   })
 })

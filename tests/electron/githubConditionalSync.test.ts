@@ -273,18 +273,20 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     vi.advanceTimersByTime(5000) // debounce fires
     await flush()
 
-    // Nothing was overwritten on GitHub; the ops stay journaled as stale; a pull was asked for.
+    // The section was not overwritten on GitHub: its op stays journaled as stale and a pull was asked
+    // for. note.md only differs in `updated` (the later one went up): nothing to resolve in it.
     expect(remote.get(`${DIR}/s1.md`)).toBe(noteFiles(T2, 'milk, eggs (other device)')['s1.md'])
-    expect(puts).toEqual([])
+    expect(puts).toEqual([`${DIR}/note.md`])
+    expect(remote.get(`${DIR}/note.md`)).toBe(readLocal(`${DIR}/note.md`))
     const ops = syncState().ops
-    expect(ops[`${DIR}/note.md`]).toMatchObject({ op: 'upsert', stale: true })
+    expect(ops[`${DIR}/note.md`]).toBeUndefined()
     expect(ops[`${DIR}/s1.md`]).toMatchObject({ op: 'upsert', stale: true })
     expect(onConflict).toHaveBeenCalled()
     expect(gh.getSyncStatus().error).toBeUndefined() // not an error
 
     // The drain skips stale ops (would be held back again).
     await gh.retrySyncJournal(notesDir)
-    expect(puts).toEqual([])
+    expect(puts).toEqual([`${DIR}/note.md`])
 
     // The pull resolves: the same line changed on both sides → both versions
     // in the note between markers (diff3 against the base blob, fetched by sha).
@@ -302,9 +304,9 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     expect(fs.readdirSync(notesDir)).toEqual([DIR]) // no conflict copy
     expect(gh.getSyncStatus().conflictCopies).toBeUndefined()
     expect(gh.getSyncStatus().conflictMerges).toMatchObject({ count: 1, titles: ['Groceries'] })
-    // The merged files are journaled for upload (on top of the remote shas).
+    // The merged section is journaled for upload (on top of the remote sha).
     const after = syncState().ops
-    expect(Object.keys(after).filter((k) => k.startsWith(`${DIR}/`)).sort()).toEqual([`${DIR}/note.md`, `${DIR}/s1.md`])
+    expect(Object.keys(after).filter((k) => k.startsWith(`${DIR}/`)).sort()).toEqual([`${DIR}/s1.md`])
     expect(Object.values(after).every((o) => !(o as { stale?: boolean }).stale)).toBe(true)
 
     // They go up through the normal (conditional) path: accepted (base = remote sha).
@@ -329,7 +331,7 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     localEdit('milk\nflour\nbread')
     vi.advanceTimersByTime(5000)
     await flush()
-    expect(puts).toEqual([]) // held back
+    expect(puts).toEqual([`${DIR}/note.md`]) // the section, held back
     const res = await gh.pullNotes(notesDir)
     expect(res.errors).toEqual([])
     expect(readLocal(`${DIR}/s1.md`)).toBe(noteFiles(T3, 'MILK\nflour\nbread')['s1.md'])
@@ -415,15 +417,19 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
       const again = await gh.pullNotes(notesDir)
       expect(again.errors).toEqual([])
       expect(fs.existsSync(path.join(notesDir, DIR, 's2.md'))).toBe(false)
-      // The merged files go up; the uploaded anchor no longer lists s2.
+      // The merged files go up — not the anchor that no longer lists s2: it waits for that deletion.
       vi.advanceTimersByTime(5000)
       await flush()
-      expect(remote.get(`${DIR}/note.md`)).toBe(readLocal(`${DIR}/note.md`))
-      expect(remote.get(`${DIR}/note.md`)).not.toContain('s2.md')
-      // The drain deletes s2 on GitHub (the remote is still at the base sha).
+      expect(remote.get(`${DIR}/s1.md`)).toBe(readLocal(`${DIR}/s1.md`))
+      expect(remote.get(`${DIR}/note.md`)).toContain('s2.md')
+      // The drain deletes s2 on GitHub (the remote is still at the base sha), and the anchor goes up after it.
+      await gh.retrySyncJournal(notesDir)
+      await flush()
       await gh.retrySyncJournal(notesDir)
       await flush()
       expect(remote.has(`${DIR}/s2.md`)).toBe(false)
+      expect(remote.get(`${DIR}/note.md`)).toBe(readLocal(`${DIR}/note.md`))
+      expect(remote.get(`${DIR}/note.md`)).not.toContain('s2.md')
       expect(syncState().ops).toEqual({})
       expect(fs.readdirSync(notesDir)).toEqual([DIR])
     })
@@ -449,7 +455,7 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     expect(gh.getSyncStatus().conflictCopies).toMatchObject({ count: 1 })
   })
 
-  it('a section deleted on GitHub and edited here: the deletion applies and the edit goes to a copy of only that section', async () => {
+  it('a section deleted on GitHub and edited here: the edit beats the deletion — kept, listed, uploaded again (as on Cloud)', async () => {
     const two = (u: string, a: string, b: string | null) =>
       serializeNoteFolder(
         {
@@ -469,14 +475,19 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     for (const [f, c] of Object.entries(loc)) gh.schedulePush(`${DIR}/${f}`, c)
     const res = await gh.pullNotes(notesDir)
     expect(res.errors).toEqual([])
-    expect(fs.existsSync(path.join(notesDir, DIR, 's2.md'))).toBe(false)
-    const copies = fs.readdirSync(notesDir).filter((d) => d !== DIR)
-    expect(copies).toHaveLength(1)
-    expect(fs.readdirSync(path.join(notesDir, copies[0])).sort()).toEqual(['note.md', 's2.md'])
-    expect(readLocal(`${copies[0]}/s2.md`)).toBe(loc['s2.md'])
+    expect(readLocal(`${DIR}/s2.md`)).toBe(loc['s2.md'])
+    expect(readLocal(`${DIR}/note.md`)).toContain('s2.md')
+    expect(fs.readdirSync(notesDir)).toEqual([DIR]) // no copy
+    vi.advanceTimersByTime(5000)
+    await flush()
+    await gh.retrySyncJournal(notesDir)
+    await flush()
+    expect(remote.get(`${DIR}/s2.md`)).toBe(loc['s2.md'])
+    expect(remote.get(`${DIR}/note.md`)).toBe(readLocal(`${DIR}/note.md`))
+    expect(syncState().ops).toEqual({})
   })
 
-  it('a section deleted on GitHub, edited here and re-created there by the own push: stays LISTED (never an orphan)', async () => {
+  it('a section deleted on GitHub and edited here: its push is held back (nothing goes up unlisted), the pull keeps it LISTED', async () => {
     const two = (u: string, a: string, b: string | null) =>
       serializeNoteFolder(
         {
@@ -494,10 +505,10 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     const loc = two(T3, 'a', 'b edited here')
     writeLocal(loc)
     for (const [f, c] of Object.entries(loc)) gh.schedulePush(`${DIR}/${f}`, c)
-    vi.advanceTimersByTime(5000) // s2.md is absent on GitHub → plain PUT; note.md is held back
+    vi.advanceTimersByTime(5000) // s2.md is gone on GitHub (it had a base): held back, and note.md too
     await flush()
-    expect(remote.get(`${DIR}/s2.md`)).toBe(loc['s2.md'])
-    expect(syncState().ops[`${DIR}/note.md`]).toMatchObject({ op: 'upsert', stale: true })
+    expect(remote.has(`${DIR}/s2.md`)).toBe(false)
+    expect(syncState().ops[`${DIR}/s2.md`]).toMatchObject({ op: 'upsert', stale: true })
     const res = await gh.pullNotes(notesDir)
     expect(res.errors).toEqual([])
     expect(readLocal(`${DIR}/s2.md`)).toBe(loc['s2.md'])
@@ -505,6 +516,9 @@ describe('B3: a push never overwrites a remote edit this device did not pull', (
     expect(fs.readdirSync(notesDir)).toEqual([DIR]) // no copy
     vi.advanceTimersByTime(5000)
     await flush()
+    await gh.retrySyncJournal(notesDir)
+    await flush()
+    expect(remote.get(`${DIR}/s2.md`)).toBe(loc['s2.md'])
     expect(remote.get(`${DIR}/note.md`)).toBe(readLocal(`${DIR}/note.md`))
     expect(remote.get(`${DIR}/note.md`)).toContain('s2.md')
   })
@@ -913,15 +927,15 @@ describe('false conflict of 2026-11-24: the upload landed but its answer was los
     expect(remote.get(REL)).toBe(sec('milk\nB'))
   })
 
-  it('landed, then another device changed it and put the same bytes back (ABA): not adopted, both versions kept', async () => {
+  it('landed, then another device changed it and put the same bytes back (ABA): what is here was made on them', async () => {
     await syncedStart()
     await lose('milk\nB')
     otherPut(sec('milk\nX'), 5 * 60_000)
     otherPut(sec('milk\nB'), 10 * 60_000)
     localEdit('milk\nC', T4)
     await settle()
-    expect(readLocal(REL)).toContain('B')
-    expect(readLocal(REL)).toContain('C')
+    expect(readLocal(REL)).toBe(sec('milk\nC'))
+    expect(remote.get(REL)).toBe(sec('milk\nC'))
   })
 
   it('landed, then another device uploaded something else on top: real conflict, both kept', async () => {
@@ -947,22 +961,22 @@ describe('false conflict of 2026-11-24: the upload landed but its answer was los
     expect(remote.get(REL)).toBe(sec('milk\nB'))
   })
 
-  it('who wrote it can not be told (commits request fails): nothing is merged nor sent, retried later', async () => {
+  it('undone here since, and who wrote it can not be told (commits request fails): nothing is merged nor sent, retried later', async () => {
     await syncedStart()
     await lose('milk\none')
-    localEdit('milk\ntwo', T4)
+    localEdit('milk', T4)
     fake.failCommits = true
     const res = await gh.pullNotes(notesDir)
     expect(res.incomplete).toBe(true)
-    expect(readLocal(REL)).toBe(sec('milk\ntwo'))
+    expect(readLocal(REL)).toBe(sec('milk'))
     await fire()
     expect(remote.get(REL)).toBe(sec('milk\none'))
     expect(syncState().ops[REL]).toMatchObject({ op: 'upsert' })
     expect(syncState().ops[REL].stale).toBeUndefined()
     fake.failCommits = false
     await settle()
-    expect(remote.get(REL)).toBe(sec('milk\ntwo'))
-    expect(readLocal(REL)).toBe(sec('milk\ntwo'))
+    expect(remote.get(REL)).toBe(sec('milk'))
+    expect(readLocal(REL)).toBe(sec('milk'))
   })
 
   it('disconnecting forgets the doubtful uploads (the commits are not even asked)', async () => {
@@ -1070,15 +1084,9 @@ describe('false conflict of 2026-11-24: what does NOT produce it', () => {
 describe('false conflict of 2026-11-24: another process of this machine uploads a save of the app', () => {
   const REL = `${DIR}/s1.md`
   const sec = (s: string) => noteFiles(T1, s)['s1.md']
-  const T5 = '2026-10-05T10:00:00.000Z'
   const fire = async () => {
     vi.advanceTimersByTime(5000)
     await flush()
-  }
-  function remotePut(rel: string, content: string, offsetMs = 0) {
-    remote.set(rel, content)
-    blobs.set(blobSha(content), content)
-    commitOf(rel, offsetMs)
   }
   async function settle() {
     for (let i = 0; i < 3; i++) {
@@ -1096,122 +1104,7 @@ describe('false conflict of 2026-11-24: another process of this machine uploads 
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}) })
   afterEach(() => { vi.restoreAllMocks() })
 
-  for (const route of ['pull', 'push'] as const) {
-    for (const extra of ['section only', 'note.md of the same save too', 'and its own agent.md'] as const) {
-      it(`${route}, ${extra}: the next save goes up, no block`, async () => {
-        await syncedStart()
-        localEdit('milk\nB')
-        remotePut(REL, sec('milk\nB')) // before the app's debounce
-        if (extra.startsWith('note.md')) remotePut(`${DIR}/note.md`, readLocal(`${DIR}/note.md`))
-        if (extra.startsWith('and')) {
-          writeLocal({ 'agent.md': 'report\n' })
-          remotePut(`${DIR}/agent.md`, 'report\n')
-        }
-        localEdit('milk\nC', T4)
-        if (route === 'pull') await gh.pullNotes(notesDir)
-        else await fire()
-        await settle()
-        clean('milk\nC')
-      })
-    }
-  }
-
-  it('several saves in between, the uploaded one is an intermediate one', async () => {
-    await syncedStart()
-    for (const [i, t] of ['one', 'two', 'three', 'four'].entries()) localEdit(`milk\n${t}`, `2026-10-03T10:00:0${i}.000Z`)
-    remotePut(REL, sec('milk\ntwo'))
-    await gh.pullNotes(notesDir)
-    await settle()
-    clean('milk\nfour')
-  })
-
-  it('a save made while the own PUT of the previous one is on the wire is known too', async () => {
-    await syncedStart()
-    let done = false
-    fake.onPut = (rel) => {
-      if (rel !== REL || done) return
-      done = true
-      localEdit('milk\nC', T4)
-    }
-    localEdit('milk\nB')
-    await fire()
-    remotePut(REL, sec('milk\nC'))
-    localEdit('milk\nD', T5)
-    await gh.pullNotes(notesDir)
-    await settle()
-    clean('milk\nD')
-  })
-
-  it('A → B → A here, B uploaded while it was on disk: the revert goes up', async () => {
-    await syncedStart()
-    localEdit('milk\nB')
-    remotePut(REL, sec('milk\nB'))
-    localEdit('milk', T4)
-    await settle()
-    clean('milk')
-  })
-
-  it('A → B → A here, and another device uploads B afterwards: its change is kept', async () => {
-    await syncedStart()
-    localEdit('milk\nB')
-    localEdit('milk', T4)
-    remotePut(REL, sec('milk\nB'), 5000)
-    await settle()
-    clean('milk\nB')
-  })
-
-  it('A → B → C here, and another device goes back to B later: a conflict as before, nothing dropped', async () => {
-    await syncedStart()
-    localEdit('milk\nB')
-    localEdit('milk\nC', T4)
-    remotePut(REL, sec('milk\nX'), 60_000)
-    remotePut(REL, sec('milk\nB'), 10 * 60_000)
-    await settle()
-    expect(readLocal(REL)).toContain('B')
-    expect(readLocal(REL)).toContain('C')
-  })
-
-  it("GitHub holds this device's save MERGED with another device's change (not our bytes): never adopted", async () => {
-    await syncedStart()
-    localEdit('milk\nB')
-    remotePut(REL, sec('milk\nB\nphone'))
-    localEdit('milk\nC', T4)
-    await settle()
-    expect(readLocal(REL)).toContain('phone')
-    expect(readLocal(REL)).toContain('C')
-  })
-
-  it('content the live catch-up scheduled (written by another process) is not a save of the app', async () => {
-    await syncedStart()
-    // The CLI writes a merge holding another device's change; the app schedules it.
-    writeLocal({ 's1.md': sec('milk\nphone') })
-    const plan = gh.planLiveCatchUp(notesDir, DIR, new Set([REL]))
-    expect(plan.kind).toBe('push')
-    if (plan.kind === 'push') for (const f of plan.files) gh.schedulePush(f.relPath, f.content)
-    remotePut(REL, sec('milk\nphone'))
-    localEdit('milk\nC', T4) // an editor that never had that line
-    await settle()
-    expect(readLocal(REL)).toContain('phone')
-    expect(readLocal(REL)).toContain('C')
-    expect(commitGets).toEqual([])
-  })
-
-  for (const [at, adopted] of [[-2500, true], [-60_000, false], [19_000, true], [30_000, false]] as const) {
-    for (const clockOffsetMs of [0, 3 * 3600_000]) {
-      it(`window: commit at ${at} ms, GitHub's clock ${clockOffsetMs} ms ahead → ${adopted ? 'own' : 'not own'}`, async () => {
-        fake.clockOffsetMs = clockOffsetMs
-        await syncedStart()
-        localEdit('milk\nB')
-        remotePut(REL, sec('milk\nB'), at)
-        localEdit('milk\nC', T4)
-        await settle()
-        if (adopted) clean('milk\nC')
-        else expect(readLocal(REL)).toContain('B')
-      })
-    }
-  }
-
-  it('the REAL CLI: task report over a moved note.md uploads the section it did not touch, with the app between saves', async () => {
+  it('the REAL CLI: task report over a moved note.md does not upload the section it did not touch, with the app between saves', async () => {
     const nodeRequire = createRequire(import.meta.url)
     const https = nodeRequire('node:https') as { request: unknown }
     const cliPath = nodeRequire.resolve('../../cli/noteflow.js')
@@ -1249,10 +1142,9 @@ describe('false conflict of 2026-11-24: another process of this machine uploads 
       const noteMd = readLocal(`${DIR}/note.md`).replace(T3, '2026-10-03T10:00:05.000Z')
       writeLocal({ 'note.md': noteMd, 'agent.md': 'report\n' })
       puts.length = 0
-      const { conflicted } = await cli.syncPushNoteFiles(DIR, ['note.md', 'agent.md'])
-      expect(conflicted).toBe(true)
-      expect(puts).toEqual([`${DIR}/agent.md`, REL, `${DIR}/note.md`]) // the order seen on 2026-11-24
-      expect(remote.get(REL)).toBe(sec('milk\nB'))
+      await cli.syncPushNoteFiles(DIR, ['note.md', 'agent.md'])
+      expect(puts).toEqual([`${DIR}/agent.md`, `${DIR}/note.md`]) // (on 2026-11-24 the app's unsent save went up in between)
+      expect(remote.get(REL)).toBe(sec('milk\none'))
 
       localEdit('milk\nC', T4)
       await gh.pullNotes(notesDir)
@@ -1376,6 +1268,7 @@ describe('lagging reads: GitHub still answers the blob this device has just repl
     // Deleted for real, the window over.
     const now = Date.now()
     vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
+    for (const f of ['note.md', 's1.md']) remote.delete(`${NEW}/${f}`)
     await gh.pullNotes(notesDir)
     expect(fs.existsSync(path.join(notesDir, NEW))).toBe(false)
   })

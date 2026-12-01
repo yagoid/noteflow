@@ -64,6 +64,12 @@ export class OwnNoteWrites {
     this.dirs.set(dir, now)
   }
 
+  /** We are writing `content` to the root file `rel` (groups.json…): only the file, no folder. */
+  recordFile(rel: string, content: string, now: number): void {
+    this.prune(now)
+    this.files.set(rel, { hash: contentHash(content), at: now })
+  }
+
   /** Did we write the folder `dir` in the last `withinMs`? */
   wroteDirWithin(dir: string, withinMs: number, now: number): boolean {
     const at = this.dirs.get(dir)
@@ -131,6 +137,25 @@ export function settleNoteDirEvents(
   return { external: dirExternal || externalFiles.length > 0, externalFiles }
 }
 
+/**
+ * The settled events of the groups metadata files (GROUPS_METADATA_FILES): must
+ * the windows reload their groups? Yes when any of them is not our own last
+ * write to it — by content, not by time: a CLI write landing right after a save
+ * of the app (`noteflow group create` from an agent) used to be swallowed by a
+ * 1.5 s window, and the next group action of the app rewrote the whole list from
+ * its memory, deleting it everywhere.
+ */
+export function groupsMetadataChanged(
+  own: OwnNoteWrites,
+  rels: Iterable<string>,
+  read: (rel: string) => Uint8Array | null,
+  now: number,
+): boolean {
+  let changed = false
+  for (const rel of rels) if (!own.isEcho(rel, read(rel), now)) changed = true
+  return changed
+}
+
 // ── Conditional note writes (applyNoteWrite's `expectFiles`) ─────────────────
 
 /** Text compare of a note file as the renderer reads it: BOM and CRLF don't count, a missing file reads as empty. */
@@ -141,9 +166,19 @@ export function sameNoteFileText(disk: string | null, expected: string): boolean
 
 /**
  * The files of `expect` (file → the content the renderer's copy believes is on
- * disk) whose disk text (`read`, null = missing) is another one. Empty = the
- * conditional write may go ahead.
+ * disk) whose disk text is another one. `read`: null = missing, undefined = there but
+ * unreadable (locked) — which is never what was expected. Empty = the conditional write
+ * may go ahead.
  */
-export function changedExpectedFiles(expect: Record<string, string>, read: (file: string) => string | null): string[] {
-  return Object.entries(expect).filter(([file, text]) => !sameNoteFileText(read(file), text)).map(([file]) => file)
+export function changedExpectedFiles(expect: Record<string, string>, read: (file: string) => string | null | undefined): string[] {
+  return Object.entries(expect).filter(([file, text]) => {
+    const disk = read(file)
+    return disk === undefined || !sameNoteFileText(disk, text)
+  }).map(([file]) => file)
+}
+
+/** Did reading a file fail because it isn't there (not because it can't be read now)? */
+export function isMissingFileError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code
+  return code === 'ENOENT' || code === 'ENOTDIR'
 }

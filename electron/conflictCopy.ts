@@ -6,7 +6,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import { NOTE_MD, newNoteId } from './noteFormat'
+import { NOTE_MD, newNoteId, noteDirname, serializeNoteFolder } from './noteFormat'
 import { anchorTitle, buildConflictCopy, conflictCopyTitle } from './cloudSyncLogic'
 
 /**
@@ -42,6 +42,27 @@ export interface WrittenConflictCopy {
   dirPath: string
   title: string
   files: Record<string, string>
+}
+
+/**
+ * A new note with one section, holding `content` (text that has no note to go back to). Same care as
+ * writeConflictCopy. `sectionName`: the name that section had, when it is known ('Note' otherwise).
+ */
+export function writeRecoveredNote(notesDir: string, title: string, content: string, now: Date, sectionName?: string): WrittenConflictCopy {
+  const id = newNoteId()
+  const iso = now.toISOString()
+  const note = { id, title, tags: [], created: iso, updated: iso, sections: [{ id: 's1', name: sectionName || 'Note', content }] }
+  const { files } = serializeNoteFolder(note, { preserveUpdated: true })
+  const dir = noteDirname(id, title)
+  const dirPath = path.join(notesDir, dir)
+  fs.mkdirSync(dirPath)
+  try {
+    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dirPath, name), text, 'utf-8')
+  } catch (err) {
+    fs.rmSync(dirPath, { recursive: true, force: true })
+    throw err
+  }
+  return { dir, dirPath, title, files }
 }
 
 /**

@@ -856,13 +856,12 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     expect(read(AGENT_MD)).toBe(serializeAgentDoc(blocks()))
   })
 
-  it('touch / set / add / section rename / rename keep agent.md (other loose .md files still go)', () => {
+  it('touch / set / add / section rename / rename keep agent.md, and touch no file they did not change', () => {
     const id = queue('login')
     ok(['task', 'start', id])
     const before = read(AGENT_MD)
     fs.writeFileSync(file('loose.md'), 'temp')
     ok(['touch', TITLE])
-    expect(fs.existsSync(file('loose.md'))).toBe(false)
     ok(['set', TITLE, 'Notes', '--text', 'rewritten'])
     ok(['add', 'one more line', '--title', TITLE, '--section', 'Notes'])
     ok(['section', 'rename', TITLE, 'Notes', 'Diary'])
@@ -870,6 +869,7 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     ok(['section', 'delete', TITLE, 'Extra', '--yes'])
     ok(['rename', TITLE, 'Plan B'])
     ok(['favorite', 'Plan B'])
+    expect(read('loose.md')).toBe('temp') // (another process may be about to list it)
     expect(read(AGENT_MD)).toBe(before)
     // …and it is never a section.
     const sections = JSON.parse(ok(['sections', 'Plan B', '--json']).stdout) as { name: string }[]
@@ -1098,6 +1098,8 @@ describe('agent.md travels with the note (GitHub)', () => {
   }
   const local = (name: string) => path.join(notesDir, DIR, name)
   const agentDoc = (id: string, state: string) => serializeAgentDoc([{ id, meta: { title: 'Fix it', section: 'Tasks', state }, body: 'report' }])
+  // A report changed here (the state stays its line's: a merge ends with the line's state).
+  const reportHere = (id: string, state: string) => serializeAgentDoc([{ id, meta: { title: 'Fix it', section: 'Tasks', state }, body: 'report written here' }])
 
   function handle(method: string, endpoint: string, body: Record<string, unknown> | undefined): { status: number; json: unknown } {
     const p = new URL(endpoint, 'https://api.github.com').pathname
@@ -1239,15 +1241,34 @@ describe('agent.md travels with the note (GitHub)', () => {
     await mod.cmdPull() // synced: every file has a base
     // Elsewhere: another line edited, and agent.md dropped from the folder.
     remoteSave(note('2099-02-01T00:00:00.000Z', `- [ ] Fix it ${ROBOT}k3f9a:running\n- [ ] Other (edited)`))
-    // Here: the report changed and never went up; then a command pushes only note.md.
-    fs.writeFileSync(local(AGENT_MD), agentDoc('k3f9a', 'waiting'))
-    const { conflicted } = await mod.syncPushNoteFiles(DIR, [NOTE_MD])
-    expect(conflicted).toBe(true)
+    // Here: the report changed and never went up.
+    fs.writeFileSync(local(AGENT_MD), reportHere('k3f9a', 'running'))
+    await mod.cmdPush()
     expect(fs.readdirSync(notesDir).filter((d) => d !== DIR && fs.statSync(path.join(notesDir, d)).isDirectory())).toEqual([])
-    expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(agentDoc('k3f9a', 'waiting'))
-    expect(remote.get(`${DIR}/${AGENT_MD}`)).toBe(agentDoc('k3f9a', 'waiting'))
+    expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(reportHere('k3f9a', 'running'))
+    expect(remote.get(`${DIR}/${AGENT_MD}`)).toBe(reportHere('k3f9a', 'running'))
     expect(fs.readFileSync(local('st.md'), 'utf-8')).toContain('Other (edited)')
     expect(fs.readFileSync(local(NOTE_MD), 'utf-8')).not.toContain(AGENT_MD) // still not a section
+  })
+
+  it('a task the app ticked here (not uploaded yet) keeps its block state when a command merges agent.md over GitHub (66041)', async () => {
+    const LINES = (k3: string) => `- [${k3 === 'done' ? 'x' : ' '}] Fix it ${ROBOT}k3f9a:${k3}\n- [ ] Other ${ROBOT}bbbbb:running`
+    const blocks = (k3: string, progress: string) => serializeAgentDoc([
+      { id: 'k3f9a', meta: { title: 'Fix it', section: 'Tasks', state: k3 }, body: '' },
+      { id: 'bbbbb', meta: { title: 'Other', section: 'Tasks', state: 'running', progress }, body: '' },
+    ])
+    remoteSave(note(T1, LINES('review')), { [AGENT_MD]: blocks('review', 'p0') })
+    await mod.cmdPull() // synced: every file has a base
+    // Here the app ticks k3f9a (its line says done, not uploaded yet); there, another machine reports on bbbbb.
+    fs.writeFileSync(local('st.md'), LINES('done'))
+    remote.set(`${DIR}/${AGENT_MD}`, blocks('review', 'elsewhere'))
+    blobs.set(gitBlobSha(blocks('review', 'elsewhere')), blocks('review', 'elsewhere'))
+    await mod.cmdTask(['report', 'bbbbb', 'here'], {})
+    // The line of k3f9a changed here, not there: its block keeps the state of this side (the rule of the line).
+    const state = (text: string | undefined) => parseAgentDoc(text ?? '').find((b) => b.id === 'k3f9a')?.meta.state
+    expect(state(fs.readFileSync(local(AGENT_MD), 'utf-8'))).toBe('done')
+    expect(state(remote.get(`${DIR}/${AGENT_MD}`))).toBe('done')
+    expect(parseAgentDoc(remote.get(`${DIR}/${AGENT_MD}`) ?? '').find((b) => b.id === 'bbbbb')?.meta.progress).toBe('here')
   })
 
   describe('agent.md changed on both sides', () => {
@@ -1274,22 +1295,16 @@ describe('agent.md travels with the note (GitHub)', () => {
       noCopy()
     })
 
-    it('the same header line: the ⚠️ markers stay inside agent.md, are NOT announced, and the reader resolves them', async () => {
+    it('the same header line: one value on every machine, no marks and nothing announced', async () => {
       remoteSave(note('2099-02-01T00:00:00.000Z', LINES), { [AGENT_MD]: serializeAgentDoc([one('remote progress')]) })
       fs.writeFileSync(local(AGENT_MD), serializeAgentDoc([one('local progress')]))
       await mod.syncPushNoteFiles(DIR, [NOTE_MD, AGENT_MD])
       const merged = fs.readFileSync(local(AGENT_MD), 'utf-8')
-      expect(merged).toContain('⚠️')
+      expect(merged).toBe(serializeAgentDoc([one('remote progress')]))
       expect(remote.get(`${DIR}/${AGENT_MD}`)).toBe(merged)
-      expect(announced()).toBe(false) // the user never sees that file
+      expect(announced()).toBe(false)
       expect(logs).toContain('  Synced to GitHub')
-      expect(parseAgentDoc(merged)).toEqual([one('remote progress')]) // the synced version wins, on every machine
       noCopy()
-      // The next write of the note leaves the file clean again.
-      process.argv = [savedArgv[0], CLI, 'touch', 'Plan']
-      await mod.main()
-      expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(serializeAgentDoc([one('remote progress')]))
-      expect(remote.get(`${DIR}/${AGENT_MD}`)).toBe(serializeAgentDoc([one('remote progress')]))
     })
 
     it('no base blob to be had (two-way union): both blocks survive, still no copy and no notice', async () => {
@@ -1305,14 +1320,16 @@ describe('agent.md travels with the note (GitHub)', () => {
       noCopy()
     })
 
-    it('dismissing the last task does not delete an agent.md that changed on GitHub since the last pull', async () => {
+    it('dismissing the last task does not delete an agent.md that changed on GitHub since the last pull: only its own block goes', async () => {
       fs.writeFileSync(local('st.md'), `- [ ] Fix it ${ROBOT}k3f9a:running\n- [ ] Other`)
       const theirs = serializeAgentDoc([one('p0'), two]) // another machine added a block and pushed only that file
       remote.set(`${DIR}/${AGENT_MD}`, theirs)
       await mod.cmdTask(['dismiss', 'k3f9a'], {})
-      expect(fs.existsSync(local(AGENT_MD))).toBe(false)
-      expect(remote.get(`${DIR}/${AGENT_MD}`)).toBe(theirs) // the conditional DELETE answered 'conflict'
-      expect(logs.some((l) => l.includes(`${AGENT_MD} not deleted on GitHub`))).toBe(true)
+      const left = parseAgentDoc(remote.get(`${DIR}/${AGENT_MD}`)!)
+      expect(left.map((b) => b.id)).toEqual(['bbbbb'])
+      expect(left[0].meta).toMatchObject(two.meta)
+      expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(remote.get(`${DIR}/${AGENT_MD}`))
+      expect(logs).toContain('  Synced to GitHub')
     })
   })
 
@@ -1328,9 +1345,9 @@ describe('agent.md travels with the note (GitHub)', () => {
   it('pull keeps an agent.md deleted on GitHub but changed here since — also when note.md did not move there', async () => {
     remoteSave(note(T1, `- [ ] Fix it ${ROBOT}k3f9a:running`), { [AGENT_MD]: agentDoc('k3f9a', 'running') })
     await mod.cmdPull()
-    fs.writeFileSync(local(AGENT_MD), agentDoc('k3f9a', 'waiting')) // a report written here, not uploaded
+    fs.writeFileSync(local(AGENT_MD), reportHere('k3f9a', 'running')) // a report written here, not uploaded
     remoteSave(note(T1, `- [ ] Fix it ${ROBOT}k3f9a:running`)) // dropped there, same `updated`
     await mod.cmdPull()
-    expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(agentDoc('k3f9a', 'waiting'))
+    expect(fs.readFileSync(local(AGENT_MD), 'utf-8')).toBe(reportHere('k3f9a', 'running'))
   })
 })

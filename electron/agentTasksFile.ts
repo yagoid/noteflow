@@ -18,7 +18,8 @@ export interface AgentFileDeps {
   markInternalWrite(relPath: string): void
   /** Carries the new content / the removal to the active sync. */
   pushFile(relPath: string, content: string): void
-  pushDelete(relPath: string): void
+  /** `deleted`: the text the file held (null = unknown). */
+  pushDelete(relPath: string, deleted: string | null): void
   /** Tells the windows that the folder's agent.md changed. */
   notifyChanged(dir: string): void
 }
@@ -54,12 +55,13 @@ export function isNoteDirEncrypted(deps: Pick<AgentNoteDeps, 'readNoteMd'>, dir:
  */
 export function writeAgentFile(deps: AgentFileDeps, dir: string, blocks: readonly agentTasks.AgentBlock[]): boolean {
   const rel = `${dir}/${agentTasks.AGENT_MD}`
-  const plan = agentTasks.planAgentFileWrite(deps.readAgentText(dir), blocks)
+  const before = deps.readAgentText(dir)
+  const plan = agentTasks.planAgentFileWrite(before, blocks)
   if (plan.kind === 'none') return false
   deps.markInternalWrite(rel)
   if (plan.kind === 'delete') {
     deps.removeAgentFile(dir)
-    deps.pushDelete(rel)
+    deps.pushDelete(rel, before)
   } else {
     deps.writeAgentText(dir, plan.content)
     deps.pushFile(rel, plan.content)

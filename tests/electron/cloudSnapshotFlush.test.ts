@@ -258,6 +258,7 @@ describe('flushPathForSnapshot (real engine)', () => {
       calls.push({ endpoint, method: opts?.method })
       return { status: 500, json: null }
     }
+    fs.rmSync(path.join(notesDir, REL), { force: true })
     await cloud.scheduleDelete(REL)
     expect(journal()[REL]?.op).toBe('delete')
     expect(await cloud.flushPathForSnapshot(notesDir, REL)).toBe('failed')

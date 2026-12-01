@@ -48,7 +48,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SettingsUnreadableError = exports.RENAME_ATTEMPTS = exports.SETTINGS_READ_RETRY_MS = exports.SETTINGS_READ_ATTEMPTS = void 0;
+exports.LAST_SYNC_SAVE_MS = exports.SettingsUnreadableError = exports.RENAME_ATTEMPTS = exports.SETTINGS_READ_RETRY_MS = exports.SETTINGS_READ_ATTEMPTS = void 0;
 exports.classifySettingsRead = classifySettingsRead;
 exports.isStableUnreadable = isStableUnreadable;
 exports.readSettingsOutcome = readSettingsOutcome;
@@ -58,6 +58,7 @@ exports.corruptBackupPath = corruptBackupPath;
 exports.readSettingsFile = readSettingsFile;
 exports.writeFileAtomicSync = writeFileAtomicSync;
 exports.writeSettingsFile = writeSettingsFile;
+exports.onlyLastSyncMoved = onlyLastSyncMoved;
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const crypto_1 = require("crypto");
@@ -311,4 +312,24 @@ function writeSettingsFile(filePath, data) {
     if (isUnreadableSettings(data))
         throw new SettingsUnreadableError(filePath);
     writeFileAtomicSync(filePath, JSON.stringify(data));
+}
+/** Shortest time between two writes of settings.json that would only move a section's `lastSync`. */
+exports.LAST_SYNC_SAVE_MS = 5 * 60000;
+/**
+ * Would saving `next` over `prev` (githubSync / cloudSync / cliCloud) only move
+ * `lastSync` a little? Every pull and every upload moves it, and rewriting
+ * settings.json for that alone is a write the CLI's may collide with. A run that
+ * reads back an older one is only more careful (more files looked at, fewer taken
+ * as untouched): it never decides that something is already synced.
+ * Mirror: onlyLastSyncMoved in cli/noteflow.js.
+ */
+function onlyLastSyncMoved(prev, next) {
+    if (!prev || typeof prev !== 'object')
+        return false;
+    const [a, b] = [prev, next];
+    const moved = Date.parse(String(b.lastSync)) - Date.parse(String(a.lastSync));
+    if (!(moved >= 0 && moved < exports.LAST_SYNC_SAVE_MS))
+        return false;
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])]
+        .every((key) => key === 'lastSync' || JSON.stringify(a[key]) === JSON.stringify(b[key]));
 }

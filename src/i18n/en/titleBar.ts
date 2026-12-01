@@ -72,6 +72,13 @@ export const titleBar = {
       other: 'Your edits to {count} notes conflicted with changes made on another device and were kept as conflict copies:',
     },
     conflictCopiesAria: { one: '{count} conflict copy created', other: '{count} conflict copies created' },
+    // A note was encrypted here while another device edited it: that edit is kept
+    // as a note of its own, which is NOT encrypted.
+    unencryptedCopiesNotice: {
+      one: '{count} edit made on another device to a note you encrypted here was kept as a separate note. That copy is NOT encrypted:',
+      other: '{count} edits made on another device to notes you encrypted here were kept as separate notes. Those copies are NOT encrypted:',
+    },
+    unencryptedCopiesAria: { one: '{count} unencrypted copy created', other: '{count} unencrypted copies created' },
     conflictCopiesMore: '+{count} more',
     conflictCopiesDismiss: 'Dismiss',
     // The pull (NoteFlow Cloud or GitHub) merged a note both devices changed on the same

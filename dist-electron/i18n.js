@@ -71,6 +71,7 @@ const en = {
     },
     sync: {
         conflictCopy: 'conflict copy',
+        unencryptedCopy: 'unencrypted copy',
         conflictMarkers: {
             local: '⚠️ Sync conflict ({time}) — version from {device}:',
             remote: '⚠️ Sync conflict — version already synced:',
@@ -138,6 +139,7 @@ const es = {
     },
     sync: {
         conflictCopy: 'copia en conflicto',
+        unencryptedCopy: 'copia sin cifrar',
         conflictMarkers: {
             local: '⚠️ Conflicto de sincronización ({time}) — versión de {device}:',
             remote: '⚠️ Conflicto de sincronización — versión ya sincronizada:',

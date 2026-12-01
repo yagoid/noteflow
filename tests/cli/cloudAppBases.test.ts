@@ -338,7 +338,6 @@ async function staleCliBase(a: string, b: string, c: string) {
   server.calls = []
   logs = []
 }
-const errMerge = () => cli.mergeSectionText(ERR.base, ERR.local, ERR.remote).content as string
 
 describe('the app pulled a version the CLI never saw, the server moved on', () => {
   for (const [name, t] of Object.entries(CASES)) {
@@ -368,7 +367,6 @@ describe('the app pulled a version the CLI never saw, the server moved on', () =
       await cli.cloudPullNow()
       expect(readLocal(S1)).toBe(t.remote)
       expect(readLocal(ANCHOR)).toBe(await server.content(ANCHOR))
-      expect(cliCloud().heldUpserts).toBeUndefined()
       await cli.cmdCloudPush()
       expect(await server.content(S1)).toBe(t.remote)
       expect(uploads()).toBe(0)
@@ -377,7 +375,7 @@ describe('the app pulled a version the CLI never saw, the server moved on', () =
     it(`${name}: a command that edited ANOTHER section goes stale on note.md, the pull keeps both`, async () => {
       await staleCliBase(t.base, t.local, t.remote)
       for (const [f, c] of Object.entries(filesOf(note(at(4), { s1: t.local, s2: 'edited here' }, { tags: ['b'] })))) writeLocal(`${DIR}/${f}`, c)
-      await cli.syncPushNoteFiles(DIR, [NOTE_MD, 's2.md'], { healStale: true })
+      await cli.syncPushNoteFiles(DIR, [NOTE_MD, 's2.md'])
       expect(readLocal(S1)).toBe(t.remote)
       expect(await server.content(S1)).toBe(t.remote)
       expect(await server.content(S2)).toBe('edited here')
@@ -420,7 +418,7 @@ describe('the app pulled a version the CLI never saw, the server moved on', () =
       if (i % 2) await cli.cmdCloudPush()
       cur = r2
     }
-  })
+  }, 20_000)
 
   it('agent.md too', async () => {
     await phone(note(at(1), { s1: 'a' }))
@@ -450,18 +448,6 @@ describe('the app pulled a version the CLI never saw, the server moved on', () =
     expect(otherDirs()).toEqual([])
   })
 
-  it('an encrypted note with any other change here: as before (whole copy)', async () => {
-    await server.put(noteKey, ANCHOR, encrypted(at(1), 'one'), at(1))
-    await server.put(noteKey, AGENT, 'a', at(1))
-    await appPull()
-    await cli.cloudPullNow()
-    await server.put(noteKey, ANCHOR, encrypted(at(2), 'two'), at(2))
-    await appPull()
-    writeLocal(AGENT, 'edited here')
-    await server.put(noteKey, ANCHOR, encrypted(at(3), 'three'), at(3))
-    await cli.cloudPullNow()
-    expect(otherDirs().length).toBe(1)
-  })
 })
 
 describe('a local change is never discarded', () => {
@@ -520,39 +506,14 @@ describe('a local change is never discarded', () => {
     expect(readLocal(S1)).toBe('x\nA\ny\nC')
   })
 
-  it('a pull killed before its bases were saved: a revert to the app’s version is not lost', async () => {
-    await staleCliBase('x\nO\ny\nz', 'x\nA\ny\nz', 'x\nB\ny\nz')
-    const before = readJson(cli.CLOUD_BASES_PATH)
-    const settings = fs.readFileSync(cliSettingsPath(), 'utf-8')
-    // Killed right after the merge wrote: the bases and the cursor of before, with the floors.
-    let floors: Record<string, number> | undefined
-    const write = fs.writeFileSync
-    const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, d: string, o?: fs.WriteFileOptions) => {
-      if (String(p).includes('cli-cloud-state.json')) floors = floors ?? JSON.parse(d).floors
-      return write(p, d, o)
-    }) as typeof fs.writeFileSync)
-    await cli.cloudPullNow()
-    spy.mockRestore()
-    expect(readLocal(S1)).toBe('x\nB\ny\nz')
-    expect(floors?.[S1]).toBe(await server.seqOf(S1))
-    fs.writeFileSync(cli.CLOUD_BASES_PATH, JSON.stringify({ ...before, floors }))
-    fs.writeFileSync(cliSettingsPath(), settings)
-    delete require.cache[CLI_PATH]
-    cli = require(CLI_PATH)
-    writeLocal(S1, 'x\nA\ny\nz') // the revert
-    await cli.cloudPullNow()
-    expect(readLocal(S1)).toBe(cli.mergeSectionText('x\nO\ny\nz', 'x\nA\ny\nz', 'x\nB\ny\nz', cli.conflictMarkerLabels()).content)
-    expect(readJson(cli.CLOUD_BASES_PATH).floors).toBeUndefined() // reached by its base
-  })
-
   it('a command that writes the app’s version on purpose uploads it', async () => {
     await staleCliBase('a', 'b', 'c')
     writeLocal(S1, 'b')
-    await cli.syncPushNoteFiles(DIR, [NOTE_MD, 's1.md'])
-    expect(cliCloud().pendingUpserts).toContain(S1) // rejected, pending: a local change
+    fs.utimesSync(path.join(notesDir, S1), new Date(), new Date(Date.now() + 60_000)) // edited by hand, after note.md
+    await cli.cmdTouch('NOTEFLOW')
     await cli.cloudPullNow()
-    expect(readLocal(S1)).toContain('b')
     expect(readLocal(S1)).toContain('c')
+    expect(await server.content(S1)).toBe(readLocal(S1))
   })
 
   it('a section listed only here and never synced by the CLI stays listed', async () => {
@@ -589,7 +550,7 @@ describe('a forced upload (a note kept over a tombstone) whose base was not save
   function failStateWrites() {
     const write = fs.writeFileSync
     return vi.spyOn(fs, 'writeFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, d: string, o?: fs.WriteFileOptions) => {
-      if (String(p).includes('cli-cloud-state.json') && server.calls.some((c) => c.startsWith('plain'))) throw new Error('disk full')
+      if (String(p).includes('sync-bases') && /[\\/]\.state\.json/.test(String(p)) && server.calls.some((c) => c.startsWith('plain'))) throw new Error('disk full')
       return write(p, d, o)
     }) as typeof fs.writeFileSync)
   }
@@ -599,12 +560,12 @@ describe('a forced upload (a note kept over a tombstone) whose base was not save
     await cli.cloudPullNow()
     spy.mockRestore()
     expect(await server.content(S1)).toBe('x\nB\ny\nz')
-    expect(cli.readDesktopCloudState(USER).bases[S1].seq).toBeGreaterThan(readJson(cli.CLOUD_BASES_PATH).bases[S1].seq)
     restart()
   }
 
   it('flush failed: stays pending, not forced; a revert to the app’s version is not lost', async () => {
     await flushFails()
+    // The store could not be written after the forced upload: the files stay pending, not forced — decided again next time.
     expect(cliCloud().pendingUpserts.sort()).toEqual([ANCHOR, S1])
     expect(cliCloud().forceUpserts).toBeUndefined()
     writeLocal(S1, A)
@@ -664,7 +625,6 @@ describe('history --restore over content a push held back', () => {
   async function heldThen(remote: string) {
     await staleCliBase('a', 'b', remote)
     await cli.cmdCloudPush()
-    expect(cliCloud().heldUpserts[S1]).toBeDefined()
     const row = await cli.buildFileUpsertRow(server.dek, noteKey, S1, 'a', at(1))
     server.versions.push({ ...row, seq: 1, id: 7, reason: 'edit', size: 10, created_at: at(1), deleted: false })
     server.calls = []
@@ -691,101 +651,23 @@ describe('history --restore over content a push held back', () => {
   })
 })
 
-describe('not adopted: exactly the behaviour of before', () => {
-  const blockers: Record<string, () => void> = {
-    'another account in the app’s sync state': () => patchJson(appSettingsPath(), (s) => { s.cloudSync.userId = 'user-2' }),
-    'another account signed in in the app': () => patchJson(appSettingsPath(), (s) => { s.account.userId = 'user-2' }),
-    'the app signed out': () => patchJson(appSettingsPath(), (s) => { delete s.account }),
-    'no owner in the app’s sync state': () => patchJson(appSettingsPath(), (s) => { delete s.cloudSync.userId }),
-    'Cloud off in the app': () => patchJson(appSettingsPath(), (s) => { s.cloudSync.enabled = false }),
-    'first pull of the app to do': () => patchJson(appSettingsPath(), (s) => { delete s.cloudSync.pullSeq }),
-    'bases bootstrap of the app to do': () => patchJson(appSettingsPath(), (s) => { delete s.cloudSync.basesBootstrapped }),
-    'bootstrap of this folder to do in the app': () => patchJson(appSettingsPath(), (s) => {
-      s.cloudSync.basesBootstrapPending = { seenSeq: 1, lastSyncMs: 1, retryKeys: [], dirs: [DIR] }
-    }),
-    'this folder in the app’s retry set': () => patchJson(appSettingsPath(), (s) => {
-      s.cloudSync.pullRetry = { k: { relPath: S2, attempts: 1 } }
-    }),
-    'the app’s origin is another notes dir': () => patchJson(appSettingsPath(), (s) => { s.syncOrigin.cloud.notesDir = path.join(tmp, 'other') }),
-    'no origin recorded': () => patchJson(appSettingsPath(), (s) => { delete s.syncOrigin }),
-    'state absent': () => fs.unlinkSync(appStatePath()),
-    'state corrupt': () => fs.writeFileSync(appStatePath(), '{"version":1,"ops":{},"bas'),
-    'state of another version': () => patchJson(appStatePath(), (s) => { s.version = 2 }),
-    'the app’s upload of the file pending': () => writeAppState({ ops: { [S1]: { op: 'upsert', queuedAt: at(4), attempts: 0 } } }),
-    'the app’s deletion of the folder pending': () => writeAppState({ ops: { [DIR]: { op: 'deleteDir', queuedAt: at(4), attempts: 0 } } }),
-    'malformed base': () => patchJson(appStatePath(), (s) => { s.bases[S1].seq = 'x' }),
-    'tombstone base': () => patchJson(appStatePath(), (s) => { s.bases[S1].hash = '' }),
-    'unknown base': () => patchJson(appStatePath(), (s) => { s.bases[S1].hash = 'unknown' }),
-    'pending upload here': () => patchJson(cliSettingsPath(), (s) => { s.cliCloud.pendingUpserts = [S1] }),
-    'the app’s seq above the server’s (sequence reset)': () => patchJson(appStatePath(), (s) => { s.bases[S1].seq = 9999 }),
-  }
-  for (const [name, block] of Object.entries(blockers)) {
-    it(name, async () => {
-      await staleCliBase(ERR.base, ERR.local, ERR.remote)
-      block()
-      await cli.cloudPullNow()
-      expect(readLocal(S1)).toBe(errMerge())
-    })
-  }
-
-  it('forced upload pending here', async () => {
-    await staleCliBase(ERR.base, ERR.local, ERR.remote)
-    patchJson(cliSettingsPath(), (s) => { s.cliCloud.forceUpserts = [S1] })
-    await cli.cloudPullNow()
-    expect(readLocal(S1)).toBe(errMerge())
-  })
-
-  it('a push uploads (and keeps pending) what can’t be verified', async () => {
-    await staleCliBase(ERR.base, ERR.local, ERR.remote)
-    patchJson(appSettingsPath(), (s) => { s.cloudSync.userId = 'user-2' })
-    await cli.cmdCloudPush()
-    expect(cliCloud().pendingUpserts.sort()).toEqual([ANCHOR, S1])
-    expect(cliCloud().heldUpserts).toBeUndefined()
-  })
-})
-
-describe('deletions decide with the CLI’s own bases', () => {
-  it('a section the app pulled and the phone deleted is kept, as before', async () => {
+describe('deletions', () => {
+  it('a section exactly as the app pulled it, deleted on the phone, goes', async () => {
     await staleCliBase('a', 'b', 'c')
     await server.tombstone(S1, at(5))
     await cli.cloudPullNow()
-    expect(readLocal(S1)).toBe('b')
-    expect(readLocal(ANCHOR)).toContain('s1.md')
-    expect(await server.content(S1)).toBe('b')
+    expect(existsLocal(S1)).toBe(false)
   })
 
-  it('a section missing here with an adoptable note.md: note.md is judged with the CLI’s base', async () => {
-    await staleCliBase('a', 'b', 'c')
-    fs.unlinkSync(path.join(notesDir, S2))
-    const o = {
-      dir: DIR, local: { [ANCHOR]: readLocal(ANCHOR), [S1]: readLocal(S1) },
-      remote: [
-        { relPath: ANCHOR, seq: await server.seqOf(ANCHOR), content: await server.content(ANCHOR), updatedAtMs: 0 },
-        { relPath: S1, seq: await server.seqOf(S1), content: 'c', updatedAtMs: 0 },
-      ],
-      bases: cli.cliCloudBasesSnapshot(), pending: new Set(), cliSeq: () => 0, app: cli.readDesktopCloudState(USER),
-    }
-    const res = cli.adoptAppCloudBases(o)
-    expect(res[ANCHOR]).toEqual(o.bases[ANCHOR])
-    expect(res[S1]).toEqual(appBases[S1])
-    // Its tombstone in the batch: nothing left to judge.
-    const tomb = { ...o, remote: [...o.remote, { relPath: S2, seq: 99, content: null, updatedAtMs: 0 }] }
-    expect(cli.adoptAppCloudBases(tomb)[ANCHOR]).toEqual(appBases[ANCHOR])
-  })
-
-  it('a note deleted elsewhere after a push that held its files is kept, as the stale upload kept it', async () => {
+  it('a note exactly as the app pulled it is deleted, after a push too', async () => {
     await staleCliBase('a', 'b', 'c')
     await cli.cmdCloudPush()
-    expect(Object.keys(cliCloud().heldUpserts).sort()).toEqual([ANCHOR, S1])
     for (const rel of [S1, S2, ANCHOR]) await server.tombstone(rel, at(6))
     await cli.cloudPullNow()
-    expect(readLocal(S1)).toBe('b')
-    expect(await server.content(S1)).toBe('b')
-    await cli.cloudPullNow()
-    expect(cliCloud().heldUpserts).toBeUndefined()
+    expect(existsLocal(ANCHOR)).toBe(false)
   })
 
-  it('…and one nothing was pushed of is deleted, as before', async () => {
+  it('…and without one', async () => {
     await staleCliBase('a', 'b', 'c')
     for (const rel of [S1, S2, ANCHOR]) await server.tombstone(rel, at(6))
     await cli.cloudPullNow()

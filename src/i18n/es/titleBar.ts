@@ -50,6 +50,11 @@ export const titleBar = {
       other: 'Tus cambios en {count} notas chocaron con cambios hechos en otro dispositivo y se guardaron como copias en conflicto:',
     },
     conflictCopiesAria: { one: '{count} copia en conflicto creada', other: '{count} copias en conflicto creadas' },
+    unencryptedCopiesNotice: {
+      one: '{count} cambio hecho en otro dispositivo a una nota que cifraste aquí se guardó como nota aparte. Esa copia está SIN cifrar:',
+      other: '{count} cambios hechos en otro dispositivo a notas que cifraste aquí se guardaron como notas aparte. Esas copias están SIN cifrar:',
+    },
+    unencryptedCopiesAria: { one: '{count} copia sin cifrar creada', other: '{count} copias sin cifrar creadas' },
     conflictCopiesMore: 'y {count} más',
     conflictCopiesDismiss: 'Descartar aviso',
     conflictMergesNotice: {

@@ -23,7 +23,7 @@ id: abc12345
 title: "Mi nota"
 tags: [javascript, react]
 created: 2026-01-01T00:00:00.000Z
-updated: 2026-01-02T00:00:00.000Z   # timestamp CANÓNICO de conflicto para TODA la nota
+updated: 2026-01-02T00:00:00.000Z   # timestamp CANÓNICO de la nota (orden, UI; desempata choques de campos)
 formatVersion: 2
 group: grp001        # opcional — id de NoteGroup
 folder: fld001       # opcional — id de NoteFolder (requiere group)
@@ -96,7 +96,10 @@ encryption:
   entrada del índice junto a `created`): hora del **último cambio de contenido o nombre de ESA
   sección**. Se escribe solo si existe y se conserva en el round-trip de los tres espejos (también
   dentro del payload cifrado, que es el JSON del array `sections`). **`note.updated` sigue siendo el
-  timestamp canónico** de conflictos/sync; el de sección es solo informativo. Reglas:
+  timestamp canónico** de la nota (se escribe, se sube y se ordena por él; en el sync solo decide sin base —
+  la regla histórica — y desempata un choque real de un campo de `note.md`: desde la etapa 4 un `note.md`
+  cuyo único cambio son sus sellos no cuenta como cambio, `sync.md` § "`note.md`, por campos"); el de
+  sección es solo informativo. Reglas:
   - **Se estampa (`now`)** cuando cambia `content` o `name` de esa sección y solo de esa; las demás
     conservan el suyo. **No** lo mueven `isRawMode` (decidido: cambiar el modo de vista no es editar;
     si al volver al editor éste reescribe un markdown distinto, eso sí es un cambio de contenido y lo
@@ -131,11 +134,9 @@ encryption:
   - **Sync:** el ancla se compara **sin sus sellos `updated:`** — el de primer nivel y los de sección
     (líneas `    updated:` con 4 espacios; `anchorWithoutUpdated` → `hashForBase`/`planConflictCopy`, con
     espejo en el CLI). Sin esto, editar secciones distintas en dos dispositivos haría que el `note.md`
-    cambiara en los dos lados y `mergeAnchors` tomaría los metadatos de sección del remoto (p. ej.
-    perdería un renombrado local). Consecuencia aceptada: cuando gana un lado del ancla, los sellos de
-    sección son los de ese lado — tras ediciones concurrentes de secciones distintas, el sello de la
-    sección editada en el otro lado puede quedar antiguo (solo afecta a la hora mostrada; el contenido
-    se fusiona por fichero como siempre). Las bases de anclas que ya llevaban sellos, grabadas por una
+    cambiara en los dos lados por los sellos y la fusión del ancla los tomaría por un cambio real. Desde
+    la fusión por campos (`mergeAnchorTexts`, etapa 4) cada sección se queda con su sello más tardío de
+    los dos lados. Las bases de anclas que ya llevaban sellos, grabadas por una
     versión anterior (que los hasheaba), cambian de hash una vez al actualizar: como mucho una
     re-subida/fusión del `note.md` sin pérdida.
   - **Móvil (pendiente, 2026-11-18):** su serializador escribe una lista fija de claves, así que al
@@ -252,8 +253,8 @@ flowchart TD
 - **Fuente (`mermaid`):** el texto Mermaid tal cual (lo que escriben la IA y el CLI). Se conserva byte a
   byte, líneas en blanco incluidas — con una salvedad: un fuente que sea **una única línea en blanco** se
   guarda vacío (fence sin contenido).
-- **Escena (`excalidraw`):** un objeto JSON **por línea**, para que el diff de git y la fusión por líneas
-  del sync (`mergeSectionText`) trabajen por elemento. Serialización **canónica** (`serializeSceneBody`:
+- **Escena (`excalidraw`):** un objeto JSON **por línea**, para que el diff de git trabaje por elemento (la
+  fusión del sync, `mergeSectionText`, la combina elemento a elemento por `id`). Serialización **canónica** (`serializeSceneBody`:
   la misma escena da siempre los mismos bytes):
   1. **Cabecera** `{"type":"excalidraw","version":2,"appState":{…}}`. `version` es la del formato: una
      cabecera con `version` **mayor que 2** NO es un dibujo para este build (el bloque se queda como texto,
@@ -293,19 +294,20 @@ flowchart TD
   línea que no sea un objeto JSON, sin cabecera, con otro `type` o con `version` > 2, elemento sin
   `id`/`type`, `id` repetido, línea desconocida;
   en una fuente, una línea de marca de conflicto de sync (`> ⚠…`). **Es la red de seguridad ante conflictos
-  de sync:** el bloque de conflicto cae dentro del fence, el dibujo pasa a ser texto con las dos versiones
-  visibles, y al resolverlo a mano (también en modo texto) vuelve a ser un dibujo.
+  de sync de clientes con la fusión por líneas** (el móvil, versiones anteriores): si el bloque de conflicto
+  cae dentro del fence, el dibujo pasa a ser texto con las dos versiones visibles, y al resolverlo a mano
+  (también en modo texto) vuelve a ser un dibujo. La fusión por ítems nunca pone marcas dentro de un fence.
 - **Dónde se lee:** solo en el nivel superior de la sección. No dentro de una cita ni de un bloque de
   código — incluido el bloque de un fence **sin cerrar**, que se pinta como código hasta su final: un dibujo
   pegado debajo (sin línea en blanco) sigue siendo código, como siempre —, ni en modo `plain` (notas vinculadas: se queda como texto y código). Sí en markdown pegado y en
   el chat de IA (`columnWidths: false`), igual que el kanban.
-- **Fusión por líneas (límites conocidos, cubiertos por tests):** ediciones de elementos distintos y no
-  contiguos fusionan limpio; elementos añadidos al final en los dos lados se conservan (los del remoto
-  primero); el mismo elemento editado en los dos lados, o **dos elementos contiguos** editados cada uno en
-  un lado, dan conflicto → texto. ⚠️ **Dos dispositivos que crean un dibujo en el mismo punto** de la
-  sección (donde la base no tenía nada) se fusionan en **un solo bloque** con los elementos de ambos, sin
-  aviso: marcadores, fence y cabecera son líneas idénticas en los dos lados y la fusión las toma una vez.
-  No se pierde ningún elemento, pero los dos dibujos quedan superpuestos en el mismo lienzo.
+- **Fusión en el sync** (`mergeSectionText`, por ítems desde CLI 2.27.0; `sync.md` § "Modelo del sync"):
+  un dibujo es **un bloque**. Si los dos lados lo cambiaron, se fusionan los atributos del marcador, la
+  escena **elemento a elemento por `id`** (ediciones de elementos distintos, también contiguos, fusionan
+  limpio) y una fuente Mermaid por líneas. El mismo elemento editado distinto en los dos lados es un choque:
+  las **dos versiones enteras** del dibujo quedan entre marcas ⚠️ (fuera del fence: las dos siguen siendo
+  dibujos). Dos dispositivos que crean un dibujo en el mismo punto dan **dos** bloques (antes, con la fusión
+  por líneas, uno solo con los elementos de ambos superpuestos).
 - **Cargar y guardar (editor):** una escena se carga SIEMPRE por el `restore` de Excalidraw
   (`lib/drawing/drawingScene.ts` → `restoreScene`), nunca con los elementos crudos; `refreshDimensions` solo
   si algún texto viene sin tamaño (escrito a mano: Excalidraw lo descartaría por invisible) — nunca para una
@@ -328,7 +330,7 @@ Una tarea de checklist (`- [ ] …`) se puede encargar a un agente de IA externo
 cualquier máquina con el CLI y sync). **Fase 1 (CLI v2.17.0, 2026-11-20):** el CLI (`noteflow task …`,
 sección "Agent tasks" de `cli/noteflow.js`; comandos y decisiones en `patterns.md` § CLI "Tareas para
 agentes"). **Fase 4a (CLI v2.18.0, 2026-11-20):** `noteflow run`, el envoltorio que lanza un agente sobre
-una tanda (`patterns.md` § CLI "`noteflow run`"). **Fase 4b (escritorio + CLI v2.18.1, 2026-11-20):** el botón **Run** de la app, que lanza ese envoltorio en una terminal o abre una app de escritorio (`patterns.md` § "Tareas con agentes: ejecutar"), y la app toma el lock del CLI. **Sync (CLI v2.18.2, 2026-11-21):** dos versiones de la **misma** línea de tarea (mismo id, distinto estado) ya no quedan entre marcas ⚠️ al fusionar: gana el estado más avanzado (`pickAgentTaskLine`; desde CLI v2.23.2 también una línea con marcador frente a la misma sin marcador y misma casilla: decide la base y, si no, gana la marcada; desde CLI v2.24.1 también el texto editado en un lado y el estado en el otro: una línea con el texto nuevo y el estado del otro lado, `settleAgentTaskEdit`), y los comandos `task` resuelven solos una subida rechazada por Cloud — `sync.md` § "La línea de una tarea de agente en la fusión". **Fase 2a (escritorio, 2026-11-20): la base** — la app conserva el marcador, no trata
+una tanda (`patterns.md` § CLI "`noteflow run`"). **Fase 4b (escritorio + CLI v2.18.1, 2026-11-20):** el botón **Run** de la app, que lanza ese envoltorio en una terminal o abre una app de escritorio (`patterns.md` § "Tareas con agentes: ejecutar"), y la app toma el lock del CLI. **Sync (CLI v2.18.2, 2026-11-21; rehecho en CLI 2.27.0):** dos versiones de la **misma** línea de tarea ya no quedan entre marcas ⚠️ al fusionar. Primero con reglas aparte para la línea (`pickAgentTaskLine`, `settleAgentTaskEdit`, retiradas); desde la fusión por ítems el marcador es un atributo del ítem: de dos estados, el más avanzado; marcador frente a ninguno, el marcador salvo que la base diga que un lado lo quitó; texto en un lado y estado en el otro, los dos. Los comandos `task` rehacen su operación sobre el remoto si se movió (ciclo NoteWrite) — `sync.md` § "La línea de una tarea de agente en la fusión". **Fase 2a (escritorio, 2026-11-20): la base** — la app conserva el marcador, no trata
 `agent.md` como sección, lo protege en su sync y expone los IPC. **Fase 2b (escritorio, 2026-11-20): la
 interfaz** — chip de estado junto a cada tarea, menú del informe, interruptor en Ajustes → IA y
 mantenimiento automático (`patterns.md` § "Tareas con agentes: interfaz"; formato y reglas, en "En la app
@@ -371,7 +373,7 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     `queue --match` y la re-asociación de un bloque cuyo marcador se perdió (que acepta también un `title`
     de solo la primera línea, el que escribían las versiones anteriores). El encargo de `task start` usa
     `more` para enseñar cada línea en la suya (`patterns.md` § CLI). El marcador sigue **solo en la
-    primera línea** (`withAgentMarker`, `setAgentMarkerInContent`, `pickAgentTaskLine` trabajan sobre ella
+    primera línea** (`withAgentMarker`, `setAgentMarkerInContent` trabajan sobre ella
     y no cambian); un 🤖 en una continuación no lo leen los comandos (sí `agentIdsIn`).
   - Convención: **lo indentado bajo la tarea le pertenece** (`agentTaskChildren`; el encargo lo imprime
     verbatim): sus subítems y lo que cuelga de ellos. Las continuaciones de la propia tarea no se repiten
@@ -402,7 +404,7 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
   (markdown libre)
   <!-- /task:k3f9a -->
   ```
-  - Cabecera = líneas `clave: valor`, **una por línea** (la fusión línea a línea del sync trabaja por
+  - Cabecera = líneas `clave: valor`, **una por línea** (la fusión de `agent.md` del sync, `mergeAgentDoc`, trabaja por
     clave), siempre en el mismo orden (`AGENT_META_KEYS`): `title`, `section`, `state`, `createdAt`,
     `startedAt`, `finishedAt`, `lastSignal`, `machine` (hostname), `agent` (`--agent` de `task start`, o el
     nombre del agente que lanzó `noteflow run`), `cwd`, `onFinish`
@@ -412,13 +414,28 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     tarea de un tercero), `progress` (una línea, se
     sobrescribe; su porcentaje, `percent`, va aparte: abajo), `question`, `failReason`, `gitBranch`, `gitStartHead`, `gitEndHead`, `gitCommits`,
     `gitFilesChanged`, `orphanedAt`. Timestamps ISO. Las claves vacías no se escriben; las desconocidas se
-    conservan (detrás de las conocidas).
+    conservan (detrás de las conocidas). Fuera de esa lista (detrás, en el mismo sitio en todas las
+    versiones) van `run`, `model`, `effort` y `claim` (abajo), además de `percent`, `usage` y
+    `desktopSession`.
+  - **`claim`** (CLI 2.27.0, pasada de producción P3): el token del claim que tiene la tarea —
+    `<8 hex aleatorios>.<8 hex de comprobación>`, la comprobación un FNV-1a de `aleatorio|startedAt|machine`
+    (`agentClaimToken`, `electron/sectionMerge.ts`, generado en el CLI). Lo graba cada `task start`/`run`
+    que reclama (un token nuevo por comando, el mismo si el comando se rehace sobre el remoto). Es la
+    **identidad del claim** junto con `machine` (`agentClaimId`; en el CLI, `claimIdOf`): con ella el CLI
+    confirma su claim leyendo el remoto, reconoce su línea y su bloque, y la fusión de `agent.md` decide
+    qué claim queda entero cuando dos chocan (`patterns.md` § CLI, `sync.md` § `agent.md`). Un cliente que
+    no conoce la clave (un CLI anterior, el móvil) la **conserva** al reescribir el bloque, también si
+    reclama la tarea otra vez: entonces cambia `startedAt`/`machine` y la comprobación deja de casar, y el
+    bloque se identifica como el de un cliente antiguo, por `startedAt` + `machine` (igual que un bloque sin
+    token). Un token sin comprobación (`f643696`, sin publicar: 12 hex) se toma tal cual. **Fuera de
+    `AGENT_META_KEYS`**, como `run`. Los clientes que escriban `agent.md` (el móvil, cuando lo haga) tienen
+    que portar la regla de `mergeAgentDoc` «de dos claims, uno entero».
   - **`run`** (CLI v2.18.0): el token aleatorio (16 hex) del `noteflow run` que empezó la tarea; solo está
     mientras la tarea sigue `running`/`waiting` dentro de ese run (lo borran `finish`, `fail`, el cierre del
     run y cualquier `start` ajeno). Sirve para que el `task start` que el agente repita dentro de su run
     reimprima el encargo sin tocar el bloque (`patterns.md` § CLI "`task start` dentro de un run").
     **A propósito NO está en `AGENT_META_KEYS`**: así el CLI y la app la escriben en el mismo sitio (detrás
-    de las conocidas, como toda clave que la app no conoce) y la fusión por líneas no ve movimiento; el
+    de las conocidas, como toda clave que la app no conoce) y una fusión por líneas (clientes viejos) no ve movimiento; el
     lector y el escritor de la app la conservan tal cual (hay test en `tests/cli/agentRun.test.ts`). Si
     algún día se añade a la lista, hay que añadirla **a la vez** en `electron/agentTasks.ts` y
     `src/lib/agentTasks.ts`.
@@ -447,7 +464,7 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     la app (que no la escribe) y versiones anteriores la conservan detrás de las conocidas, en el mismo
     sitio.
   - **`usage`** (CLI v2.26.0, opcional): los tokens que la tarea lleva gastados y su coste estimado a precio
-    oficial de API. **Una sola línea** (la fusión por líneas la toma entera), un grupo por modelo separado
+    oficial de API. **Una sola línea** (una clave: la fusión de bloques la toma entera), un grupo por modelo separado
     por `; `:
     `usage: claude-opus-5-5 in=1234 out=567 cacheRead=890 cacheWrite=12 usd=1.2345; claude-haiku-5-5 in=…`.
     `in` = entrada **no** cacheada; enteros; `usd` con hasta 4 decimales y sin exponente, **ausente** si el
@@ -489,8 +506,8 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     línea y se repara en la siguiente escritura de un comando `task` sobre esa nota
     (`reconcileAgentBlocks`); un marcador sin bloque crea el suyo.
   - **Huérfanos:** un bloque cuyo id ya no está en ninguna sección de la nota recibe `orphanedAt` la primera
-    vez que lo ve **una escritura del CLI sobre esa nota** (cualquiera: `writeNoteFolder` →
-    `maintainAgentFile`, y los comandos `task`) y se borra a los 7 días; si el id reaparece, se quita.
+    vez que lo ve **una escritura del CLI sobre esa nota** (cualquiera: `noteTransaction` → `landNoteTexts`
+    con `maintainedAgentText` → `maintainAgentBlocks`, y los comandos `task` con `reconcileAgentBlocks`) y se borra a los 7 días; si el id reaparece, se quita.
     "Estar en la nota" es **conservador** (`agentIdsIn`): basta con que el texto `🤖<id>:` aparezca en
     cualquier punto de cualquier sección — una línea sin casilla, una cita, dentro de un bloque de código —,
     aunque esa línea ya no se lea como tarea. Borrar un informe exige que el id haya desaparecido de verdad.
@@ -620,7 +637,10 @@ mismo que la del CLI** con la misma entrada — `parseAgentDoc`/`serializeAgentD
 - **Notas cifradas: las tareas con agentes no aplican.** Al guardar una nota con contraseña (el `note.md`
   escrito lleva `encryption:`), main **borra su `agent.md`** (`purgeAgentFileIfEncrypted`, desde
   `applyNoteWrite`) y propaga el borrado al sync como el de cualquier fichero: los informes en claro
-  (títulos, `cwd`, `machine`, el informe) no se quedan junto a una nota cifrada. **Los informes de esa
+  (títulos, `cwd`, `machine`, el informe) no se quedan junto a una nota cifrada. Ese borrado remoto,
+  como el de las secciones en claro, **espera a que el `note.md` cifrado esté arriba** (GitHub y Cloud,
+  `sectionDeleteWaitsForAnchor`): si el cifrado pierde y la nota queda en claro, `agent.md` sigue con
+  ella (antes se borraba igual y se perdían los informes de la nota que quedaba). **Los informes de esa
   nota se pierden** (no hay copia). Si un pull lo trae de vuelta (otra máquina lo cambió antes de recibir
   el cifrado: el borrado remoto de `agent.md` es condicionado), se borra otra vez tras el pull
   (`broadcastPulledNotes`). `agent-tasks:read` de una nota cifrada devuelve vacío. Los marcadores van

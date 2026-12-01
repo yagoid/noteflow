@@ -13,6 +13,7 @@ import {
   hashForBase,
   planFileReconcile,
   mergeAnchors,
+  baseStoreText,
   planThreeWayDir,
   filesNeedingCatchUp,
   classifyBaseUpsert,
@@ -74,10 +75,11 @@ function folder(n: DiskNote): Record<string, string> {
   return out
 }
 
-/** A section merged two-way/diff3 where both sides changed the same (only) line: both versions between markers. */
+/** A section where both sides changed the same (only) line: both versions between markers, in an order that does not depend on the sides. */
 function markers(local: string, remote: string): string {
   const L = DEFAULT_SECTION_CONFLICT_LABELS
-  return [`> ${L.local}`, '', local, '', `> ${L.remote}`, '', remote, '', `> ${L.end}`].join('\n')
+  const halves = [[`> ${L.local}`, '', local, ''], [`> ${L.remote}`, '', remote, '']]
+  return [...(local <= remote ? halves : halves.reverse()).flat(), `> ${L.end}`].join('\n')
 }
 
 function frontmatterOf(anchor: string): Record<string, unknown> {
@@ -184,6 +186,9 @@ describe('classifyBaseUpsert (POST rpc/cloud_upsert_file_v2)', () => {
 
 // ── mergeAnchors ──────────────────────────────────────────────────────────────
 
+/** The stamp of a merge that is neither of the two versions: the later one + 1 ms (the same on every device). */
+const justAfter = (iso: string) => new Date(Date.parse(iso) + 1).toISOString()
+
 describe('mergeAnchors', () => {
   const baseAnchor = folder(note(T_FRI, FRIDAY))[ANCHOR]
   const baseHash = hashForBase(ANCHOR, baseAnchor)
@@ -208,13 +213,48 @@ describe('mergeAnchors', () => {
     expect(merge(local, remote, { folderKeepsLocalChanges: true })).toEqual({ content: local, source: 'local' })
   })
 
+  it('a stamp not uploaded yet never goes backwards on disk, and goes up', () => {
+    const base = folder(note(T_FRI, FRIDAY))
+    const local = { ...base, [ANCHOR]: folder(note(T_MON, FRIDAY))[ANCHOR] }
+    const remote = folder(note(T_SUN, FRIDAY))[ANCHOR]
+    const plan = planThreeWayDir({
+      dir: DIR, local, remote: [{ relPath: ANCHOR, seq: 20, content: remote, updatedAtMs: Date.parse(T_SUN) }],
+      bases: { [ANCHOR]: { seq: 1, hash: baseHash } }, pendingUpserts: new Set([ANCHOR]), staleUpserts: new Set([ANCHOR]),
+      copiedUpserts: new Set(), pendingDeletes: new Set(), nowIso: NOW,
+    })
+    expect(plan.writes).toEqual([])
+    expect(plan.upload).toEqual([ANCHOR])
+    // Already on the server (nothing pending): the server's version, as it is.
+    const settled = planThreeWayDir({
+      dir: DIR, local, remote: [{ relPath: ANCHOR, seq: 20, content: remote, updatedAtMs: Date.parse(T_SUN) }],
+      bases: { [ANCHOR]: { seq: 1, hash: baseHash } }, pendingUpserts: new Set(), staleUpserts: new Set(),
+      copiedUpserts: new Set(), pendingDeletes: new Set(), nowIso: NOW,
+    })
+    expect(settled.writes).toEqual([{ relPath: ANCHOR, content: remote }])
+    expect(settled.upload).toEqual([])
+  })
+
+  it('both changed with the base content: merged by fields; the new base content is stored under its hash', () => {
+    const base = folder(note(T_FRI, FRIDAY))
+    const blobs = new Map([[baseHash, baseStoreText(ANCHOR, base[ANCHOR])]])
+    const plan = planThreeWayDir({
+      dir: DIR, local: { ...base, [ANCHOR]: folder(note(T_MON, FRIDAY, { title: 'Here' }))[ANCHOR] },
+      remote: [{ relPath: ANCHOR, seq: 20, content: folder(note(T_SUN, FRIDAY, { group: 'there' }))[ANCHOR], updatedAtMs: Date.parse(T_SUN) }],
+      bases: { [ANCHOR]: { seq: 1, hash: baseHash } }, pendingUpserts: new Set([ANCHOR]), staleUpserts: new Set(),
+      copiedUpserts: new Set(), pendingDeletes: new Set(), baseContent: (_rel, hash) => blobs.get(hash) ?? null, nowIso: NOW,
+    })
+    expect(frontmatterOf(plan.writes[0].content)).toMatchObject({ title: 'Here', group: 'there' })
+    expect(plan.upload).toEqual([ANCHOR])
+    expect(hashForBase(ANCHOR, baseStoreText(ANCHOR, plan.baseContents[ANCHOR]))).toBe(plan.bases[ANCHOR]?.hash)
+  })
+
   it('only the remote changed: remote, carrying the later local `updated` when local edits are kept', () => {
     const local = folder(note(T_MON, FRIDAY))[ANCHOR]
     const remote = folder(note(T_SUN, FRIDAY, { tags: ['dev', 'pc'] }))[ANCHOR]
     expect(merge(local, remote).source).toBe('remote')
     const bumped = merge(local, remote, { folderKeepsLocalChanges: true })
     expect(bumped.source).toBe('merged')
-    expect(frontmatterOf(bumped.content).updated).toBe(T_MON)
+    expect(frontmatterOf(bumped.content).updated).toBe(justAfter(T_MON))
     expect(frontmatterOf(bumped.content).tags).toEqual(['dev', 'pc'])
   })
 
@@ -226,7 +266,12 @@ describe('mergeAnchors', () => {
     }
     const local = withMeta(T_MON, (s) => (s.id === 'ideas' ? { ...s, name: 'Renamed here', updated: T_MON } : s))
     const remote = withMeta(T_SUN, (s) => (s.id === 'errors' ? { ...s, updated: T_SUN } : s))
-    expect(merge(local, remote)).toEqual({ content: local, source: 'local' })
+    const m = merge(local, remote)
+    expect(frontmatterOf(m.content).updated).toBe(T_MON)
+    // The rename stays, and so does the stamp of the section edited there.
+    const sections = frontmatterOf(m.content).sections as Array<{ id: string; name: string; updated?: string }>
+    expect(sections.find((s) => s.id === 'ideas')).toMatchObject({ name: 'Renamed here', updated: T_MON })
+    expect(sections.find((s) => s.id === 'errors')).toMatchObject({ name: 'ERRORS', updated: T_SUN })
   })
 
   it('only the local changed → local', () => {
@@ -307,6 +352,12 @@ describe('filesNeedingCatchUp', () => {
   it('without bases: the historical folder gate decides', () => {
     expect(filesNeedingCatchUp(files, {}, true)).toEqual(files.map((x) => x.relPath))
     expect(filesNeedingCatchUp(files, {}, false)).toEqual([])
+  })
+  it('a file kept over a deletion (tombstone base) goes only when its journaled upload was lost', () => {
+    const kept = { ...bases, [`${DIR}/errors.md`]: { seq: 9, hash: TOMBSTONE_BASE_HASH } }
+    expect(filesNeedingCatchUp(files, kept, true)).toEqual([])
+    expect(filesNeedingCatchUp(files, kept, true, () => true)).toEqual([])
+    expect(filesNeedingCatchUp(files, kept, false, (rel) => rel !== `${DIR}/errors.md`)).toEqual([`${DIR}/errors.md`])
   })
 })
 
@@ -400,7 +451,7 @@ class Device {
   pullSeq = 0
   copies: Array<Record<string, string>> = []
   lastPlan: ThreeWayDirPlan | null = null
-  /** The base content store (cloudBaseStore.ts): hash → content of section bases. */
+  /** The base content store (baseStore.ts): hash → content of section bases. */
   blobs = new Map<string, string>()
 
   constructor(private server: Server, private nowIso: string) {}
@@ -800,7 +851,7 @@ describe('planThreeWayDir', () => {
     // Remote frontmatter (tags) + the later local `updated`, uploaded on top of seq 20.
     const fm = frontmatterOf(plan.writes[1].content)
     expect(fm.tags).toEqual(['pc'])
-    expect(fm.updated).toBe(T_MON)
+    expect(fm.updated).toBe(justAfter(T_MON))
     expect(plan.upload).toEqual([ANCHOR])
     expect(plan.bases[ANCHOR]).toEqual({ seq: 20, hash: hashForBase(ANCHOR, remote[ANCHOR]) })
   })
@@ -1080,12 +1131,12 @@ describe('review: mergeAnchors keeps local metadata', () => {
     expect(fm.title).toBe('Renamed there')
   })
 
-  it('only the local changed but the remote `updated` is later: `updated` becomes now (never moves backwards)', () => {
+  it('only the local changed but the remote `updated` is later: just after it (never moves backwards)', () => {
     const local = anchorOf(note(T_SUN, FRIDAY, { title: 'Renamed here' }))
     const remote = anchorOf(note(T_MON, FRIDAY))
     const m = merge(local, remote)
     expect(frontmatterOf(m.content).title).toBe('Renamed here')
-    expect(frontmatterOf(m.content).updated).toBe(NOW)
+    expect(frontmatterOf(m.content).updated).toBe(justAfter(T_MON))
     // A local `updated` already later is kept as is.
     const later = anchorOf(note(T_MON, FRIDAY, { title: 'Renamed here' }))
     expect(merge(later, anchorOf(note(T_SUN, FRIDAY)))).toEqual({ content: later, source: 'local' })
@@ -1098,7 +1149,7 @@ describe('review: mergeAnchors keeps local metadata', () => {
     const kept = merge(local, remote, new Set(['ideas.md']))
     expect(kept.source).toBe('merged')
     expect(sectionFiles(kept.content)).toEqual(['errors.md', 'features.md', 'ideas.md'])
-    expect(frontmatterOf(kept.content).updated).toBe(NOW)
+    expect(frontmatterOf(kept.content).updated).toBe(justAfter(T_MON))
   })
 })
 

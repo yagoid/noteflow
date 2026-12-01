@@ -75,13 +75,14 @@ function isNoteDirEncrypted(deps, dir) {
  */
 function writeAgentFile(deps, dir, blocks) {
     const rel = `${dir}/${agentTasks.AGENT_MD}`;
-    const plan = agentTasks.planAgentFileWrite(deps.readAgentText(dir), blocks);
+    const before = deps.readAgentText(dir);
+    const plan = agentTasks.planAgentFileWrite(before, blocks);
     if (plan.kind === 'none')
         return false;
     deps.markInternalWrite(rel);
     if (plan.kind === 'delete') {
         deps.removeAgentFile(dir);
-        deps.pushDelete(rel);
+        deps.pushDelete(rel, before);
     }
     else {
         deps.writeAgentText(dir, plan.content);

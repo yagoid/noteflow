@@ -59,7 +59,10 @@ describe('CLI ↔ app parity of the three-way check', () => {
       { path: `${DIR}/s2.md`, sha: 'X' },
     ]
     expect(cliDirChanges(state.shas, blobs)).toEqual(remoteDirChangesSinceBase(state, blobs))
-    expect(cliDirChanges(state.shas, blobs)).toEqual([`${DIR}/note.md`])
+    expect(cliDirChanges(state.shas, blobs)).toEqual([`${DIR}/note.md`, `${DIR}/s2.md`])
+    const disk = { [`${DIR}/s2.md`]: 'X' }
+    expect(cliDirChanges(state.shas, blobs, disk)).toEqual(remoteDirChangesSinceBase(state, blobs, undefined, disk))
+    expect(cliDirChanges(state.shas, blobs, disk)).toEqual([`${DIR}/note.md`])
   })
 })
 
@@ -68,9 +71,11 @@ describe('B3 decisions in the CLI', () => {
     expect(cliUpsert('R0', 'R1', 'L1')).toBe('conflict')
   })
 
-  it('no base cache yet (first run, other repo, after logout) = historical behaviour', () => {
-    expect(cliUpsert(undefined, 'R1', 'L1')).toBe('put')
-    expect(cliDelete(undefined, 'R1')).toBe('delete')
+  it('no base (first run, other repo, after logout, another process’ file): a version this disk may never have held is neither overwritten nor deleted', () => {
+    expect(cliUpsert(undefined, 'R1', 'L1')).toBe('conflict')
+    expect(cliUpsert(undefined, null, 'L1')).toBe('put')
+    expect(cliDelete(undefined, 'R1')).toBe('conflict')
+    expect(cliDelete(undefined, 'R1', 'R1')).toBe('delete')
   })
 
   it('identical content is never re-PUT (no empty commits)', () => {

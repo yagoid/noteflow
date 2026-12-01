@@ -13,6 +13,12 @@ export const editor = {
   showLessSections: 'Mostrar menos',
   showLessSectionsHint: 'Volver a plegar las secciones en tres filas',
 
+  conflictMarkers: {
+    local: '⚠️ Conflicto de sincronización — versión que se estaba editando:',
+    remote: '⚠️ Conflicto de sincronización — versión ya guardada:',
+    end: '⚠️ Fin del conflicto de sincronización',
+  },
+
   saveAsTemplate: 'Guardar como plantilla',
   saveAsTemplateHint: 'Guarda esta nota (título + secciones) como plantilla reutilizable',
   templateName: 'Nombre de la plantilla',

@@ -221,10 +221,15 @@ const LABELS = {
   remote: '⚠️ Sync conflict — version already synced:',
   end: '⚠️ End of sync conflict',
 }
-const markers = (local: string, remote: string) =>
-  [`> ${LABELS.local}`, '', local, '', `> ${LABELS.remote}`, '', remote, '', `> ${LABELS.end}`].join('\n')
+/** Both versions between markers, in an order that does not depend on the sides. */
+const markers = (local: string, remote: string) => {
+  const halves = [[`> ${LABELS.local}`, '', local, ''], [`> ${LABELS.remote}`, '', remote, '']]
+  return [...(local <= remote ? halves : halves.reverse()).flat(), `> ${LABELS.end}`].join('\n')
+}
 const untimed = (s: string | null | undefined) => (s ?? '').replace(/\(\d{4}-\d\d-\d\d \d\d:\d\d\)/g, '(T)')
-const blobNames = () => (fs.existsSync(cli.CLOUD_BASE_CONTENT_DIR) ? fs.readdirSync(cli.CLOUD_BASE_CONTENT_DIR).sort() : [])
+/** Where the texts of the bases are kept (the shared store of the account). */
+const contentDir = () => cli.CLOUD_BASE_CONTENT_DIR
+const blobNames = () => (fs.existsSync(contentDir()) ? fs.readdirSync(contentDir()).sort() : [])
 const otherDirs = () => fs.readdirSync(notesDir).filter((d) => d !== DIR && fs.statSync(path.join(notesDir, d)).isDirectory())
 
 beforeEach(async () => {
@@ -302,11 +307,11 @@ describe('the real case: the CLI edits a section offline while the PC edited ano
     expect(readLocal(`${DIR}/b.md`)).toBe('b PC #pc')
     expect(await server.content(`${DIR}/a.md`)).toBe('a CLI')
     expect(await server.content(`${DIR}/b.md`)).toBe('b PC #pc') // the PC's edit survives
-    // note.md: the PC's metadata, the CLI's later `updated` (its edit is the newest).
+    // note.md: the PC's metadata, just after the CLI's later `updated` (its edit is the newest).
     const anchor = (await server.content(ANCHOR)) as string
     expect(anchor).toBe(readLocal(ANCHOR))
     expect(fmOf(anchor).tags).toEqual(['dev', 'pc'])
-    expect(fmOf(anchor).updated).toBe(T_CLI)
+    expect(fmOf(anchor).updated).toBe(new Date(Date.parse(T_CLI) + 1).toISOString())
     // Uploaded through the v2 with base = the PC's seq (compare-and-swap).
     expect(server.v2BaseSeqs.at(-1)).toBe(pcAnchorSeq)
     expect(readSettings().cliCloud.pendingUpserts).toBeUndefined()
@@ -363,18 +368,16 @@ describe('the real case: the CLI edits a section offline while the PC edited ano
 })
 
 describe('the real case (2026-11-06): `noteflow add` appends a line on top of a remote change the app already wrote here', () => {
-  it('the push goes stale, the pull leaves ONE note with both changes (no copy), uploaded on top of the remote seq', async () => {
+  it('the command itself leaves ONE note with both changes (no copy), uploaded on top of the remote seq', async () => {
     // The PC appends to B; the desktop app on THIS machine downloads it to the
     // shared notes dir — the CLI's base of B stays at the old version.
     await pcSave(note(T_PC, { ...BASE, b: 'b v1\n- [ ] desktop' }), ['b'])
     fs.writeFileSync(localPath(`${DIR}/b.md`), 'b v1\n- [ ] desktop')
     // `noteflow add "- [ ] cli" --section B`: one more line at the end.
     cliEdit('b', 'b v1\n- [ ] desktop\n- [ ] cli', T_CLI)
-    await cli.syncPushNoteFiles(DIR, [NOTE_MD, 'b.md'])
-    expect(logs.some((l) => l.includes('not uploaded: a newer version is on NoteFlow Cloud'))).toBe(true)
-    expect(readSettings().cliCloud.pendingUpserts).toContain(`${DIR}/b.md`)
     const remoteSeqB = await server.seqOf(`${DIR}/b.md`)
-    await cli.cloudPullNow()
+    await cli.syncPushNoteFiles(DIR, [NOTE_MD, 'b.md'])
+    expect(logs).toContain('  Synced to NoteFlow Cloud')
     expect(otherDirs()).toEqual([]) // no "(conflict copy …)" note
     expect(logs.some((l) => l.includes('Conflict:') || l.includes('Merged with conflicts'))).toBe(false)
     expect(readLocal(`${DIR}/b.md`)).toBe('b v1\n- [ ] desktop\n- [ ] cli')
@@ -394,11 +397,11 @@ describe('`noteflow pull` reports the pending local changes it re-uploads', () =
   const doneLine = () => logs.find((l) => /Done: \d+ pulled, \d+ deleted, \d+ errors/.test(l))
 
   it('a rejected (stale) upload: the pull after it says how many files it uploaded, after an unchanged "Done:" line', async () => {
-    // Same case as above: the push of `noteflow add` goes stale.
+    // Same case as above, by `noteflow push`: it goes stale.
     await pcSave(note(T_PC, { ...BASE, b: 'b v1\n- [ ] desktop' }), ['b'])
     fs.writeFileSync(localPath(`${DIR}/b.md`), 'b v1\n- [ ] desktop')
     cliEdit('b', 'b v1\n- [ ] desktop\n- [ ] cli', T_CLI)
-    await cli.syncPushNoteFiles(DIR, [NOTE_MD, 'b.md'])
+    await cli.cmdCloudPush()
     expect(logs.some((l) => l.includes("not uploaded: a newer version is on NoteFlow Cloud — run 'noteflow pull', then 'noteflow push'"))).toBe(true)
     logs.length = 0
     await cli.cmdCloudPull()
@@ -421,7 +424,7 @@ describe('`noteflow pull` reports the pending local changes it re-uploads', () =
     // Both sides changed only the note's tags: note.md alone is rejected, then merged and re-uploaded.
     await pcSave(note(T_PC, BASE, { tags: ['dev', 'pc'] }), [])
     fs.writeFileSync(localPath(ANCHOR), serializeNoteFolder(note(T_CLI, BASE, { tags: ['dev', 'cli'] }), { preserveUpdated: true }).files[NOTE_MD])
-    await cli.syncPushNoteFiles(DIR, [NOTE_MD])
+    await cli.cmdCloudPush()
     expect(readSettings().cliCloud.pendingUpserts).toEqual([ANCHOR])
     logs.length = 0
     await cli.cmdCloudPull()
@@ -448,15 +451,18 @@ describe('`noteflow pull` reports the pending local changes it re-uploads', () =
   })
 })
 
-describe('base content store (cli-cloud-base-content/)', () => {
-  it('the first pull stores the content of every section base (note.md excluded)', () => {
+describe('base content store', () => {
+  it('the first pull stores the content of every base (note.md without its stamps, as its hash)', () => {
     const bases = cli.cliCloudBasesSnapshot()
-    expect(blobNames()).toEqual(['a.md', 'b.md', 'c.md'].map((f) => bases[`${DIR}/${f}`].hash).sort())
-    expect(fs.readFileSync(path.join(cli.CLOUD_BASE_CONTENT_DIR, bases[`${DIR}/a.md`].hash), 'utf-8')).toBe('a v1')
+    expect(blobNames()).toEqual(['a.md', 'b.md', 'c.md', NOTE_MD].map((f) => bases[`${DIR}/${f}`].hash).sort())
+    const anchor = fs.readFileSync(path.join(contentDir(), bases[ANCHOR].hash), 'utf-8')
+    expect(cli.hashForBase(ANCHOR, anchor)).toBe(bases[ANCHOR].hash)
+    expect(anchor).not.toContain('updated:')
+    expect(fs.readFileSync(path.join(contentDir(), bases[`${DIR}/a.md`].hash), 'utf-8')).toBe('a v1')
   })
 
   it('a pull prunes the contents no base references (once they are old enough); an account switch drops the store', async () => {
-    const blob = (name: string) => path.join(cli.CLOUD_BASE_CONTENT_DIR, name)
+    const blob = (name: string) => path.join(contentDir(), name)
     const age = (name: string, minutes: number) => {
       const at = new Date(Date.now() - minutes * 60000)
       fs.utimesSync(blob(name), at, at)
@@ -469,7 +475,7 @@ describe('base content store (cli-cloud-base-content/)', () => {
     await pcSave(note(T_PC, { ...BASE, a: 'a PC' }), ['a'])
     await cli.cloudPullNow()
     const bases = cli.cliCloudBasesSnapshot()
-    const referenced = ['a.md', 'b.md', 'c.md'].map((f) => bases[`${DIR}/${f}`].hash)
+    const referenced = ['a.md', 'b.md', 'c.md', NOTE_MD].map((f) => bases[`${DIR}/${f}`].hash)
     // Gone: the orphan and the content of a.md's previous base. Kept: the young one.
     expect(blobNames()).toEqual([...referenced, 'e'.repeat(64)].sort())
     expect(blobNames()).not.toContain(oldBaseOfA)
@@ -477,7 +483,15 @@ describe('base content store (cli-cloud-base-content/)', () => {
     s.cliAccount.userId = 'user-2'
     fs.writeFileSync(settingsPath(), JSON.stringify(s))
     cli.bindCliCloudToAccount()
-    expect(fs.existsSync(cli.CLOUD_BASE_CONTENT_DIR)).toBe(false)
+    expect(fs.existsSync(contentDir())).toBe(false)
+  })
+
+  it('a note.md base recorded by a CLI that did not keep its text gets it at the next pull, while the disk still is that base', async () => {
+    const blob = path.join(contentDir(), cli.cliCloudBasesSnapshot()[ANCHOR].hash)
+    const text = fs.readFileSync(blob, 'utf-8')
+    fs.unlinkSync(blob)
+    await cli.cloudPullNow()
+    expect(fs.readFileSync(blob, 'utf-8')).toBe(text)
   })
 })
 
@@ -512,20 +526,19 @@ describe('a note kept over a remote delete whose forced re-upload failed', () =>
 })
 
 describe('uploads with a base (cloud_upsert_file_v2)', () => {
-  it('a command push only sends note.md + what changed; a stale note.md stays pending and the pull merges it', async () => {
+  it('a command push only sends note.md + what changed; a note.md that moved is merged field by field, the rest of the folder advances', async () => {
     await pcSave(note(T_PC, { ...BASE, b: 'b PC' }, { tags: ['dev', 'pc'] }), ['b'])
     cliEdit('a', 'a CLI', T_CLI)
     const lastSync = readSettings().cliCloud.lastSync
     // `touch`-like: every file of the note is passed (writeNoteFolder rewrites them all).
     await cli.syncPushNoteFiles(DIR, [NOTE_MD, 'a.md', 'b.md', 'c.md'])
-    expect(server.calls.filter((c) => c.startsWith('v2')).length).toBe(2) // a.md + note.md, never b/c
+    expect(server.calls.filter((c) => c.startsWith('v2')).length).toBe(2) // a.md + note.md (over the PC's), never b/c
     expect(await server.content(`${DIR}/a.md`)).toBe('a CLI')
     expect(await server.content(`${DIR}/b.md`)).toBe('b PC') // untouched b never went up
-    expect(logs.some((l) => l.includes("not uploaded: a newer version is on NoteFlow Cloud — run 'noteflow pull', then 'noteflow push'"))).toBe(true)
+    expect(logs).toContain('  Synced to NoteFlow Cloud')
     const c = readSettings().cliCloud
-    expect(c.pendingUpserts).toEqual([ANCHOR])
-    expect(c.lastSync).toBe(lastSync) // a stale upload is not a sync
-    await cli.cloudPullNow()
+    expect(c.pendingUpserts).toBeUndefined()
+    expect(c.lastSync > lastSync).toBe(true)
     expect(readLocal(`${DIR}/b.md`)).toBe('b PC')
     expect(fmOf((await server.content(ANCHOR)) as string).tags).toEqual(['dev', 'pc'])
     expect(readSettings().cliCloud.pendingUpserts).toBeUndefined()
@@ -569,7 +582,8 @@ describe('uploads with a base (cloud_upsert_file_v2)', () => {
 describe('one-time bases bootstrap (an install that synced before bases existed)', () => {
   /** Forget the bases: the state of a CLI updated from a version without them. */
   function preBasesInstall() {
-    fs.rmSync(cli.CLOUD_BASES_PATH, { force: true })
+    for (const f of [cli.CLOUD_BASES_PATH, `${cli.CLOUD_BASES_PATH}.bak`]) fs.rmSync(f, { force: true })
+    fs.rmSync(cli.SYNC_BASES_DIR, { recursive: true, force: true })
     patchCliCloud({ basesBootstrapped: undefined })
     delete require.cache[CLI_PATH]
     cli = require(CLI_PATH)
@@ -760,8 +774,8 @@ describe('two CLI processes: a slower one never puts a section base back to an o
   const OTHER = 'noteflow-zzz99999'
   const B = `${DIR}/b.md`
   const L = 'b v1\n- [ ] cli' // this machine's offline edit (pending)
-  const R = '- [ ] pc\nb v1' // the PC's edit of the same section
-  const M = '- [ ] pc\nb v1\n- [ ] cli' // the merge
+  const R = '- [ ] pc\n\nb v1' // the PC's edit of the same section
+  const M = '- [ ] pc\n\nb v1\n- [ ] cli' // the merge
 
   /** Holds the response of the first request whose URL matches until `release`. */
   function gateFirst(match: (url: string) => boolean) {
@@ -842,7 +856,7 @@ describe('two CLI processes: a slower one never puts a section base back to an o
     expect(readLocal(B)).toBe(R)
   })
 
-  it('a base the local file does not match is never adopted from another process (the older one stays: stale → merge, never an overwrite)', async () => {
+  it('a row older than what another process has reconciled here is read again: merged with the edit made on that, over its base', async () => {
     // Same race, but process 2 ends with a DIFFERENT local text than process 1's base:
     // the user edits B between process 1's merge and process 2's save.
     server.failUploads = true
@@ -861,12 +875,13 @@ describe('two CLI processes: a slower one never puts a section base back to an o
     expect(await server.content(B)).toBe(M)
     const EDIT = `${M}\n- [ ] user`
     fs.writeFileSync(localPath(B), EDIT)
+    const seqM = await server.seqOf(B)
+    expect(seqM).toBeGreaterThan(seqR)
     gate.release()
     await pull2
-    // Process 2 merged its (older) base with the edit: nothing of the user's is lost…
-    expect(readLocal(B)).toContain('- [ ] user')
-    // …and the newer base was not adopted for a text it does not describe.
-    expect(savedBase(B)).toEqual({ seq: seqR, hash: cli.hashForBase(B, R) })
+    expect(readLocal(B)).toBe(EDIT)
+    expect(await server.content(B)).toBe(EDIT) // (b.md was pending: it went up on top of M)
+    expect(savedBase(B)).toEqual({ seq: await server.seqOf(B), hash: cli.hashForBase(B, EDIT) })
     // A pull + push settle it: the edit reaches the server.
     await freshProcess().cloudPullNow()
     await freshProcess().cmdCloudPush()

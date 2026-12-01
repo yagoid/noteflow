@@ -4,8 +4,7 @@
 // since the CLI has no YAML library and edits note.md as text blocks — the
 // same planThreeWayDir / mergeAnchors outcome over a grid of local × remote
 // edits, with anchors written by the app (js-yaml) AND by the CLI itself.
-// note.md results are compared by what js-yaml loads from them (the CLI keeps
-// untouched lines as they are instead of re-dumping the whole frontmatter).
+// Compared byte for byte: both run the same merge of note.md (electron/anchorMerge.ts).
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'node:module'
 import yaml from 'js-yaml'
@@ -74,14 +73,6 @@ function folder(n: DiskNote, cliFormat = false): Record<string, string> {
 function loadAnchor(content: string): { fm: unknown; body: string } {
   const { frontmatter, body } = splitFrontmatter(content)
   return { fm: yaml.load(frontmatter), body }
-}
-
-/** A plan with note.md writes reduced to what js-yaml loads from them. */
-function comparable(plan: ThreeWayDirPlan) {
-  return {
-    ...plan,
-    writes: plan.writes.map((w) => ({ relPath: w.relPath, content: w.relPath === ANCHOR ? loadAnchor(w.content) : w.content })),
-  }
 }
 
 const BASE: Sections = { a: 'a v1', b: 'b v1', c: 'c v1' }
@@ -189,7 +180,7 @@ describe('planThreeWayDir — parity grid (local × remote edits)', () => {
         }
         const app = planThreeWayDir(input)
         const mine = cli.planThreeWayDir(input) as ThreeWayDirPlan
-        expect({ ln, rn, cliLocal, pendingAll, lt, plan: comparable(mine) }).toEqual({ ln, rn, cliLocal, pendingAll, lt, plan: comparable(app) })
+        expect({ ln, rn, cliLocal, pendingAll, lt, plan: mine }).toEqual({ ln, rn, cliLocal, pendingAll, lt, plan: app })
         compared++
         const anchorWrite = mine.writes.find((w) => w.relPath === ANCHOR)?.content
         const remoteAnchor = rows.find((r) => r.relPath === ANCHOR)?.content
@@ -215,7 +206,7 @@ describe('planThreeWayDir — parity grid (local × remote edits)', () => {
           dir: DIR, local: localFiles, remote: rows, bases: b, pendingUpserts: pending, staleUpserts: pending,
           copiedUpserts: new Set<string>(), pendingDeletes: new Set<string>(), nowIso: NOW,
         }
-        expect(comparable(cli.planThreeWayDir(input))).toEqual(comparable(planThreeWayDir(input)))
+        expect(cli.planThreeWayDir(input)).toEqual(planThreeWayDir(input))
       }
     }
   })
@@ -231,7 +222,7 @@ describe('planThreeWayDir — parity grid (local × remote edits)', () => {
         copiedUpserts: new Set<string>(), pendingDeletes: new Set<string>(), nowIso: NOW,
         baseContent: (_rel: string, hash: string) => byHash.get(hash) ?? null, conflictLabels: labels,
       }
-      expect(comparable(cli.planThreeWayDir(input))).toEqual(comparable(planThreeWayDir(input)))
+      expect(cli.planThreeWayDir(input)).toEqual(planThreeWayDir(input))
     }
   })
 
@@ -244,7 +235,7 @@ describe('planThreeWayDir — parity grid (local × remote edits)', () => {
         dir: DIR, local: localFiles, remote: rows, bases: anchorOnly, pendingUpserts: pending, staleUpserts: new Set<string>(),
         copiedUpserts: new Set<string>(), pendingDeletes: new Set<string>(), nowIso: NOW, ...extra,
       }
-      expect(comparable(cli.planThreeWayDir(input))).toEqual(comparable(planThreeWayDir(input)))
+      expect(cli.planThreeWayDir(input)).toEqual(planThreeWayDir(input))
     }
   })
 
@@ -264,6 +255,105 @@ describe('planThreeWayDir — parity grid (local × remote edits)', () => {
   })
 })
 
+describe('planThreeWayDir with encryptionWins — an encryption crossing plain changes (F3), the same in the CLI', () => {
+  const baseFiles = folder(note(T0, BASE))
+  const baseText = (_rel: string, hash: string) => Object.values(baseFiles).find((c) => hashForBase(ANCHOR, c) === hash) ?? null
+  const bases: Record<string, CloudBase> = {}
+  let seq = 0
+  for (const [rel, content] of Object.entries(baseFiles)) bases[rel] = { seq: ++seq, hash: hashForBase(rel, content) }
+  const enc = (u: string) => folder(note(u, {}, { encryption: { v: 1, ct: 'LOCAL' } } as Partial<DiskNote>))[ANCHOR]
+  const same = (input: Parameters<typeof planThreeWayDir>[0]) => {
+    const app = planThreeWayDir(input)
+    expect(cli.planThreeWayDir(input)).toEqual(app)
+    return app
+  }
+  const common = { dir: DIR, staleUpserts: new Set<string>(), copiedUpserts: new Set<string>(), baseContent: baseText, encryptionWins: true, nowIso: NOW }
+
+  it('encrypted here, not up yet, over a plain note.md there that renamed the note and added a section: the encryption goes up (with the title), the new section is a stray', () => {
+    const remote = folder(note(T_EARLY, { ...BASE, d: 'd there' }, { title: 'Renamed there' }))
+    const plan = same({
+      ...common,
+      local: { [ANCHOR]: enc(T_LATE) },
+      remote: [{ relPath: ANCHOR, seq: 10, content: remote[ANCHOR], updatedAtMs: Date.parse(T_EARLY) }, { relPath: `${DIR}/d.md`, seq: 11, content: 'd there', updatedAtMs: Date.parse(T_EARLY) }],
+      bases,
+      pendingUpserts: new Set([ANCHOR]),
+      pendingDeletes: new Set([`${DIR}/a.md`, `${DIR}/b.md`, `${DIR}/c.md`]),
+    })
+    expect(plan.copyWhole).toBe(false)
+    expect(plan.strays).toEqual([`${DIR}/d.md`])
+    expect(plan.upload).toEqual([ANCHOR])
+    expect(plan.bases[ANCHOR]).toEqual({ seq: 10, hash: hashForBase(ANCHOR, remote[ANCHOR]) })
+    const written = plan.writes.find((w) => w.relPath === ANCHOR)?.content ?? ''
+    expect((loadAnchor(written).fm as Record<string, unknown>).title).toBe('Renamed there')
+    expect(written).toContain('LOCAL')
+  })
+
+  it('the same encrypted note.md there: a plain section row this disk never had is a stray, never written', () => {
+    const plan = same({
+      ...common,
+      local: { [ANCHOR]: enc(T_LATE) },
+      remote: [{ relPath: `${DIR}/x.md`, seq: 12, content: 'x there', updatedAtMs: Date.parse(T_EARLY) }],
+      bases: { ...bases, [ANCHOR]: { seq: 9, hash: hashForBase(ANCHOR, enc(T_LATE)) } },
+      pendingUpserts: new Set<string>(),
+      pendingDeletes: new Set<string>(),
+    })
+    expect(plan.strays).toEqual([`${DIR}/x.md`])
+    expect(plan.writes).toEqual([])
+  })
+
+  it('encrypted there while a section was written here and not sent: the encrypted one wins, that goes to the copy and leaves the disk', () => {
+    const encThere = enc(T_LATE)
+    const local = folder(note(T_EARLY, { ...BASE, a: 'a here' }))
+    const plan = same({
+      ...common,
+      local,
+      remote: [{ relPath: ANCHOR, seq: 10, content: encThere, updatedAtMs: Date.parse(T_LATE) }],
+      bases,
+      pendingUpserts: new Set([`${DIR}/a.md`]),
+      pendingDeletes: new Set<string>(),
+    })
+    expect(plan.copyWhole).toBe(true)
+    expect(plan.writes).toEqual([{ relPath: ANCHOR, content: encThere }])
+    expect(plan.removes).toEqual([`${DIR}/a.md`])
+    expect(plan.upload).toEqual([])
+  })
+
+  it('the password taken off here (an encrypted base): not «encrypted there» — the plain note goes up, no copy', () => {
+    const encBase = enc(T0)
+    const decrypted = folder(note(T_LATE, BASE))
+    const plan = same({
+      ...common,
+      baseContent: (_rel: string, hash: string) => (hashForBase(ANCHOR, encBase) === hash ? encBase : null),
+      local: decrypted,
+      remote: [{ relPath: ANCHOR, seq: 1, content: encBase, updatedAtMs: Date.parse(T0) }],
+      bases: { [ANCHOR]: { seq: 1, hash: hashForBase(ANCHOR, encBase) } },
+      pendingUpserts: new Set(Object.keys(decrypted)),
+      pendingDeletes: new Set<string>(),
+      keepUnknown: true,
+    })
+    expect(plan.copyWhole).toBe(false)
+    expect(plan.removes).toEqual([])
+    expect(plan.writes).toEqual([])
+  })
+
+  it('encrypted there and nothing unsent here: the plain sections give way (their deletions applied), no copy', () => {
+    const encThere = enc(T_LATE)
+    const plan = same({
+      ...common,
+      local: folder(note(T0, BASE)),
+      remote: [{ relPath: ANCHOR, seq: 10, content: encThere, updatedAtMs: Date.parse(T_LATE) }, { relPath: `${DIR}/a.md`, seq: 11, content: null, updatedAtMs: Date.parse(T_LATE) }],
+      bases,
+      pendingUpserts: new Set<string>(),
+      pendingDeletes: new Set<string>(),
+      keepUnknown: true,
+    })
+    expect(plan.copyWhole).toBe(false)
+    expect(plan.removes).toEqual([`${DIR}/a.md`])
+    expect(plan.writes).toEqual([{ relPath: ANCHOR, content: encThere }])
+    expect(plan.upload).toEqual([])
+  })
+})
+
 describe('mergeAnchors — field merges in text (no YAML library in the CLI)', () => {
   const files = new Set(['a.md', 'b.md', 'c.md'])
   const baseAnchor = folder(note(T0, BASE))[ANCHOR]
@@ -274,8 +364,7 @@ describe('mergeAnchors — field merges in text (no YAML library in the CLI)', (
   const same = (m: AnchorMergeInput) => {
     const app = mergeAnchors(m)
     const mine = cli.mergeAnchors(m) as { content: string; source: string }
-    expect(mine.source).toBe(app.source)
-    expect(loadAnchor(mine.content)).toEqual(loadAnchor(app.content))
+    expect(mine).toEqual(app) // the same bytes: one module for both
     return mine
   }
 
@@ -294,11 +383,11 @@ describe('mergeAnchors — field merges in text (no YAML library in the CLI)', (
     }
   })
 
-  it('only the local changed but the remote `updated` is later → local with updated = now (never backwards)', () => {
+  it('only the local changed but the remote `updated` is later → local just after it (never backwards)', () => {
     const local = folder(note(T_EARLY, BASE, { title: 'Mine' }))[ANCHOR]
     const remote = folder(note(T_LATE, BASE))[ANCHOR]
     const m = same(input(local, remote))
-    expect((loadAnchor(m.content).fm as Record<string, unknown>).updated).toBe(NOW)
+    expect((loadAnchor(m.content).fm as Record<string, unknown>).updated).toBe(new Date(Date.parse(T_LATE) + 1).toISOString())
   })
 
   it('kept local sections and restored remote ones stay listed whatever side won', () => {
@@ -409,6 +498,11 @@ describe('catch-up and bootstrap parity', () => {
     for (const [rel, content] of Object.entries(baseFiles)) if (rel !== `${DIR}/c.md`) bases[rel] = { seq: 1, hash: hashForBase(rel, content) }
     for (const gate of [false, true]) expect(cli.filesNeedingCatchUp(files, bases, gate)).toEqual(filesNeedingCatchUp(files, bases, gate))
     expect(cli.filesNeedingCatchUp(files, bases, false)).toEqual([`${DIR}/a.md`])
+    const kept = { ...bases, [`${DIR}/b.md`]: { seq: 4, hash: TOMBSTONE_BASE_HASH } }
+    for (const journaled of [undefined, () => true, () => false]) {
+      expect(cli.filesNeedingCatchUp(files, kept, false, journaled)).toEqual(filesNeedingCatchUp(files, kept, false, journaled))
+    }
+    expect(cli.filesNeedingCatchUp(files, kept, false, () => false)).toEqual([`${DIR}/a.md`, `${DIR}/b.md`])
   })
 
   it('needsBasesBootstrap and planPullQuery(bootstrapBases)', () => {

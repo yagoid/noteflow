@@ -13,8 +13,7 @@ exports.canRetryLiveCatchUp = canRetryLiveCatchUp;
 exports.githubLiveCatchUpGate = githubLiveCatchUpGate;
 exports.liveCatchUpTarget = liveCatchUpTarget;
 exports.selectLiveCatchUpFiles = selectLiveCatchUpFiles;
-exports.cliSyncsBackend = cliSyncsBackend;
-const cliConnectLogic_1 = require("./cliConnectLogic");
+exports.cliLeftoversToTakeOver = cliLeftoversToTakeOver;
 /** How long the watcher waits after the last external change of a folder before catching it up. */
 exports.LIVE_CATCH_UP_DELAY_MS = 4000;
 /**
@@ -93,42 +92,38 @@ function selectLiveCatchUpFiles(files, changed, matchesBase) {
     return out;
 }
 /**
- * Does the CLI of this machine upload its own edits to `backend` (the app's
- * active one)? Then the app leaves them to it: two uploads of the same edit
- * race (the second goes against an older base — harmless, it reconciles as
- * identical, but it is a stale round trip or an extra request for nothing).
- * `cliSettings` = the CLI's parsed settings.json (on Windows the app's own
- * file; on macOS/Linux its `~/.config/noteflow/settings.json`); null = it
- * could not be read → false (catch up: better twice than never).
- *   - Cloud: the CLI routes to Cloud when `cliCloud.enabled` and it has a
- *     session (`cliAccount` with a refresh token) — cloudActive() in the CLI.
- *     A session of ANOTHER account than the app's does not count (its origin
- *     gate would hold its uploads back).
- *   - GitHub: the CLI routes to GitHub only when it is NOT on Cloud, and syncs
- *     there with `githubSync` enabled + owner/repo + a token it can read (its
- *     own base64 one, or the `cliGithubToken` copy) — the same repo as the app.
+ * The uploads the CLI of this computer left pending in its journal (a command cut
+ * off by the network, or killed — its last report, say) that the app takes over in
+ * its sync cycle: otherwise they wait for the next `noteflow` command, which an
+ * agent that is done never runs. App and CLI share the bases, so the app sends them
+ * the way it sends its own: conditionally, over that base (a remote that moved
+ * meanwhile is merged by its pull, never overwritten). Of `pending`
+ * (notes-dir-relative paths), the ones that:
+ *   - are files of a note folder (liveCatchUpTarget): the root JSONs go up with the
+ *     app's pull already;
+ *   - belong to a note no command of the CLI is sending files of right now
+ *     (`sending`): it is its turn, and it may still change them (a claim it takes back);
+ *   - the app has no upload or deletion of its own pending for, and may sync at all
+ *     (`skip`: its own journal sends those; a local-only note never goes up);
+ *   - are on disk (`read`): a deletion the CLI left pending is its own to finish;
+ *   - differ from their base (`matchesBase` false; null = no base: a new file) —
+ *     one equal to it has nothing to send, the next command drops it from its journal;
+ *   - and are not the very text the app already took over (`taken`): a Cloud note.md
+ *     whose base cannot tell its `updated` stamps apart (`matchesBase` false for it
+ *     always) would go up again on every cycle while the CLI's journal lists it.
  */
-function cliSyncsBackend(cliSettings, backend, app) {
-    if (!cliSettings)
-        return false;
-    const cliCloud = asObject(cliSettings.cliCloud);
-    const cliAccount = asObject(cliSettings.cliAccount);
-    const cliOnCloud = cliCloud?.enabled === true && Boolean(cliAccount?.refreshToken);
-    if (backend === 'cloud') {
-        if (!cliOnCloud)
-            return false;
-        const cliUserId = typeof cliAccount?.userId === 'string' && cliAccount.userId ? cliAccount.userId : null;
-        return !(cliUserId && app.cloudUserId && cliUserId !== app.cloudUserId);
+function cliLeftoversToTakeOver(pending, io) {
+    const out = [];
+    for (const relPath of new Set(pending)) {
+        const target = liveCatchUpTarget(relPath);
+        if (!target || io.sending(target.dir) || io.skip(relPath, target.dir))
+            continue;
+        const content = io.read(relPath);
+        if (content === null || io.taken.get(relPath) === content)
+            continue;
+        if (io.matchesBase(relPath, content) === true)
+            continue;
+        out.push({ relPath, content });
     }
-    if (cliOnCloud)
-        return false;
-    const gh = (0, cliConnectLogic_1.cliStatusFromSettings)(cliSettings, false).github;
-    if (!gh.connected || !gh.owner || !gh.repo)
-        return false;
-    if (!app.githubOwner || !app.githubRepo)
-        return false;
-    return gh.owner.toLowerCase() === app.githubOwner.toLowerCase() && gh.repo.toLowerCase() === app.githubRepo.toLowerCase();
-}
-function asObject(v) {
-    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+    return out;
 }

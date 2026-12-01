@@ -240,18 +240,16 @@ describe('agent.md removed with its last block', () => {
     expect(logs.some((l) => l.includes('not uploaded'))).toBe(false)
   })
 
-  it('a newer version on the server (another machine added a block) → NO tombstone; the next pull brings that version back', async () => {
+  it('a newer version on the server (another machine added a block) → NO tombstone: only its own block goes, there and here', async () => {
     const id = await queueFirst()
     // Machine B, without this machine having pulled: its agent.md carries two blocks.
     const theirs = doc([...parse(readLocal(AGENT)), block('bbbbb', { state: 'done' })])
     await server.put(noteKey, AGENT, theirs, T_PC)
     await cli.cmdTask(['dismiss', id], {})
-    expect(fs.existsSync(localPath(AGENT))).toBe(false) // gone here…
-    expect(await server.content(AGENT)).toBe(theirs) // …B's reports are intact on the server
-    expect(logs.some((l) => l.includes("agent.md not deleted on NoteFlow Cloud: a newer version is there — 'noteflow pull' brings it back"))).toBe(true)
-    await cli.cloudPullNow()
-    expect(readLocal(AGENT)).toBe(theirs)
-    expect(await server.content(AGENT)).toBe(theirs)
+    const left = doc([block('bbbbb', { state: 'done' })]) // B's report is intact
+    expect(await server.content(AGENT)).toBe(left)
+    expect(readLocal(AGENT)).toBe(left)
+    expect(logs).toContain('  Synced to NoteFlow Cloud')
   })
 
   it('no base for it (never reconciled with the server) → nothing is sent', async () => {
@@ -299,7 +297,7 @@ describe('pull (three-way) with agent.md', () => {
     expect(otherDirs()).toEqual([])
   })
 
-  it('the same header line on both sides → markers inside agent.md only: not announced, read as the synced version', async () => {
+  it('the same header line on both sides → one value, no marks, nothing announced', async () => {
     const id = await queueFirst()
     const withProgress = (p: string) => doc(parse(readLocal(AGENT)).map((b) => ({ ...b, meta: { ...b.meta, progress: p } })))
     fs.writeFileSync(localPath(AGENT), withProgress('p0'))
@@ -309,7 +307,7 @@ describe('pull (three-way) with agent.md', () => {
     await server.put(noteKey, AGENT, theirs, T_PC)
     fs.writeFileSync(localPath(AGENT), mine)
     await cli.cloudPullNow()
-    expect(readLocal(AGENT)).toContain('⚠️')
+    expect(readLocal(AGENT)).not.toContain('⚠️')
     expect(logs.some((l) => l.includes('Merged with conflicts'))).toBe(false)
     expect(parse(readLocal(AGENT)).find((b) => b.id === id)!.meta.progress).toBe('remote')
     expect(otherDirs()).toEqual([])
@@ -403,17 +401,23 @@ describe('a task command whose upload NoteFlow Cloud rejects (another device syn
     expect(logs).toContain('  Synced to NoteFlow Cloud')
   })
 
-  it('the server already says more than this command (done there, a late question here): its line wins', async () => {
+  it('the server already says more than this command (done there, a late question here): the command fails, nothing is sent and its line is here too', async () => {
     const id = await start()
+    const agent = await server.content(AGENT)
     const done = `- [x] Fix it ${ROBOT}${id}:done\n- [ ] Other`
     await server.put(noteKey, SECTION, done, T_PC) // another machine closed the task…
-    await cli.cmdTask(['ask', id, 'which one?'], {}) // …while this one, late, marks it waiting
+    await expect(cli.cmdTask(['ask', id, 'which one?'], {})).rejects.toMatchObject({ exitCode: 1 }) // …while this one, late, marks it waiting
+    process.exitCode = undefined
+    expect(logs.join('\n')).toContain(`Task ${id} is already done`)
+    expect(logs.join('\n')).toContain('nothing was uploaded')
     expect(readLocal(SECTION)).toBe(done)
     expect(await server.content(SECTION)).toBe(done)
-    expect(logs.some((l) => l.includes('Merged with conflicts'))).toBe(false)
+    expect(await server.content(AGENT)).toBe(agent)
+    expect(readLocal(AGENT)).not.toContain('which one?')
+    expect(pending()).toBeUndefined()
   })
 
-  it('one cycle only: still rejected after the pull and one more upload → the hint, and the files stay pending', async () => {
+  it('a bounded number of tries: still rejected → the hint, and the files stay pending', async () => {
     const id = await start()
     // Another device writes agent.md right before EVERY upload of it.
     const agentKey = await cli.derivePathKeyHmac((server as unknown as { dek: Uint8Array }).dek, AGENT)
@@ -427,21 +431,20 @@ describe('a task command whose upload NoteFlow Cloud rejects (another device syn
       return handle(url, init)
     }
     await cli.cmdTask(['report', id, 'working'], {})
-    expect(attempts).toBe(3) // the command's own upload, the pull's re-upload, ONE retry
-    // The command's own verdict, once (the pull says the same about its re-upload, by folder).
+    expect(attempts).toBe(15) // over what it read, then WRITE_ATTEMPTS times over what is there
     expect(logs.filter((l) => l.startsWith('  1 file(s) not uploaded: a newer version is on NoteFlow Cloud'))).toHaveLength(1)
     expect(logs.some((l) => l.includes('Synced to NoteFlow Cloud'))).toBe(false)
     expect(pending()).toEqual([AGENT])
-  })
+  }, 60_000)
 
-  it('the other commands are as before: a rejected upload is reported, nothing is pulled', async () => {
+  it('the other commands are the same: a version that moved is no longer left for the user to pull', async () => {
     await queueFirst()
     await appUploads(ANCHOR)
     logs = []
     const before = readLocal(ANCHOR)
     await cli.syncPushNoteFiles(DIR, [NOTE_MD])
-    expect(logs).toEqual([expect.stringContaining('1 file(s) not uploaded: a newer version is on NoteFlow Cloud')])
-    expect(pending()).toEqual([ANCHOR])
+    expect(logs).toEqual(['  Synced to NoteFlow Cloud'])
+    expect(pending()).toBeUndefined()
     expect(readLocal(ANCHOR)).toBe(before)
   })
 })
@@ -473,8 +476,9 @@ describe('several CLI processes on one notes dir (an agent\'s commands under a l
     const hash = other.cliCloudBasesSnapshot()[SECTION].hash
     // Old enough for the grace period not to be what keeps it.
     const old = new Date(Date.now() - 3600000)
-    for (const name of fs.readdirSync(cli.CLOUD_BASE_CONTENT_DIR)) fs.utimesSync(path.join(cli.CLOUD_BASE_CONTENT_DIR, name), old, old)
+    const contents = cli.CLOUD_BASE_CONTENT_DIR
+    for (const name of fs.readdirSync(contents)) fs.utimesSync(path.join(contents, name), old, old)
     await cli.cloudPullNow()
-    expect(fs.readdirSync(cli.CLOUD_BASE_CONTENT_DIR)).toContain(hash)
+    expect(fs.readdirSync(contents)).toContain(hash)
   })
 })

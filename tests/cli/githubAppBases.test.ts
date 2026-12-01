@@ -1,9 +1,8 @@
-// The app's last synced blob as the base of a CLI merge (cli/noteflow.js,
-// adoptAppBases). The app keeps its bases in its userData sync-state.json, the
-// CLI its own in cli-github-state.json: after the app pulled a version GitHub
-// has already moved on from, the CLI diffed it against its OLDER base and found
-// a conflict with no local change in it (⚠️ blocks, duplicated lines). Danger
-// the other way: the app may be BEHIND the CLI — its base must not win then.
+// An app from before the shared bases (electron/baseStore.ts) next to this CLI: it
+// keeps its bases in its userData sync-state.json, and they are imported. After the
+// app pulled a version GitHub has already moved on from, the CLI must not diff it
+// against an OLDER base: there is no local change in it (⚠️ blocks, duplicated
+// lines). Danger the other way: that app may be BEHIND the CLI.
 //
 // End to end against an in-memory GitHub (as githubMerge.test.ts); every dir —
 // HOME and the app's userData included — is a throwaway.
@@ -99,6 +98,10 @@ const savedEnv = { ...process.env }
 
 const statePath = () => path.join(configDir, 'noteflow', 'cli-github-state.json')
 const cliState = () => JSON.parse(fs.readFileSync(statePath(), 'utf-8'))
+const storeShas = (): Record<string, string> => {
+  const files = cli.githubStore({ owner: OWNER, repo: REPO, repoId: 7 }).read().files as Record<string, { sha: string }>
+  return Object.fromEntries(Object.entries(files).map(([rel, b]) => [rel, b.sha]))
+}
 const appStatePath = () => path.join(
   path.dirname(cli.desktopSettingsCandidates(process.platform, process.env, os.homedir())[0]), 'sync-state.json')
 
@@ -130,12 +133,6 @@ function localSave(n: DiskNote) {
   return Object.keys(files)
 }
 const appSettingsPath = () => path.join(path.dirname(appStatePath()), 'settings.json')
-/** The app's settings.json (on Windows, the CLI's too). */
-function patchAppSettings(patch: (s: Record<string, Record<string, unknown>>) => void) {
-  const s = JSON.parse(fs.readFileSync(appSettingsPath(), 'utf-8'))
-  patch(s)
-  fs.writeFileSync(appSettingsPath(), JSON.stringify(s))
-}
 function writeAppState(patch: Partial<SyncState> = {}) {
   fs.mkdirSync(path.dirname(appStatePath()), { recursive: true })
   if (!fs.existsSync(appSettingsPath())) fs.writeFileSync(appSettingsPath(), JSON.stringify({ githubSync: { owner: OWNER, repo: REPO } }))
@@ -399,13 +396,6 @@ describe('a local change is never discarded', () => {
     expect(readLocal(S1)).toBe('x\nA\ny\nC')
   })
 
-  it('a mutation of the file pending in the app → not adopted', async () => {
-    await staleCliBase(DUP.base, DUP.local, DUP.remote)
-    writeAppState({ ops: { [S1]: { op: 'upsert', queuedAt: at(4), attempts: 0 } } })
-    await cli.cmdPull()
-    expect(readLocal(S1)).toBe(cli.mergeSectionText(DUP.base, DUP.local, DUP.remote).content)
-  })
-
   for (const how of ['pull', 'push'] as const) {
     it(`a section edited outside (note.md untouched) survives a ${how} that adopts note.md and another section`, async () => {
       await staleCliBase(DUP.base, DUP.local, DUP.remote)
@@ -424,40 +414,9 @@ describe('a local change is never discarded', () => {
 
 describe('the app paused or has not reconciled GitHub', () => {
   // Base and stamp O, app R1; the note moves on under Cloud, comes back to R1; GitHub → X.
-  it('needsFullReconcile → not adopted', async () => {
-    await staleCliBase(DUP.base, DUP.local, DUP.remote)
-    patchAppSettings((s) => { s.githubSync.needsFullReconcile = true })
-    await cli.cmdPull()
-    expect(readLocal(S1)).toBe(cli.mergeSectionText(DUP.base, DUP.local, DUP.remote).content)
-  })
-
-  it('its state is not usable with Cloud on, needsFullReconcile, no GitHub or an unreadable settings.json', async () => {
-    await staleCliBase('a', 'b', 'c')
-    const sync = { owner: OWNER, repo: REPO, repoId: 7 }
-    const raw = fs.readFileSync(appSettingsPath(), 'utf-8')
-    const usable = () => cli.readDesktopGithubState(sync) !== null
-    expect(usable()).toBe(true)
-    patchAppSettings((s) => { s.cloudSync = { enabled: true } })
-    expect(usable()).toBe(false)
-    fs.writeFileSync(appSettingsPath(), raw)
-    patchAppSettings((s) => { s.githubSync.needsFullReconcile = true })
-    expect(usable()).toBe(false)
-    fs.writeFileSync(appSettingsPath(), raw)
-    patchAppSettings((s) => { delete s.githubSync })
-    expect(usable()).toBe(false)
-    fs.writeFileSync(appSettingsPath(), '{"githubSync":')
-    expect(usable()).toBe(false)
-    fs.rmSync(appSettingsPath())
-    expect(usable()).toBe(false)
-  })
-
   it('Cloud on with an adoptable state: GitHub is a mirror, note.md decides as before', async () => {
     await staleCliBase(DUP.base, DUP.local, DUP.remote)
     localSave(note(at(9), { s1: DUP.local, s2: 'same' })) // newer than GitHub's
-    const st = cliState()
-    const app = cli.readDesktopGithubState({ owner: OWNER, repo: REPO, repoId: 7 })
-    const eff = cli.adoptAppBases(DIR, st.shas, st.appShas, app, { [S1]: gitBlobSha(DUP.remote) }, { [S1]: gitBlobSha(DUP.local) })
-    expect(eff[S1]).toBe(gitBlobSha(DUP.local)) // adoptable, were Cloud off
     const settings = path.join(configDir, 'noteflow', 'settings.json')
     fs.writeFileSync(settings, JSON.stringify({ ...JSON.parse(fs.readFileSync(settings, 'utf-8')), cloudSync: { enabled: true } }))
     await cli.cmdPull()
@@ -486,7 +445,7 @@ describe('a process killed before it saved its bases', () => {
     gh.put(S1, 'x\nR2\ny\nC') // the phone goes on from R2
     await cli.cmdPull()
     // The revert is kept (⚠️ or not), never replaced by GitHub's text alone.
-    expect(readLocal(S1)).not.toBe(gh.files.get(S1))
+    expect(readLocal(S1)).not.toBe('x\nR2\ny\nC')
     expect(readLocal(S1)).toContain('R1')
   }
   const O = 'x\nO\ny\nz'
@@ -502,12 +461,12 @@ describe('a process killed before it saved its bases', () => {
 
   it("between writing GitHub's section here and the save (pull, nothing uploaded)", async () => {
     await staleCliBase(O, R1, R2)
-    const real = fs.writeFileSync
+    const real = fs.renameSync
     let state: string | undefined
-    vi.spyOn(fs, 'writeFileSync').mockImplementation(((...a: Parameters<typeof fs.writeFileSync>) => {
+    vi.spyOn(fs, 'renameSync').mockImplementation(((...a: Parameters<typeof fs.renameSync>) => {
       real(...a)
-      if (state === undefined && String(a[0]).endsWith('s1.md')) state = fs.readFileSync(statePath(), 'utf-8')
-    }) as typeof fs.writeFileSync)
+      if (state === undefined && String(a[1]).endsWith('s1.md')) state = fs.readFileSync(statePath(), 'utf-8')
+    }) as typeof fs.renameSync)
     await cli.cmdPull()
     expect(readLocal(S1)).toBe(R2)
     await revertAndMoveOn(state)
@@ -553,7 +512,7 @@ describe('a process killed before it saved its bases', () => {
     const trees: string[] = []
     const handle = gh.handle.bind(gh)
     gh.handle = (m, e, b) => {
-      if (e.includes('/git/trees/')) trees.push(fs.readFileSync(statePath(), 'utf-8'))
+      if (e.includes('/git/trees/')) trees.push(JSON.stringify({ shas: storeShas() }))
       return handle(m, e, b)
     }
     await cli.cmdPush()
@@ -587,23 +546,21 @@ describe('saving the state file', () => {
     }
     expect(refused.size).toBeGreaterThan(0)
     expect(cliState().shas[S1]).toBe(gitBlobSha(DUP.remote))
-    expect(cliState().appShas[S1]).toBe(gitBlobSha(DUP.local))
     expect(fs.readdirSync(path.dirname(statePath())).filter((f) => f.endsWith('.tmp'))).toEqual([])
   })
 })
 
 describe('another connection', () => {
-  it('logout drops bases and stamps; nothing is adopted after connecting again', async () => {
+  it('logout drops bases and stamps; after connecting again a file without a base is judged by the app’s', async () => {
     await staleCliBase(DUP.base, DUP.local, DUP.remote)
-    expect(cliState().appShas[S1]).toBe(gitBlobSha(DUP.base))
     const settings = fs.readFileSync(path.join(configDir, 'noteflow', 'settings.json'), 'utf-8')
     cli.cmdLogout()
     const dropped = !fs.existsSync(statePath())
     fs.writeFileSync(path.join(configDir, 'noteflow', 'settings.json'), settings)
-    // Still the app's blob (adoptable with the old stamps); note.md newer: the historical rule keeps the folder.
+    // Exactly the blob the app synced: no local change, whatever note.md says — GitHub's version is taken.
     localSave(note(at(9), { s1: DUP.local, s2: 'same' }))
     await cli.cmdPull()
-    expect(readLocal(S1)).toBe(DUP.local)
+    expect(readLocal(S1)).toBe(DUP.remote)
     expect(dropped).toBe(true)
   })
 
@@ -621,9 +578,9 @@ describe('another connection', () => {
     fs.writeFileSync(statePath(), JSON.stringify({ ...cliState(), repo: 'other' }))
     localSave(note(at(9), { s1: DUP.local, s2: 'same' }))
     await cli.cmdPull()
-    expect(readLocal(S1)).toBe(DUP.local) // no base: note.md's `updated` decides
+    expect(readLocal(S1)).toBe(DUP.remote) // no base of its own: the app's says nothing changed here
     expect(cliState().repo).toBe(REPO)
-    expect(cliState().shas).not.toHaveProperty(S1)
+    expect(cliState().shas[S1]).toBe(gitBlobSha(DUP.remote))
   })
 })
 
@@ -635,11 +592,6 @@ describe('no usable app state → exactly the previous behaviour', () => {
     'no githubRemote': () => writeAppState({ githubRemote: undefined }),
     'another repo': () => writeAppState({ githubRemote: { owner: OWNER, repo: 'other', repoId: 7 } }),
     'same name, another repoId': () => writeAppState({ githubRemote: { owner: OWNER, repo: REPO, repoId: 8 } }),
-    'CLI state without stamps (2.25.1)': () => {
-      const st = cliState()
-      delete st.appShas
-      fs.writeFileSync(statePath(), JSON.stringify(st))
-    },
   }
   for (const [name, spoil] of Object.entries(cases)) {
     it(name, async () => {
@@ -652,47 +604,10 @@ describe('no usable app state → exactly the previous behaviour', () => {
     })
   }
 
-  it('with no app state a base gets no stamp; the first save that can read it fills it in', async () => {
-    remoteSave(note(at(1), { s1: 'a', s2: 'b' }))
-    await cli.cmdPull()
-    expect(cliState().appShas).toBeUndefined()
-    appPull()
-    await cli.cmdPull()
-    expect(cliState().appShas[S1]).toBe(gitBlobSha('a'))
-  })
-
-  it('stamps: kept while the base stands, renewed when it changes or is confirmed, dropped with an unreadable app', () => {
-    const app = { ops: {}, shas: { [S1]: 'new' } }
-    const prev = { shas: { [S1]: 'b' }, appShas: { [S1]: 'old' } }
-    const run = (shas: object, confirmed: string[], a: unknown) => cli.nextAppShaStamps(prev, shas, new Set(confirmed), a)
-    expect(run({ [S1]: 'b' }, [], app)).toEqual({ [S1]: 'old' })
-    expect(run({ [S1]: 'b' }, [], null)).toEqual({ [S1]: 'old' })
-    expect(run({ [S1]: 'b' }, [S1], app)).toEqual({ [S1]: 'new' })
-    expect(run({ [S1]: 'b2' }, [], app)).toEqual({ [S1]: 'new' })
-    expect(run({ [S1]: 'b2' }, [], null)).toEqual({})
-    expect(run({ [S2]: 'b', 'groups.json': 'g' }, [], app)).toEqual({ [S2]: null })
-  })
 })
 
 describe('deletions do not change', () => {
   const AGENT = `${DIR}/agent.md`
-  const bases = { [ANCHOR]: 'o', [S1]: 'o1', [AGENT]: 'oa' }
-  const app = { ops: {}, shas: { [ANCHOR]: 'l', [S1]: 'l1', [AGENT]: 'la' } }
-  const local = { [ANCHOR]: 'l', [S1]: 'l1', [AGENT]: 'la' }
-
-  it('files deleted on GitHub keep the base of the CLI', () => {
-    expect(cli.adoptAppBases(DIR, bases, bases, app, { [ANCHOR]: 'r' }, local)).toEqual({ ...bases, [ANCHOR]: 'l' })
-  })
-  it('files gone here keep it too, and so does note.md', () => {
-    expect(cli.adoptAppBases(DIR, bases, bases, app, { [ANCHOR]: 'r', [S1]: 'r1', [AGENT]: 'ra' }, { [ANCHOR]: 'l', [AGENT]: 'la' }))
-      .toEqual({ ...bases, [AGENT]: 'la' })
-  })
-  it('never a base for a path without one', () => {
-    expect(cli.adoptAppBases(DIR, {}, { [S1]: null }, app, { [S1]: 'r' }, local)).toEqual({})
-  })
-  it('a base that already is the remote or the local blob is left alone', () => {
-    expect(cli.adoptAppBases(DIR, bases, { [S1]: 'x' }, app, { [S1]: 'o1' }, local)).toEqual(bases)
-  })
 
   it('agent.md changed on GitHub after the app synced it: taken as it is', async () => {
     remoteSave(note(at(1), { s1: 'a' }))
@@ -707,7 +622,7 @@ describe('deletions do not change', () => {
     expect(cliState().shas[AGENT]).toBe(gitBlobSha('one\nTWO, edited\nthree\n'))
   })
 
-  it('agent.md deleted on GitHub, synced here by the app: kept, as before', async () => {
+  it('agent.md deleted on GitHub, exactly what the app synced here: removed', async () => {
     await staleCliBase('a', 'b', 'c')
     gh.put(AGENT, 'v1')
     appPull()
@@ -718,7 +633,7 @@ describe('deletions do not change', () => {
     gh.put(S1, 'd')
     await cli.cmdPull()
     expect(readLocal(S1)).toBe('d')
-    expect(readLocal(AGENT)).toBe('v2')
+    expect(fs.existsSync(path.join(notesDir, AGENT))).toBe(false)
   })
 
   it('a section file on GitHub no note.md lists gets no base and is not deleted', async () => {

@@ -122,72 +122,6 @@ export function withAgentMarker(line: string, id: string, state: string | null):
   return [m[1], body, state ? `🤖${id}:${state}` : ''].filter(Boolean).join(' ')
 }
 
-// Rank of a marker state for the sync's line merge (pickAgentTaskLine): how far
-// along the task's life the state is. A task goes queued → running ⇄ waiting →
-// done / failed / review; 'interrupted' is what the wrapper of a run writes
-// over a running / waiting task once its agent has exited, so it is later than
-// both; 'review' is a finish that still waits for the user's check, 'done' /
-// 'failed' are the agent's last word. States of one rank (running vs waiting,
-// done vs failed) are not ordered: the merging device's line wins.
-const AGENT_STATE_RANK = new Map<string, number>([
-  ['queued', 0], ['running', 1], ['waiting', 1], ['interrupted', 2], ['review', 3], ['done', 4], ['failed', 4],
-])
-
-/** A task line with a marker → what must match for two lines to be the same task: the line without its box state and its marker states. */
-function agentTaskLineKey(line: string): { id: string; state: string; key: string } | null {
-  const m = AGENT_TASK_LINE_RE.exec(line)
-  if (!m) return null
-  const body = m[3] || ''
-  const mk = AGENT_MARKER_RE.exec(body)
-  if (!mk) return null
-  return { id: mk[2], state: mk[3], key: `${m[1].slice(0, -2)} ]${body.replace(AGENT_MARKER_ALL_RE, '$1🤖$2:')}` }
-}
-
-/**
- * Two versions of ONE line that a sync merge found changed on both sides
- * (`local`: the merging device's, `remote`: the one already synced). When they
- * are the same agent task — both task lines, a marker with the same id, the
- * same text once the box state and the marker state are left out — returns the
- * line to keep, WHOLE (its box included):
- *  - `base` (the lines the common base had in that place, when known) holds
- *    one of the two lines literally and not the other → that side did not
- *    touch the task: the OTHER line wins, whatever the states. A state may go
- *    back on purpose — `task start` restarts an interrupted / failed / review
- *    task — and the rank below must never undo that;
- *  - else (both sides changed it, or nothing is known of the base) the one
- *    whose state is further along (AGENT_STATE_RANK); the local one on a tie.
- * One of the two with a marker and the other the SAME checklist line with no
- * marker at all (equal once the marker is removed as withAgentMarker does —
- * its spaces, a marker at the start of the text — and the SAME box state) is
- * the same task too: one side handed it to an agent, or one side dismissed it.
- * The base rule above decides first (a `task dismiss` with a known base is
- * kept); else the line WITH the marker wins. Its box differs → null.
- * Returns null when they are not the same task, or when the rank has to decide
- * and one of the states is unknown to this version (never judged): the merge
- * then keeps both, as before.
- */
-export function pickAgentTaskLine(local: string, remote: string, base: readonly string[] = []): string | null {
-  if (local === remote) return local
-  const l = agentTaskLineKey(local)
-  const r = agentTaskLineKey(remote)
-  if (!l && !r) return null
-  if (!l || !r) {
-    const marked = l ? local : remote
-    const bare = l ? remote : local
-    if (!AGENT_TASK_LINE_RE.test(bare) || withAgentMarker(marked, '', null) !== withAgentMarker(bare, '', null)) return null
-    const markedUntouched = base.includes(marked)
-    if (markedUntouched !== base.includes(bare)) return markedUntouched ? bare : marked
-    return marked
-  }
-  if (l.id !== r.id || l.key !== r.key) return null
-  const localUntouched = base.includes(local)
-  if (localUntouched !== base.includes(remote)) return localUntouched ? remote : local
-  if (l.state === r.state) return local
-  const lr = AGENT_STATE_RANK.get(l.state)
-  const rr = AGENT_STATE_RANK.get(r.state)
-  if (lr === undefined || rr === undefined) return null
-  return rr > lr ? remote : local
-}
 /**
  * Can `line` (no CR) carry on the text of the list item right above it — a
  * lazy continuation line? The editor writes a line break inside a task (a hard
@@ -466,6 +400,37 @@ export function agentIdsIn(sections: ReadonlyArray<{ content?: string | null }> 
     for (const m of String(s.content || '').matchAll(/🤖([a-z0-9]{5}):/gu)) ids.add(m[1])
   }
   return ids
+}
+
+/**
+ * `doc` (an agent.md) with the `state` of each block set to the state on its
+ * task's LINE — the first task line that carries its id, in the order of
+ * `sections` (strict reading: agentTaskLines). The line is the source of truth
+ * for a task's state (reconcileAgentBlocks writes it into the block on every
+ * write); a merge of a note's files ends with this, so that the two never
+ * disagree because each was merged on its own (a block without a base, made
+ * from an older line, is no vote on the state). A block without a line keeps
+ * its own. Returns `doc` itself when nothing changes — and when it holds what
+ * a rewrite would lose: the ⚠️ marks of an old line merge or one id in two
+ * blocks (parseAgentDoc keeps the first; the other one's report would go).
+ */
+export function agentDocWithLineStates(doc: string, sections: ReadonlyArray<string | null | undefined>): string {
+  if (agentDocHasConflictMarks(doc)) return doc
+  const ids = String(doc || '').split(/\r?\n/).map((l) => AGENT_BLOCK_OPEN_RE.exec(l)?.[1]).filter((id): id is string => !!id)
+  if (new Set(ids).size !== ids.length) return doc
+  const states = new Map<string, string>()
+  for (const content of sections) {
+    for (const t of agentTaskLines(content ?? '')) if (t.marker && !states.has(t.marker.id)) states.set(t.marker.id, t.marker.state)
+  }
+  const blocks = parseAgentDoc(doc)
+  let changed = false
+  for (const b of blocks) {
+    const state = states.get(b.id)
+    if (state === undefined || b.meta.state === state) continue
+    b.meta.state = state
+    changed = true
+  }
+  return changed ? serializeAgentDoc(blocks) : doc
 }
 
 /**

@@ -49,8 +49,8 @@ describe('planConditionalUpsert (push of one note file)', () => {
     expect(planConditionalUpsert('R0', 'R0', 'L1')).toBe('put')
   })
 
-  it('unknown base (cache lost, pre-upgrade, first connect) → historical put, never a spurious conflict', () => {
-    expect(planConditionalUpsert(undefined, 'R1', 'L1')).toBe('put')
+  it('unknown base (cache lost, pre-upgrade, first connect) over a different remote → conflict: this disk may never have held it', () => {
+    expect(planConditionalUpsert(undefined, 'R1', 'L1')).toBe('conflict')
   })
 
   it('absent remotely → put (create; a local edit beats a remote deletion, even with a known base)', () => {
@@ -64,9 +64,15 @@ describe('planConditionalDelete (dropped section)', () => {
     expect(planConditionalDelete('R0', 'R1')).toBe('conflict')
   })
 
-  it('remote still at the base, or unknown base → delete', () => {
+  it('remote still at the base, or exactly what the disk held → delete', () => {
     expect(planConditionalDelete('R0', 'R0')).toBe('delete')
-    expect(planConditionalDelete(undefined, 'R1')).toBe('delete')
+    expect(planConditionalDelete('R0', 'R1', 'R1')).toBe('delete')
+    expect(planConditionalDelete(undefined, 'R1', 'R1')).toBe('delete')
+  })
+
+  it('unknown base: never a version this disk did not hold', () => {
+    expect(planConditionalDelete(undefined, 'R1')).toBe('conflict')
+    expect(planConditionalDelete(undefined, 'R1', 'D')).toBe('conflict')
   })
 
   it('nothing on the remote → gone', () => {
@@ -80,13 +86,15 @@ describe('remoteDirChangesSinceBase (deleteDir aborts before deleting anything)'
   state.shas[`${DIR}/note.md`] = 'A0'
   state.shas[`${DIR}/s1.md`] = 'S0'
 
-  it('lists the blobs whose tree sha moved away from a known base', () => {
+  it('lists the note files that are neither their base nor what the disk held when it was deleted', () => {
     const blobs = [
       { path: `${DIR}/note.md`, sha: 'A1' },
       { path: `${DIR}/s1.md`, sha: 'S0' },
-      { path: `${DIR}/s2.md`, sha: 'X' }, // unknown base → not a change
+      { path: `${DIR}/s2.md`, sha: 'X' }, // unknown base
+      { path: `${DIR}/pic.png`, sha: 'P' }, // not a note file
     ]
-    expect(remoteDirChangesSinceBase(state, blobs)).toEqual([`${DIR}/note.md`])
+    expect(remoteDirChangesSinceBase(state, blobs)).toEqual([`${DIR}/note.md`, `${DIR}/s2.md`])
+    expect(remoteDirChangesSinceBase(state, blobs, undefined, { [`${DIR}/note.md`]: 'A1', [`${DIR}/s2.md`]: 'X' })).toEqual([])
   })
 
   it('nothing changed → empty (the deletion proceeds)', () => {
@@ -154,11 +162,13 @@ describe('planGithubDirConflict (pull, per remote note folder)', () => {
     expect(planGithubDirConflict(emptySyncState(), DIR, files(['A0', 'A1', 'A1'], ['S0', 'S0', 'S0'])).fastForward).toBe(false)
   })
 
-  it('unknown bases → neither conflict nor fast-forward (historical behaviour)', () => {
+  it('unknown bases: different on both sides → conflict (resolved, never overwritten); equal, or only on one side → none', () => {
     const plan = planGithubDirConflict(emptySyncState(), DIR, files([undefined, 'A1', 'A2'], [undefined, 'S1', 'S2']))
-    expect(plan.conflict).toBe(false)
+    expect(plan.conflict).toBe(true)
     expect(plan.fastForward).toBe(false)
-    expect(planGithubDirConflict(emptySyncState(), DIR, files([undefined, 'A1', 'A0'], [undefined, 'S1', 'S0'])).fastForward).toBe(false)
+    expect(planGithubDirConflict(emptySyncState(), DIR, files([undefined, 'A1', 'A1'], [undefined, 'S1', 'S0'])).conflict).toBe(true)
+    expect(planGithubDirConflict(emptySyncState(), DIR, files([undefined, 'A1', 'A1'], [undefined, 'S1', null])).conflict).toBe(false)
+    expect(planGithubDirConflict(emptySyncState(), DIR, files([undefined, 'A1', 'A1'], [undefined, null, 'S0'])).conflict).toBe(false)
   })
 
   it('a stale op under the folder forces the conflict path (the push already found the remote moved)', () => {
@@ -320,7 +330,6 @@ describe('planGithubDirMerge', () => {
     })!
     expect(m.final[`${DIR}/s1.md`]).toBe(folder(T3, { s1: 'MILK\nflour\nbread' })[`${DIR}/s1.md`])
     expect(m.conflictMarkerSections).toEqual([])
-    expect(m.copySections).toEqual([])
   })
 
   it('the same line changed on both sides → both versions between markers', () => {
@@ -350,20 +359,18 @@ describe('planGithubDirMerge', () => {
       nowIso: NOW,
     })!
     expect(m.final[`${DIR}/s1.md`]).toBe(folder(T3, { s1: 'milk\neggs\nbread' })[`${DIR}/s1.md`])
-    expect(m.copySections).toEqual([])
   })
 
-  it('a section deleted on GitHub and edited here → removed here, copied (only that section)', () => {
+  it('a section deleted on GitHub and edited here → the edit beats the deletion: kept, listed (as on Cloud)', () => {
     const base = folder(T1, { s1: 'a', s2: 'b' })
     const m = planGithubDirMerge({
       dir: DIR,
       files: filesOf(base, folder(T2, { s1: 'a' }), folder(T3, { s1: 'a', s2: 'b here' })),
       nowIso: NOW,
     })!
-    expect(m.removes).toContain(`${DIR}/s2.md`)
-    expect(m.copySections).toEqual(['s2.md'])
-    expect(m.final[`${DIR}/s2.md`]).toBeUndefined()
-    expect(m.final[`${DIR}/note.md`]).not.toContain('s2.md')
+    expect(m.removes).not.toContain(`${DIR}/s2.md`)
+    expect(m.final[`${DIR}/s2.md`]).toBe('b here')
+    expect(m.final[`${DIR}/note.md`]).toContain('file: s2.md')
   })
 
   it('not mergeable → null (the caller keeps the copy path): encrypted anchors both changed, anchor missing', () => {
@@ -374,20 +381,16 @@ describe('planGithubDirMerge', () => {
     expect(planGithubDirMerge({ dir: DIR, files: filesOf(base, noRemoteAnchor, folder(T3, { s1: 'y' })), nowIso: NOW })).toBeNull()
   })
 
-  it('a section re-created on GitHub by the own PUT (deleted there, edited here) stays listed — never an orphan', () => {
+  it('a section the same on both sides and at its base that GitHub’s note.md no longer lists is a deletion on its way: not listed again', () => {
+    // (A deleter that uploads note.md before deleting the file — today's phone, an
+    // earlier app. The own unconditional PUT of an edit over a deletion, which
+    // looked the same, is gone: a file with a base that GitHub lacks is held back
+    // for the pull, and the edit is kept by the planner, listed.)
     const base = folder(T1, { s1: 'a', s2: 'b' })
-    const local = folder(T3, { s1: 'a', s2: 'b edited' })
-    // GitHub: the other device's anchor without s2 + s2.md as this device just PUT it (base = that blob).
-    const remote = { ...folder(T2, { s1: 'a' }), [`${DIR}/s2.md`]: 'b edited' }
-    const files = filesOf(base, remote, local)
-    const s2 = files.find((f) => f.path === `${DIR}/s2.md`)!
-    s2.base = gitBlobSha('b edited')
-    s2.baseContent = 'b edited'
-    const m = planGithubDirMerge({ dir: DIR, files, nowIso: NOW })!
-    expect(m.final[`${DIR}/s2.md`]).toBe('b edited')
-    expect(m.final[`${DIR}/note.md`]).toContain('file: s2.md')
-    expect(m.writes.at(-1)).toEqual({ relPath: `${DIR}/note.md`, content: m.final[`${DIR}/note.md`] })
-    expect(m.copySections).toEqual([])
+    const local = folder(T3, { s1: 'a', s2: 'b' })
+    const remote = { ...folder(T2, { s1: 'a' }), [`${DIR}/s2.md`]: 'b' }
+    const m = planGithubDirMerge({ dir: DIR, files: filesOf(base, remote, local), nowIso: NOW })!
+    expect(m.final[`${DIR}/note.md`]).not.toContain('file: s2.md')
   })
 })
 

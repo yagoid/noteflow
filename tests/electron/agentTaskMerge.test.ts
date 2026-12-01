@@ -1,19 +1,18 @@
-// The sync's line merge and agent tasks (mergeSectionText + pickAgentTaskLine,
-// electron/cloudSyncLogic.ts + electron/agentTasks.ts, mirrored in
-// cli/noteflow.js). The bug it fixes (2026-11-21): an agent ran `noteflow task
-// start` → `report` → `finish` while the desktop app, open on the same notes
-// dir, synced on its own; the pull after `finish` found the task's line changed
-// on both sides and kept BOTH versions between ⚠️ markers:
+// The sync's merge and agent tasks (mergeSectionText, electron/sectionMerge.ts and
+// its generated copy in cli/noteflow.js). The bug it first fixed (2026-11-21): an
+// agent ran `noteflow task start` → `report` → `finish` while the desktop app, open
+// on the same notes dir, synced on its own; the pull after `finish` found the
+// task's line changed on both sides and kept BOTH versions between ⚠️ markers:
 //     - [x] <text> 🤖9qi5t:done        (this machine)
 //     - [ ] <text> 🤖9qi5t:running     (already synced)
-// — a task id on two lines, which no `noteflow task` command accepts. Two
-// versions of the SAME task line now settle by themselves: the state further
-// along wins, whole line. Every case runs on the app's code and on the CLI's.
+// — a task id on two lines, which no `noteflow task` command accepts. The box,
+// the marker and the text of a task are three separate merges: the side that
+// changed one wins it; both → the state further along (box: ticked); only the
+// text written differently on both sides is a conflict, with the id on one line.
+// Every case runs on the app's code and on the CLI's.
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'node:module'
 import { mergeSectionText, DEFAULT_SECTION_CONFLICT_LABELS as L } from '../../electron/cloudSyncLogic'
-import * as main from '../../electron/agentTasks'
-import * as renderer from '../../src/lib/agentTasks'
 
 const require = createRequire(import.meta.url)
 const cli = require('../../cli/noteflow.js')
@@ -23,109 +22,19 @@ const DUE = '\u{1F4C5}'
 const ID = '9qi5t'
 const task = (state: string, checked = false, text = 'Fix the sync', id = ID) => `- [${checked ? 'x' : ' '}] ${text} ${ROBOT}${id}:${state}`
 const section = (...lines: string[]) => ['- [ ] before', ...lines, '- [ ] after'].join('\n')
-const block = (local: string[], remote: string[]) => [`> ${L.local}`, '', ...local, '', `> ${L.remote}`, '', ...remote, '', `> ${L.end}`]
+/** A conflict block: the versions in an order of their own (the same on every device), each under its label. */
+const block = (local: string[], remote: string[]) => {
+  const halves = [[`> ${L.local}`, '', ...local, ''], [`> ${L.remote}`, '', ...remote, '']]
+  const text = (lines: string[]) => lines.join('\n').replace(/^- \[[ x]\]|[ ]\u{1F916}\S+$/gmu, '')
+  return [...(text(local) <= text(remote) ? halves : halves.reverse()).flat(), `> ${L.end}`]
+}
 
 type Merge = (base: string | null, local: string, remote: string) => { content: string; conflicts: number }
-type Pick = (local: string, remote: string, base?: readonly string[]) => string | null
 
 const MERGES: Array<[string, Merge]> = [
   ['app', (b, l, r) => mergeSectionText(b, l, r)],
   ['CLI', (b, l, r) => cli.mergeSectionText(b, l, r)],
 ]
-const PICKS: Array<[string, Pick]> = [
-  ['electron', main.pickAgentTaskLine],
-  ['renderer', renderer.pickAgentTaskLine],
-  ['CLI', cli.pickAgentTaskLine],
-]
-
-for (const [name, pick] of PICKS) {
-  describe(`pickAgentTaskLine (${name})`, () => {
-    it('the same task in two states: the state further along wins, with its own box', () => {
-      // queued < running = waiting < interrupted < review < done = failed
-      const order = [['queued'], ['running', 'waiting'], ['interrupted'], ['review'], ['done', 'failed']]
-      for (let lo = 0; lo < order.length; lo++) for (let hi = lo + 1; hi < order.length; hi++) {
-        for (const low of order[lo]) for (const high of order[hi]) {
-          expect(pick(task(low), task(high, true))).toBe(task(high, true))
-          expect(pick(task(high, true), task(low))).toBe(task(high, true))
-        }
-      }
-    })
-
-    it('a tie keeps the local line: same rank, or the same state with another box', () => {
-      expect(pick(task('running'), task('waiting'))).toBe(task('running'))
-      expect(pick(task('waiting'), task('running'))).toBe(task('waiting'))
-      expect(pick(task('done', true), task('failed'))).toBe(task('done', true))
-      expect(pick(task('failed'), task('done', true))).toBe(task('failed'))
-      expect(pick(task('review', true), task('review'))).toBe(task('review', true))
-      expect(pick(task('done', true), task('done', true))).toBe(task('done', true))
-    })
-
-    it('indentation, the bullet, annotations and a marker in the middle of the line are part of the task', () => {
-      expect(pick(`  * [X] T ${ROBOT}${ID}:done ${DUE}2026-12-01`, `  * [ ] T ${ROBOT}${ID}:running ${DUE}2026-12-01`))
-        .toBe(`  * [X] T ${ROBOT}${ID}:done ${DUE}2026-12-01`)
-      expect(pick(`  * [ ] T ${ROBOT}${ID}:running`, `- [ ] T ${ROBOT}${ID}:done`)).toBeNull() // another bullet / indent
-      expect(pick(`- [ ] T ${ROBOT}${ID}:running`, `- [ ] T ${DUE}2026-12-01 ${ROBOT}${ID}:done`)).toBeNull() // another text
-    })
-
-    it('not the same task → null (the merge keeps both, as before)', () => {
-      expect(pick(task('done', true), task('running', false, 'Fix the sync!'))).toBeNull() // text
-      expect(pick(task('done', true), task('running', false, 'Fix the sync', 'aaaaa'))).toBeNull() // id
-      expect(pick(task('done', true), '- [ ] Fix the sync')).toBeNull() // no marker on one side
-      expect(pick('- [x] Fix the sync', task('running'))).toBeNull()
-      expect(pick('- [x] Fix the sync', '- [ ] Fix the sync')).toBeNull() // no agent task at all
-      expect(pick(`- Fix the sync ${ROBOT}${ID}:done`, `- Fix the sync ${ROBOT}${ID}:running`)).toBeNull() // not a checklist line
-      expect(pick('x', 'y')).toBeNull()
-    })
-
-    it('the base decides first: the side that still holds the base line did not touch the task — the other wins', () => {
-      // A restart (`task start` of an interrupted / failed / review task) goes DOWN in rank, on purpose.
-      for (const old of ['interrupted', 'failed', 'review', 'done']) {
-        const before = task(old, old === 'done')
-        expect(pick(task('running'), before, ['x', before])).toBe(task('running'))
-        expect(pick(before, task('running'), [before, 'x'])).toBe(task('running'))
-      }
-      // …also towards a state this version does not know: nothing is judged, one side simply changed.
-      expect(pick(task('paused-by-app'), task('done', true), [task('done', true)])).toBe(task('paused-by-app'))
-      // Both changed it since the base (or the base says nothing of it): the rank.
-      expect(pick(task('running'), task('done', true), [task('queued')])).toBe(task('done', true))
-      expect(pick(task('running'), task('done', true), [])).toBe(task('done', true))
-      expect(pick(task('running'), task('done', true), [task('running'), task('done', true)])).toBe(task('done', true))
-    })
-
-    it('a marked line vs the same checklist line with no marker: the same task', () => {
-      const bare = '- [ ] Fix the sync'
-      // No base (or the base holds neither): the marked line wins, on either side.
-      expect(pick(task('queued'), bare)).toBe(task('queued'))
-      expect(pick(bare, task('queued'))).toBe(task('queued'))
-      expect(pick(bare, task('queued'), ['- [ ] something else'])).toBe(task('queued'))
-      expect(pick(task('done', true), '- [x] Fix the sync')).toBe(task('done', true))
-      // Trailing spaces of the bare line, a marker at the start or in the middle of the text.
-      expect(pick(task('queued'), `${bare}  `)).toBe(task('queued'))
-      expect(pick(`- [ ] ${ROBOT}${ID}:queued Fix the sync`, bare)).toBe(`- [ ] ${ROBOT}${ID}:queued Fix the sync`)
-      expect(pick(`- [ ] T ${ROBOT}${ID}:queued ${DUE}2026-12-01`, `- [ ] T ${DUE}2026-12-01`)).toBe(`- [ ] T ${ROBOT}${ID}:queued ${DUE}2026-12-01`)
-      // A known base decides first: a `task dismiss` on one side is kept…
-      expect(pick(bare, task('queued'), [task('queued')])).toBe(bare)
-      expect(pick(task('queued'), bare, [task('queued')])).toBe(bare)
-      // …and so is a hand-off on one side.
-      expect(pick(task('queued'), bare, [bare])).toBe(task('queued'))
-      // Another box, another text, another indent / bullet → not the same task.
-      expect(pick(task('queued'), '- [x] Fix the sync')).toBeNull()
-      expect(pick(task('done', true), bare)).toBeNull()
-      expect(pick(task('queued'), '- [ ] Fix the sync!')).toBeNull()
-      expect(pick(task('queued'), '  - [ ] Fix the sync')).toBeNull()
-      expect(pick(task('queued'), '* [ ] Fix the sync')).toBeNull()
-      expect(pick(task('queued'), 'Fix the sync')).toBeNull() // not a checklist line
-    })
-
-    it('a state this version does not know is never judged — unless both sides carry it', () => {
-      expect(pick(task('done', true), task('paused-by-app'))).toBeNull()
-      expect(pick(task('paused-by-app'), task('queued'))).toBeNull()
-      expect(pick(task('constructor'), task('queued'))).toBeNull()
-      expect(pick(task('paused-by-app', true), task('paused-by-app'))).toBe(task('paused-by-app', true))
-    })
-  })
-}
-
 for (const [name, merge] of MERGES) {
   describe(`mergeSectionText — the same agent task changed on both sides (${name})`, () => {
     const local = section(task('done', true))
@@ -183,9 +92,28 @@ for (const [name, merge] of MERGES) {
       expect(merge(null, old, restarted)).toEqual({ content: old, conflicts: 0 })
     })
 
-    it('a tie of rank keeps the line of the merging device', () => {
-      expect(merge(section(task('queued')), section(task('waiting')), section(task('running')))).toEqual({ content: section(task('waiting')), conflicts: 0 })
-      expect(merge(null, section(task('failed')), section(task('done', true)))).toEqual({ content: section(task('failed')), conflicts: 0 })
+    it('the states are in one order on every device: queued < running < waiting < interrupted < review < failed < done < one it does not know', () => {
+      const order = ['queued', 'running', 'waiting', 'interrupted', 'review', 'failed', 'done', 'paused-by-app']
+      for (let lo = 0; lo < order.length; lo++) for (let hi = lo + 1; hi < order.length; hi++) {
+        const [low, high] = [section(task(order[lo])), section(task(order[hi]))]
+        for (const [a, b] of [[low, high], [high, low]]) {
+          expect(merge(null, a, b)).toEqual({ content: high, conflicts: 0 })
+          expect(merge(section(task('some-base')), a, b)).toEqual({ content: high, conflicts: 0 })
+        }
+      }
+    })
+
+    it('the box goes its own way: ticked on either side', () => {
+      expect(merge(null, section(task('review', true)), section(task('review')))).toEqual({ content: section(task('review', true)), conflicts: 0 })
+      expect(merge(null, section(task('failed')), section(task('done', true)))).toEqual({ content: section(task('done', true)), conflicts: 0 })
+    })
+
+    it('indentation, the bullet, annotations and a marker in the middle of the line come with their own change', () => {
+      const at = (s: string, box: string) => section(`  * [${box}] T ${ROBOT}${ID}:${s} ${DUE}2026-12-01`)
+      expect(merge(at('queued', ' '), at('done', 'X'), at('running', ' '))).toEqual({ content: at('done', 'X'), conflicts: 0 })
+      const plain = section(`  * [ ] T ${ROBOT}${ID}:running`)
+      expect(merge(plain, section(`- [ ] T ${ROBOT}${ID}:running`), section(`  * [ ] T ${DUE}2026-12-01 ${ROBOT}${ID}:running`)))
+        .toEqual({ content: section(`- [ ] T ${DUE}2026-12-01 ${ROBOT}${ID}:running`), conflicts: 0 })
     })
 
     it('several task lines in one hunk: each pair settles on its own', () => {
@@ -210,27 +138,28 @@ for (const [name, merge] of MERGES) {
       expect(merge(null, crlf(local), crlf(remote))).toEqual({ content: crlf(local), conflicts: 0 })
     })
 
-    it('anything else is still a conflict, both versions kept', () => {
-      const conflict = (mine: string[], theirs: string[]) =>
-        ['- [ ] before', '', ...block(mine, theirs), '', '- [ ] after'].join('\n')
-      const cases: Array<[string[], string[]]> = [
-        [[task('done', true)], [task('running', false, 'Fix the sync', 'aaaaa')]], // another id
-        [[task('done', true)], ['- [ ] Fix the sync']], // one side lost its marker
-        [[task('done', true), '  - a detail'], [task('running')]], // not the same number of lines
-        [[task('done', true)], [task('paused-by-app')]], // a state of a newer client
-        [['- [x] plain task'], ['- [ ] plain task!']], // no agent task at all
-      ]
-      for (const [mine, theirs] of cases) {
-        for (const base of [section(task('queued')), null]) {
-          expect(merge(base, section(...mine), section(...theirs))).toEqual({ content: conflict(mine, theirs), conflicts: 1 })
-        }
+    it('another task is another task: both lines, no conflict', () => {
+      for (const base of [section(), null]) {
+        const m = merge(base, section(task('done', true)), section(task('running', false, 'Write the docs', 'aaaaa')))
+        expect(m).toEqual({ content: section(task('done', true), task('running', false, 'Write the docs', 'aaaaa')), conflicts: 0 })
       }
-      // The text changed too, with no base content: nothing says which side edited it.
-      const edited: [string[], string[]] = [[task('done', true, 'Fix the sync, and the docs')], [task('running')]]
-      expect(merge(null, section(...edited[0]), section(...edited[1]))).toEqual({ content: conflict(...edited), conflicts: 1 })
-      // A hunk where one pair is the same task and the other is not: all of it stays.
-      const mixed = merge(null, section(task('done', true), 'mine'), section(task('running'), 'theirs'))
-      expect(mixed).toEqual({ content: conflict([task('done', true), 'mine'], [task('running'), 'theirs']), conflicts: 1 })
+    })
+
+    it('a box ticked on one side, the marker gone on the other: both, with a base; without one the marked line', () => {
+      expect(merge(section(task('running')), section(task('running', true)), section('- [ ] Fix the sync'))).toEqual({ content: section('- [x] Fix the sync'), conflicts: 0 })
+      expect(merge(null, section(task('running')), section('- [x] Fix the sync'))).toEqual({ content: section(task('running', true)), conflicts: 0 })
+    })
+
+    it('a detail added below on one side, the state on the other', () => {
+      expect(merge(section(task('queued')), section(task('done', true), '  - a detail'), section(task('running'))))
+        .toEqual({ content: section(task('done', true), '  - a detail'), conflicts: 0 })
+    })
+
+    it('the text written differently on both sides is a conflict of that line alone: the id and the state on one version', () => {
+      const base = section(task('running'))
+      const m = merge(base, section(task('done', true, 'Fix the sync, and the docs')), section(task('running', false, 'Fix the whole sync')))
+      const out = (l: string[], r: string[]) => ['- [ ] before', '', ...block(l, r), '', '- [ ] after'].join('\n')
+      expect(m).toEqual({ content: out([task('done', true, 'Fix the sync, and the docs')], ['- [x] Fix the whole sync']), conflicts: 1 })
     })
   })
 }
@@ -308,17 +237,28 @@ for (const [name, merge] of MERGES) {
       expect(merge(base, mine, theirs)).toEqual({ content: section(a('done', 'Task A, edited'), b('running')), conflicts: 0 })
     })
 
-    it('still a conflict: both edited the text, no base content, the task not in the base, an unknown state, another id', () => {
-      const cases: Array<[string | null, string, string]> = [
-        [task('running', false, OLD), task('waiting', false, `${OLD}!`), task('running', false, NEW)], // both edited the text
-        [null, task('waiting', false, OLD), task('running', false, NEW)], // no base: who edited it?
-        ['- [ ] something else', task('waiting', false, OLD), task('running', false, NEW)], // not in the base
-        [task('queued', false, OLD), task('paused-by-app', false, OLD), task('running', false, NEW)], // a newer client's state
-        [task('running', false, OLD), task('waiting', false, OLD), task('running', false, NEW, 'aaaaa')], // another id
-      ]
-      for (const [b, mine, theirs] of cases) {
-        expect(merge(b === null ? null : section(b), section(mine), section(theirs))).toEqual({ content: conflict([mine], [theirs]), conflicts: 1 })
-      }
+    it('no base content: the longer text, if it is the other one plus something; else a conflict, the id on one line', () => {
+      // NEW is OLD and something more: nothing of OLD is lost.
+      expect(merge(null, section(task('waiting', false, OLD)), section(task('running', false, NEW)))).toEqual({ content: section(task('waiting', false, NEW)), conflicts: 0 })
+      const other = merge(null, section(task('waiting', false, OLD)), section(task('running', false, 'Escribir las notas de prensa')))
+      expect(other.conflicts).toBe(1)
+      expect(other.content.split('\n').filter((l) => l.includes(`${ROBOT}${ID}:`))).toHaveLength(1)
+      expect(other.content).toContain(`${ROBOT}${ID}:waiting`)
+    })
+
+    it('both edited the text: a conflict — unless one is the other plus something', () => {
+      const base = section(task('running', false, OLD))
+      expect(merge(base, section(task('waiting', false, `${OLD} y las de prensa`)), section(task('running', false, NEW)))).toEqual({
+        content: conflict([`- [ ] ${OLD} y las de prensa`], [task('waiting', false, NEW)]), conflicts: 1,
+      })
+      expect(merge(base, section(task('waiting', false, `${NEW} y más`)), section(task('running', false, NEW)))).toEqual({ content: section(task('waiting', false, `${NEW} y más`)), conflicts: 0 })
+    })
+
+    it('another id with another text is another task', () => {
+      const base = section(task('running', false, OLD))
+      const m = merge(base, section(task('waiting', false, OLD)), section(task('running', false, 'Otra cosa', 'aaaaa')))
+      expect(m.conflicts).toBe(0)
+      expect(m.content.split('\n').sort()).toEqual([...section(task('waiting', false, OLD), task('running', false, 'Otra cosa', 'aaaaa')).split('\n')].sort())
     })
   })
 }
@@ -358,17 +298,10 @@ for (const [name, merge] of MERGES) {
       expect(merge(base, dismissed, untouched)).toEqual({ content: dismissed, conflicts: 0 })
     })
 
-    it('another box or another text: still a conflict', () => {
-      const conflict = (mine: string[], theirs: string[]) =>
-        ['- [ ] before', '', ...block(mine, theirs), '', '- [ ] after'].join('\n')
-      const cases: Array<[string[], string[]]> = [
-        [[task('queued')], ['- [x] Fix the sync']], // the box
-        [['- [x] Fix the sync'], [task('queued')]],
-        [[task('queued')], ['- [ ] Fix the sync, and the docs']], // the text
-      ]
-      for (const [mine, theirs] of cases) {
-        for (const base of [section('- [ ] old'), null]) {
-          expect(merge(base, section(...mine), section(...theirs))).toEqual({ content: conflict(mine, theirs), conflicts: 1 })
+    it('another box: ticked, and marked', () => {
+      for (const base of [section('- [ ] old'), null]) {
+        for (const [a, b] of [[task('queued'), '- [x] Fix the sync'], ['- [x] Fix the sync', task('queued')]]) {
+          expect(merge(base, section(a), section(b))).toEqual({ content: section(task('queued', true)), conflicts: 0 })
         }
       }
     })

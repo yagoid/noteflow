@@ -368,9 +368,9 @@ describe('pull of files over the Contents API limit', () => {
     expect(readLocal(`${DIR}/s2.md`)).toBe('small')
   })
 
-  it('a local save landing while the big sections download → the folder is not written (decided again next pull)', async () => {
-    // Local folder with no known base (e.g. first connect): the historical
-    // `updated:` rule writes the newer remote folder wholesale.
+  it('a local save landing while the big sections download is never overwritten', async () => {
+    // Local folder with no known base (e.g. first connect): both versions are
+    // kept (two-way merge), from what the disk holds once everything is downloaded.
     writeLocal(noteFiles(T1, 'old pics'))
     setRemote(noteFiles(T2, BIG, 'new notes'))
     remote.set('.noteflow-format', '2\n')
@@ -381,12 +381,9 @@ describe('pull of files over the Contents API limit', () => {
       fake.onBlobGet = null
       writeLocal(saved) // the user saves during the download
     }
-    const res = await gh.pullNotes(notesDir)
-    expect(res.incomplete).toBe(true)
-    expect(readLocal(`${DIR}/note.md`)).toBe(saved['note.md'])
-    expect(readLocal(`${DIR}/s1.md`)).toBe('edited here')
-    expect(syncState().shas[`${DIR}/note.md`]).toBeUndefined()
-    expect(syncState().shas[`${DIR}/s1.md`]).toBeUndefined()
+    await gh.pullNotes(notesDir)
+    expect(readLocal(`${DIR}/s1.md`)).toContain('edited here')
+    for (const line of BIG.split('\n').filter(Boolean)) expect(readLocal(`${DIR}/s1.md`)).toContain(line)
   })
 
   it('a big upload gets a timeout scaled with its size', async () => {

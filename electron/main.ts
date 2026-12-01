@@ -62,6 +62,7 @@ import * as noteFormat from './noteFormat'
 import * as agentTasks from './agentTasks'
 import * as agentTasksFile from './agentTasksFile'
 import * as agentLock from './agentLock'
+import { nodeAgentLockEnv, takeNoteLock } from './diskBases'
 import * as agentRun from './agentRun'
 import * as agentRunIo from './agentRunIo'
 import { sanitizeUiSettings, mergeUiSettings, type UiSettings } from './uiSettings'
@@ -98,7 +99,7 @@ import {
   type ActivityLog,
 } from './activityLog'
 import { resolveLang, getTrayMessages, getMessages, type LanguageSetting } from './i18n'
-import { readSettingsFile, writeSettingsFile, SettingsUnreadableError } from './settingsFile'
+import { readSettingsFile, writeFileAtomicSync, writeSettingsFile, SettingsUnreadableError } from './settingsFile'
 import { sanitizeSeenIds, mergeSeenIds } from './whatsNewSeen'
 import {
   sanitizeStickyBounds,
@@ -136,8 +137,8 @@ import {
 } from './stickyPill'
 import { placeWindowAtPoint } from './windowPlacement'
 import { sanitizeSnippets } from './snippetsFile'
-import { changedExpectedFiles, isGroupsMetadataFile, OwnNoteWrites, settleNoteDirEvents } from './notesWatchFilter'
-import { LIVE_CATCH_UP_DELAY_MS, canRetryLiveCatchUp, cliSyncsBackend, liveCatchUpTarget, type LiveCatchUpPlan } from './liveCatchUpLogic'
+import { changedExpectedFiles, groupsMetadataChanged, isGroupsMetadataFile, isMissingFileError, OwnNoteWrites, settleNoteDirEvents } from './notesWatchFilter'
+import { LIVE_CATCH_UP_DELAY_MS, canRetryLiveCatchUp, liveCatchUpTarget, type LiveCatchUpPlan } from './liveCatchUpLogic'
 import * as linkedNotes from './linkedNotes'
 import { LINKED_ID_PREFIX, isLinkedNoteId, isMarkdownPath, linkedPathKey } from './linkedNotesLogic'
 
@@ -187,10 +188,11 @@ let autoSyncLastTickAt: number | null = null
 
 // Track paths recently written by the app so fs.watch can ignore them for 1.5 s.
 // Keys are notes-dir-relative with forward slashes: '<dir>' or '<dir>/<file>'.
-// Used by the bulk writers (delete, import, expiry, archive), agent.md and the
-// groups metadata — NOT by note saves (applyNoteWrite), whose echoes are told
-// from external writes by content (ownNoteWrites below): a time window hid a CLI
-// write landing right after a keystroke's save, and the next save overwrote it.
+// Used by the bulk writers (delete, import, expiry, archive) and agent.md — NOT by
+// note saves (applyNoteWrite) nor the groups metadata (writeRootMetadata), whose
+// echoes are told from external writes by content (ownNoteWrites / ownRootWrites
+// below): a time window hid a CLI write landing right after a save of the app, and
+// the next save overwrote it.
 const recentInternalWrites = new Set<string>()
 function markInternalWrite(relPath: string) {
   recentInternalWrites.add(relPath)
@@ -200,6 +202,50 @@ function markInternalWrite(relPath: string) {
 // What applyNoteWrite last wrote to each note file (notesWatchFilter.OwnNoteWrites):
 // the watcher ignores an event of a file only while the disk still holds those bytes.
 const ownNoteWrites = new OwnNoteWrites()
+// The same for the groups metadata files (writeRootMetadata): an external write to
+// one of them always reloads the windows' groups (groupsMetadataChanged).
+const ownRootWrites = new OwnNoteWrites()
+
+// As long as the CLI waits for a lock (AGENT_LOCK_WAIT_MS); never blocking the main thread.
+const ROOT_LOCK_WAIT_MS = 10_000
+const ROOT_LOCK_RETRY_MS = 25
+// The last write of each root metadata file: the next one goes after it, in order.
+const rootMetadataWrites = new Map<string, Promise<void>>()
+
+/**
+ * Writes a root metadata JSON of the app (groups.json, folders.json,
+ * note-order.json): atomic (a pull, the CLI or a sync upload never reads half of
+ * it), under the file's lock — the one the pulls of both backends and the CLI's
+ * merges plan and write it under, so neither lands between their read and their
+ * write — and remembered by content for the watcher. Writes of one file go one
+ * after another. The lock is waited for without blocking (others hold it for
+ * milliseconds, a dead holder's is taken over at once); still busy after 10 s,
+ * the write goes ahead without it — the user's edit is worth more — and says so.
+ */
+function writeRootMetadata(rel: string, content: string): Promise<void> {
+  const write = async (): Promise<void> => {
+    const deadline = Date.now() + ROOT_LOCK_WAIT_MS
+    let lock = takeNoteLock(rel)
+    while (!lock && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, ROOT_LOCK_RETRY_MS))
+      lock = takeNoteLock(rel)
+    }
+    if (!lock) console.warn(`[Sync] ${rel}: its lock stayed busy for ${ROOT_LOCK_WAIT_MS / 1000} s — written without it`)
+    try {
+      ownRootWrites.recordFile(rel, content, Date.now())
+      writeFileAtomicSync(path.join(NOTES_DIR, rel), content)
+    } finally {
+      lock?.release()
+    }
+  }
+  const next = (rootMetadataWrites.get(rel) ?? Promise.resolve()).then(write)
+  const settled = next.catch(() => undefined)
+  rootMetadataWrites.set(rel, settled)
+  void settled.then(() => {
+    if (rootMetadataWrites.get(rel) === settled) rootMetadataWrites.delete(rel)
+  })
+  return next
+}
 /** How long the live catch-up waits after a save of the folder (the old internal-write window). */
 const OWN_WRITE_SETTLE_MS = 1500
 
@@ -233,11 +279,12 @@ function notifyPushState(): void {
  * and nothing would re-read the status once the delete landed. In flight it
  * shows as "uploading"; when it settles the push-state event refreshes the
  * status (synced, or the error/journal entry if it failed). No-op tracking
- * when no backend is connected (the backend returns right away).
+ * when no backend is connected (the backend returns right away). `contents`:
+ * what the disk held of it, relPath → text (SyncProvider.scheduleDelete).
  */
-function scheduleRemoteDelete(kind: 'dir' | 'file', key: string): void {
+function scheduleRemoteDelete(kind: 'dir' | 'file', key: string, contents: Record<string, string>): void {
   const sync = getActiveSyncProvider()
-  const work = () => (kind === 'dir' ? sync.scheduleDeleteDir(key) : sync.scheduleDelete(key))
+  const work = () => (kind === 'dir' ? sync.scheduleDeleteDir(key, contents) : sync.scheduleDelete(key, contents))
   if (!sync.isConnected()) {
     void work()
     return
@@ -245,6 +292,20 @@ function scheduleRemoteDelete(kind: 'dir' | 'file', key: string): void {
   trackInFlight(pendingRemoteDeletes, key, work, notifyPushState).catch((err) => {
     console.error('[Sync] remote delete failed:', String(err))
   })
+}
+
+/** The text of every note file of a folder about to be deleted ('<dir>/<file>.md' → text). */
+function noteDirContents(dir: string): Record<string, string> {
+  const contents: Record<string, string> = {}
+  try {
+    for (const f of fs.readdirSync(path.join(NOTES_DIR, dir))) {
+      if (!f.endsWith('.md')) continue
+      try {
+        contents[`${dir}/${f}`] = fs.readFileSync(path.join(NOTES_DIR, dir, f), 'utf-8')
+      } catch { /* unreadable: its base decides */ }
+    }
+  } catch { /* gone */ }
+  return contents
 }
 
 // ── Alarm engine ─────────────────────────────────────────────────────────────
@@ -301,9 +362,10 @@ function checkExpiredNotes(): void {
         try {
           for (const f of fs.readdirSync(dirPath)) markInternalWrite(`${dir}/${f}`)
         } catch { /* ignore */ }
+        const contents = noteDirContents(dir)
         fs.rmSync(dirPath, { recursive: true, force: true })
         BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('notes-updated'))
-        scheduleRemoteDelete('dir', dir)
+        scheduleRemoteDelete('dir', dir, contents)
       } catch {
         // ignore per-note errors
       }
@@ -2398,13 +2460,13 @@ function toggleWindow() {
 }
 
 // ── Live catch-up of note files changed outside the app (liveCatchUpLogic.ts) ──
-// The watcher below only reloads the renderers. A process with no sync of its
-// own (the CLI of an agent: `task start` / `task report`…) changing a note
-// folder while the app runs used to reach the server only at the next app
-// start (the post-pull catch-up). Now each external change of a note folder's
-// .md files is collected per folder and, LIVE_CATCH_UP_DELAY_MS after the last
-// one, the files the active backend may lack go up through the normal guarded
-// schedulePush — unless the CLI of this machine syncs that backend itself.
+// The watcher below only reloads the renderers. Another process (an editor, the
+// CLI of an agent: `task start` / `task report`…) changing a note folder while the
+// app runs may have no sync of its own, or not have been able to use it. Each
+// external change of a note folder's .md files is collected per folder and,
+// LIVE_CATCH_UP_DELAY_MS after the last one, the files that differ from their base
+// go up through the normal guarded schedulePush — once no command of the CLI has
+// them on their way.
 const liveCatchUpChanged = new Map<string, Set<string>>() // note dir → notes-dir-relative paths
 const liveCatchUpTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const liveCatchUpRetries = new Map<string, number>() // note dir → passes put off since its last external change
@@ -2463,12 +2525,6 @@ function runLiveCatchUp(dir: string): void {
     retryLiveCatchUp(dir)
     return
   }
-  // The CLI uploads its own edits to this backend: leave them to it.
-  const appIdentity = { cloudUserId: account.getUserId(), githubOwner: githubSync.getSyncStatus().owner, githubRepo: githubSync.getSyncStatus().repo }
-  if (cliSyncsBackend(cliConnect.readCliSettingsSnapshot(), sync.id, appIdentity)) {
-    dropLiveCatchUp(dir)
-    return
-  }
   let plan: LiveCatchUpPlan
   try {
     plan = sync.planLiveCatchUp(NOTES_DIR, dir, changed)
@@ -2478,7 +2534,7 @@ function runLiveCatchUp(dir: string): void {
     return
   }
   if (plan.kind === 'retry') {
-    retryLiveCatchUp(dir) // a pull is running (its writes look external too), or GitHub's first one hasn't landed
+    retryLiveCatchUp(dir) // a pull is running (its writes look external too), GitHub's first one hasn't landed, or the CLI is sending them
     return
   }
   dropLiveCatchUp(dir)
@@ -2518,6 +2574,8 @@ function startNotesWatcher(): void {
   const pendingWatchDebounce = new Map<string, ReturnType<typeof setTimeout>>()
   // Paths of each note folder's events waiting on its debounce ('<dir>' / '<dir>/<file>.md').
   const pendingDirEvents = new Map<string, Set<string>>()
+  // Groups metadata files with events waiting on their debounce.
+  const pendingGroupsEvents = new Set<string>()
   const readNoteFile = (rel: string): Buffer | null => {
     try { return fs.readFileSync(path.join(NOTES_DIR, rel)) } catch { return null }
   }
@@ -2541,15 +2599,19 @@ function startNotesWatcher(): void {
       return
     }
 
-    // Groups metadata written outside the app (CLI). Our own writes are marked
-    // internal (applyGroupsSet / applyFoldersSet / note-order:set). One debounce
-    // key for the three files: a CLI command can touch several at once.
+    // Groups metadata written outside the app (CLI, a pull). Our own writes
+    // (writeRootMetadata) are told by content once the events settle, never by
+    // time (groupsMetadataChanged). One debounce key for the three files: a CLI
+    // command can touch several at once.
     if (isGroupsMetadataFile(rel)) {
-      if (recentInternalWrites.has(rel)) return
+      pendingGroupsEvents.add(rel)
       const existing = pendingWatchDebounce.get('__groups__')
       if (existing) clearTimeout(existing)
       pendingWatchDebounce.set('__groups__', setTimeout(() => {
         pendingWatchDebounce.delete('__groups__')
+        const rels = [...pendingGroupsEvents]
+        pendingGroupsEvents.clear()
+        if (!groupsMetadataChanged(ownRootWrites, rels, readNoteFile, Date.now())) return // only our own writes' echoes
         BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('groups-updated'))
       }, 150))
       return
@@ -2755,8 +2817,8 @@ function applyNoteWrite(payload: NoteWritePayload, senderId?: number, opts?: { d
       if (typeof text !== 'string') throw new Error('Invalid note file expectation')
       expect[ensureSafeNoteFile(f)] = text
     }
-    const readText = (f: string): string | null => {
-      try { return fs.readFileSync(path.join(dirPath, f), 'utf-8') } catch { return null }
+    const readText = (f: string): string | null | undefined => {
+      try { return fs.readFileSync(path.join(dirPath, f), 'utf-8') } catch (err) { return isMissingFileError(err) ? null : undefined }
     }
     if (changedExpectedFiles(expect, readText).length > 0) {
       // existsSync, not a failed read: an atomic tmp+rename of note.md by the CLI can make
@@ -2778,7 +2840,9 @@ function applyNoteWrite(payload: NoteWritePayload, senderId?: number, opts?: { d
   for (const [f, content] of writes) {
     fs.writeFileSync(path.join(dirPath, f), content, 'utf-8')
   }
+  const deletedContents: Record<string, string> = {}
   for (const f of deletes) {
+    try { deletedContents[`${dir}/${f}`] = fs.readFileSync(path.join(dirPath, f), 'utf-8') } catch { /* gone or unreadable */ }
     try { fs.unlinkSync(path.join(dirPath, f)) } catch { /* already gone */ }
   }
   // A note that is (now) encrypted keeps no agent.md: its reports are plain text.
@@ -2794,7 +2858,10 @@ function applyNoteWrite(payload: NoteWritePayload, senderId?: number, opts?: { d
 
   const sync = getActiveSyncProvider()
   const connected = sync.isConnected()
-  for (const f of deletes) scheduleRemoteDelete('file', `${dir}/${f}`)
+  for (const f of deletes) {
+    const rel = `${dir}/${f}`
+    scheduleRemoteDelete('file', rel, rel in deletedContents ? { [rel]: deletedContents[rel] } : {})
+  }
 
   // Keep the semantic index up to date (debounced; no-op when AI is disabled).
   if (aiIndex.isEnabled()) aiIndex.scheduleIndex(dirPath)
@@ -2844,11 +2911,12 @@ function applyNoteDelete(dirOrPath: string): void {
   try {
     for (const f of fs.readdirSync(dirPath)) markInternalWrite(`${dir}/${f}`)
   } catch { /* ignore */ }
+  const contents = noteDirContents(dir)
   fs.rmSync(dirPath, { recursive: true, force: true })
   BrowserWindow.getAllWindows().forEach((win) => {
     win.webContents.send('notes-updated')
   })
-  scheduleRemoteDelete('dir', dir)
+  scheduleRemoteDelete('dir', dir, contents)
   aiIndex.removeFromIndex(dirPath)
 }
 
@@ -3022,28 +3090,7 @@ function broadcastAgentTasksChanged(dir: string): void {
 // agent.md, so every write of the app takes the CLI's lock of that note folder
 // around its read → modify → write. It lives in the CLI's settings dir, which
 // is not this app's userData everywhere (and never under `npm run dev`).
-const agentLockEnv: agentLock.AgentLockEnv = {
-  io: {
-    mkdirp: (dir) => { fs.mkdirSync(dir, { recursive: true }) },
-    createExclusive: (file, text) => fs.writeFileSync(file, text, { encoding: 'utf-8', flag: 'wx' }),
-    readText: (file) => fs.readFileSync(file, 'utf-8'),
-    mtimeMs: (file) => fs.statSync(file).mtimeMs,
-    unlink: (file) => fs.unlinkSync(file),
-  },
-  lockDir: agentLock.agentLockDirFor(process.platform, process.env, os.homedir()),
-  pid: process.pid,
-  host: os.hostname(),
-  now: () => Date.now(),
-  newToken: () => randomBytes(8).toString('hex'),
-  pidAlive(pid) {
-    try {
-      process.kill(pid, 0)
-      return true
-    } catch (err) {
-      return (err as NodeJS.ErrnoException).code === 'EPERM'
-    }
-  },
-}
+const agentLockEnv: agentLock.AgentLockEnv = nodeAgentLockEnv()
 
 const agentAtomicIo: agentLock.AtomicWriteIo = {
   writeText: (file, text) => fs.writeFileSync(file, text, 'utf-8'),
@@ -3099,7 +3146,7 @@ const agentFileDeps: agentTasksFile.AgentNoteDeps = {
       sync.schedulePush(rel, content)
     }
   },
-  pushDelete: (rel) => scheduleRemoteDelete('file', rel),
+  pushDelete: (rel, deleted) => scheduleRemoteDelete('file', rel, deleted === null ? {} : { [rel]: deleted }),
   notifyChanged: (dir) => broadcastAgentTasksChanged(dir),
   readNoteMd(dir) {
     try {
@@ -6253,11 +6300,10 @@ ipcMain.handle('groups:get', () => {
   } catch { return [] }
 })
 
-function applyGroupsSet(groups: unknown[], senderId?: number, opts?: { durablePush?: boolean }): void | Promise<void> {
+async function applyGroupsSet(groups: unknown[], senderId?: number, opts?: { durablePush?: boolean }): Promise<void> {
   const content = JSON.stringify(groups, null, 2)
-  // Our own write: the notes watcher must not echo it back as `groups-updated`.
-  markInternalWrite('groups.json')
-  fs.writeFileSync(GROUPS_FILE, content, 'utf-8')
+  // Our own write: the notes watcher tells its echo by content (writeRootMetadata).
+  await writeRootMetadata('groups.json', content)
   // Broadcast to other windows so their groups reload immediately
   BrowserWindow.getAllWindows().forEach((win) => {
     if (win.webContents.id !== senderId) {
@@ -6269,7 +6315,7 @@ function applyGroupsSet(groups: unknown[], senderId?: number, opts?: { durablePu
   // remote copy before the debounced push fires.
   const sync = getActiveSyncProvider()
   if (opts?.durablePush) {
-    if (!sync.isConnected()) return Promise.resolve()
+    if (!sync.isConnected()) return
     return sync
       .pushPathsNow(NOTES_DIR, ['groups.json'])
       .then(() => undefined)
@@ -6278,9 +6324,7 @@ function applyGroupsSet(groups: unknown[], senderId?: number, opts?: { durablePu
   sync.schedulePush('groups.json', content)
 }
 
-ipcMain.handle('groups:set', (event, groups: unknown[]) => {
-  applyGroupsSet(groups, event.sender.id)
-})
+ipcMain.handle('groups:set', (event, groups: unknown[]) => applyGroupsSet(groups, event.sender.id))
 
 ipcMain.handle('folders:get', () => {
   try {
@@ -6288,10 +6332,9 @@ ipcMain.handle('folders:get', () => {
   } catch { return [] }
 })
 
-function applyFoldersSet(folders: unknown[], senderId?: number, opts?: { durablePush?: boolean }): void | Promise<void> {
+async function applyFoldersSet(folders: unknown[], senderId?: number, opts?: { durablePush?: boolean }): Promise<void> {
   const content = JSON.stringify(folders, null, 2)
-  markInternalWrite('folders.json') // see applyGroupsSet
-  fs.writeFileSync(FOLDERS_FILE, content, 'utf-8')
+  await writeRootMetadata('folders.json', content) // see applyGroupsSet
   // Broadcast to other windows so their folders reload immediately
   BrowserWindow.getAllWindows().forEach((win) => {
     if (win.webContents.id !== senderId) {
@@ -6301,7 +6344,7 @@ function applyFoldersSet(folders: unknown[], senderId?: number, opts?: { durable
   // Durable push for agentic chat tools — see applyGroupsSet / applyNoteWrite.
   const sync = getActiveSyncProvider()
   if (opts?.durablePush) {
-    if (!sync.isConnected()) return Promise.resolve()
+    if (!sync.isConnected()) return
     return sync
       .pushPathsNow(NOTES_DIR, ['folders.json'])
       .then(() => undefined)
@@ -6310,9 +6353,7 @@ function applyFoldersSet(folders: unknown[], senderId?: number, opts?: { durable
   sync.schedulePush('folders.json', content)
 }
 
-ipcMain.handle('folders:set', (event, folders: unknown[]) => {
-  applyFoldersSet(folders, event.sender.id)
-})
+ipcMain.handle('folders:set', (event, folders: unknown[]) => applyFoldersSet(folders, event.sender.id))
 
 ipcMain.handle('section-colors:get', () => {
   try {
@@ -6371,20 +6412,19 @@ ipcMain.handle('ui-settings:set', (event, patch: unknown) => {
 // Linked notes (external .md, this device only) never reach note-order.json: their place in
 // a context's manual order lives in the local registry and is merged back here (see
 // linkedNotesLogic.splitLinkedOrder / mergeLinkedOrder).
-function writeNoteOrderFile(order: unknown): string {
+async function writeNoteOrderFile(order: unknown): Promise<string> {
   const content = JSON.stringify(order, null, 2)
-  markInternalWrite('note-order.json') // see applyGroupsSet
-  fs.writeFileSync(NOTE_ORDER_FILE, content, 'utf-8')
+  await writeRootMetadata('note-order.json', content) // see applyGroupsSet
   return content
 }
 
-ipcMain.handle('note-order:get', () => {
+ipcMain.handle('note-order:get', async () => {
   let synced: unknown = {}
   try { synced = JSON.parse(fs.readFileSync(NOTE_ORDER_FILE, 'utf-8')) } catch { /* none */ }
   // Linked ids an earlier build wrote to the synced file: moved to the local order, file cleaned.
   const cleaned = linkedNotes.adoptLinkedIdsFromSynced(synced)
   if (cleaned) {
-    try { getActiveSyncProvider().schedulePush('note-order.json', writeNoteOrderFile(cleaned)) } catch (err) {
+    try { getActiveSyncProvider().schedulePush('note-order.json', await writeNoteOrderFile(cleaned)) } catch (err) {
       console.error('[linked] failed to clean note-order.json:', String(err))
     }
     synced = cleaned
@@ -6392,10 +6432,9 @@ ipcMain.handle('note-order:get', () => {
   return linkedNotes.mergeNoteOrder(synced)
 })
 
-ipcMain.handle('note-order:set', (event, order: unknown) => {
+ipcMain.handle('note-order:set', async (event, order: unknown) => {
   const content = JSON.stringify(linkedNotes.splitNoteOrder(order), null, 2)
-  markInternalWrite('note-order.json') // see applyGroupsSet
-  fs.writeFileSync(NOTE_ORDER_FILE, content, 'utf-8')
+  await writeRootMetadata('note-order.json', content) // see applyGroupsSet
   BrowserWindow.getAllWindows().forEach((win) => {
     if (win.webContents.id !== event.sender.id) {
       win.webContents.send('notes-updated')
@@ -6720,6 +6759,7 @@ app.whenReady().then(async () => {
   githubSync.onRemoteConflict(() => scheduleGithubConflictPull())
   // Title suffix of the conflict copies the GitHub pull makes (same as Cloud's).
   githubSync.setConflictCopyLabel(() => mainMessages().sync.conflictCopy)
+  githubSync.setUnencryptedCopyLabel(() => mainMessages().sync.unencryptedCopy)
   // Marker lines of the conflict blocks a line merge writes: named after THIS
   // computer and the merge time (the merged text syncs everywhere).
   githubSync.setConflictMarkerLabels(() => sectionConflictLabels(mainMessages().sync.conflictMarkers, os.hostname(), new Date()))
@@ -6734,6 +6774,7 @@ app.whenReady().then(async () => {
   cloudSync.onRemoteConflict(() => scheduleCloudStalePull())
   // Title suffix of the conflict copies the pull makes, in the live UI language.
   cloudSync.setConflictCopyLabel(() => mainMessages().sync.conflictCopy)
+  cloudSync.setUnencryptedCopyLabel(() => mainMessages().sync.unencryptedCopy)
   // Marker lines of the conflict blocks a line merge writes into a section (see GitHub's above).
   cloudSync.setConflictMarkerLabels(() => sectionConflictLabels(mainMessages().sync.conflictMarkers, os.hostname(), new Date()))
   const cloudEnabled = cloudSync.isCloudSyncEnabled()

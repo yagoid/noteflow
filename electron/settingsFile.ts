@@ -330,3 +330,23 @@ export function writeSettingsFile(filePath: string, data: Record<string, unknown
   if (isUnreadableSettings(data)) throw new SettingsUnreadableError(filePath)
   writeFileAtomicSync(filePath, JSON.stringify(data))
 }
+
+/** Shortest time between two writes of settings.json that would only move a section's `lastSync`. */
+export const LAST_SYNC_SAVE_MS = 5 * 60_000
+
+/**
+ * Would saving `next` over `prev` (githubSync / cloudSync / cliCloud) only move
+ * `lastSync` a little? Every pull and every upload moves it, and rewriting
+ * settings.json for that alone is a write the CLI's may collide with. A run that
+ * reads back an older one is only more careful (more files looked at, fewer taken
+ * as untouched): it never decides that something is already synced.
+ * Mirror: onlyLastSyncMoved in cli/noteflow.js.
+ */
+export function onlyLastSyncMoved(prev: unknown, next: object): boolean {
+  if (!prev || typeof prev !== 'object') return false
+  const [a, b] = [prev as Record<string, unknown>, next as Record<string, unknown>]
+  const moved = Date.parse(String(b.lastSync)) - Date.parse(String(a.lastSync))
+  if (!(moved >= 0 && moved < LAST_SYNC_SAVE_MS)) return false
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .every((key) => key === 'lastSync' || JSON.stringify(a[key]) === JSON.stringify(b[key]))
+}

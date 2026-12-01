@@ -9,6 +9,7 @@
 // And the golden rule: nothing changes for a note without agent.md (every
 // exception is by file name — the existing suites of each planner pin the rest).
 import { describe, it, expect } from 'vitest'
+import { createRequire } from 'node:module'
 import yaml from 'js-yaml'
 import {
   hashForBase,
@@ -143,11 +144,10 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
     })!
     expect(parseAgentDoc(m.final[AGENT])[0].meta).toMatchObject({ lastSignal: T2, machine: 'laptop', progress: 'starting' })
     expect(m.conflictMarkerSections).toEqual([])
-    expect(m.copySections).toEqual([])
     expect(listed(m.final[ANCHOR])).toEqual(['s1.md'])
   })
 
-  it('both wrote the SAME header line → marks inside agent.md only: nothing to announce, the reader resolves it', () => {
+  it('both wrote the SAME header line → one value, no marks, nothing to announce', () => {
     const remoteDoc = doc(block('k3f9a', { state: 'running', progress: 'from the server' }))
     const localDoc = doc(block('k3f9a', { state: 'running', progress: 'from here' }))
     const m = planGithubDirMerge({
@@ -155,16 +155,14 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
       files: filesOf(folder(T1, { s1: TASK }, A0), folder(T2, { s1: TASK }, remoteDoc), folder(T3, { s1: TASK }, localDoc)),
       nowIso: NOW,
     })!
-    expect(m.conflictMarkerSections).toEqual([AGENT_MD])
-    expect(userFacingSectionFiles(m.conflictMarkerSections)).toEqual([]) // → no "merged with conflicts" notice
-    expect(m.copySections).toEqual([])
-    expect(m.final[AGENT]).toContain('> ⚠')
-    // Deterministic on every machine: of a repeated key the LAST value wins (the already-synced version).
+    expect(m.conflictMarkerSections).toEqual([])
+    expect(m.final[AGENT]).not.toContain('⚠')
+    // Deterministic on every machine (neither side has a later `lastSignal`: the greater text).
     expect(parseAgentDoc(m.final[AGENT])[0].meta.progress).toBe('from the server')
     expect(listed(m.final[ANCHOR])).toEqual(['s1.md'])
   })
 
-  it('a conflict in a section AND in agent.md is announced for the section only', () => {
+  it('a conflict in a section and a clash in agent.md: only the section has one', () => {
     const m = planGithubDirMerge({
       dir: DIR,
       files: filesOf(
@@ -174,12 +172,13 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
       ),
       nowIso: NOW,
     })!
-    expect([...m.conflictMarkerSections].sort()).toEqual([AGENT_MD, 's1.md'])
+    expect(m.conflictMarkerSections).toEqual(['s1.md'])
+    expect(m.final[AGENT]).not.toContain('⚠')
     expect(userFacingSectionFiles(m.conflictMarkerSections)).toEqual(['s1.md'])
   })
 
   it('agent.md deleted on GitHub but changed here → it STAYS (re-uploaded): no partial conflict copy, no removal', () => {
-    const localDoc = doc(block('k3f9a', { state: 'done' }, 'the report'))
+    const localDoc = doc(block('k3f9a', { state: 'running' }, 'the report')) // (its line's state: a merge ends with it)
     const remote = folder(T2, { s1: `${TASK}\nremote line` }) // …and no agent.md
     const m = planGithubDirMerge({
       dir: DIR,
@@ -188,18 +187,18 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
     })!
     expect(m.final[AGENT]).toBe(localDoc)
     expect(m.removes).toEqual([])
-    expect(m.copySections).toEqual([])
     expect(m.writes.map((w) => w.relPath)).not.toContain(AGENT)
     expect(listed(m.final[ANCHOR])).toEqual(['s1.md'])
     // What ends different from GitHub goes up: agent.md is not there at all.
     expect(remote[AGENT]).toBeUndefined()
   })
 
-  it('a SECTION in that same case keeps the rule it always had (deletion applied + a copy of that section)', () => {
+  it('a SECTION in that same case stays too (the edit beats the deletion), and listed', () => {
     const base = folder(T1, { s1: TASK, s2: 'two' })
     const m = planGithubDirMerge({ dir: DIR, files: filesOf(base, folder(T2, { s1: `${TASK}!` }), folder(T3, { s1: TASK, s2: 'two edited' })), nowIso: NOW })!
-    expect(m.copySections).toEqual(['s2.md'])
-    expect(m.removes).toEqual([`${DIR}/s2.md`])
+    expect(m.removes).toEqual([])
+    expect(m.final[`${DIR}/s2.md`]).toBe('two edited')
+    expect(listed(m.final[ANCHOR])).toContain('s2.md')
   })
 
   it('agent.md deleted on GitHub and untouched here → the deletion is applied', () => {
@@ -210,7 +209,6 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
     })!
     expect(m.removes).toEqual([AGENT])
     expect(m.final[AGENT]).toBeUndefined()
-    expect(m.copySections).toEqual([])
   })
 
   it('agent.md deleted here (its last task dismissed) but changed on GitHub → the remote version comes back, no copy', () => {
@@ -218,7 +216,6 @@ describe('GitHub merge of a conflicting folder (planGithubDirMerge)', () => {
     const local = folder(T3, { s1: '- [ ] Fix it\n- [ ] Other' })
     const m = planGithubDirMerge({ dir: DIR, files: filesOf(folder(T1, { s1: TASK }, A0), folder(T2, { s1: TASK }, remoteDoc), local), nowIso: NOW })!
     expect(m.final[AGENT]).toBe(remoteDoc)
-    expect(m.copySections).toEqual([])
     expect(listed(m.final[ANCHOR])).toEqual(['s1.md'])
   })
 })
@@ -285,7 +282,7 @@ describe('Cloud pull: agent.md through the three-way planner (planThreeWayDir)',
     expect(anchor).toContain('Tasks renamed')
   })
 
-  it('both changed → merged line by line and uploaded; marks only inside agent.md are not a user-facing conflict', () => {
+  it('both changed → merged key by key and uploaded; the same key on both sides is no conflict', () => {
     const merged = planThreeWayDir(input({
       local: { ...F1, [AGENT]: doc(block('k3f9a', { state: 'running', progress: 'starting', machine: 'laptop' })) },
       remote: [row(AGENT, 9, doc(block('k3f9a', { state: 'running', progress: 'starting', lastSignal: T2 })))],
@@ -302,21 +299,20 @@ describe('Cloud pull: agent.md through the three-way planner (planThreeWayDir)',
       bases: basesOf({ ...F1, [AGENT]: A0 }),
       baseContent: () => A0,
     }))
-    expect(clash.conflictMarkerSections).toEqual([AGENT_MD])
-    expect(userFacingSectionFiles(clash.conflictMarkerSections)).toEqual([])
+    expect(clash.conflictMarkerSections).toEqual([])
+    expect(parseAgentDoc(clash.writes.find((w) => w.relPath === AGENT)!.content)[0].meta.progress).toBe('server')
     expect(clash.copySections).toEqual([])
     expect(clash.copyWhole).toBe(false)
   })
 
-  it('the line merge is impossible (encrypted note) → the planner asks for a copy of agent.md; the caller never makes one of only it', () => {
+  it('in an encrypted note too: agent.md is not encrypted and merges as everywhere, no copy', () => {
     const encrypted = folder(T1, {})[ANCHOR].replace('formatVersion: 2', 'formatVersion: 2\nencryption:\n  alg: x')
     const plan = planThreeWayDir(input({
       local: { [ANCHOR]: encrypted, [AGENT]: doc(block('k3f9a', { state: 'running', progress: 'here' })) },
       remote: [row(AGENT, 9, doc(block('k3f9a', { state: 'running', progress: 'server' })))],
       bases: { [ANCHOR]: base(ANCHOR, encrypted, 5), [AGENT]: base(AGENT, A0, 5) },
     }))
-    expect(plan.copySections).toEqual([AGENT_MD])
-    expect(userFacingSectionFiles(plan.copySections)).toEqual([]) // cloudSync: no conflict copy, the server's agent.md is written
+    expect(plan.copySections).toEqual([])
     expect(plan.writes.find((w) => w.relPath === AGENT)?.content).toContain('server')
   })
 
@@ -336,7 +332,7 @@ describe('Cloud pull: agent.md through the three-way planner (planThreeWayDir)',
   })
 
   it('deleted here, edited on the server → the server version is restored (a remote edit beats a local deletion)', () => {
-    const remoteDoc = doc(block('k3f9a', { state: 'done' }, 'a report this device never saw'))
+    const remoteDoc = doc(block('k3f9a', { state: 'running' }, 'a report this device never saw')) // (its line's state)
     const plan = planThreeWayDir(input({ local: F1, remote: [row(AGENT, 9, remoteDoc)], bases: basesOf({ ...F1, [AGENT]: A0 }) }))
     expect(plan.writes).toEqual([{ relPath: AGENT, content: remoteDoc }])
     expect(plan.copySections).toEqual([])
@@ -371,6 +367,80 @@ describe('Cloud pull: agent.md through the three-way planner (planThreeWayDir)',
     expect(Object.keys(copy.files).sort()).toEqual([AGENT_MD, NOTE_MD, 's1.md'].sort())
     expect(sectionsOf(copy.files[NOTE_MD])).toEqual(['s1.md'])
   })
+
+  // A task's state is its line's: the folder's merge ends with the blocks taking the states of the
+  // lines it ends with (agentDocWithLineStates), in the app and in its CLI mirror alike.
+  const cli = createRequire(import.meta.url)('../../cli/noteflow.js') as { planThreeWayDir: typeof planThreeWayDir }
+  for (const [who, plan3] of [['app', planThreeWayDir], ['CLI', cli.planThreeWayDir]] as const) {
+    const REVIEW = `- [ ] Fix it ${ROBOT}k3f9a:review\n- [ ] Other`
+    const claim = doc(block('k3f9a', { state: 'running', startedAt: T2, machine: 'desk' }))
+    const reflected = doc(block('k3f9a', { state: 'review' })) // made here from the older line, never synced
+
+    it(`${who}: a block made here from an older line takes the state of the line the remote changed (a claim elsewhere)`, () => {
+      const local = folder(T1, { s1: REVIEW }, reflected)
+      const plan = plan3(input({
+        local,
+        remote: [row(S1, 8, TASK), row(AGENT, 7, claim)],
+        bases: basesOf(folder(T1, { s1: REVIEW })), // agent.md: no base
+        keepUnknown: true, // (as the app and the CLI call it)
+      }))
+      const out = plan.writes.find((w) => w.relPath === AGENT)!.content
+      expect(parseAgentDoc(out)[0].meta).toMatchObject({ state: 'running', startedAt: T2, machine: 'desk' })
+      expect(plan.upload).toContain(AGENT)
+      expect(plan.settle).not.toContain(AGENT)
+    })
+
+    it(`${who}: an agent.md without a base, newer here by note.md's date, is merged with the server's — never kept over it`, () => {
+      const local = folder(T3, { s1: TASK }, doc(block('k3f9a', { state: 'running' }), block('zzzz1', { state: 'queued' })))
+      const plan = plan3(input({
+        local,
+        remote: [row(AGENT, 7, claim)],
+        bases: basesOf(folder(T1, { s1: TASK })),
+        pendingUpserts: new Set([AGENT]),
+      }))
+      const blocks = parseAgentDoc(plan.writes.find((w) => w.relPath === AGENT)!.content)
+      expect(blocks.find((b) => b.id === 'k3f9a')?.meta).toMatchObject({ state: 'running', startedAt: T2, machine: 'desk' })
+      expect(blocks.map((b) => b.id).sort()).toEqual(['k3f9a', 'zzzz1'])
+      expect(plan.bases[AGENT]).toEqual({ seq: 7, hash: hashForBase(AGENT, claim) })
+      expect(plan.upload).toContain(AGENT)
+    })
+
+    it(`${who}: blocks that already agree with their lines are left as they are, byte for byte`, () => {
+      const plan = plan3(input({
+        local: folder(T1, { s1: TASK }, A0),
+        remote: [row(AGENT, 9, A0)],
+        bases: basesOf(folder(T1, { s1: TASK })),
+      }))
+      expect(plan.writes.find((w) => w.relPath === AGENT)).toBeUndefined()
+      expect(plan.upload).not.toContain(AGENT)
+    })
+
+    // What the old phone's line merge (or a client before the block merge) leaves when both
+    // sides rewrote one block: its two versions between marks. A rewrite (parseAgentDoc keeps
+    // the first) would lose the other one's report — and send that everywhere.
+    it(`${who}: an agent.md with two versions of a block between ⚠️ marks is never rewritten by the line states`, () => {
+      const TWINS = [
+        '> ⚠️ Sync conflict — this device', '',
+        '<!-- task:k3f9a -->', 'title: Fix it', 'section: s1', 'state: running', '---', 'progress here', '<!-- /task:k3f9a -->', '',
+        '> ⚠️ Sync conflict — version already synced', '',
+        '<!-- task:k3f9a -->', 'title: Fix it', 'section: s1', 'state: review', `finishedAt: ${T2}`, '---', 'THE FINAL REPORT', '<!-- /task:k3f9a -->', '',
+        '> ⚠️ End of sync conflict', '',
+      ].join('\n')
+      const OLD = doc(block('k3f9a', { state: 'running' }))
+      const plan = plan3(input({
+        local: folder(T1, { s1: REVIEW }, OLD),
+        remote: [row(AGENT, 9, TWINS)],
+        bases: { ...basesOf(folder(T1, { s1: REVIEW })), [AGENT]: base(AGENT, OLD) },
+      }))
+      const out = plan.writes.find((w) => w.relPath === AGENT)?.content
+      expect(out).toBe(TWINS) // taken as the server has it: both versions, both reports
+      expect(plan.upload).not.toContain(AGENT)
+      // …and one id in two blocks without marks, the same.
+      const twice = `${doc(block('k3f9a', { state: 'running' }, 'one'))}\n${doc(block('k3f9a', { state: 'review' }, 'two'))}`
+      const plan2 = plan3(input({ local: folder(T1, { s1: REVIEW }, OLD), remote: [row(AGENT, 9, twice)], bases: { ...basesOf(folder(T1, { s1: REVIEW })), [AGENT]: base(AGENT, OLD) } }))
+      expect(plan2.writes.find((w) => w.relPath === AGENT)?.content).toBe(twice)
+    })
+  }
 })
 
 describe('Cloud: the remote delete of agent.md is conditional on the base seq', () => {

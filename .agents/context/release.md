@@ -439,8 +439,11 @@ node scripts/whats-new-capture.cjs --app <dir> [--only brain,ai] [--lang en|es|a
   abre centrado y solo; al "ejecutarse" `noteflow add` se desplaza arriba a la izquierda mientras la
   app entra por la derecha con fundido, ambos movimientos como expresiones `overlay` de ffmpeg en
   función de `t`). En `agents` el `noteflow add` se **simula**: `simulateCliAdd()` escribe lo mismo
-  que `cmdAdd` → `writeNoteFolder` (append a la sección, `note.md` con el `serializeNoteMd` del CLI
-  importado como módulo — exportarlo no ejecuta comandos — y todas las secciones) en el dir de notas
+  que el resultado de `cmdAdd` (append a la sección y `note.md` con el `serializeNoteMd` del CLI importado
+  como módulo — exportarlo no ejecuta comandos). El CLI real (desde 2.27.0, `noteTransaction`) solo escribe la
+  sección que cambia y `note.md`; `simulateCliAdd` (`scripts/whats-new-capture.cjs`) reescribe además todas
+  las secciones con el mismo contenido, como hacía el `writeNoteFolder` de antes — da igual para la toma (las
+  demás quedan idénticas) en el dir de notas
   temporal, y la toma **espera** a que la app pinte la tarea (su `fs.watch`): si un cambio rompiera
   el watcher, la grabación falla en vez de salir sin la tarea. La petición se teclea vía `window.T.key`
   (Playwright inserta los caracteres no ASCII sin `keydown`).

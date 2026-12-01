@@ -469,7 +469,7 @@ describe('round trip: what one side writes, the other reads and decides on', () 
     const cli = loadCli(path.join(tmp, 'notes'))
     const c = {
       enabled: true, userId: 'a', pullSeq: 3, pullCursor: 'x', lastSync: 'y', pendingUpserts: ['n/a.md'],
-      pullRetry: {}, forceUpserts: [], basesBootstrapped: true, basesBootstrapPending: { dirs: [] },
+      pullRetry: {}, forceUpserts: [], basesBootstrapped: true, basesBootstrapPending: { dirs: [] }, pendingDirDeletes: { n: {} },
     }
     expect(cli.cliCloudReset(c, 'b')).toEqual({ enabled: true, userId: 'b' })
     expect(cli.cliCloudReset(c, 'b')).toEqual(cli.cliCloudForUser(c, 'b'))
