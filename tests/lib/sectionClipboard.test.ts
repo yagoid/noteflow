@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { schemaExtensions } from '../../src/components/Editor/editorExtensions'
 import { htmlFromMarkdown } from '../../src/lib/markdownHtml'
-import { rawSectionDisplayText, sectionTextForClipboard } from '../../src/lib/sectionClipboard'
+import { rawSectionDisplayText, sectionTextForClipboard, wholeEditorTextForClipboard } from '../../src/lib/sectionClipboard'
 
 const editors: Editor[] = []
 
@@ -53,5 +53,23 @@ describe('section clipboard text', () => {
 
     expect(rawSectionDisplayText(raw)).toBe(expected)
     expect(sectionTextForClipboard(true, raw, undefined)).toBe(expected)
+  })
+})
+
+describe('whole editor clipboard text', () => {
+  it('keeps empty paragraphs at both edges and hard breaks within a paragraph', () => {
+    const editor = editorFor('')
+    editor.commands.setContent('<p></p><p></p><p>First<br>Second</p><p></p><p></p>')
+
+    expect(wholeEditorTextForClipboard(editor.state.doc)).toBe('\n\nFirst\nSecond\n\n')
+  })
+
+  it('copies a kanban board and a drawing through their renderText methods once each', () => {
+    const board = '<!-- kanban -->\n- Todo\n  - [ ] One card\n<!-- /kanban -->'
+    const source = 'flowchart TD\n  A[Start] --> B[End]'
+    const drawing = '<!-- drawing -->\n```mermaid\n' + source + '\n```\n<!-- /drawing -->'
+    const editor = editorFor(`Before\n\n${board}\n\n${drawing}\n\nAfter`)
+
+    expect(wholeEditorTextForClipboard(editor.state.doc)).toBe(`Before\n${board}\n${source}\nAfter`)
   })
 })

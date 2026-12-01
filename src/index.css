@@ -1651,6 +1651,14 @@ html[data-color-scheme="light"] .task-menu {
   display: block;
 }
 
+/* A collapsible space separates inline image nodes without indenting a wrapped image. */
+.prose-editor .ProseMirror .node-image + .node-image::before {
+  content: ' ';
+  white-space: normal;
+  font-size: 0;
+  word-spacing: 0.375rem;
+}
+
 /* Horizontal Rule */
 .prose-editor .ProseMirror hr {
   border: none;

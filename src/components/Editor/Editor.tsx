@@ -25,6 +25,7 @@ import { ActiveTableCell } from './ActiveTableCell'
 import { TableColumnResize } from './TableColumnResize'
 import { TableKeymap } from './TableKeymap'
 import { TableClipboard, handleEditorPaste } from './tableClipboard'
+import { editorClipboardTextOptions } from '../../lib/sectionClipboard'
 import { TaskProgress } from './TaskProgress'
 import { TaskRowHover } from './TaskRowHover'
 import { SectionLinkPicker } from './SectionLinkPicker'
@@ -258,6 +259,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
   const [autoFocusOnMount] = useState(autoFocus)
 
   const editor = useEditor({
+    coreExtensionOptions: { clipboardTextSerializer: editorClipboardTextOptions },
     editorProps: {
       attributes: {
         spellcheck: 'false',

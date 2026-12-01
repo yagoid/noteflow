@@ -16,7 +16,7 @@ import { schemaExtensions } from '../../src/components/Editor/editorExtensions'
 import { loneTableSlice, normalizedTable, normalizePastedSlice, tableFromRows } from '../../src/components/Editor/tableClipboard'
 import { DOCS_TABLE, DOCS_TABLE_TRAILING_BR, EXCEL, SHEETS, VSCODE_CODE, WEB_FORMATTED, WEB_TABLE, WORD_LIST } from '../helpers/clipboardFixtures'
 import {
-  caretIn, caretInCell, checkTables, copy, destroyEditor, expectRoundTrip, headCell, makeEditor, markdown, paste,
+  caretIn, caretInCell, checkTables, copy, destroyEditor, expectRoundTrip, headCell, makeEditor, markdown, paste, press,
   selectCells, type ClipboardContent,
 } from '../helpers/tableEditor'
 
@@ -54,6 +54,31 @@ const hasTable = (ed: ReturnType<typeof makeEditor>) => {
 }
 
 // ── Copy / cut ───────────────────────────────────────────────────────────────
+
+describe('copying text from the markdown editor', () => {
+  it.each(['copy', 'cut'] as const)('%s keeps the one blank line typed with two Enters and its HTML', (type) => {
+    const ed = makeEditor('First')
+    caretIn(ed, 'First')
+    press(ed, 'Enter')
+    press(ed, 'Enter')
+    ed.commands.insertContent('<strong>Second</strong>')
+    ed.commands.selectAll()
+
+    const { text, html } = copy(ed, type)
+
+    expect(text).toBe('First\n\nSecond')
+    expect(html).toContain('<p></p><p><strong>Second</strong></p>')
+    expect(html).toContain('data-pm-slice')
+    expect(ed.isEmpty).toBe(type === 'cut')
+  })
+
+  it('keeps in-paragraph hard breaks alongside a paragraph break', () => {
+    const ed = makeEditor('', { html: '<p>First<br>Second</p><p>Third</p>' })
+    ed.commands.selectAll()
+
+    expect(copy(ed).text).toBe('First\nSecond\nThird')
+  })
+})
 
 describe('copying selected cells', () => {
   it('the plain text is TSV; the HTML is still ProseMirror\'s table', () => {

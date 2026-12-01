@@ -20,6 +20,7 @@ import { ListItemMove } from '../../src/components/Editor/ListItemMove'
 import { TableKeymap } from '../../src/components/Editor/TableKeymap'
 import { TableClipboard, handleEditorPaste } from '../../src/components/Editor/tableClipboard'
 import { htmlFromMarkdown, htmlToMarkdown } from '../../src/lib/markdownHtml'
+import { editorClipboardTextOptions } from '../../src/lib/sectionClipboard'
 import { load, save } from './editorPipeline'
 
 let current: Editor | null = null
@@ -42,6 +43,7 @@ export interface EditorOptions {
 export function makeEditor(md: string, opts: EditorOptions = {}): Editor {
   destroyEditor()
   current = new Editor({
+    coreExtensionOptions: { clipboardTextSerializer: editorClipboardTextOptions },
     extensions: [
       ...(opts.first ?? []),
       ...schemaExtensions(),

@@ -7,6 +7,7 @@
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { isEditorWidgetTarget } from './editorFocus'
+import { wholeEditorTextForClipboard } from './sectionClipboard'
 import { isTextField, pointInRects, type TextMenuCommand, type TextMenuTarget } from './textContextMenu'
 
 type Field = HTMLInputElement | HTMLTextAreaElement
@@ -117,9 +118,10 @@ function copyAll(owner: TextOwner): void {
   else if (owner.kind === 'text') {
     if (owner.whole) writeClipboard(owner.whole.innerText, owner.whole.innerHTML)
   } else {
-    const { view, state } = owner.editor
-    const { dom, text } = view.serializeForClipboard(state.doc.slice(0, state.doc.content.size))
-    writeClipboard(text, dom.innerHTML)
+    const { view, state: { doc } } = owner.editor
+    const { dom } = view.serializeForClipboard(doc.slice(0, doc.content.size))
+    // The clipboard text serializer looks at the current selection, even for this full slice.
+    writeClipboard(wholeEditorTextForClipboard(doc), dom.innerHTML)
   }
 }
 

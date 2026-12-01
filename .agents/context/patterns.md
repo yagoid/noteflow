@@ -1471,9 +1471,13 @@ sticky, de sección, chat). Qué ofrece: `lib/textContextMenu.ts` (puro); sobre 
   selección bajo el puntero o una respuesta del chat (`.chat-md`, «Copiar todo»). En el resto, ningún menú. Excalidraw, fuera.
 - **Cortar/copiar/pegar = los comandos de Chromium** (`edit:command` → `webContents.cut/copy/paste`): lanzan los mismos
   eventos que Ctrl+X/C/V, así que pegar pasa por `handleEditorPaste` e `imagePasteOf` y se deshace igual.
-  `document.execCommand('paste')` no vale (Electron lo bloquea). «Copiar todo» no toca la selección: escribe en el
-  evento `copy` con lo que daría ProseMirror (`serializeForClipboard`). «Copiar imagen» (`edit:copy-image-at`) pone el
-  PNG, para otras apps; `Copiar` sobre la imagen conserva su ancho dentro de NoteFlow.
+  `document.execCommand('paste')` no vale (Electron lo bloquea). En modo markdown, TipTap usa un salto por
+  límite de bloque al copiar o cortar como texto plano, así una línea vacía sigue siendo una sola línea.
+  «Copiar todo» no toca la selección: escribe en el evento `copy` el HTML de `serializeForClipboard` y el
+  texto de todo el documento (`wholeEditorTextForClipboard`), con un salto entre bloques de texto y sin
+  añadir saltos por contenedores de listas, citas o tablas. Conserva los nodos con `renderText` propio.
+  «Copiar imagen» (`edit:copy-image-at`) pone el PNG, para otras apps; `Copiar` sobre la imagen conserva
+  su ancho dentro de NoteFlow.
 - **Foco y selección no se mueven** (`mousedown` + `preventDefault`); las teclas se leen en captura en `window`. Por eso
   va antes de `<App />`: su escucha, registrada la primera, se queda Escape/flechas/Enter sin que los vea nadie más.
   Cualquier otra tecla lo cierra y sigue su camino. Con la tecla de menú / Shift+F10 actúa sobre lo que tiene el foco.
@@ -1569,8 +1573,9 @@ que ya pone ProseMirror), así que el texto plano decide el "pegar solo valores"
 los editores/terminal/chat y el propio pegado TSV de NoteFlow; TSV cae en celdas en todas las hojas, y
 un trozo de tabla en markdown convertiría su primera fila en cabecera. Va en el `clipboardTextSerializer`
 del plugin de `TableClipboard` (prioridad 150 → antes que el `ClipboardTextSerializer` del core de
-TipTap); para cualquier otra selección devuelve `''` y sigue el de TipTap. El HTML no cambia
-(`data-pm-slice`): pegar en NoteFlow inserta celdas. **Cortar** = el `cut` nativo de ProseMirror
+TipTap); para cualquier otra selección devuelve `''` y sigue el de TipTap, con un salto de línea por
+límite de bloque. El HTML no cambia (`data-pm-slice`): pegar en NoteFlow inserta celdas.
+**Cortar** = el `cut` nativo de ProseMirror
 (`deleteSelection` sobre una `CellSelection` vacía cada celda): las filas quedan, un paso de deshacer.
 
 **Pegar: orden de `handleEditorPaste`** (prop de la vista: corre antes que el `handlePaste` del plugin

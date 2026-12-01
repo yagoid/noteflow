@@ -6,6 +6,7 @@ import Paragraph from '@tiptap/extension-paragraph'
 import Text from '@tiptap/extension-text'
 import { isTextField, pointInRects, textMenuGroups } from '../../src/lib/textContextMenu'
 import { runTextCommand, textMenuContext } from '../../src/lib/textCommands'
+import { copy, destroyEditor, makeEditor, selectCells } from '../helpers/tableEditor'
 
 describe('textMenuGroups', () => {
   const editor = { kind: 'editor', editable: true, hasSelection: false, hasContent: true } as const
@@ -98,5 +99,65 @@ describe('textMenuContext', () => {
     field.remove()
     runTextCommand(ctx, 'cut')
     expect(editCommand).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('editor clipboard commands from the context menu', () => {
+  function copyAllFromMenu(ed: Editor): DataTransfer {
+    const clipboardData = new DataTransfer()
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: () => ed.view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true })),
+    })
+    // The clipboard event must bubble to the window, as it does from a mounted editor.
+    document.body.append(ed.options.element)
+    try {
+      runTextCommand(textMenuContext(ed.view.dom, 0, 0)!, 'copyAll')
+    } finally {
+      Reflect.deleteProperty(document, 'execCommand')
+      ed.options.element.remove()
+    }
+    return clipboardData
+  }
+
+  afterEach(() => {
+    destroyEditor()
+    vi.unstubAllGlobals()
+  })
+
+  it.each(['copy', 'cut'] as const)('uses the editor clipboard event for %s', (command) => {
+    const ed = makeEditor('', { html: '<p>First</p><p></p><p><strong>Second</strong></p>' })
+    ed.commands.selectAll()
+    const editCommand = vi.fn((action: 'copy' | 'cut') => copy(ed, action))
+    vi.stubGlobal('noteflow', { editCommand })
+
+    runTextCommand(textMenuContext(ed.view.dom, 0, 0)!, command)
+
+    expect(editCommand).toHaveBeenCalledWith(command)
+    expect(editCommand.mock.results[0]?.value.text).toBe('First\n\nSecond')
+    expect(editCommand.mock.results[0]?.value.html).toContain('<strong>Second</strong>')
+  })
+
+  it.each(['text', 'cells'] as const)('copies all text and rich HTML with an active %s selection', (kind) => {
+    const ed = makeEditor('First\n\n\n\n**Second**\n\n| A | B |\n| --- | --- |\n| a | b |')
+    if (kind === 'text') ed.commands.setTextSelection({ from: 1, to: 4 })
+    else selectCells(ed, [1, 0], [1, 1])
+    const selection = ed.state.selection
+    const clipboardData = copyAllFromMenu(ed)
+
+    expect(clipboardData.getData('text/plain')).toBe('First\n\nSecond\nA\nB\na\nb')
+    expect(clipboardData.getData('text/html')).toContain('<strong>Second</strong>')
+    expect(clipboardData.getData('text/html')).toContain('<table')
+    expect(ed.state.selection.eq(selection)).toBe(true)
+  })
+
+  it('adds no blank lines for list containers when copying all from a caret', () => {
+    const ed = makeEditor('- First\n- Second')
+    expect(ed.state.selection.empty).toBe(true)
+
+    const clipboardData = copyAllFromMenu(ed)
+
+    expect(clipboardData.getData('text/plain')).toBe('First\nSecond')
+    expect(clipboardData.getData('text/html')).toContain('<li><p>First</p></li>')
   })
 })
