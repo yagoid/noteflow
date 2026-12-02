@@ -14,6 +14,7 @@ export const es: Content = {
     'Un segundo cerebro local-first para personas técnicas: notas en markdown, un grafo neuronal 3D, chat con IA agéntica, una CLI headless y sincroniza a tu manera — un repo privado de GitHub o la nube gestionada.',
 
   rail: {
+    label: 'Secciones de la página',
     home: 'inicio',
     brain: 'El Cerebro',
     what: 'Qué es',
@@ -26,7 +27,11 @@ export const es: Content = {
 
   hero: {
     kicker: 'NoteFlow · El Cerebro',
-    title: `Notas con<br /><em style="font-style:italic;font-weight:500;">cerebro.</em>`,
+    titleLead: 'Notas con',
+    titleWords: [
+      { pre: '', word: 'cerebro' },
+      { pre: '', word: 'agentes' },
+    ],
     tagline: 'Agiliza la experiencia',
     download: 'Descargar para Windows y Linux',
     cta: 'Explora el cerebro ↓',
