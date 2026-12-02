@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, CircleCheck, ClipboardCopy, Hash, MessageSquareShare, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
+import { Bot, Check, CircleCheck, ClipboardCopy, Hash, MessageSquareShare, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
 import { isSameDay } from 'date-fns'
 import { useT } from '../../i18n/useT'
 import { plural, tf } from '../../i18n/format'
@@ -31,6 +31,7 @@ import { proseFontStack, useEditorSettingsStore } from '../../stores/editorSetti
 import { followTaskMenu, taskMenuPosition, type TaskMenuPlacement } from './taskBadge'
 import { AgentStateGlyph } from './AgentGlyphs'
 import { AgentChangedFiles } from './AgentChangedFiles'
+import { openInAgentsView, useCanOpenInAgentsView } from '../Brain/agents/openInAgentsView'
 import { agentRunFeedback, agentRunHint, agentStateLabel, useAgentDisplayState, useAgentRunVisible } from './useAgentTask'
 import './agentTasks.css'
 
@@ -55,6 +56,11 @@ import './agentTasks.css'
 // reach the editor. Opened from a task's BOX (left of the text) its LEFT edge
 // lines up with the box (`data-agent-anchor="start"` on the trigger) instead
 // of its right edge with the chip.
+// Next to its ✕, an icon (Bot, the agents view's own) takes the task to its
+// detail in the agents view of the brain (Brain/agents/openInAgentsView.ts:
+// its note's project, the task chosen — its view key is the marker's id); the
+// report closes then. Only given the task's note, in the main window, with
+// agent tasks on and for a note the view lists.
 
 interface AgentReportPopoverProps {
   trigger: HTMLElement
@@ -91,6 +97,8 @@ interface AgentReportPopoverProps {
    * queue when it is not queued. Without it the menu does not offer "Run".
    */
   onRun?: () => Promise<AgentRunOutcome>
+  /** The task's note (the editor's: agentNoteId). Without it the menu does not offer the task's detail in the agents view. */
+  noteId?: string | null
   /** `fromKeyboard`: closed with Escape or after an action — the focus goes back to the text. */
   onClose: (fromKeyboard: boolean) => void
 }
@@ -124,7 +132,7 @@ const ACTION_ICONS: Record<AgentReportAction, ReactNode> = {
 }
 
 export function AgentReportPopover({
-  trigger, agentId, agentState, title, checked, editable, encrypted = false, onMarkDone, onRequeue, onReopen, onDismiss, onCopyPrompt, onRun, onClose,
+  trigger, agentId, agentState, title, checked, editable, encrypted = false, onMarkDone, onRequeue, onReopen, onDismiss, onCopyPrompt, onRun, noteId = null, onClose,
 }: AgentReportPopoverProps) {
   const t = useT()
   const lang = useLanguageStore((st) => st.lang)
@@ -143,6 +151,7 @@ export function AgentReportPopover({
   const [copied, setCopied] = useState(false)
   const [promptFeedback, setPromptFeedback] = useState<'copied' | 'failed' | null>(null)
   const runVisible = useAgentRunVisible()
+  const canViewInAgents = useCanOpenInAgentsView(noteId)
   const [running, setRunning] = useState(false)
   const [runFeedback, setRunFeedback] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null)
   // "Open in Claude": in flight, just opened (the button says so), or why it did not open (the note line).
@@ -612,6 +621,20 @@ export function AgentReportPopover({
             </span>
           ) : ranWith && <span className="agent-report-sub" title={ranWith}>{ranWith}</span>}
         </div>
+        {canViewInAgents && noteId && (
+          <button
+            type="button"
+            className="agent-report-view"
+            title={s.viewInAgents}
+            aria-label={s.viewInAgents}
+            onClick={() => {
+              onClose(false)
+              openInAgentsView({ noteId, taskKey: agentId })
+            }}
+          >
+            <Bot size={15} aria-hidden />
+          </button>
+        )}
         <button type="button" className="agent-report-close" title={t.common.close} aria-label={t.common.close} onClick={() => onClose(true)}>
           <X size={14} />
         </button>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Brain, Download, Minus, RefreshCw, Settings, Square, X } from 'lucide-react'
+import { Bot, Brain, Download, Minus, RefreshCw, Settings, Square, X } from 'lucide-react'
 import { useNotesStore, settleNoteWrites } from '../stores/notesStore'
 import { useT } from '../i18n/useT'
 import { plural, tf } from '../i18n/format'
@@ -9,7 +9,8 @@ import { SettingsModal } from './Settings/SettingsModal'
 import { SyncStatusButton } from './SyncStatusButton'
 import { OriginChoiceDialog } from './OriginChoiceDialog'
 import { useActiveSyncStatus } from './useActiveSyncStatus'
-import { useRunningAgentTaskCount } from './Brain/agents/useAgentsViewData'
+import { useAgentTasksOn, useRunningAgentTaskCount } from './Brain/agents/useAgentsViewData'
+import { useBrainSettingsStore } from '../stores/brainSettingsStore'
 import type { SettingsIntent, SettingsSection } from './Settings/SettingsModal'
 
 export function TitleBar() {
@@ -18,6 +19,12 @@ export function TitleBar() {
   const setBrainView = useNotesStore((s) => s.setBrainView)
   // Agent tasks on: while an agent works on some task (any note), the brain button's border runs.
   const agentsRunning = useRunningAgentTaskCount()
+  // …and when the brain view opens on its agents view (its Agents mode), the button says so.
+  const agentTasksOn = useAgentTasksOn()
+  const agentsMode = useBrainSettingsStore((s) => s.viewMode) === 'agents' && agentTasksOn
+  const brainToggle = agentsMode
+    ? (brainViewOpen ? t.titleBar.closeAgents : t.titleBar.openAgents)
+    : (brainViewOpen ? t.titleBar.closeBrain : t.titleBar.openBrain)
   const [updateInfo, setUpdateInfo] = useState<{ latestVersion: string; downloadUrl: string } | null>(null)
   const [downloading, setDownloading] = useState(false)
   const [downloadProgress, setDownloadProgress] = useState(0)
@@ -218,10 +225,10 @@ export function TitleBar() {
               ? 'bg-accent/15 text-accent'
               : 'text-text-muted hover:text-text hover:bg-surface-2'
           }${agentsRunning > 0 && !brainViewOpen ? ' titlebar-brain-busy' : ''}`}
-          title={`${brainViewOpen ? t.titleBar.closeBrain : t.titleBar.openBrain}${agentsRunning > 0 ? ` · ${plural(t.titleBar.agentsRunning, agentsRunning)}` : ''}`}
+          title={`${brainToggle}${agentsRunning > 0 ? ` · ${plural(t.titleBar.agentsRunning, agentsRunning)}` : ''}`}
         >
-          <Brain size={13} />
-          <span className="leading-none">brain</span>
+          {agentsMode ? <Bot size={13} /> : <Brain size={13} />}
+          <span className="leading-none">{agentsMode ? t.titleBar.agentsLabel : 'brain'}</span>
         </button>
         {syncStatus?.active && (
           <SyncStatusButton

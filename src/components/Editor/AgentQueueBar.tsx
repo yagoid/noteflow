@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { Check, ChevronDown, ChevronRight, Copy, ListPlus, Play } from 'lucide-react'
+import { Bot, Check, ChevronDown, ChevronRight, Copy, ListPlus, Play } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { plural } from '../../i18n/format'
 import { OWN_KEYS_PROPS } from '../../lib/keyScope'
@@ -17,6 +17,7 @@ import {
 import { AGENT_LIVE_STATES } from '../../lib/agentTasks'
 import { agentStateCounts, type AgentListGroupKey, type AgentListTask } from '../../lib/agentTaskList'
 import { useAgentTasksStore } from '../../stores/agentTasksStore'
+import { openInAgentsView, useCanOpenInAgentsView } from '../Brain/agents/openInAgentsView'
 import { followTaskMenu, taskMenuPosition, type TaskMenuSide } from './taskBadge'
 import { AgentBatchRow, AgentEffortRow, AgentFolderRow, AgentModelRow, AgentRunWithRow } from './AgentRunSettingsRows'
 import { AgentStateGlyph } from './AgentGlyphs'
@@ -49,6 +50,11 @@ import './agentTasks.css'
 // (a container query on the row, agentTasks.css) fold it into a pill — a
 // glyph, the total and a dot when one needs you — that opens the same counts
 // and actions in a popover.
+//
+// Next to the counts, an icon (Bot, the agents view's own) opens this note in
+// the agents view of the brain, on its project (Brain/agents/openInAgentsView.ts;
+// in the pill's popover, with its words under the counts). Only in the main
+// window, for a note the view lists.
 //
 // The counts are one button: it opens the LIST of the section's agent tasks
 // (AgentTaskList.tsx) in the same popover — grouped by state, needs you first,
@@ -151,6 +157,7 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
   // The saved folder is gone: the ▾ that holds it says so.
   const folderMissing = !!folderState?.folder && folderState.exists === false
   const showFolder = runVisible && !!noteId
+  const canOpenView = useCanOpenInAgentsView(noteId)
   // Run in a terminal with an agent that takes a model: the ▾ (and the pill) say which one and change it.
   const modelAgent = useAgentTasksStore((st) => agentModelPreset(st.settings))
   // …and, with Claude Code, its effort.
@@ -338,6 +345,25 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
     // Nowhere for the focus to go (a read-only editor, a task gone): back to what opened the list.
     if (!revealAgentTask(editor, task)) anchor?.focus()
   }
+  /**
+   * "Open in the agents view": this note's project there. `named`: with its words (the pill's
+   * popover); in the bar, an icon with the words as its tooltip.
+   */
+  const viewButton = (named: boolean) => noteId && (
+    <button
+      type="button"
+      className="agent-queue-view"
+      title={s.queueBar.openInView}
+      aria-label={named ? undefined : s.queueBar.openInView}
+      onClick={() => {
+        setOpen(null)
+        openInAgentsView({ noteId })
+      }}
+    >
+      <Bot size={14} aria-hidden />
+      {named && <span>{s.queueBar.openInViewShort}</span>}
+    </button>
+  )
   const ranOk = runFeedback?.tone === 'ok'
   const copyLabel = feedback === 'copied' ? s.promptCopied : feedback === 'failed' ? s.copyFailed : s.copyPrompt
   /** "Copy prompt": its icon (the name is the tooltip) while "Run" is the main action; with its words when it is alone, or saying how it went. */
@@ -398,6 +424,7 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
     <div className="agent-queue" role="group" aria-label={s.queueBar.label}>
       <div className="agent-queue-full">
         {countList(false)}
+        {canOpenView && viewButton(false)}
         {runNote}
         {queued && (
           <>
@@ -467,6 +494,7 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
           {...OWN_KEYS_PROPS}
         >
           {open === 'pill' && countList(true)}
+          {open === 'pill' && canOpenView && viewButton(true)}
           {open === 'pill' && queued && canQueueAll && (
             <div className="agent-queue-actions agent-queue-all-row">{queueAllButton(true)}</div>
           )}

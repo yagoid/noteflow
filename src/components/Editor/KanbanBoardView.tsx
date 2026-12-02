@@ -33,7 +33,7 @@ import { convertBoardToTaskList } from './kanbanCommands'
 import { CardView, InlineEditor, KanbanMenu, type MenuItem, type PickerKind } from './KanbanParts'
 import type { AgentChipAction } from '../../lib/agentTaskUi'
 import { AgentReportPopover } from './AgentReportPopover'
-import { agentCheckRuleOf, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled } from './useAgentTask'
+import { agentCheckRuleOf, agentNoteId, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled } from './useAgentTask'
 import { withTasksQueued } from '../../lib/agentRun'
 import {
   DRAG_THRESHOLD,
@@ -841,6 +841,7 @@ export function KanbanBoardView({ node, editor, getPos, updateAttributes, delete
             }
             return withTasksQueued(await runAgentTasks(editor, [id]), !wasQueued)
           }}
+          noteId={agentNoteId(editor)}
           onClose={closeAgentReport}
         />
       )}

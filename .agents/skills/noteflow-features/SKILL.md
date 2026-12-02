@@ -1184,7 +1184,8 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   En una tarea **hecha y marcada** ofrece **Reopen** (desmarca la casilla, ya que esa casilla abre el
   informe). Arrastra cualquiera de los tiradores laterales para ajustar el ancho. Con el foco en un
   tirador, usa las flechas izquierda/derecha o Inicio/Fin. `Esc` o un clic fuera cierran la ficha. Al
-  volver a abrirla recupera el ancho inicial.
+  volver a abrirla recupera el ancho inicial. Junto a la ✕, un **icono de robot** (*View this task in the
+  agents view*) cierra el informe y abre la ficha de la tarea en la vista de agentes del cerebro.
 - **Open in Claude**: si el agente trabaja (o trabajó) en **Claude Desktop** en **este** equipo, el
   informe ofrece abrir su conversación allí — la acción principal mientras la tiene (en curso, *te
   necesita*: se le contesta allí, sin señal) y la secundaria después (para revisar, fallida, interrumpida,
@@ -1258,7 +1259,8 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
     done** las marca todas como hechas (lo mismo que *Mark as done* en cada informe) y pasan a *Done*; al
     final de *Done*, **Clear N done tasks** borra de la nota esas líneas con sus informes, tras preguntar
     en el sitio (una hecha con subtareas aún abiertas se queda, y se avisa). Las dos se deshacen con un
-    solo `Ctrl+Z` y valen también para tarjetas kanban; no salen en solo lectura. Después, **Copy prompt** como icono, que
+    solo `Ctrl+Z` y valen también para tarjetas kanban; no salen en solo lectura. Tras los recuentos, un
+    **icono de robot** abre la nota en la **vista de agentes** del cerebro. Después, **Copy prompt** como icono, que
     copia el prompt de las que están **en cola**, en orden, y el botón **▶ Run | ▾** (el ▾ abre los
     ajustes de *Run* —con qué app se ejecuta, la carpeta del proyecto…— y *Copy prompt*). Con **alguna ya en cola**, delante de *Copy prompt* sale
     **Queue all N open tasks** (icono de lista con +): pone en cola de una vez las tareas abiertas de la
@@ -1870,7 +1872,14 @@ se hace aquí se escribe en las mismas líneas de la nota (y lo ve el editor).
   quién trabaja ni las etiquetas de estado.
 - **Botón *brain* de la barra de título:** mientras algún agente trabaja (en cualquier nota) y el cerebro está cerrado, su borde
   hace una animación de «cargando» y el tooltip dice cuántas tareas hay en curso (sin las que ya se sabe
-  que están sin señal: las de notas abiertas o, con la vista abierta, de sus proyectos).
+  que están sin señal: las de notas abiertas o, con la vista abierta, de sus proyectos). Mientras la vista
+  cerebro abre en su modo **Agentes**, el botón dice adónde lleva: un robot y **«agents»** («agentes» en
+  español), con el tooltip *Open/Close agents view*; con «View only the brain» vuelve a ser «brain».
+- **Ir desde la nota:** junto a los recuentos de la **barra de cola** hay un icono de robot que abre la
+  nota en esta vista, con su proyecto enfocado (en la píldora estrecha, una fila *Open in agents view* bajo
+  los recuentos), y el **informe** de una tarea tiene el mismo icono junto a su ✕, que lo cierra y abre la
+  **ficha de esa tarea** aquí (aunque esté hecha y las hechas estén ocultas). Solo en la ventana principal
+  (las stickies y las ventanas de sección no tienen vista cerebro) y para notas que la vista puede mostrar.
 - **Deshacer:** lo que se hace en esta vista no se deshace con Ctrl+Z (se escribe como un cambio de la
   nota).
 

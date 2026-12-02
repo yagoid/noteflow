@@ -331,6 +331,9 @@ html[data-color-scheme="light"] .agent-report {
   white-space: nowrap;
   color: rgb(var(--text-muted));
 }
+/* The head's icons: "view it in the agents view" (Bot) and the ✕, side by side on the right — the same
+   quiet square, so the pair reads as the card's way out (there, or closed). */
+.agent-report-view,
 .agent-report-close {
   flex: none;
   display: inline-flex;
@@ -342,7 +345,9 @@ html[data-color-scheme="light"] .agent-report {
   color: rgb(var(--text-muted));
   transition: color 0.12s ease, background-color 0.12s ease;
 }
+.agent-report .agent-report-view:hover,
 .agent-report .agent-report-close:hover { color: rgb(var(--text)); background: rgb(var(--text) / 0.07); }
+.agent-report-view + .agent-report-close { margin-left: -8px; }
 .agent-report-title {
   flex: none;
   margin: 10px 16px 0;
@@ -899,6 +904,30 @@ html[data-color-scheme="light"] .agent-queue-pop {
   opacity: 0.7;
 }
 .agent-queue-pop .agent-queue-count { gap: 7px; }
+/* "Open in the agents view" (Bot, the view's own icon): in the bar an icon after the counts; in the
+   pill's popover a quiet row right under them, on their left edge — both are ways to look at the tasks.
+   A way out, not an action of the queue: its own class, not .agent-queue-btn. */
+.agent-queue-view {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+.agent-queue-view:hover { color: rgb(var(--text)); background: rgb(var(--text) / 0.07); }
+.agent-queue-view:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgb(var(--accent)); }
+.agent-queue-pop .agent-queue-view {
+  justify-content: flex-start;
+  gap: 7px;
+  width: calc(100% + 12px);
+  height: 26px;
+  margin: -4px -6px;
+  padding: 0 6px;
+}
 .agent-queue-pop > * + .agent-queue-actions {
   padding-top: 10px;
   border-top: 1px solid rgb(var(--border) / 0.7);

@@ -324,6 +324,8 @@ export const editor = {
     report: 'Agent report',
     resizeReportLeft: 'Resize the report from the left edge',
     resizeReportRight: 'Resize the report from the right edge',
+    // The icon next to the report's ✕: the task's detail in the agents view of the brain.
+    viewInAgents: 'View this task in the agents view',
     untitled: 'Untitled task',
     // Under the state's name: "machine · {time} so far" while the agent works ({time} = "12m").
     elapsed: '{time} so far',
@@ -554,6 +556,10 @@ export const editor = {
       pill: { one: '{count} agent task. Show details', other: '{count} agent tasks. Show details' },
       // The counts are a button that opens the list of the section's agent tasks: its words for screen readers.
       showList: 'Show the tasks',
+      // The icon after the counts: this note's project in the agents view of the brain (its tooltip)…
+      openInView: 'Open this note in the agents view',
+      // …and its words in the pill's popover.
+      openInViewShort: 'Open in agents view',
       // In that list: a silent task, how long since its agent was heard of ({time} = "25m")…
       silentFor: 'Silent for {time}',
       // …and a queued task's place in the order Run hands them over ({position} = 1, 2…): shown short, said whole.

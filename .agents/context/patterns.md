@@ -2092,8 +2092,9 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
   - **Cabecera**: glifo Órbita del estado a 20 px + nombre del estado en su color (600, 13 px) y debajo,
     en mono 11 px apagado, `máquina · duración` (mientras el agente trabaja, `12m so far` /
     `lleva 12m`) y una segunda línea con lo gastado y, ya terminada, el agente (abajo, "Tokens y coste");
-    botón de cerrar. Sin kicker. Luego el **texto de la tarea** (15 px, 500, hasta 3
-    líneas; el de la **línea**, con un salto de línea dentro de la tarea leído como espacio —
+    botón de cerrar (y, a su izquierda, el de *ver la tarea en la vista de agentes*: § «la vista de agentes
+    del cerebro» → «Ir a la vista de agentes desde la nota»). Sin kicker. Luego el **texto de la tarea**
+    (15 px, 500, hasta 3 líneas; el de la **línea**, con un salto de línea dentro de la tarea leído como espacio —
     `taskLineText`, `lib/agentTaskList.ts`—; si está vacío, el `title` del bloque).
   - **Barra de progreso en la cabecera** (2026-11-21; `.agent-report-meter`): en la **fila del nombre
     del estado** (`.agent-report-line`), pegada a la derecha, la estimación del agente (`percent` del bloque, `agentPercent`, puro, con
@@ -2425,7 +2426,8 @@ del agente no puede leerlas), ni en ventanas sticky (`Editor` lo recibe con las 
   botón partido **"▶ Run | ▾"** sólido en `--accent`. Copy prompt copia el prompt de las **`queued` sin
   marcar** en orden de documento (ítems y tarjetas kanban) **sin tocar la nota**; sin ninguna en cola, no
   hay acciones (la barra puede existir solo con recuentos, p. ej. con una *To review*). Sin ninguna
-  tarea con agente que contar la barra no existe.
+  tarea con agente que contar la barra no existe. Tras los recuentos, el icono `Bot` abre la nota en la vista
+  de agentes del cerebro (§ «la vista de agentes del cerebro» → «Ir a la vista de agentes desde la nota»).
   - **Quién la pinta:** `Editor.tsx` (es quien tiene el documento) por un **portal** al hueco que
     `NoteEditor` deja en la fila del título (`.agent-queue-slot`, que con `:empty` sale de la fila y de su
     `gap`). Así cambia sola con la sección (el editor se remonta por sección) y no existe en modo texto.
@@ -3174,6 +3176,34 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   en un editor y, con la vista abierta, sus proyectos), con la misma regla que el editor
   (`resolveAgentDisplayState`); la de una nota no leída cuenta como dice su línea (leerla costaría un
   `watch` por nota).
+- **El botón dice adónde lleva** (2026-12-02): con las tareas con agentes activadas **y** el modo Agentes
+  (`brainSettingsStore.viewMode === 'agents'`), el botón de la barra de título muestra **`Bot` + «agents»**
+  (`titleBar.agentsLabel`: «agents»/«agentes», en minúscula como el «brain» literal) y sus tooltips son
+  *Open/Close agents view* (`titleBar.openAgents`/`closeAgents`). Con el modo Cerebro (p. ej. tras «View
+  only the brain») o la función apagada vuelve a `Brain` + «brain». Cambia en vivo con el modo, también con
+  la vista abierta. El borde «cargando» y el recuento del tooltip no cambian.
+- **Ir a la vista de agentes desde la nota** (2026-12-02; `agents/openInAgentsView.ts`):
+  `openInAgentsView({ noteId, taskKey? })` deja la vista lista y la abre — `focusProject(noteId)`,
+  `selectTask` de la tarea (o **ninguna** sin `taskKey`: una ficha abierta de otro proyecto taparía el
+  pedido), cierra la lista de la cabecera y el *Run ▾*, pone `viewMode` en `'agents'` (se recuerda, como el
+  conmutador de la vista) y `setBrainView(true)`. Se fija **antes** de montar la vista: al abrirse nada lo
+  resetea (solo su cierre olvida las notas fijadas y la sección revelada). La clave de una tarea con
+  marcador es el **id del marcador** (`AgentViewTask.key`); una `done` con las hechas ocultas se ve igual
+  (la elegida es el `keepKey` de `agentProjects` y la ficha lee todas las tareas del proyecto), así que no
+  toca `showDone`. Si la nota aún no está al día en el store (escritura pendiente), la selección espera: la
+  vista la encuentra cuando llega. `useCanOpenInAgentsView(noteId)` decide si se ofrece: **solo en la
+  ventana principal** (`getWindowRole() === 'main'`: las stickies y las ventanas de sección no tienen vista
+  cerebro y no hay IPC para pedírselo a la principal), con la función activada y para una nota que la vista
+  lista (`agentViewNoteEligible`: ni vinculada, ni cifrada, ni archivada). Dos entradas, ambas con el icono
+  **`Bot`** (el de la vista: barra de título y botón *Agents* de la vista cerebro), con test
+  (`tests/components/openInAgentsView.test.ts`):
+  - **Barra de cola**: un icono tras los recuentos (*Open this note in the agents view*), sin tarea
+    elegida; en el popover de la píldora, una fila discreta bajo los recuentos con sus palabras (*Open in
+    agents view*), a su mismo borde izquierdo (`.agent-queue-view`).
+  - **Informe** (`AgentReportPopover`, prop `noteId` = `agentNoteId(editor)` desde
+    `DeadlineTaskItemView` y `KanbanBoardView`): un icono junto a la ✕ de la cabecera (*View this task in
+    the agents view*, `.agent-report-view`: el mismo cuadrado discreto que la ✕, pegados) que cierra el
+    informe y abre la ficha de la tarea en la vista.
 - **API de la escena 3D** (`Brain/brainSceneHandle.ts`, la rellena `BrainScene` en un ref de `BrainView`
   que la vista lee por contexto, `agents/sceneContext.ts`; `null` en 2D o mientras la escena se rehace):
   `element`, `projectNote(id, out)` / `projectCore(out)` (posición en pantalla del último fotograma y si

@@ -15,7 +15,7 @@ import { altKey } from '../../lib/platform'
 import type { AgentChipAction } from '../../lib/agentTaskUi'
 import { AgentTaskBox, AgentTaskTrigger } from './AgentTaskChip'
 import { AgentReportPopover } from './AgentReportPopover'
-import { agentCheckRuleOf, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled } from './useAgentTask'
+import { agentCheckRuleOf, agentNoteId, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled } from './useAgentTask'
 import { withTasksQueued, type AgentRunOutcome } from '../../lib/agentRun'
 import { taskLineText } from '../../lib/agentTaskList'
 import { TaskHint } from './TaskHint'
@@ -346,6 +346,7 @@ export function DeadlineTaskItemView({ node, editor, getPos, updateAttributes, e
           onDismiss={dismissAgentTask}
           onCopyPrompt={agentEnabled ? copyAgentTaskPrompt : undefined}
           onRun={agentEnabled ? runAgentTask : undefined}
+          noteId={agentNoteId(editor)}
           onClose={closeReport}
         />
       )}
