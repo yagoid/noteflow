@@ -154,6 +154,21 @@ export function withAgentFolder(storedAgentTasks: unknown, noteId: string, folde
   return { ...base, folders }
 }
 
+/**
+ * Every note that has a project folder stored, with it: note id → folder. Only
+ * ids that look like note ids and non-empty string folders (settings.json can
+ * be edited by hand). The agents view of the brain lists its projects from it.
+ */
+export function agentFolders(storedAgentTasks: unknown): Record<string, string> {
+  const s = storedAgentTasks && typeof storedAgentTasks === 'object' && !Array.isArray(storedAgentTasks) ? storedAgentTasks as Record<string, unknown> : {}
+  const folders = s.folders && typeof s.folders === 'object' && !Array.isArray(s.folders) ? s.folders as Record<string, unknown> : {}
+  const out: Record<string, string> = {}
+  for (const [noteId, folder] of Object.entries(folders)) {
+    if (isAgentNoteId(noteId) && typeof folder === 'string' && folder !== '') out[noteId] = folder
+  }
+  return out
+}
+
 /** Every project folder stored (all the notes'): where a program that runs the CLI must never be looked for. */
 export function agentKnownFolders(storedAgentTasks: unknown): string[] {
   const s = storedAgentTasks && typeof storedAgentTasks === 'object' && !Array.isArray(storedAgentTasks) ? storedAgentTasks as Record<string, unknown> : {}

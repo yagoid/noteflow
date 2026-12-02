@@ -13,6 +13,8 @@ export const titleBar = {
   // Brain toggle.
   openBrain: 'Open brain view',
   closeBrain: 'Close brain view',
+  // The same button while some agent task is running, in any note ({count} = how many): its border runs.
+  agentsRunning: { one: '{count} agent task running', other: '{count} agent tasks running' },
 
   // Update button.
   installing: 'Installing… NoteFlow will restart',

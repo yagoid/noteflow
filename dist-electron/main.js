@@ -3216,6 +3216,8 @@ const agentRunParent = (event) => electron_1.BrowserWindow.fromWebContents(event
 electron_1.ipcMain.handle('agent-run:info', () => agentRunIo.info(agentRunHost));
 // The project folder of a note (settings.json → agentTasks.folders, local to this machine).
 electron_1.ipcMain.handle('agent-run:get-folder', (_event, noteId) => agentRunIo.getFolder(agentRunHost, noteId));
+// Read only: every note that has one, at once (the agents view of the brain lists its projects from it).
+electron_1.ipcMain.handle('agent-run:list-folders', () => agentRunIo.listFolders(agentRunHost));
 electron_1.ipcMain.handle('agent-run:pick-folder', (event, noteId) => agentRunIo.pickFolder(agentRunHost, noteId, agentRunParent(event)));
 electron_1.ipcMain.handle('agent-run:clear-folder', (_event, noteId) => {
     agentRunIo.clearFolder(agentRunHost, noteId);

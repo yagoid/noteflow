@@ -175,7 +175,8 @@ noteflow/
 │   │   ├── sectionTagColorsStore.ts  # Color por nombre de sección — section-colors.json
 │   │   ├── aiStore.ts                # Estado del índice IA (enabled, related, grafo, progreso) vía IPC ai:*
 │   │   ├── aiAutocompleteStore.ts    # Autocompletado con IA del editor: interruptor (settings.json local vía IPC ai:autocomplete-*), plan usable y bloqueo temporal
-│   │   ├── agentTasksStore.ts        # Tareas con agentes: ajustes `agentTasks`, bloques de agent.md de las notas abiertas, reloj de "sin señal" y mantenimiento (patterns.md)
+│   │   ├── agentTasksStore.ts        # Tareas con agentes: ajustes `agentTasks`, bloques de agent.md de las notas abiertas (y, mientras la vista de agentes está abierta, de sus proyectos con marcadores), reloj de "sin señal" y mantenimiento (patterns.md)
+│   │   ├── agentsViewStore.ts        # Vista de agentes del cerebro: estado de UI de la sesión (proyecto enfocado, tarea elegida, hechas, alta en sitio…)
 │   │   ├── whatsNewStore.ts          # Tour "What's new": ids vistos (settings.json vía IPC whats-new:*) + tour abierto
 │   │   ├── identityStore.ts          # Cuenta (sesión + plan) y backend de sync vivo para la línea de identidad del pie del sidebar (account:/sync:/cloud: status, ref-count connectIdentity)
 │   │   ├── drawingEditorStore.ts     # Sesión del lienzo de dibujo de esta ventana (NodeView → overlay), `available`
@@ -299,7 +300,12 @@ noteflow/
 │   │   │   ├── useForceLayout.ts        #   Simulación d3-force del fallback 2D (estructura + contenido)
 │   │   │   ├── brainColors.ts           #   Resuelve color de nodo → RGB: CSS var del tema o hex libre
 │   │   │   │                            #   (readColor; lo usan 2D y 3D)
-│   │   │   └── BrainNodePreview.tsx     #   Tarjeta de preview (SectionHoverCard) clicable al pulsar un nodo nota/sección (click→navega)
+│   │   │   ├── BrainNodePreview.tsx     #   Tarjeta de preview (SectionHoverCard) clicable al pulsar un nodo nota/sección (click→navega)
+│   │   │   ├── brainSceneHandle.ts      #   API de la escena 3D para lo que se dibuja encima (proyectar nodo/núcleo,
+│   │   │   │                            #     desplazar la vista, onda) — sin re-render
+│   │   │   └── agents/                  #   Vista de agentes sobre el cerebro (solo con tareas con agentes activadas):
+│   │   │                                #     ganglios, columna de tareas, ficha, consola, sinapsis (canvas + arco),
+│   │   │                                #     ancho estrecho — patterns.md § "Tareas con agentes: la vista de agentes"
 │   │   ├── NoteCard/                    # Tarjeta de nota en sidebar
 │   │   ├── TitleBar.tsx                 # Barra de título personalizada (frameless);
 │   │   │                                #   el ⚙ abre la ventana de Ajustes (SettingsModal)
@@ -552,6 +558,7 @@ propio preload (zoom nativo del "UI text size", ver `patterns.md` → "UI text s
 | *(lock)* | — | Las tres escrituras de arriba (`dismiss`, `maintain`, `reconcile`) y la purga al cifrar corren bajo el **lock por carpeta de nota que comparte con el CLI** (`electron/agentLock.ts`, en el dir de ajustes **del CLI**) y escriben `agent.md` de forma atómica. Son asíncronas: si el lock sigue ocupado a los 2 s responden `busy: true` **sin haber escrito nada** (reintentable) — `patterns.md` § CLI "Lock entre procesos" |
 | `agent-run:info` | handle | `{terminal: boolean, node: boolean}` — `terminal`: ¿puede esta build abrir una terminal con el CLI empaquetado? (`false` en Microsoft Store: ahí *Run* solo existe con una app de escritorio elegida). `node`: ¿hay con qué ejecutar el CLI en esa terminal? — en Windows, un Node.js 18+ en el `PATH` (el binario de la app no recibe la consola; respuesta cacheada 5 min, el lanzamiento vuelve a mirar). **Solo se busca —se ejecuta `node --version`— con `agentTasks.enabled` y `launch: 'terminal'` leídos por main en `settings.json`**; con la función apagada, una app de escritorio elegida o en macOS/Linux no se ejecuta nada y vale `true`. El renderer vuelve a preguntar cuando cambian esos dos ajustes. Con `node: false` *Run* en terminal no se ofrece |
 | `agent-run:get-folder` | handle | `(noteId)` → `{folder: string \| null, exists}` — la carpeta del proyecto de la nota (`agentTasks.folders`, local) y si sigue existiendo |
+| `agent-run:list-folders` | handle | `()` → `{ [noteId]: {folder, exists} }` — **solo lectura**: las carpetas de proyecto de **todas** las notas de una vez (las de `agentTasks.folders` con id válido y ruta no vacía, `agentRun.agentFolders`). La usa la vista de agentes del cerebro (`agentTasksStore.loadAllFolders`): una nota con carpeta es un proyecto — `patterns.md` § "Tareas con agentes: la vista de agentes del cerebro" |
 | `agent-run:pick-folder` | handle | `(noteId)` → `{folder}` \| `{canceled: true}` — abre el diálogo nativo de carpetas y guarda lo elegido (la **única** vía por la que se fija una carpeta, junto al preflight) |
 | `agent-run:preflight` | handle | `(noteId)` → `{ok: true, folder}` \| `{ok: false, code, agent?, detail?}` — **antes de encolar o mover ninguna tarea**: función activada y nota no cifrada (`disabled`), en Windows + terminal un Node.js 18+ en el `PATH` (`node_not_found`, antes de cualquier diálogo), carpeta (la pide con el diálogo nativo si falta; `unc_folder` en Windows + terminal), **aprobación nativa** del comando/enlace personalizado (`dialog.showMessageBox` con el texto literal; se guarda como hash en `agentTasks.approved`) y, en modo terminal, agente instalado (dry-run del CLI sin tareas). `code: 'canceled'` = el usuario cerró un diálogo; `agent_missing` / `url_missing` = el comando / enlace personalizado está vacío |
 | `agent-run:clear-folder` | handle | `(noteId)` — olvida la carpeta de la nota |
@@ -932,7 +939,7 @@ Estructura de `settings.json`:
 > (`{ claude? }`: el esfuerzo con el que arranca Claude Code en terminal — `low` | `medium` | `high` | `xhigh` |
 > `max`, ausente = el suyo; cualquier otro valor o clave se descarta; se fusiona por agente como `models`;
 > main lo pasa como `--effort`) y `folders` (`{ [noteId]: ruta }`: la carpeta del proyecto de cada nota —
-> no pasa por el saneador ni viaja al renderer con los ajustes: tiene sus IPC `agent-run:*-folder`) y
+> no pasa por el saneador ni viaja al renderer con los ajustes: tiene sus IPC `agent-run:*-folder` y `agent-run:list-folders`) y
 > `approved` (hashes de los comandos/enlaces **personalizados** que el usuario aprobó en el diálogo
 > nativo). **`folders` y `approved` solo los escribe main tras un diálogo nativo:** ningún IPC del
 > renderer puede escribirlos (`agent-tasks:set-settings` ignora esas claves). Las

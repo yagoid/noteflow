@@ -203,6 +203,15 @@ export function getFolder(host: AgentRunHost, noteId: unknown): { folder: string
   return folder ? { folder, exists: isDirectory(folder) } : { folder: null, exists: false }
 }
 
+/** Every note with a project folder stored, read in one go (the agents view of the brain): note id → folder and whether it is still there. */
+export function listFolders(host: AgentRunHost): Record<string, { folder: string; exists: boolean }> {
+  const out: Record<string, { folder: string; exists: boolean }> = {}
+  for (const [noteId, folder] of Object.entries(agentRun.agentFolders(host.readSettings().agentTasks))) {
+    out[noteId] = { folder, exists: isDirectory(folder) }
+  }
+  return out
+}
+
 /** Read-modify-write of settings.json → agentTasks with a fresh read, nothing awaited in between. */
 function updateAgentTasks(host: AgentRunHost, change: (stored: unknown) => Record<string, unknown>): void {
   const settings = host.readSettings()

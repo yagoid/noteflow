@@ -490,6 +490,7 @@ const api = {
     // runs after main's own native approval dialog; a folder is only set by main's folder dialog.
     agentRunInfo: () => electron_1.ipcRenderer.invoke('agent-run:info'),
     agentRunGetFolder: (noteId) => electron_1.ipcRenderer.invoke('agent-run:get-folder', noteId),
+    agentRunListFolders: () => electron_1.ipcRenderer.invoke('agent-run:list-folders'),
     agentRunPreflight: (noteId) => electron_1.ipcRenderer.invoke('agent-run:preflight', noteId),
     agentRunPickFolder: (noteId) => electron_1.ipcRenderer.invoke('agent-run:pick-folder', noteId),
     agentRunClearFolder: (noteId) => electron_1.ipcRenderer.invoke('agent-run:clear-folder', noteId),

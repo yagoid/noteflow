@@ -24,6 +24,7 @@ import {
   agentApprovalHash,
   agentCustomLaunch,
   agentFolderOf,
+  agentFolders,
   agentKnownFolders,
   agentRunInfo,
   authorizeAgentLaunch,
@@ -164,6 +165,17 @@ describe("'agent-run:info': Node.js is only looked for when Run in a terminal ca
     await agentRunInfo(d)
     expect(probes).toEqual([['C:\\proj', 'D:\\other repo']])
     for (const none of [undefined, {}, { folders: null }, { folders: ['C:\\x'] }, { folders: 'C:\\x' }]) expect(agentKnownFolders(none)).toEqual([])
+  })
+})
+
+describe('every note with a project folder (agent-run:list-folders, the agents view of the brain)', () => {
+  it('lists note id → folder, only note-like ids with a non-empty string folder', () => {
+    const stored = { enabled: true, folders: { n1: 'C:\\proj', n2: 'D:\\other repo', n3: '', n4: 7, 'bad id!': 'C:\\x', n5: 'C:\\proj' } }
+    expect(agentFolders(stored)).toEqual({ n1: 'C:\\proj', n2: 'D:\\other repo', n5: 'C:\\proj' })
+  })
+
+  it('nothing from a missing or malformed agentTasks', () => {
+    for (const none of [undefined, null, [], {}, { folders: null }, { folders: ['C:\\x'] }, { folders: 'C:\\x' }]) expect(agentFolders(none)).toEqual({})
   })
 })
 

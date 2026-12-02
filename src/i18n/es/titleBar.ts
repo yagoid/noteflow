@@ -7,6 +7,7 @@ export const titleBar = {
 
   openBrain: 'Abrir la vista cerebro',
   closeBrain: 'Cerrar la vista cerebro',
+  agentsRunning: { one: '{count} tarea con agente en curso', other: '{count} tareas con agente en curso' },
 
   installing: 'Instalando… NoteFlow se reiniciará',
   downloading: 'Descargando... {progress}',

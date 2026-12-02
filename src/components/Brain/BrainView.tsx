@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Brain, Loader2, PanelLeftOpen, RefreshCw, Sparkles, X } from 'lucide-react'
+import { Bot, Brain, Loader2, PanelLeftOpen, RefreshCw, Sparkles, X } from 'lucide-react'
 import { useAiStore } from '../../stores/aiStore'
 import { useAiChatStore } from '../../stores/aiChatStore'
 import { useNotesStore } from '../../stores/notesStore'
@@ -11,11 +11,27 @@ import { useBrainGraph } from './useBrainGraph'
 import { BrainCanvas } from './BrainCanvas'
 import { AiPanel } from '../AiPanel/AiPanel'
 import { BrainNodePreview, type PinnedPreview } from './BrainNodePreview'
+import type { BrainSceneHandle } from './brainSceneHandle'
+import { AgentsView } from './agents/AgentsView'
+import { useAgentProjects, useAgentTasksOn } from './agents/useAgentsViewData'
+import { useAgentsViewStore } from '../../stores/agentsViewStore'
+import { findAgentViewTask } from '../../lib/agentsView'
+import { AGENTS_BAND_PX, AGENTS_NARROW_PX } from './agents/layout'
 
 // Three.js (and the whole 3D scene) only enters its own chunk when the brain opens.
 const BrainScene = lazy(() => import('./BrainScene'))
 
 const SPLIT_KEY = 'noteflow:brain-split-width' // left (AI panel) width as a %
+
+// The agents view (Agents mode): the brain's centre moves to ~24 % of the width and a bit up
+// (the columns of the view take the rest); it keeps turning round as in the Brain mode.
+const AGENTS_VIEW_OFFSET = { x: 0.262, y: 0.05 }
+// Narrow (SPEC § 2): the brain lives in a band on top, centred and a touch up.
+const AGENTS_NARROW_OFFSET = { x: 0, y: -0.04 }
+const CENTRED = { x: 0, y: 0 }
+// …and steps back a little: the tasks lead (SPEC § 3), in 0.6 s. With a task's detail open the
+// view's own veil (blurred, desaturated, darker) takes over and the brain is drawn whole under it.
+const AGENTS_BRAIN_OPACITY = 0.78
 
 // Wraps each `term` found in `text` with the accent-emphasis span, so dialog bodies
 // stay whole, translatable strings while still highlighting a couple of key phrases.
@@ -56,7 +72,26 @@ export function BrainView({ onClose }: { onClose: () => void }) {
 
   const activeSources = useAiChatStore((s) => s.activeSources)
   const streaming = useAiChatStore((s) => s.streaming)
-  const highlightedNoteIds = useMemo(() => new Set(activeSources.map((s) => s.noteId)), [activeSources])
+
+  // Agent tasks on (Settings → AI): the brain view has two modes, Agents (the agents view over
+  // the brain) and Brain (as always), remembered on this machine. Off, it is only the brain.
+  const agentTasksOn = useAgentTasksOn()
+  const viewMode = useBrainSettingsStore((s) => s.viewMode)
+  const setViewMode = useBrainSettingsStore((s) => s.setViewMode)
+  const agentsActive = agentTasksOn && viewMode === 'agents'
+  const projects = useAgentProjects(agentsActive)
+  const agentSelected = useAgentsViewStore((s) => s.selected)
+  const agentDetailOpen = agentsActive && findAgentViewTask(projects, agentSelected) !== null
+  const sceneHandleRef = useRef<BrainSceneHandle | null>(null)
+
+  // The notes the chat's last answer cites stay lit — and, in Agents mode, the projects an agent
+  // works on (the same effect).
+  const runningKey = agentsActive ? projects.filter((p) => p.counts.running > 0).map((p) => p.noteId).join('\n') : ''
+  const highlightedNoteIds = useMemo(() => {
+    const ids = new Set(activeSources.map((s) => s.noteId))
+    for (const id of runningKey ? runningKey.split('\n') : []) ids.add(id)
+    return ids
+  }, [activeSources, runningKey])
 
   const setActiveNote = useNotesStore((s) => s.setActiveNote)
   const setOpenNoteIds = useNotesStore((s) => s.setOpenNoteIds)
@@ -66,9 +101,19 @@ export function BrainView({ onClose }: { onClose: () => void }) {
   // navigates to that section. (Canvas nodes are drawn, not DOM, so the handlers
   // report the click position back to us.)
   const [pinned, setPinned] = useState<PinnedPreview | null>(null)
+  const projectIdsRef = useRef<ReadonlySet<string>>(new Set())
+  projectIdsRef.current = new Set(projects.map((p) => p.noteId))
+  const agentsActiveRef = useRef(agentsActive)
+  agentsActiveRef.current = agentsActive
   const onNodeActivate = useCallback(
-    (noteId: string, sectionId: string | undefined, x: number, y: number) =>
-      setPinned({ noteId, sectionId, x, y }),
+    (noteId: string, sectionId: string | undefined, x: number, y: number) => {
+      // In Agents mode a project's node focuses the project; any other note pins its preview.
+      if (agentsActiveRef.current && projectIdsRef.current.has(noteId)) {
+        useAgentsViewStore.getState().focusProject(noteId)
+        return
+      }
+      setPinned({ noteId, sectionId, x, y })
+    },
     [],
   )
 
@@ -103,6 +148,9 @@ export function BrainView({ onClose }: { onClose: () => void }) {
   // The AI panel can be collapsed to give the brain the full width (combined with
   // hiding the notes sidebar this yields a fullscreen brain). Resets on each entry.
   const [aiCollapsed, setAiCollapsed] = useState(false)
+  // In Agents mode the AI panel is folded away (the view takes the width); back in Brain mode it
+  // is as it was.
+  const panelCollapsed = aiCollapsed || agentsActive
 
   // ── Resizable split (AI panel | brain) ──
   const containerRef = useRef<HTMLDivElement>(null)
@@ -123,6 +171,10 @@ export function BrainView({ onClose }: { onClose: () => void }) {
     return () => ro.disconnect()
   }, [])
   const panelPx = Math.round((containerWidth * splitPct) / 100)
+  // Under AGENTS_NARROW_PX the agents view goes narrow (one column under a band of brain). In Agents
+  // mode the brain has the whole width (the AI panel is folded): the container's, not the brain area's
+  // — that one still grows while the panel folds, and would flash the narrow layout on the way.
+  const agentsNarrow = agentsActive && containerWidth > 0 && containerWidth < AGENTS_NARROW_PX
   useEffect(() => {
     if (!dragging) return
     const onMove = (e: MouseEvent) => {
@@ -182,7 +234,7 @@ export function BrainView({ onClose }: { onClose: () => void }) {
     <div ref={containerRef} className="absolute inset-0 overflow-hidden flex" style={{ background: 'rgb(var(--bg-editor))' }}>
       {/* ── Left: AI panel (animated collapse, mirrors the sidebar) ──── */}
       <div
-        style={{ width: aiCollapsed ? 0 : panelPx, transition: dragging ? 'none' : 'width 220ms ease' }}
+        style={{ width: panelCollapsed ? 0 : panelPx, transition: dragging ? 'none' : 'width 220ms ease' }}
         className="flex-shrink-0 h-full overflow-hidden"
       >
         <div style={{ width: panelPx, height: '100%' }}>
@@ -191,7 +243,7 @@ export function BrainView({ onClose }: { onClose: () => void }) {
       </div>
 
       {/* Divider — only while the panel is open */}
-      {!aiCollapsed && (
+      {!panelCollapsed && (
         <div
           onMouseDown={() => setDragging(true)}
           className="w-1 flex-shrink-0 cursor-col-resize hover:bg-text/30 active:bg-text/50 transition-colors z-10"
@@ -199,8 +251,8 @@ export function BrainView({ onClose }: { onClose: () => void }) {
         />
       )}
 
-      {/* Re-open the collapsed AI panel — discreet slim bar */}
-      {aiCollapsed && (
+      {/* Re-open the collapsed AI panel — discreet slim bar (not in Agents mode: there is no panel there) */}
+      {aiCollapsed && !agentsActive && (
         <button
           onClick={() => setAiCollapsed(false)}
           title={t.brain.showAiPanel}
@@ -214,6 +266,15 @@ export function BrainView({ onClose }: { onClose: () => void }) {
 
       {/* ── Right: brain canvas ────────────────────────────────────── */}
       <div className="flex-1 relative min-h-0 min-w-0 overflow-hidden">
+        {/* The brain; in Agents mode a step back (SPEC § 3) — in narrow, a band on top. */}
+        <div
+          className="absolute inset-0"
+          style={{
+            opacity: agentsActive && !agentDetailOpen ? AGENTS_BRAIN_OPACITY : 1,
+            transition: 'opacity 0.6s cubic-bezier(0.2, 0.8, 0.2, 1)',
+            ...(agentsNarrow ? { bottom: 'auto', height: AGENTS_BAND_PX } : null),
+          }}
+        >
         {use3D ? (
           <Suspense
             fallback={
@@ -222,10 +283,25 @@ export function BrainView({ onClose }: { onClose: () => void }) {
               </div>
             }
           >
-            <BrainScene model={model} showContentEdges={enabled} onOpenNote={openNote} onOpenGroup={openGroup} highlightedNoteIds={highlightedNoteIds} thinking={streaming} onNodeActivate={onNodeActivate} />
+            <BrainScene
+              model={model}
+              showContentEdges={enabled}
+              onOpenNote={openNote}
+              onOpenGroup={openGroup}
+              highlightedNoteIds={highlightedNoteIds}
+              thinking={streaming}
+              onNodeActivate={onNodeActivate}
+              handleRef={sceneHandleRef}
+              viewOffset={agentsNarrow ? AGENTS_NARROW_OFFSET : agentsActive ? AGENTS_VIEW_OFFSET : CENTRED}
+            />
           </Suspense>
         ) : (
           <BrainCanvas model={model} showContentEdges={enabled} onOpenNote={openNote} onOpenGroup={openGroup} highlightedNoteIds={highlightedNoteIds} onNodeActivate={onNodeActivate} />
+        )}
+        </div>
+
+        {agentsActive && (
+          <AgentsView projects={projects} scene={sceneHandleRef} narrow={agentsNarrow} onBrainOnly={() => setViewMode('brain')} onOpenNote={openNote} />
         )}
 
         {pinned && (
@@ -238,16 +314,27 @@ export function BrainView({ onClose }: { onClose: () => void }) {
 
         {/* Header — over a fade of the scene's own background: zoomed in, the nodes and their
             glow reach the top edge and would otherwise sit right behind the title and buttons. */}
+        {/* (In Agents mode: above the view, whose header takes the top left — no fade there, it would veil it.) */}
         <div
-          className="absolute top-0 left-0 right-0 flex items-center justify-between px-4 pt-2.5 pb-5 pointer-events-none"
-          style={{ background: 'linear-gradient(to bottom, rgb(var(--bg-editor)) 0%, rgb(var(--bg-editor) / 0.9) 55%, rgb(var(--bg-editor) / 0) 100%)' }}
+          className={`absolute top-0 left-0 right-0 flex items-center justify-between px-4 pt-2.5 pb-5 pointer-events-none${agentsActive ? ' z-10' : ''}`}
+          style={agentsActive ? undefined : { background: 'linear-gradient(to bottom, rgb(var(--bg-editor)) 0%, rgb(var(--bg-editor) / 0.9) 55%, rgb(var(--bg-editor) / 0) 100%)' }}
         >
-          <div className="flex items-center gap-2 text-text/80">
+          <div className={`flex items-center gap-2 text-text/80${agentsActive ? ' invisible' : ''}`}>
             <Brain size={15} />
             <span className="text-xs font-mono tracking-wide">{t.brain.title}</span>
             <span className="text-[11px] font-mono text-text-muted/60">{plural(t.brain.nodesCount, model.nodes.length)}</span>
           </div>
           <div className="flex items-center gap-1.5 pointer-events-auto">
+            {agentTasksOn && !agentsActive && (
+              <button
+                onClick={() => setViewMode('agents')}
+                title={t.brain.agents.openHint}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-mono border border-border text-text-muted hover:text-text transition-colors"
+              >
+                <Bot size={12} />
+                <span>{t.brain.agents.open}</span>
+              </button>
+            )}
             <button
               onClick={() => setShowDialog(true)}
               disabled={enabling}
@@ -293,7 +380,7 @@ export function BrainView({ onClose }: { onClose: () => void }) {
 
         {/* Download / indexing progress pill */}
         {(enabling || indexing) && (
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-1 border border-border shadow-lg">
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-1 border border-border shadow-lg">
             <Loader2 size={12} className="animate-spin text-text" />
             <span className="text-[11px] font-mono text-text-muted">
               {indexState === 'downloading-model'
@@ -307,7 +394,7 @@ export function BrainView({ onClose }: { onClose: () => void }) {
 
         {/* Activate / deactivate dialog — always shown via the Local AI button */}
         {showDialog && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/30 backdrop-blur-[1px]">
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/30 backdrop-blur-[1px]">
             <div className="w-[380px] max-w-[85%] rounded-lg border border-border bg-surface-1 p-5 shadow-2xl">
               <div className="flex items-center gap-2 mb-2 text-text">
                 <Sparkles size={16} />
@@ -353,7 +440,7 @@ export function BrainView({ onClose }: { onClose: () => void }) {
 
         {/* One-time nudge on low-powered devices: we defaulted to 2D, offer 3D */}
         {showLowEndDialog && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/30 backdrop-blur-[1px]">
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/30 backdrop-blur-[1px]">
             <div className="w-[380px] max-w-[85%] rounded-lg border border-border bg-surface-1 p-5 shadow-2xl">
               <div className="flex items-center gap-2 mb-2 text-text">
                 <Brain size={16} />

@@ -1,0 +1,16 @@
+import { createContext, useContext, type RefObject } from 'react'
+import type { BrainSceneHandle } from '../brainSceneHandle'
+
+// The 3D brain's handle (brainSceneHandle.ts) for the pieces of the agents view:
+// BrainView owns the ref, the scene fills it while it is mounted (null in 2D).
+// Read when it is needed — a ripple on a note, the position of its node — never
+// to render.
+
+const NO_SCENE: RefObject<BrainSceneHandle | null> = { current: null }
+
+export const AgentsSceneContext = createContext<RefObject<BrainSceneHandle | null>>(NO_SCENE)
+
+/** The ref to the brain's handle (its `current` may be null: no 3D scene). */
+export function useAgentsScene(): RefObject<BrainSceneHandle | null> {
+  return useContext(AgentsSceneContext)
+}

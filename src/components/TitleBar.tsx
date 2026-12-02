@@ -2,19 +2,22 @@ import { useState, useEffect } from 'react'
 import { Brain, Download, Minus, RefreshCw, Settings, Square, X } from 'lucide-react'
 import { useNotesStore, settleNoteWrites } from '../stores/notesStore'
 import { useT } from '../i18n/useT'
-import { tf } from '../i18n/format'
+import { plural, tf } from '../i18n/format'
 import type { OriginChoiceAction } from '../types'
 import { ExportImportModal } from './ExportImportModal'
 import { SettingsModal } from './Settings/SettingsModal'
 import { SyncStatusButton } from './SyncStatusButton'
 import { OriginChoiceDialog } from './OriginChoiceDialog'
 import { useActiveSyncStatus } from './useActiveSyncStatus'
+import { useRunningAgentTaskCount } from './Brain/agents/useAgentsViewData'
 import type { SettingsIntent, SettingsSection } from './Settings/SettingsModal'
 
 export function TitleBar() {
   const t = useT()
   const brainViewOpen = useNotesStore((s) => s.brainViewOpen)
   const setBrainView = useNotesStore((s) => s.setBrainView)
+  // Agent tasks on: while an agent works on some task (any note), the brain button's border runs.
+  const agentsRunning = useRunningAgentTaskCount()
   const [updateInfo, setUpdateInfo] = useState<{ latestVersion: string; downloadUrl: string } | null>(null)
   const [downloading, setDownloading] = useState(false)
   const [downloadProgress, setDownloadProgress] = useState(0)
@@ -210,12 +213,12 @@ export function TitleBar() {
         <div className="flex items-center gap-1 h-full ml-3">
         <button
           onClick={() => setBrainView(!brainViewOpen)}
-          className={`flex items-center gap-1.5 px-2 h-6 my-auto rounded text-[11px] font-mono tracking-wide transition-[color,background-color,transform] duration-150 motion-safe:hover:scale-105 ${
+          className={`relative flex items-center gap-1.5 px-2 h-6 my-auto rounded text-[11px] font-mono tracking-wide transition-[color,background-color,transform] duration-150 motion-safe:hover:scale-105 ${
             brainViewOpen
               ? 'bg-accent/15 text-accent'
               : 'text-text-muted hover:text-text hover:bg-surface-2'
-          }`}
-          title={brainViewOpen ? t.titleBar.closeBrain : t.titleBar.openBrain}
+          }${agentsRunning > 0 && !brainViewOpen ? ' titlebar-brain-busy' : ''}`}
+          title={`${brainViewOpen ? t.titleBar.closeBrain : t.titleBar.openBrain}${agentsRunning > 0 ? ` · ${plural(t.titleBar.agentsRunning, agentsRunning)}` : ''}`}
         >
           <Brain size={13} />
           <span className="leading-none">brain</span>

@@ -8,6 +8,19 @@ const FORCE_2D_KEY = 'noteflow:brain-force-2d'
 const CHOSEN_KEY = 'noteflow:brain-3d-chosen'
 // Set once the brain view has auto-opened the Local AI dialog (onboarding nudge shown once).
 const LOCAL_AI_PROMPT_SEEN_KEY = 'noteflow:brain-local-ai-prompt-seen'
+// The mode of the brain view with agent tasks on: 'agents' (the agents view over the brain) or
+// 'brain' (the brain as always). Absent until the user switches: the first time, agents.
+const VIEW_MODE_KEY = 'noteflow:brain-view-mode'
+
+export type BrainViewMode = 'agents' | 'brain'
+
+function readViewMode(): BrainViewMode {
+  try {
+    return localStorage.getItem(VIEW_MODE_KEY) === 'brain' ? 'brain' : 'agents'
+  } catch {
+    return 'agents'
+  }
+}
 
 // Rough guess at a low-powered device. When the Electron preload exposes real
 // hardware info, trust that (see isLowEndHardware). Otherwise fall back to the
@@ -43,6 +56,10 @@ interface BrainSettingsState {
   setPrefer3D: (v: boolean) => void
   dismissLowEndPrompt: () => void
   markLocalAiPromptSeen: () => void
+  // With agent tasks on (Settings → AI), what the brain view opens on: the agents view or the
+  // brain alone. Remembered on this machine. Without the feature the brain is always the brain.
+  viewMode: BrainViewMode
+  setViewMode: (mode: BrainViewMode) => void
 }
 
 export const useBrainSettingsStore = create<BrainSettingsState>((set) => ({
@@ -71,5 +88,11 @@ export const useBrainSettingsStore = create<BrainSettingsState>((set) => ({
   markLocalAiPromptSeen: () => {
     localStorage.setItem(LOCAL_AI_PROMPT_SEEN_KEY, '1')
     set({ localAiPromptSeen: true })
+  },
+
+  viewMode: readViewMode(),
+  setViewMode: (mode) => {
+    try { localStorage.setItem(VIEW_MODE_KEY, mode) } catch { /* no storage: kept for this session only */ }
+    set({ viewMode: mode })
   },
 }))

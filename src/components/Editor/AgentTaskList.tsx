@@ -40,7 +40,19 @@ import './agentTasks.css'
 /** The states whose rows step back: nothing is happening to them right now. */
 const QUIET: readonly AgentListGroupKey[] = ['queued', 'interrupted', 'done']
 
-function AgentTaskListRow({ row, onPick }: { row: AgentListRow; onPick: (task: AgentListTask) => void }) {
+/** What a row needs: the task's id (its report) and text, the state it shows, its place in the queue. */
+export interface AgentTaskListRowData {
+  task: Pick<AgentListTask, 'id' | 'text'>
+  display: AgentListRow['display']
+  queuePosition: number | null
+}
+
+/**
+ * A row of the list (also the agents view's list, components/Brain/agents/):
+ * `aside` is said under the text after what there is to read (the view puts
+ * the task's project there).
+ */
+export function AgentTaskListRow({ row, onPick, aside }: { row: AgentTaskListRowData; onPick: () => void; aside?: ReactNode }) {
   const t = useT()
   const s = t.editor.agentTask
   const meta = useAgentTasksStore((st) => st.byId[row.task.id]?.meta)
@@ -90,12 +102,13 @@ function AgentTaskListRow({ row, onPick }: { row: AgentListRow; onPick: (task: A
         type="button"
         className={`agent-tasklist-row agent-tone--${tone}${QUIET.includes(row.display) ? ' is-quiet' : ''}`}
         title={text}
-        onClick={() => onPick(row.task)}
+        onClick={onPick}
       >
         <AgentStateGlyph tone={tone} size={14} className="agent-tasklist-glyph" />
         <span className="agent-tasklist-main">
           <span className="agent-tasklist-text">{text}</span>
           {sub}
+          {aside && <span className="agent-tasklist-sub agent-tasklist-aside">{aside}</span>}
         </span>
         {side}
       </button>
@@ -234,7 +247,7 @@ export function AgentTaskList({ editor, onPick }: { editor: Editor; onPick: (tas
               <span className="agent-tasklist-count">{group.rows.length}</span>
             </div>
             <ul className="agent-tasklist-rows">
-              {group.rows.map((row, i) => <AgentTaskListRow key={`${row.task.id}-${i}`} row={row} onPick={onPick} />)}
+              {group.rows.map((row, i) => <AgentTaskListRow key={`${row.task.id}-${i}`} row={row} onPick={() => onPick(row.task)} />)}
             </ul>
             {groupFoot(group.key)}
           </div>

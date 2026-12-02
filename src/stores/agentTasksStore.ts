@@ -173,6 +173,12 @@ interface AgentTasksState {
   openSession: (id: string) => Promise<{ ok: true } | { ok: false; code: 'no_session' | 'open_failed' }>
   /** Reads the project folder of a note from main (again each time: another window may have changed it). */
   loadFolder: (noteId: string) => Promise<void>
+  /**
+   * Reads the project folders of EVERY note at once (the agents view of the
+   * brain: a note with a folder is a project). Replaces what `folders` held:
+   * a note no longer listed has no folder.
+   */
+  loadAllFolders: () => Promise<void>
   /** Records the folder main just confirmed for a note (the preflight of a run). */
   setFolder: (noteId: string, folder: string) => void
   /** Asks for another folder (the native dialog). */
@@ -399,6 +405,16 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     loadFolder: async (noteId) => {
       const state = await window.noteflow.agentRunGetFolder(noteId)
       set((s) => ({ folders: { ...s.folders, [noteId]: state } }))
+    },
+
+    loadAllFolders: async () => {
+      const listed = await window.noteflow.agentRunListFolders()
+      set((s) => {
+        const folders: Record<string, AgentRunFolder> = {}
+        for (const noteId of Object.keys(s.folders)) folders[noteId] = { folder: null, exists: false }
+        for (const [noteId, state] of Object.entries(listed)) folders[noteId] = { folder: state.folder, exists: state.exists }
+        return { folders }
+      })
     },
 
     setFolder: (noteId, folder) => set((s) => ({ folders: { ...s.folders, [noteId]: { folder, exists: true } } })),

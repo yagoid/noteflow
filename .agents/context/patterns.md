@@ -2990,6 +2990,202 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
   que Electron-como-Node reciba el TTY dentro de un `.app`: se razona que sí, no se ha medido—, los enlaces `claude://` / `codex://` contra las apps reales (y si Windows acepta enlaces
   de ese tamaño), y el encaje visual de Run, la nota de error y la fila de la carpeta en todos los temas.
 
+### Tareas con agentes: la vista de agentes del cerebro
+
+Diseño aprobado en prototipo (v7 «Actual revisada», 2026-12-01; el SPEC y el prototipo viven en la rama
+del worktree `agents-view`, `prototypes/agents-view/`). Implementada en tres fases (2026-12-01/02): una
+vista **dentro de la vista cerebro** para gestionar las tareas con agentes sin ir a la nota — verlas,
+crearlas, editarlas, encolarlas, ordenarlas, ejecutarlas, leer su informe y configurar cómo se ejecutan.
+**No guarda nada propio**: lee y escribe las mismas líneas de checklist con marcador `🤖<id>:<estado>` y los
+mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), con las mismas reglas.
+
+- **Solo con las tareas con agentes activadas** (Ajustes → IA). Apagadas, no existe nada: ni el
+  conmutador, ni la vista, ni el borde del botón *brain*.
+- **Dos modos de la vista cerebro: Agentes y Cerebro** (`brainSettingsStore.viewMode`, `localStorage
+  'noteflow:brain-view-mode'`, por equipo; la primera vez, Agentes). En Agentes la cabecera de la vista
+  lleva **«View only the brain»** (vuelve al cerebro de siempre, centrado, sin columnas); en Cerebro hay un
+  botón **«Agents»** junto a *Local AI*. Un solo conmutador: no hay un «volver a las tareas» aparte.
+- **Qué nota es un proyecto** (`lib/agentsView.ts` → `isAgentProject`/`agentProjects`; **sin campo en el
+  frontmatter**: se descartó el `project: true` del SPEC para no tocar el formato ni sus espejos): una
+  nota con **alguna tarea con marcador 🤖**, o con **carpeta de proyecto de Run** en este equipo
+  (`agentTasks.folders` de `settings.json`, leídas todas de una vez con el IPC de solo lectura
+  `agent-run:list-folders` → `agentTasksStore.loadAllFolders`), o creada con **«+ Project»** en esta sesión
+  (`agentsViewStore.pinnedNoteIds`: deja de contar al salir de la vista si no tiene ni tarea ni carpeta; la
+  nota no se borra). Nunca una nota vinculada, cifrada o archivada (`agentViewNoteEligible`).
+  Los proyectos van **ordenados por título** (los cambios de estado no los mueven).
+- **«+ Project»** (`agents/AgentNewProject.tsx`, al final de los ganglios y en el estado vacío) se abre
+  **en sitio** (la columna de ganglios hace scroll y cortaría un menú flotante) con dos caminos:
+  **«New note»** (campo del nombre; crea la nota con «Tasks» y «Notes», la fija, la enfoca y abre el alta;
+  bajo el campo se avisa de que la carpeta se elige después, en la cabecera de la columna 2) y
+  **«Existing note…»** (buscador sobre las notas que aún no son proyecto y que la vista puede mostrar —sin
+  cifradas, vinculadas ni archivadas—, las más recientes primero, 8 como mucho; ↑/↓ y Enter). Elegir una
+  abre el **diálogo de carpeta de Run** (`agentTasksStore.pickFolder`): guardar la carpeta la hace
+  proyecto (regla «tiene carpeta») y se enfoca; cancelarlo **no añade nada** (lo dice bajo el buscador).
+  Escape retrocede un paso (campo → los dos caminos → cerrado); pulsar fuera lo cierra.
+- **Secciones y tareas** (`agentSectionTasks`, `agentProjects`): «tarea» = una línea de checklist de la
+  sección, con o sin marcador, en el orden de la nota (una anidada solo si lleva marcador propio; las
+  anidadas cuentan como subtareas). **Una sección solo aparece si tiene al menos una tarea con agente**
+  (una línea con marcador 🤖, en cualquier estado, también `done`): una con checklists normales y ninguna
+  con agente no se enseña (ni en el ganglio ni en la columna) **ni cuenta** (sus tareas no entran en
+  `project.tasks`, así que tampoco en recuentos, señales, sinapsis ni Run). Dentro de una sección que sí
+  aparece, las tareas sin marcador salen como «Not handed over» (se pueden encolar). Encima de eso, con las
+  hechas ocultas, una sección que se queda sin nada visible tampoco sale. `allSections` lista todas las
+  secciones de la nota con `hasAgentTasks`.
+- **Secciones sin tareas con agente** (las que no aparecen): al final de las secciones del ganglio
+  enfocado, la fila discreta **«+ task in another section»** («+ task in a section» si no se ve ninguna)
+  abre en sitio la lista de esas secciones (sin la que tiene el alta abierta); elegir una la **revela**
+  (`agentsViewStore.reveal` → `revealed`, una a la vez, y abre su alta): sale en la columna con sus
+  checklists normales como tareas sin encargar. Deja de estar revelada al enfocar otro proyecto o al salir
+  de la vista: si para entonces tiene una tarea con agente, sigue saliendo por la regla; si no, vuelve a
+  ocultarse (una vacía, además, solo se ve mientras su alta está abierta). Un proyecto sin ninguna sección
+  visible (solo carpeta, o recién creado y sin tareas) muestra en la columna 2 «No tasks for agents here
+  yet» con un «+ task in <sección>» por cada sección de la nota (cada uno la revela); si todas sus tareas
+  están hechas y ocultas, lo dice y ofrece «N done». El destino del prompt (`en [Proyecto ▾] / [Sección
+  ▾]`) sigue listando todas las secciones.
+- **Estados** (`agentViewTaskState`): `open` (sin marcador, «Not handed over»), los del editor y
+  `no-signal` derivado del bloque. `interrupted` y `no-signal` (sin diseño en el SPEC): la casilla y el
+  color del editor; las dos con la acción de fallida (**volver a la cola**, como el informe del editor).
+  **«Sin señal» no es «en curso»**: solo cuenta y se muestra como en curso lo que de verdad está `running`
+  (estado mostrado) — los carriles y la cabecera de la consola, la sinapsis del núcleo, las notas
+  encendidas del cerebro y el recuento del botón *brain*; `no-signal` va aparte en la píldora y las señales
+  del ganglio (su anillo punteado gris), su sinapsis es gris quieta y la ficha explica que no se sabe nada
+  del agente desde hace X (los textos del informe del editor), sin «X so far». Lo hecho por un agente va en
+  **verde** aquí (en el editor, cian).
+- **Composición** (SPEC § 2–8): cabecera (título, píldora de recuentos que abre la lista de todas las
+  tareas encargadas, «N done», «View only the brain»); **ganglios** (`AgentGanglia`: un chip por proyecto
+  con su pestaña del color del grupo y hasta dos señales; el enfocado se abre en sus secciones colgando de
+  una guía —pasar por una atenúa las demás, pulsarla abre el alta en sitio—; «+ Project» al final);
+  **columna de tareas** del enfocado (`AgentProjectColumn`: cabecera con nombre, carpeta —«Choose a project
+  folder…» con el diálogo de Run— y el **«▶ Run N ▾»** partido, el único Run de la vista: solo la cola del
+  proyecto; la ▾ ejecuta todos y lleva los ajustes de ejecución, `AgentRunMenu` con las filas de
+  `Editor/AgentRunSettingsRows.tsx` que comparte con la ▾ del editor); **tarjetas** (`AgentTaskCard`: la
+  casilla `AgentTaskBoxGlyph` a caballo del borde, título, «Today»/«Overdue»/%, la pregunta o el motivo,
+  acciones por estado, barra de progreso, estado en palabras a la derecha); **ficha** (`AgentTaskDetail`:
+  título y encargo editables, proyecto/sección que **mueven** la tarea, línea de tiempo, informe; la
+  cierran su ✕, pulsar de nuevo la tarjeta o **un clic en el fondo** —el cerebro/velo o el hueco entre
+  columnas; no tarjetas, ganglios, cabecera, consola/prompt, menús ni la propia ficha (`NOT_BACKGROUND` en
+  `AgentsView`)—: escucha `pointerdown`/`pointerup` en captura sobre el área del cerebro y solo cuenta un
+  clic de < 4 px, así que **arrastrar para girar el cerebro no la cierra**; con un menú abierto
+  (`[role="dialog"]`/`[data-av-popover]`) el clic solo cierra el menú; Escape no la cierra); **consola** abajo a la izquierda (`AgentsConsole`: quién
+  trabaja ahora + el prompt, que `/` enfoca). Reordenar: asa ⋮⋮ (`useTaskDrag`) o `Alt+↑/↓`, dentro de la
+  sección o a otra del proyecto; Run sigue ese orden. Las ediciones se escriben con `agentsViewActions.ts`
+  (texto puro en `lib/agentsViewEdit.ts`) por el `notesStore`, como un cambio externo para el editor.
+- **Mover una tarea** se lleva su bloque entero (línea, encargo y lo que cuelga: subtareas anidadas,
+  `agentCutTask`). **A otra nota** solo puede ir un bloque en el que **todo** marcador —el de la tarea y
+  los de sus anidadas— esté `queued` o no exista (`agentBlockTravels`, comprobado sobre las líneas del
+  corte en `moveAgentViewTask`; la ficha deshabilita el selector de proyecto con el tooltip que lo
+  explica): un `agent.md` vive en la carpeta de su nota y no viaja, y una anidada en `review`/`running`
+  dejaría su bloque huérfano en la de origen. Al moverse, se descartan los bloques viejos de **todos** los
+  ids del bloque (todos en cola) en la nota de origen (`dismissTask`, que solo actúa cuando el id ya no
+  está allí). La nota de destino recibe la tarea primero y solo después se quita de la de origen (si
+  falla a medias, queda dos veces, nunca en ningún sitio).
+- **Las tarjetas de kanban no se mueven desde la vista** (decisión: bloquear; una tarjeta es una línea en
+  la columna de su tablero, y sacarla la dejaría con la sangría de la columna en una lista suelta): sin asa
+  ⋮⋮, `Alt+↑/↓` no hace nada, no son destino de un arrastre (la línea de soltar salta a la siguiente tarea
+  que no es tarjeta o al final; `data-kanban` en la tarjeta) ni vecinas de `Alt+↑/↓`, y la ficha
+  deshabilita sección y proyecto con un tooltip que manda a moverla en su tablero. La lógica pura lo
+  rechaza también: `agentCutTask` y `agentMoveTaskWithin` devuelven `null` para una tarjeta, y ninguna
+  tarea se inserta delante/detrás de una (`placeOf`). Tampoco tienen encargo (una línea).
+- **Selección y escritura seguras**: la clave de una tarea sin marcador es `s:<sección>:<n>:<título>`
+  (n = qué aparición de ese título es). Si otra ventana o el CLI mete encima una tarea sin marcador con
+  el mismo título, la clave pasa a nombrar a esa. La ficha guarda al abrirse una **marca** de la tarea
+  (`agentViewTaskPin`: clave, línea, índice y cuántas tareas sin marcador de la sección comparten título)
+  y, antes de cada acción que escribe —también título y encargo—, comprueba que la tarea mostrada sigue
+  siendo esa (`agentViewTaskPinHolds`: con marcador siempre; sin él, mismo nº de gemelas y, si hay más de
+  una, misma línea en el mismo índice). Si no, **no escribe**, avisa («This task changed in the note…») y
+  toma la mostrada como la elegida (la siguiente pulsación actúa sobre ella). Tras cada escritura propia
+  la marca se renueva. Las tarjetas actúan sobre la línea que pintan (se re-renderizan con cada cambio
+  del store); al terminar una acción, la selección sigue a la tarea solo si **sigue elegida en ese
+  momento** (`getState()` tras el `await`, no el `selected` del render).
+- **Abrir la vista vigila los informes de sus proyectos**: `useAgentsViewData` hace
+  `agentTasksStore.watch` sobre cada proyecto **con marcadores** mientras la vista está abierta (para
+  leer sus bloques). Ese `watch` es el mismo del editor, así que **dispara el mantenimiento de `agent.md`**
+  (huérfanos y descarte por antigüedad, que quita marcadores de las líneas de tareas terminadas
+  antiguas) **sobre notas que el usuario no ha abierto**, igual que si las abriera en el editor.
+- **El chat del cerebro se pliega** mientras la vista está activa (el mismo plegado del panel de IA de
+  `BrainView`); al volver a Cerebro queda como estaba. El cerebro se desplaza a la izquierda
+  (`setViewOffset`), **sigue girando como siempre** (la autorrotación continua de la vista cerebro; un
+  arrastre la para, como allí) y baja al 78 % de opacidad; con ficha abierta, un velo lo
+  desenfoca/desatura/oscurece. Las notas con un agente en curso quedan encendidas (`highlightedNoteIds`,
+  el efecto de las citas del chat). Se probó un **balanceo** de ±0,2 rad y un **giro hacia el proyecto
+  enfocado**: se quitaron (2026-12-02) porque daban sensación de pararse y cambiar de sentido; girando,
+  todos los proyectos pasan por delante.
+- **Botón *brain* de la barra de título «cargando»**: con el cerebro cerrado y alguna tarea `running` en cualquier nota (de los
+  marcadores de las líneas, `agentRunningCount`; no hace falta tenerla abierta) su borde lleva un trazo
+  cian que lo recorre (`.titlebar-brain-busy`; con movimiento reducido, borde cian fijo) y el tooltip
+  dice «N agent tasks running» (el tooltip sale siempre; el borde, no con el cerebro abierto). Descuenta las
+  **sin señal** de las notas cuyo `agent.md` ya leyó esta ventana (`agentTasksStore.byDir`: notas abiertas
+  en un editor y, con la vista abierta, sus proyectos), con la misma regla que el editor
+  (`resolveAgentDisplayState`); la de una nota no leída cuenta como dice su línea (leerla costaría un
+  `watch` por nota).
+- **API de la escena 3D** (`Brain/brainSceneHandle.ts`, la rellena `BrainScene` en un ref de `BrainView`
+  que la vista lee por contexto, `agents/sceneContext.ts`; `null` en 2D o mientras la escena se rehace):
+  `element`, `projectNote(id, out)` / `projectCore(out)` (posición en pantalla del último fotograma y si
+  mira a la cámara, sin reservar memoria con `out`), `setViewOffset` y `fireWave(id)`. Nada de esto
+  re-renderiza React.
+- **Sinapsis** (`agents/AgentSynapses.tsx`, geometría pura en `lib/agentsSynapse.ts`): un canvas 2D entre
+  el velo y las columnas, en el lenguaje del alambre (polilínea angular de una Bézier con tangentes
+  horizontales muestreada cada ~36 px, 3–13 tramos, ruido lateral **fijo por línea** —sale de un hash de
+  su clave—, punto en cada vértice, resplandor aditivo en oscuro, todo al 72 %): nodo → ganglio (color del
+  grupo; atenuada si el nodo mira atrás), núcleo → proyectos con agente en curso (cian con impulsos),
+  sección del ganglio enfocado → cada tarea según su estado (punteada gris sin encargar, discontinua del
+  color del grupo en cola, cian con impulsos en curso, ámbar que late con impulsos de vuelta si te
+  necesita, morada para revisar, roja **cortada al 70 % con anillo** si falló —naranja si se
+  interrumpió—, gris quieta sin señal —no está en curso—, verde tenue hecha), sección → «+ task» (punteada gris;
+  ámbar discontinua mientras se escribe) y tarjeta elegida → ficha (gris). Con ficha abierta bajan de
+  intensidad; las de las tareas no elegidas, al 45 %; al pasar por una sección, las ajenas al 25 %. Una
+  línea nueva **crece desde la sección** (0,5 s; 45 ms entre una y otra al cambiar de proyecto). **En 2D
+  no hay líneas del cerebro** (no hay handle): solo las de sección → tarea.
+  - **Un solo bucle `requestAnimationFrame`** que también escribe el **arco** de las tarjetas: radio
+    1500 px, las del centro vertical de la columna hasta ~35–43 px más a la derecha (`translate` por
+    tarjeta, más los nombres de sección y el «+ task»; `--dx` en cada tarjeta y `--dxm` en la columna, que
+    lee el trazo punteado de la etiqueta de estado para que todas queden en la misma vertical). Las
+    etiquetas se ocultan con ficha abierta, en estrecho y con la columna < 400 px (container query
+    `av-fan`); cuando se ven, las tarjetas ceden hasta 96 px.
+  - **El DOM se lee solo cuando algo cambió**: scroll (captura en la vista), `ResizeObserver`,
+    `MutationObserver` (hijos, texto y `class`; **no** `style`, que es donde el bucle escribe el arco) y
+    transiciones/animaciones en curso (mientras duran, 700 ms); además, una lectura cada 30 fotogramas
+    como red. Entre medias usa los rects cacheados; los nodos del cerebro sí se proyectan en cada
+    fotograma (el cerebro gira). **No dibuja** si nada se mueve (movimiento reducido, escena quieta) y **para**
+    con la ventana oculta (`visibilitychange` + `onWindowVisibility`, como `BrainScene`).
+- **Animaciones** (SPEC § 10, todas apagadas con `prefers-reduced-motion`): FLIP al cambiar de sitio
+  (`agents/useFlip.ts`, 0,38 s: tarjetas, nombres de sección y ganglios; lee `offsetTop`, así que ni el
+  scroll, ni un FLIP en curso, ni el `translate` del arco cuentan; un resize relee sin animar); tarjetas
+  que entran **38 ms escalonadas** al enfocar un proyecto (`--av-i`, solo las que se ven al montar la
+  columna); **cambio de estado** = la casilla salta (1,7 → 1, 0,46 s) y la tarjeta destella el color nuevo
+  (`.av-flash`, 0,7 s) **sin moverse**; etiqueta de estado con fundido (0,25 s, la etiqueta va con `key`
+  del estado); barra de progreso con transición de 0,6 s. **El cerebro reacciona**: onda (`fireWave`) en
+  la nota al encolar, al ejecutar y **al terminar** una tarea (paso a *review*/*done*, de cualquier
+  proyecto: `AgentsView` compara estados entre renders).
+- **Ancho estrecho** (área del cerebro < 820 px, `agents/layout.ts`; lo decide `BrainView` y pasa
+  `narrow`, que pone `.is-narrow`): el cerebro en una **franja de 250 px** arriba (centrado, un poco
+  arriba), sin velo; debajo, en una sola columna que hace scroll (`.av-layout`): la cabecera (se parte),
+  los ganglios en una **tira con scroll lateral** (150 px mínimo, 200 el enfocado), la ficha a todo el
+  ancho y las tareas como **filas** dentro de un panel. Sin consola (ni prompt ni `/`), sin etiquetas y
+  sin sinapsis de sección: solo las del cerebro a los ganglios.
+- **Vacío**: con la opción activada y ningún proyecto, un panel explica qué es un proyecto y ofrece
+  «+ Project» (nota nueva o existente).
+- **Anchos de las tres columnas con ficha** (`agentsView.css`, unidades del contenedor de la vista): ganglios
+  `clamp(168px, 15cqw, 210px)`, tareas `clamp(236px, 25cqw, 350px)`, ficha `clamp(346px, 40cqw, 620px)` (la
+  ficha se lleva lo más: el informe se lee ahí) y cuatro huecos iguales `max(22px, (100cqw − las tres +
+  18px) / 4)`. Los mínimos suman 750 px: con huecos de 22 px caben justo en los 820 px del umbral del
+  estrecho.
+- **Hechas visibles por defecto** (`agentsViewStore.showDone` arranca en `true`, por sesión); el
+  interruptor «N done» de la cabecera las oculta.
+- **Ganglios plegados con borde** fino (`inset 0 0 0 1px`, `--av-hair` + 0,06; más al pasar) para que se
+  lean como pulsables, también en la tira del estrecho; el enfocado lleva su aro del color del grupo.
+- **Estructura**: `components/Brain/agents/` (`AgentsView` raíz; `AgentsHeader`, `AgentGanglia`, `AgentNewProject`,
+  `AgentProjectColumn`, `AgentTaskCard`, `AgentTaskDetail`, `AgentsConsole`, `AgentRunMenu`,
+  `AgentTaskField`, `AgentSynapses`; hooks `useAgentsViewData` —proyectos y vigilancia de los informes,
+  `useRunningAgentTaskCount`—, `useAddAgentTask`, `useTaskDrag`, `useFlip`, `useDismiss`; `agentsViewActions`,
+  `viewStates`, `projectColor`, `sceneContext`, `layout`; estilos en `agentsView.css`, todo con prefijo
+  `av-`), `stores/agentsViewStore.ts` (estado de UI de la sesión), `lib/agentsView.ts`,
+  `lib/agentsViewEdit.ts` y `lib/agentsSynapse.ts` (puros, con tests en `tests/lib/`).
+- **Pendiente / límites**: **deshacer** (las ediciones se escriben como cualquier cambio de la nota; el
+  `Ctrl+Z` del editor no las ve), reordenar arrastrando **entre proyectos** (se mueve desde la ficha), y
+  en 2D el grafo ocupa todo el fondo (no se desplaza como el 3D). **Sin verificar**: fluidez con GPU real y
+  con muchos proyectos/tareas en un vault real, lectores de pantalla.
+
 ### Editor: progreso de las checklists (riel en el margen izquierdo)
 
 Variante «D · Riel» del prototipo (lado izquierdo, color `--accent-2` de las casillas). Lógica pura en

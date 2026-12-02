@@ -1338,6 +1338,8 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   - Si no se puede abrir una terminal, el aviso remite a *Copy prompt*, que sigue al lado. En la versión
     de **Microsoft Store** Run solo existe con una app de escritorio elegida (no puede abrir una terminal
     con el CLI).
+- **Vista de agentes en el cerebro:** todas las tareas con agentes de todas las notas, por proyecto, con
+  su estado, su ficha y *Run*, sin abrir la nota — ver «La Vista Cerebro» § «Vista de agentes».
 
 ### Tablas
 - **Botón de tabla de la toolbar:** fuera de una tabla (tooltip *Insert table*) abre el **selector de
@@ -1790,6 +1792,79 @@ cualquier nota. Es **aditivo** — la lista de siempre sigue siendo el modo prin
 - **Iluminación por chat:** cuando el chat responde, las notas que usó **se encienden** en el grafo
   (anillos que se expanden y una onda desde cada nota en 3D / glow en 2D) — no se llenan de
   etiquetas, solo brillan. Mientras la IA escribe, varias notas "barren" sus relaciones a la vez.
+
+### Vista de agentes (modo «Agents» del cerebro)
+
+Solo con **Agent tasks** activado (Ajustes → AI). Entonces la vista cerebro tiene dos modos: **Agents**
+(se abre en él la primera vez) y el cerebro de siempre. Se cambia con **«View only the brain»** (en la
+cabecera de la vista de agentes) y con el botón **«Agents»** (arriba a la derecha, junto a *Local AI*); el
+modo se recuerda en este equipo. Es para gestionar las tareas con agentes **sin ir a la nota**: todo lo que
+se hace aquí se escribe en las mismas líneas de la nota (y lo ve el editor).
+
+- **Qué es un proyecto:** una nota con alguna tarea encargada a un agente, o con carpeta de proyecto para
+  *Run* en este equipo. **«+ Project»** se abre en dos caminos: **«New note»** (escribes el nombre; crea la
+  nota con las secciones *Tasks* y *Notes* y abre el alta de su primera tarea; su carpeta se elige después,
+  arriba de sus tareas) y **«Existing note…»** (buscas entre tus notas que aún no son proyecto y, al elegir
+  una, se abre el selector de carpeta del sistema para indicar dónde está el proyecto en este equipo: al
+  guardarla pasa a ser proyecto y se enfoca; si cancelas, no se añade). Sin ningún proyecto, la vista lo
+  explica y ofrece «+ Project». Las notas cifradas, vinculadas o archivadas no aparecen.
+- **Qué secciones salen:** solo las que tienen **al menos una tarea encargada a un agente** (en cualquier
+  estado, también hecha); dentro de ellas, las tareas sin encargar salen como «Not handed over» y se pueden
+  encolar. Una sección con checklists normales y ninguna para agentes no sale ni cuenta. Para trabajar en
+  una de esas, el ganglio enfocado acaba en **«+ task in another section»**: abre la lista de esas
+  secciones y elegir una la muestra con sus tareas y el campo de tarea nueva abierto; si te vas a otro
+  proyecto (o sales) sin encargar nada en ella, vuelve a ocultarse. Un proyecto que solo tiene carpeta
+  muestra en su columna «No tasks for agents here yet» y un «+ task in <sección>» por cada sección.
+- **Cómo se ve:** el cerebro queda detrás, un poco apagado y desplazado a la izquierda, **girando como
+  siempre** (arrastrarlo lo para); el chat de la izquierda se pliega mientras tanto. Encima, de izquierda a
+  derecha:
+  - **Ganglios** (los proyectos), cada uno con un borde fino (se ve que se pulsan), la pestaña del color
+    de su grupo y lo más urgente (te necesita, fallida, en curso…). Pulsar uno lo enfoca (con un aro de su
+    color): se abre en sus **secciones**; pasar el ratón por una sección atenúa las tareas de las demás y
+    pulsarla abre una tarea nueva ahí.
+  - **Las tareas del proyecto**, por secciones y en el orden de la nota (no se recolocan al cambiar de
+    estado). Arriba, el nombre, su **carpeta** (pulsarla la cambia) y **▶ Run N** (ejecuta la cola de ese
+    proyecto; la ▾ ejecuta la de todos y tiene los ajustes de ejecución). Cada tarea es una tarjeta con su
+    casilla de estado (pulsarla la pone o quita de la cola), el título, «Today»/«Overdue» o el %, la
+    pregunta del agente o el motivo del fallo, y sus botones (encolar, ejecutar solo esta, responder,
+    marcar hecha, reintentar). A la derecha, el **estado en palabras**, todas alineadas. Las tarjetas siguen
+    un **arco** suave. Se reordenan arrastrando el asa ⋮⋮ o con **Alt+↑/↓** (también a otra sección); *Run*
+    sigue ese orden. «+ task in <sección>» y la tecla **/** (el campo de abajo a la izquierda) crean tareas:
+    Intro a la cola, Ctrl/⌘+Intro a la cola y a ejecutar, Mayús+Intro otra línea (la primera línea es el
+    título; el resto, el encargo).
+  - **La ficha** de la tarea elegida (pulsar una tarjeta): título y encargo editables, proyecto y sección
+    (cambiarlos la **mueve**, con sus subtareas), qué hace, su pregunta o por qué falló, la línea de
+    tiempo, el informe y la acción que toca. Es la columna más ancha, para leer bien el informe. Se cierra
+    con su ✕, pulsando otra vez la tarjeta o **haciendo clic en el fondo** (el cerebro o el hueco entre
+    columnas; arrastrar para girar el cerebro no la cierra, y con un menú abierto el clic solo cierra el
+    menú); Escape no la cierra. Al abrirla el cerebro se desenfoca detrás. Una tarea solo cambia de **proyecto** si ningún agente ha
+    trabajado en ella ni en sus subtareas (su informe se queda con la nota). Si la tarea cambió en la nota
+    mientras la mirabas (otra ventana o el CLI metió otra con el mismo título), la acción no se hace y un
+    aviso pide comprobarla.
+  - **Las tarjetas de un kanban** salen en su sección como las demás, pero **no se mueven desde aquí**
+    (sin asa ni Alt+↑/↓, nada se suelta entre ellas, y en la ficha sección y proyecto están deshabilitados):
+    se mueven en su tablero, en la nota.
+  - Abajo a la izquierda, **quién trabaja ahora** (un carril por tarea en curso, de cualquier proyecto).
+    Una tarea **sin señal** (el agente lleva rato sin decir nada) **no cuenta como en curso**: no sale aquí,
+    no enciende su nota en el cerebro ni suma en el botón *brain*; se ve aparte (anillo punteado gris) y su
+    ficha explica que puede haberse parado y ofrece volver a la cola.
+- **Las hechas se ven por defecto**; el interruptor «N done» de la cabecera las oculta.
+- **Las líneas (sinapsis):** unen cada nota del cerebro con su ganglio, el centro del cerebro con los
+  proyectos donde trabaja un agente, y cada sección con sus tareas; la línea dice el estado (punteada sin
+  encargar, discontinua en cola, cian con impulsos en curso, gris quieta sin señal, ámbar que late si te
+  necesita, morada para revisar, roja cortada si falló, verde tenue hecha). En el cerebro 2D no hay líneas desde el cerebro.
+- **Movimiento:** nada aparece de golpe — las tarjetas entran escalonadas, se deslizan al reordenarse, la
+  casilla da un salto y la tarjeta un destello al cambiar de estado (sin moverse de sitio), las líneas
+  nuevas crecen desde su sección, y el cerebro hace una onda en la nota al encolar, ejecutar o terminar
+  una tarea. Con «reducir movimiento» del sistema, todo quieto.
+- **Ventana estrecha:** el cerebro pasa a una franja arriba y debajo va todo en una columna: la cabecera,
+  los proyectos en una tira que se desplaza de lado, la ficha y las tareas como filas. Sin el panel de
+  quién trabaja ni las etiquetas de estado.
+- **Botón *brain* de la barra de título:** mientras algún agente trabaja (en cualquier nota) y el cerebro está cerrado, su borde
+  hace una animación de «cargando» y el tooltip dice cuántas tareas hay en curso (sin las que ya se sabe
+  que están sin señal: las de notas abiertas o, con la vista abierta, de sus proyectos).
+- **Deshacer:** lo que se hace en esta vista no se deshace con Ctrl+Z (se escribe como un cambio de la
+  nota).
 
 ---
 

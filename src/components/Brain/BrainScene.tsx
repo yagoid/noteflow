@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
@@ -16,6 +16,7 @@ import { FLAG_CONTENT, FLAG_INTERIOR, opacityFlags, SegmentBuffer, toU8 } from '
 import { BRAIN_BUDGET, BRAIN_LOOK, CENTER_SIZE, RING_SIZE, softNode } from './brainLook'
 import { DOT_FS, DOT_VS, GRADE_FS, GRADE_VS, LINE_FS, LINE_VS, NODE_FS, NODE_VS } from './brainShaders'
 import type { BrainGraphModel } from './useBrainGraph'
+import type { BrainNodeScreen, BrainSceneHandle } from './brainSceneHandle'
 
 interface Props {
   model: BrainGraphModel
@@ -27,11 +28,18 @@ interface Props {
   // Clicking a note/section node reports it (with the click position) so a pinned
   // preview card can open next to it.
   onNodeActivate: (noteId: string, sectionId: string | undefined, clientX: number, clientY: number) => void
+  // Filled with the scene's handle while it is mounted (brainSceneHandle.ts): what a view drawn over
+  // the brain (the agents view) reads and drives every frame without re-rendering.
+  handleRef?: MutableRefObject<BrainSceneHandle | null>
+  // Where the centre of the view sits, as fractions of the canvas (handle.setViewOffset); centred
+  // by default. A change eases there; a rebuilt scene (a theme change) starts there.
+  viewOffset?: { x: number; y: number }
 }
 
 interface SceneApi {
   rebuildData: (m: BrainGraphModel) => void
   syncLoop: () => void
+  handle: BrainSceneHandle
 }
 
 type Uniforms = Record<string, THREE.IUniform>
@@ -176,7 +184,7 @@ function debugEnabled(): boolean {
  * MOTION is all uniforms: the entrance, the pulses, the ripples, the focus dim. The loop writes
  * no vertex buffer except the six ambient sparks, and allocates nothing per frame.
  */
-export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate }: Props) {
+export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate, handleRef, viewOffset }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
 
   const activeThemeId = useThemeStore((s) => s.activeThemeId)
@@ -184,8 +192,8 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
   const palette = useMemo<BrainPalette>(() => readBrainPalette(), [activeThemeId])
 
   // Mutable inputs the rAF loop / handlers read without tearing down the scene.
-  const renderRef = useRef({ model, showContentEdges, palette, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate })
-  renderRef.current = { model, showContentEdges, palette, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate }
+  const renderRef = useRef({ model, showContentEdges, palette, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate, handleRef, viewOffset })
+  renderRef.current = { model, showContentEdges, palette, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate, handleRef, viewOffset }
   const apiRef = useRef<SceneApi | null>(null)
   // The entrance plays once per mount of the component: not again when the theme or the notes change.
   const introPlayedRef = useRef(false)
@@ -283,6 +291,13 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
       fitK = k
     }
     fitCamera()
+    // The view window, moved by the handle (setViewOffset): the brain's centre leaves the middle of
+    // the canvas. Re-applied on every resize (it is in pixels of the full view).
+    const applyViewOffset = () => {
+      if (W <= 0 || H <= 0) return
+      if (viewOffX === 0 && viewOffY === 0) camera.clearViewOffset()
+      else camera.setViewOffset(W, H, viewOffX * W, viewOffY * H, W, H)
+    }
 
     // ── uniforms shared by every material ──
     const U = {
@@ -783,6 +798,10 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
     let downX = 0, downY = 0, moved = false, pointerActive = false
     let cursor = 'grab'
     const viewProj = new THREE.Matrix4()
+    let framed = false                                   // viewProj holds a real camera (a frame ran)
+    // The view window's offset (handle.setViewOffset), as fractions of W / H: where it is and where it goes.
+    let viewOffX = renderRef.current.viewOffset?.x ?? 0, viewOffY = renderRef.current.viewOffset?.y ?? 0
+    let viewOffToX = viewOffX, viewOffToY = viewOffY
 
     const fireWave = (x: number, y: number, z: number) => {
       const w = U.uWaves.value, o = (waveIdx++ % 4) * 4
@@ -1208,9 +1227,19 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
       if (reduced) U.uLit.value.set(L.think.citedStill, 0)
       else U.uLit.value.set(t, 1)
 
+      // the view window easing to where the handle sent it
+      if (viewOffX !== viewOffToX || viewOffY !== viewOffToY) {
+        const k = reduced ? 1 : 1 - Math.pow(1 - L.focusEase, dt * 60)
+        viewOffX += (viewOffToX - viewOffX) * k
+        viewOffY += (viewOffToY - viewOffY) * k
+        if (Math.abs(viewOffToX - viewOffX) < 0.0005 && Math.abs(viewOffToY - viewOffY) < 0.0005) { viewOffX = viewOffToX; viewOffY = viewOffToY }
+        applyViewOffset()
+        needsRender = true
+      }
       controls.update(dt)
       camera.updateMatrixWorld()
       viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      framed = true
 
       // content relations on/off (AI enabled or not): the buffers stay, a uniform hides them
       const showContent = live.showContentEdges
@@ -1417,7 +1446,43 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
     syncLoop()
 
     // ── hooks for the component's other effects: new graph, window shown or hidden ──
-    apiRef.current = { rebuildData, syncLoop }
+
+    // ── the handle for the views drawn over the brain (brainSceneHandle.ts) ──
+    // A point of the brain on screen, as the last frame's camera saw it (CSS px of the container).
+    const project = (x: number, y: number, z: number, out?: BrainNodeScreen): BrainNodeScreen | null => {
+      if (!framed || W <= 0 || H <= 0) return null
+      const e = viewProj.elements
+      const w = e[3] * x + e[7] * y + e[11] * z + e[15]
+      if (w <= 1e-4) return null
+      const r = out ?? { x: 0, y: 0, front: false }
+      r.x = ((e[0] * x + e[4] * y + e[8] * z + e[12]) / w * 0.5 + 0.5) * W
+      r.y = (-(e[1] * x + e[5] * y + e[9] * z + e[13]) / w * 0.5 + 0.5) * H
+      const tg = controls.target, cp = camera.position
+      r.front = (x - tg.x) * (cp.x - tg.x) + (y - tg.y) * (cp.y - tg.y) + (z - tg.z) * (cp.z - tg.z) > 0
+      return r
+    }
+    const handle: BrainSceneHandle = {
+      element: () => container,
+      projectNote: (noteId: string, out?: BrainNodeScreen) => {
+        const nd = data.byId.get(`n:${noteId}`)
+        return nd ? project(nd.x, nd.y, nd.z, out) : null
+      },
+      projectCore: (out?: BrainNodeScreen) => project(data.core[0], data.core[1], data.core[2], out),
+      setViewOffset: (x: number, y: number) => {
+        viewOffToX = Number.isFinite(x) ? x : 0
+        viewOffToY = Number.isFinite(y) ? y : 0
+        needsRender = true
+      },
+      fireWave: (noteId: string) => {
+        const nd = data.byId.get(`n:${noteId}`)
+        if (nd && !reduced) fireWave(nd.x, nd.y, nd.z)
+      },
+    }
+    apiRef.current = { rebuildData, syncLoop, handle }
+    const handleRef = renderRef.current.handleRef
+    if (handleRef) handleRef.current = handle
+    // A scene built (or rebuilt) with the view moved starts like that.
+    applyViewOffset()
 
     // ── resize ──
     const ro = new ResizeObserver(() => {
@@ -1434,6 +1499,7 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
       if (W > 0 && H > 0) {
         camera.aspect = W / H
         camera.updateProjectionMatrix()
+        applyViewOffset()
         fitCamera()
         renderer.setSize(W, H)
         sizePost()
@@ -1533,6 +1599,7 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
       motionQuery.removeEventListener('change', applyMotion)
       if (debugHandle !== null && host.__nfBrain === debugHandle) delete host.__nfBrain
       apiRef.current = null
+      if (handleRef && handleRef.current === handle) handleRef.current = null
       controls.dispose()
       for (const rec of labelRecs) if (rec) rec.el.remove()
       if (labelLayer.parentNode === container) container.removeChild(labelLayer)
@@ -1550,6 +1617,10 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
 
   // Re-pin nodes whenever the graph (notes/groups/content) changes.
   useEffect(() => { apiRef.current?.rebuildData(model) }, [model])
+
+  // The centre of the view, from the props (the agents view moves the brain aside).
+  const offX = viewOffset?.x ?? 0, offY = viewOffset?.y ?? 0
+  useEffect(() => { apiRef.current?.handle.setViewOffset(offX, offY) }, [offX, offY])
 
   // Window shown / hidden / minimised / restored, from the main process. (No bridge in tests and
   // other contexts without a preload: hence the optional calls.)

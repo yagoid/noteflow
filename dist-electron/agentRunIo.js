@@ -51,6 +51,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.terminalAvailable = terminalAvailable;
 exports.info = info;
 exports.getFolder = getFolder;
+exports.listFolders = listFolders;
 exports.pickFolder = pickFolder;
 exports.clearFolder = clearFolder;
 exports.sweepTmp = sweepTmp;
@@ -183,6 +184,14 @@ function getFolder(host, noteId) {
         return { folder: null, exists: false };
     const folder = agentRun.agentFolderOf(host.readSettings().agentTasks, noteId);
     return folder ? { folder, exists: isDirectory(folder) } : { folder: null, exists: false };
+}
+/** Every note with a project folder stored, read in one go (the agents view of the brain): note id → folder and whether it is still there. */
+function listFolders(host) {
+    const out = {};
+    for (const [noteId, folder] of Object.entries(agentRun.agentFolders(host.readSettings().agentTasks))) {
+        out[noteId] = { folder, exists: isDirectory(folder) };
+    }
+    return out;
 }
 /** Read-modify-write of settings.json → agentTasks with a fresh read, nothing awaited in between. */
 function updateAgentTasks(host, change) {

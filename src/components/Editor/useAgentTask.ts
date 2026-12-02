@@ -211,9 +211,17 @@ export function agentStateLabel(t: Messages, tone: AgentTone): string {
  * given unknown id once in 60 million; the CLI reports an id it finds twice.
  */
 export function newAgentTaskIdFor(editor: Editor, alsoTaken?: Iterable<string>): string {
-  const taken = agentIdsInDoc(editor.state.doc)
   // Ids handed out for the same edit, not in the document yet (several tasks queued at once).
-  for (const id of alsoTaken ?? []) taken.add(id)
+  return newAgentTaskIdInWindow([...agentIdsInDoc(editor.state.doc), ...(alsoTaken ?? [])])
+}
+
+/**
+ * The same guarantee without an editor (the agents view of the brain writes
+ * the lines through the notes store): different from `alsoTaken`, from the
+ * markers of every note the notes store holds and from the blocks loaded here.
+ */
+export function newAgentTaskIdInWindow(alsoTaken?: Iterable<string>): string {
+  const taken = new Set<string>(alsoTaken ?? [])
   for (const note of useNotesStore.getState().notes) {
     for (const section of note.sections) {
       if (section.content.includes('🤖')) for (const id of agentIdsIn([section])) taken.add(id)
@@ -250,11 +258,19 @@ export function dismissAgentReport(editor: Editor, id: string): void {
  */
 export function agentPromptFor(editor: Editor, taskIds: readonly string[], contextText?: string | null): string {
   const storage = agentStorage(editor)
-  const note = storage?.noteId ? useNotesStore.getState().notes.find((n) => n.id === storage.noteId) : undefined
-  // The section this editor was told it shows; an editor that was not told (a
-  // sticky window) names the one whose text carries the first task.
+  return agentPromptForNote(storage?.noteId ?? null, storage?.sectionId ?? null, taskIds, contextText)
+}
+
+/**
+ * The same prompt for note `noteId`, without an editor (the agents view of the
+ * brain): the section is `sectionId` when given; otherwise — an editor that
+ * was not told (a sticky window), or tasks of several sections — the one whose
+ * text carries the first task.
+ */
+export function agentPromptForNote(noteId: string | null, sectionId: string | null, taskIds: readonly string[], contextText?: string | null): string {
+  const note = noteId ? useNotesStore.getState().notes.find((n) => n.id === noteId) : undefined
   const marker = taskIds.length > 0 ? `\u{1F916}${taskIds[0]}:` : null
-  const section = note?.sections.find((s) => s.id === storage?.sectionId)
+  const section = note?.sections.find((s) => s.id === sectionId)
     ?? (marker ? note?.sections.find((s) => s.content.includes(marker)) : undefined)
     ?? note?.sections[0]
   const { lang, dict } = useLanguageStore.getState()
@@ -322,7 +338,11 @@ const ENTER_HINT_SEEN_KEY = 'noteflow.agentRun.enterHintSeen'
  * the run's settings from settings.json.
  */
 export async function prepareAgentRun(editor: Editor): Promise<AgentRunOutcome | null> {
-  const noteId = agentNoteId(editor)
+  return prepareAgentRunFor(agentNoteId(editor))
+}
+
+/** prepareAgentRun for note `noteId`, without an editor (the agents view of the brain). */
+export async function prepareAgentRunFor(noteId: string | null): Promise<AgentRunOutcome | null> {
   if (!noteId) return { kind: 'error', code: 'invalid_request' }
   await useAgentTasksStore.getState().settingsSettled()
   try {
@@ -351,7 +371,21 @@ export async function prepareAgentRun(editor: Editor): Promise<AgentRunOutcome |
  * disk). Never throws: a failure is an outcome with its code.
  */
 export async function runAgentTasks(editor: Editor, taskIds: readonly string[], contextText?: string | null): Promise<AgentRunOutcome> {
-  const noteId = agentNoteId(editor)
+  const storage = agentStorage(editor)
+  return runAgentTasksFor(storage?.noteId ?? null, storage?.sectionId ?? null, taskIds, contextText)
+}
+
+/**
+ * runAgentTasks for note `noteId`, without an editor (the agents view of the
+ * brain). `sectionId`: the section the prompt of a desktop app names (null:
+ * the one that holds the first task).
+ */
+export async function runAgentTasksFor(
+  noteId: string | null,
+  sectionId: string | null,
+  taskIds: readonly string[],
+  contextText?: string | null,
+): Promise<AgentRunOutcome> {
   if (!noteId) return { kind: 'error', code: 'invalid_request' }
   const { launch } = useAgentTasksStore.getState().settings
   try {
@@ -369,10 +403,10 @@ export async function runAgentTasks(editor: Editor, taskIds: readonly string[], 
     if (launch === 'terminal') {
       const res = await window.noteflow.agentRunTerminal(taskIds.length > 0
         ? { noteId, ids: [...taskIds], context: contextText ?? null }
-        : { noteId, ids: [], prompt: agentPromptFor(editor, [], contextText) })
+        : { noteId, ids: [], prompt: agentPromptForNote(noteId, sectionId, [], contextText) })
       return res.ok ? { kind: 'terminal' } : failed(res)
     }
-    const res = await window.noteflow.agentRunOpenApp({ noteId, prompt: agentPromptFor(editor, taskIds, contextText) })
+    const res = await window.noteflow.agentRunOpenApp({ noteId, prompt: agentPromptForNote(noteId, sectionId, taskIds, contextText) })
     return res.ok ? { kind: 'app', promptCopied: res.promptCopied } : failed(res)
   } catch (err) {
     console.error('Failed to run the agent:', err)
@@ -422,9 +456,19 @@ const COPY_SETTLE_MS = 3000
  * clipboard refuses.
  */
 export async function copyAgentPrompt(editor: Editor, taskIds: readonly string[], contextText?: string | null): Promise<boolean> {
-  const prompt = agentPromptFor(editor, taskIds, contextText)
+  const storage = agentStorage(editor)
+  return copyAgentPromptFor(storage?.noteId ?? null, storage?.sectionId ?? null, taskIds, contextText)
+}
+
+/** copyAgentPrompt for note `noteId`, without an editor (the agents view of the brain). */
+export async function copyAgentPromptFor(
+  noteId: string | null,
+  sectionId: string | null,
+  taskIds: readonly string[],
+  contextText?: string | null,
+): Promise<boolean> {
+  const prompt = agentPromptForNote(noteId, sectionId, taskIds, contextText)
   if (!prompt) return false
-  const noteId = agentNoteId(editor)
   if (taskIds.length > 0 && noteId) {
     await Promise.race([
       settleNoteWrites(noteId).catch((err) => { console.error('Failed to save the note before copying the prompt:', err) }),

@@ -767,6 +767,7 @@ const api = {
   agentRunInfo: (): Promise<{ terminal: boolean; node: boolean }> => ipcRenderer.invoke('agent-run:info'),
   agentRunGetFolder: (noteId: string): Promise<{ folder: string | null; exists: boolean }> =>
     ipcRenderer.invoke('agent-run:get-folder', noteId),
+  agentRunListFolders: (): Promise<Record<string, { folder: string; exists: boolean }>> => ipcRenderer.invoke('agent-run:list-folders'),
   agentRunPreflight: (noteId: string): Promise<AgentPreflightResult> => ipcRenderer.invoke('agent-run:preflight', noteId),
   agentRunPickFolder: (noteId: string): Promise<{ folder: string } | { canceled: true }> => ipcRenderer.invoke('agent-run:pick-folder', noteId),
   agentRunClearFolder: (noteId: string): Promise<void> => ipcRenderer.invoke('agent-run:clear-folder', noteId),

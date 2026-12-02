@@ -3324,6 +3324,8 @@ ipcMain.handle('agent-run:info', () => agentRunIo.info(agentRunHost))
 
 // The project folder of a note (settings.json → agentTasks.folders, local to this machine).
 ipcMain.handle('agent-run:get-folder', (_event, noteId: unknown) => agentRunIo.getFolder(agentRunHost, noteId))
+// Read only: every note that has one, at once (the agents view of the brain lists its projects from it).
+ipcMain.handle('agent-run:list-folders', () => agentRunIo.listFolders(agentRunHost))
 ipcMain.handle('agent-run:pick-folder', (event, noteId: unknown) => agentRunIo.pickFolder(agentRunHost, noteId, agentRunParent(event)))
 ipcMain.handle('agent-run:clear-folder', (_event, noteId: unknown) => {
   agentRunIo.clearFolder(agentRunHost, noteId)

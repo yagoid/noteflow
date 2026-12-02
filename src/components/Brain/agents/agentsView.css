@@ -1,0 +1,1346 @@
+/* ── The agents view over the brain (components/Brain/agents/) ─────────────────
+   The design of the prototype v7 ("Actual revisada"; SPEC §§ 2–5): the brain
+   whole behind, the header top left, the work area from 35 % of the width
+   (further left, down to 22 %, so the tasks keep ~560 px): the ganglia (218 px)
+   and, 44 px further, the column of tasks with its header. Panels of glass over
+   the brain; the cards a touch lighter. Every colour from the theme's vars; the
+   group's colour of a project in `--gc` (its channels). With a task's detail
+   open (`has-detail`, SPEC §§ 2 and 6) ganglia | tasks | detail share the width
+   with four equal gaps (the container's width: `--av-gw/cw/dw/g`), a veil steps
+   the brain back and the console hides. Between the veil and the columns, the
+   canvas of the synapses (AgentSynapses, which also writes the arc of the cards:
+   their `translate`, `--dx`, and `--dxm` on the column). Narrow (`is-narrow`,
+   SPEC § 2, at the end): one column under the band of brain. */
+
+.agents-view {
+  --av-glass: var(--bg-2);
+  --av-glass-a: 0.62;
+  --av-card: var(--bg-3);
+  --av-card-a: 0.82;
+  /* A dark card reads a touch lighter than the panels around it. */
+  --av-lift: 0.035;
+  --av-hair: 0.1;
+  --av-shadow: 0.4;
+  --av-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --av-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --av-wl: clamp(22%, calc(100% - 850px), 35%);
+  /* The three columns with a detail open: ganglia, tasks (the arc's slack included), detail; and the gap. */
+  /* The detail gets the most (its report reads there); the three still fit, with gaps of 22 px,
+     down to the narrow layout's 820 px (168 + 236 + 346 + 4 × 22 − 18 = 820). */
+  --av-gw: clamp(168px, 15cqw, 210px);
+  --av-cw: clamp(236px, 25cqw, 350px);
+  --av-dw: clamp(346px, 40cqw, 620px);
+  --av-g: max(22px, calc((100cqw - var(--av-gw) - var(--av-cw) - var(--av-dw) + 18px) / 4));
+  container: av / inline-size;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  color: rgb(var(--text));
+  font-family: var(--app-font-family, 'Inter', system-ui, sans-serif);
+  font-size: 13px;
+  line-height: 1.45;
+}
+html[data-color-scheme="light"] .agents-view {
+  --av-glass-a: 0.78;
+  --av-card: var(--bg-2);
+  --av-card-a: 0.78;
+  --av-lift: 0;
+  --av-hair: 0.16;
+  --av-shadow: 0.12;
+}
+:where(.agents-view) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.agents-view :focus-visible { outline: 1.5px solid rgb(var(--accent)); outline-offset: 2px; border-radius: 4px; }
+
+.av-glass {
+  background: rgb(var(--av-glass) / var(--av-glass-a));
+  -webkit-backdrop-filter: blur(10px) saturate(1.15);
+  backdrop-filter: blur(10px) saturate(1.15);
+  border: 1px solid rgb(var(--text) / var(--av-hair));
+  box-shadow: inset 0 1px 0 rgb(var(--text) / 0.04), 0 10px 30px rgb(0 0 0 / var(--av-shadow));
+}
+/* The synapses' canvas (over the veil, under the columns) and the layer of the view's pieces. */
+.av-syn {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.av-layout {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.av-tone-cyan { color: rgb(var(--cyan)); }
+.av-tone-amber { color: rgb(var(--accent-3)); }
+.av-tone-red { color: rgb(var(--red)); }
+
+/* The editor's boxes, here in every state: a plain one (no agent has it) in the muted text, and done in
+   green — in the editor what an agent finished is cyan; here the user wants it green. */
+.agents-view .agent-box-g.agent-tone--open,
+.agents-view .agent-box-g.agent-tone--unknown { --c: var(--text-muted); }
+.agents-view .agent-box-g.agent-tone--queued { --c: var(--text-muted); }
+.agents-view .agent-box-g.agent-tone--done { --c: var(--accent-2); }
+.agents-view .agent-box-g { color: rgb(var(--c)); }
+
+/* ── Header (SPEC § 3) ─────────────────────────────────────────────────────── */
+
+.av-hud {
+  position: absolute;
+  left: 18px;
+  top: 12px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.av-hud > * { pointer-events: auto; }
+.av-title { margin: 0 8px 0 0; font-size: 15px; font-weight: 600; }
+.av-pill {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 5px 9px 5px 11px;
+  border-radius: 8px;
+  color: rgb(var(--text-muted));
+  font: 500 12px var(--av-mono);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.2s;
+}
+.av-pill:hover,
+.av-pill.is-open { border-color: rgb(var(--text) / 0.3); color: rgb(var(--text)); }
+.av-pill-count { display: inline-flex; align-items: center; gap: 4px; color: rgb(var(--c)); }
+.av-pill-none { font-family: var(--app-font-family, sans-serif); }
+.av-pill-chev { opacity: 0.8; }
+.av-chipt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: rgb(var(--text-muted));
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
+}
+.agents-view .av-chipt:hover { background: rgb(var(--text) / 0.07); color: rgb(var(--text)); }
+.agents-view .av-chipt[aria-pressed="true"] { background: rgb(var(--text) / 0.11); color: rgb(var(--text)); }
+
+/* The list the pill opens: the rows of the editor's list (AgentTaskList) on a glass card. */
+.av-tlist {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 350px;
+  max-width: calc(100vw - 48px);
+  max-height: 440px;
+  overflow-y: auto;
+  padding: 2px 0 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  overscroll-behavior: contain;
+  animation: av-rise 0.28s var(--av-ease) backwards;
+}
+.av-tlist .agent-tasklist-head { padding: 9px 14px 3px; }
+.av-tlist-head-name { display: inline-flex; align-items: center; gap: 6px; color: rgb(var(--c)); }
+.av-tlist .agent-tasklist-group:not(.agent-tone--waiting) .av-tlist-head-name { color: rgb(var(--text-muted)); }
+.av-tlist .agent-tasklist-group:not(.agent-tone--waiting) .av-tlist-head-name svg { color: rgb(var(--c)); }
+.av-tlist .agent-tasklist-aside { opacity: 0.75; }
+.av-tlist-empty { margin: 0; padding: 12px 14px 6px; color: rgb(var(--text-muted)); }
+
+/* ── Work area: ganglia | tasks (SPEC § 2) ─────────────────────────────────── */
+
+.av-work {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 0 var(--av-wl);
+  display: grid;
+  grid-template-columns: 218px minmax(0, 1fr);
+  gap: 44px;
+  padding-right: 20px;
+  pointer-events: none;
+  transition: left 0.46s var(--av-ease), width 0.46s var(--av-ease), gap 0.46s var(--av-ease);
+}
+.av-work > * { pointer-events: auto; }
+/* With the detail open: ganglia | tasks from the first gap, the detail after the third (.av-detail).
+   The gaps are measured from the cards that show (the column's padding and the arc's slack taken off). */
+.agents-view.has-detail .av-work {
+  left: var(--av-g);
+  right: auto;
+  width: calc(var(--av-gw) + var(--av-g) + var(--av-cw));
+  grid-template-columns: var(--av-gw) minmax(0, 1fr);
+  gap: max(0px, calc(var(--av-g) - 43px));
+  padding: 0;
+}
+
+/* No project yet: what a project is, and the way to make one — where the ganglia would start. */
+.av-empty {
+  grid-column: 1 / -1;
+  align-self: center;
+  justify-self: start;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  width: min(400px, 100%);
+  margin: 0;
+  padding: 18px 20px 16px;
+  border-radius: 12px;
+  animation: av-rise 0.32s var(--av-ease) backwards;
+}
+.av-empty-title { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.av-empty p { margin: 0 0 4px; color: rgb(var(--text-muted)); font-size: 12.5px; line-height: 1.55; }
+.agents-view .av-empty .av-newp { margin-top: 2px; animation: none; }
+
+/* With a task's detail open the brain steps back: blurred, desaturated, darker. */
+.av-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: rgb(var(--bg-editor) / 0);
+  -webkit-backdrop-filter: blur(0) saturate(1);
+  backdrop-filter: blur(0) saturate(1);
+  transition: background-color 0.6s var(--av-ease), backdrop-filter 0.6s var(--av-ease), -webkit-backdrop-filter 0.6s var(--av-ease);
+}
+.agents-view.has-detail .av-veil {
+  background: rgb(var(--bg-editor) / 0.58);
+  -webkit-backdrop-filter: blur(9px) saturate(0.45);
+  backdrop-filter: blur(9px) saturate(0.45);
+}
+/* …and the cards and ganglia go opaque over it. */
+.agents-view.has-detail .av-card.av-glass {
+  background: linear-gradient(rgb(var(--text) / var(--av-lift)), rgb(var(--text) / var(--av-lift))), rgb(var(--av-card));
+}
+.agents-view.has-detail .av-chip:not(.is-focused) .av-chip-h,
+.agents-view.has-detail .av-chip.is-focused { background: rgb(var(--av-glass)); }
+
+/* ── Column 1: ganglia (SPEC § 4) ──────────────────────────────────────────── */
+
+.av-gang {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 56px 0 24px;
+  scrollbar-width: none;
+}
+.av-gang::-webkit-scrollbar { display: none; }
+/* Centred in height while they fit; from the top (scrolling) once they do not. */
+.av-gang::before { content: ''; margin-top: auto; }
+.av-gang::after { content: ''; margin-bottom: auto; }
+.av-chip {
+  flex: none;
+  border-radius: 10px;
+  transition: background-color 0.2s, box-shadow 0.2s;
+}
+.av-chip-h {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  transition: background-color 0.2s;
+}
+.av-chip:not(.is-focused) .av-chip-h {
+  background: rgb(var(--av-glass) / 0.55);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  /* A fine edge: a folded ganglion reads as something to press (the focused one has its ring). */
+  box-shadow: inset 0 0 0 1px rgb(var(--text) / calc(var(--av-hair) + 0.06));
+}
+.agents-view .av-chip:not(.is-focused) .av-chip-h:hover {
+  background: rgb(var(--av-glass) / 0.85);
+  box-shadow: inset 0 0 0 1px rgb(var(--text) / calc(var(--av-hair) + 0.16));
+}
+.av-chip.is-focused {
+  padding-bottom: 6px;
+  background: rgb(var(--av-glass) / var(--av-glass-a));
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 0 0 1px rgb(var(--gc) / 0.45), 0 0 26px -10px rgb(var(--gc) / 0.7);
+}
+.av-tab {
+  flex: none;
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 2.5px;
+  background: linear-gradient(225deg, rgb(var(--gc)) 0 36%, rgb(var(--text) / 0.16) 36%);
+}
+.av-chip-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.av-chip.is-focused .av-chip-name { font-weight: 600; }
+.av-sig {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--text-muted));
+}
+.av-sig svg { color: rgb(var(--c)); }
+/* The focused project's sections, on a guide of its colour (the sidebar's index with guides). */
+.av-secs {
+  display: grid;
+  margin: 0 8px 0 15px;
+  padding-left: 6px;
+  border-left: 1px solid rgb(var(--gc) / 0.4);
+  animation: av-rise 0.3s var(--av-ease) backwards;
+}
+.agents-view .av-sec {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: rgb(var(--text-muted));
+}
+.agents-view .av-sec.is-hover { background: rgb(var(--text) / 0.06); color: rgb(var(--text)); }
+.av-sec-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.av-sec-count { font-style: normal; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+/* Pointed at, its number gives way to a "+": a press opens the new task field of the section. */
+.av-sec-add { display: none; flex: none; }
+.av-sec:hover .av-sec-add,
+.av-sec:focus-visible .av-sec-add { display: block; }
+.av-sec:hover .av-sec-count,
+.av-sec:focus-visible .av-sec-count { display: none; }
+/* "+ task in another section": last on the guide, quieter than a section (mono, dimmer); it opens
+   in place the sections left out, each with its "+". */
+.agents-view .av-sec-other {
+  height: 24px;
+  font: 400 11px var(--av-mono);
+  color: rgb(var(--text-muted) / 0.8);
+}
+.agents-view .av-sec-other:hover,
+.agents-view .av-sec-other.is-open { background: rgb(var(--text) / 0.06); color: rgb(var(--text)); }
+.av-sec-menu {
+  display: grid;
+  margin: 1px 0 3px 8px;
+  padding-left: 6px;
+  border-left: 1px dashed rgb(var(--text) / 0.2);
+  animation: av-rise 0.22s var(--av-ease) backwards;
+}
+.agents-view .av-sec-pick { height: 24px; gap: 6px; font-size: 12px; }
+.agents-view .av-sec-pick svg { flex: none; opacity: 0.7; }
+.agents-view .av-sec-pick:hover,
+.agents-view .av-sec-pick:focus-visible { background: rgb(var(--text) / 0.06); color: rgb(var(--text)); }
+/* "+ Project", last; a field for the name once pressed. */
+.agents-view .av-newp {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: rgb(var(--text-muted));
+  box-shadow: inset 0 0 0 1px rgb(var(--text) / 0.12);
+  transition: color 0.15s, box-shadow 0.15s;
+  animation: av-rise 0.3s var(--av-ease) backwards;
+}
+.agents-view .av-newp:hover { color: rgb(var(--text)); box-shadow: inset 0 0 0 1px rgb(var(--text) / 0.24); }
+.agents-view .av-newp.is-editing {
+  color: rgb(var(--text));
+  background: rgb(var(--av-glass) / var(--av-glass-a));
+  box-shadow: inset 0 0 0 1px rgb(var(--accent) / 0.55);
+}
+.av-newp-in {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.av-newp-in::placeholder { color: rgb(var(--text-muted) / 0.8); }
+/* …pressed, it opens in place (the column scrolls: a floating menu would be cut): the two ways, then
+   the name of a new note or the search over the notes that are not projects yet. */
+.av-newp-box {
+  flex: none;
+  margin-top: 6px;
+  padding: 5px;
+  border-radius: 10px;
+  background: rgb(var(--av-glass) / var(--av-glass-a));
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 0 0 1px rgb(var(--text) / calc(var(--av-hair) + 0.08)), 0 10px 30px rgb(0 0 0 / var(--av-shadow));
+  animation: av-rise 0.22s var(--av-ease) backwards;
+}
+.av-newp-ways { display: grid; gap: 1px; }
+.av-newp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 5px;
+  font-size: 12px;
+  color: rgb(var(--text-muted));
+}
+.agents-view .av-newp-way {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 6px 6px 7px;
+  border-radius: 7px;
+  color: rgb(var(--text-muted));
+}
+.agents-view .av-newp-way svg { flex: none; margin-top: 2px; }
+.av-newp-way span { display: grid; min-width: 0; }
+.av-newp-way b { font-weight: 500; font-size: 12.5px; color: rgb(var(--text)); }
+.av-newp-way small { font-size: 11px; line-height: 1.35; }
+.agents-view .av-newp-way:hover,
+.agents-view .av-newp-way:focus-visible { background: rgb(var(--text) / 0.07); color: rgb(var(--text)); outline: none; }
+.av-newp-form { display: grid; gap: 4px; }
+.av-newp-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 7px;
+  color: rgb(var(--text-muted));
+  box-shadow: inset 0 0 0 1px rgb(var(--accent) / 0.55);
+}
+.av-newp-field input { color: rgb(var(--text)); }
+.av-newp-note { margin: 0; padding: 1px 6px 3px; font-size: 11px; line-height: 1.4; color: rgb(var(--text-muted)); }
+.av-newp-note.is-warn { color: rgb(var(--orange)); }
+.av-newp-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.av-newp-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 27px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: rgb(var(--text-muted));
+  cursor: pointer;
+}
+.av-newp-opt.is-active { background: rgb(var(--text) / 0.07); color: rgb(var(--text)); }
+.av-newp-opt-t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.av-newp-none { padding: 4px 6px; font-size: 11.5px; color: rgb(var(--text-muted)); }
+.av-empty .av-newp-box { width: 100%; margin-top: 2px; animation: none; }
+
+/* ── Column 2: the focused project's tasks (SPEC § 5) ──────────────────────── */
+
+.av-col2 {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.av-colhead {
+  position: relative;
+  z-index: 4;
+  padding: 54px 0 0 32px;
+}
+.av-fh {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(332px, calc(100% - 64px));
+}
+.av-fh-t { flex: 1; min-width: 0; }
+.av-fh-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.av-folder {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin: 3px 0 0 -4px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  color: rgb(var(--text-muted));
+  font: 400 11px var(--av-mono);
+}
+.av-folder span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agents-view .av-folder:hover { background: rgb(var(--text) / 0.06); color: rgb(var(--text)); }
+.agents-view .av-folder.is-missing,
+.agents-view .av-folder.is-gone { color: rgb(var(--accent-3)); }
+.av-folder.is-gone span { text-decoration: line-through; text-decoration-color: rgb(var(--accent-3) / 0.6); }
+/* "▶ Run N ▾": the app's primary button, split. */
+.av-split { display: flex; flex: none; }
+.agents-view .av-prim {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 6px 0 0 6px;
+  background: rgb(var(--accent));
+  color: rgb(var(--bg-0));
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: filter 0.15s, background-color 0.15s;
+}
+.agents-view .av-prim:hover:not(:disabled) { filter: brightness(1.08); }
+.agents-view .av-prim:disabled { background: rgb(var(--text) / 0.1); color: rgb(var(--text-muted)); cursor: default; }
+.agents-view .av-prim-more {
+  padding: 0 6px;
+  border-radius: 0 6px 6px 0;
+  border-left: 1px solid rgb(var(--bg-0) / 0.35);
+}
+.av-runnote {
+  width: min(332px, calc(100% - 64px));
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: rgb(var(--accent-2));
+  animation: av-rise 0.25s var(--av-ease) backwards;
+}
+.av-runnote.is-warn { color: rgb(var(--orange)); }
+/* The Run ▾: the surface and rows of the editor's Run ▾ (.agent-queue-pop), hanging under the header. */
+.agents-view .av-runmenu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 32px;
+  z-index: 20;
+  width: min(380px, calc(100% - 32px));
+  max-height: 70vh;
+  overflow-y: auto;
+  white-space: normal;
+  animation: av-rise 0.28s var(--av-ease) backwards;
+}
+.av-runrows { display: grid; gap: 2px; }
+.agents-view .av-rr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: rgb(var(--text));
+  font-size: 12.5px;
+}
+.agents-view .av-rr:hover:not(:disabled) { background: rgb(var(--text) / 0.07); }
+.agents-view .av-rr:disabled { opacity: 0.45; cursor: default; }
+.av-rr-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.av-rr em { font-style: normal; color: rgb(var(--text-muted)); font-variant-numeric: tabular-nums; }
+
+/* The tasks: their own scroll, its ends fading; centred in height while they fit. */
+.av-fan {
+  container: av-fan / inline-size;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  padding: 34px 0 56px 32px;
+  -webkit-mask-image: linear-gradient(transparent, #000 46px, #000 calc(100% - 46px), transparent);
+  mask-image: linear-gradient(transparent, #000 46px, #000 calc(100% - 46px), transparent);
+}
+.av-fan::-webkit-scrollbar { display: none; }
+.av-fan::before { content: ''; margin: auto 0 0; }
+.av-fan::after { content: ''; margin: 0 0 auto; }
+.av-none { margin: 0; color: rgb(var(--text-muted)); font-size: 12px; }
+/* A project with no task for agents: what to do, and its sections to start in. */
+.av-start { max-width: 300px; gap: 2px; }
+.av-start .av-none { margin: 0 0 6px 2px; line-height: 1.5; }
+.av-grp {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 14px;
+}
+/* A section's name, brighter than other small labels, its number of tasks not done, a fading rule. */
+.av-gh {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 1px 2px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgb(var(--text) / 0.88);
+  animation: av-rise 0.3s var(--av-ease) backwards;
+}
+.av-gh em { font: 400 11px var(--av-mono); font-style: normal; color: rgb(var(--text-muted)); }
+.av-gh::after { content: ''; flex: 0 1 90px; height: 1px; background: linear-gradient(90deg, rgb(var(--text) / 0.16), transparent); }
+.agents-view .av-more {
+  align-self: flex-start;
+  margin-left: 8px;
+  font-size: 11px;
+  color: rgb(var(--text-muted));
+}
+.agents-view .av-more:hover { color: rgb(var(--text)); }
+/* "+ task in <section>", and the in-place field it opens (dashed amber, the box of a queued task). */
+.agents-view .av-addt {
+  align-self: flex-start;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font: 400 11px var(--av-mono);
+  color: rgb(var(--text-muted) / 0.8);
+  transition: opacity 0.25s, color 0.15s, background-color 0.15s;
+}
+.agents-view .av-addt:hover { color: rgb(var(--text)); background: rgb(var(--text) / 0.07); }
+.agents-view .av-addt.is-dim,
+.agents-view .av-more.is-dim { opacity: 0.3; }
+.av-addf {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: min(332px, calc(100% - 64px));
+  padding: 7px 10px 7px 18px;
+  border: 1px dashed rgb(var(--accent) / 0.65);
+  border-radius: 8px;
+  background: rgb(var(--av-glass) / var(--av-glass-a));
+  animation: av-rise 0.3s var(--av-ease) backwards;
+}
+.agents-view .av-addf-port { pointer-events: none; }
+/* The fields of a new task (here and in the prompt): grow with the text up to ~8 lines, then scroll. */
+.av-addf-field,
+.av-prompt-field {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  max-height: 176px;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  field-sizing: content;
+}
+.av-addf-field::placeholder,
+.av-prompt-field::placeholder { color: rgb(var(--text-muted) / 0.8); }
+.av-kbd {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid rgb(var(--text) / 0.18);
+  border-radius: 4px;
+  color: rgb(var(--text-muted));
+  font: 500 11px var(--av-mono);
+  white-space: nowrap;
+}
+.av-addf .av-kbd { margin-top: 1px; }
+
+/* ── A task's card ─────────────────────────────────────────────────────────── */
+
+.av-card {
+  position: relative;
+  flex: none;
+  width: min(332px, calc(100% - 64px));
+  border: 1px solid rgb(var(--text) / calc(var(--av-hair) + 0.04));
+  border-radius: 7px;
+  transition: opacity 0.25s, border-color 0.25s, box-shadow 0.25s, background-color 0.4s;
+  animation: av-rise 0.32s var(--av-ease) backwards;
+  /* The cards of a project just focused rise 38 ms apart (AgentTaskCard's `--av-i`) — the first
+     sixteen: a long column does not keep the last ones waiting. */
+  animation-delay: calc(min(var(--av-i, 0), 16) * 38ms);
+}
+/* A new state: the card flashes its colour (AgentTaskCard animates its opacity). */
+.av-flash {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 0 0 1px rgb(var(--c) / 0.9), 0 0 26px rgb(var(--c) / 0.45);
+}
+.av-card.av-glass {
+  background: linear-gradient(rgb(var(--text) / var(--av-lift)), rgb(var(--text) / var(--av-lift))), rgb(var(--av-card) / var(--av-card-a));
+}
+.av-card:not(.is-sel):hover { border-color: rgb(var(--text) / 0.3); }
+.av-card.av-s-running { border-color: rgb(var(--cyan) / 0.4); }
+.av-card.av-s-waiting { border-color: rgb(var(--accent-3) / 0.55); }
+/* Not handed over: no surface, a dashed border; the title muted. */
+.av-card.av-s-open { border: 1px dashed rgb(var(--text) / 0.2); }
+.av-card.av-s-open .av-t { color: rgb(var(--text-muted)); }
+/* Done: no card of its own, a hairline, the title greyed and struck through. */
+.av-card.av-s-done {
+  background: none;
+  border-color: rgb(var(--text) / 0.07);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.av-card.av-s-done .av-t { color: rgb(var(--text-muted)); text-decoration: line-through; text-decoration-color: rgb(var(--text-muted) / 0.45); }
+.av-card.av-s-done:not(.is-sel):hover { border-color: rgb(var(--text) / 0.16); }
+/* The chosen one: an amber border with a glow, an opaque ground. */
+.av-card.is-sel {
+  border-color: rgb(var(--accent) / 0.8);
+  background: linear-gradient(rgb(var(--text) / var(--av-lift)), rgb(var(--text) / var(--av-lift))), rgb(var(--av-card));
+  box-shadow: 0 0 0 1px rgb(var(--accent) / 0.25), 0 0 30px rgb(var(--accent) / 0.16), 0 14px 34px rgb(0 0 0 / var(--av-shadow));
+}
+/* Another section of the ganglion is pointed at. */
+.av-card.is-dim { opacity: 0.3; }
+
+/* The box astride the card's left edge (12 px on a 16 px gap of the page's colour). */
+.agents-view .av-port {
+  position: absolute;
+  left: -8px;
+  top: 8px;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: rgb(var(--bg-editor));
+}
+.agents-view .av-port:hover { filter: brightness(1.2); }
+.agents-view .av-card-b {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 36px 7px 16px;
+}
+.av-card.has-two .av-card-b { padding-right: 56px; }
+.av-cl { display: flex; align-items: flex-start; gap: 8px; }
+.av-t {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.av-card.is-sel .av-t { display: block; }
+.av-imp {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: rgb(var(--red));
+}
+.av-cm {
+  flex: none;
+  font-size: 11.5px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.av-cs {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: rgb(var(--text-muted));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.av-cs.av-tone-amber { color: rgb(var(--accent-3)); }
+.av-cs.av-tone-red { color: rgb(var(--red)); }
+/* The actions of its state: icons on the right, some only while pointed at. */
+.av-qas { position: absolute; right: 5px; top: 5px; display: flex; gap: 1px; }
+.agents-view .av-qa {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: rgb(var(--text-muted));
+  opacity: 0;
+  transition: opacity 0.15s, background-color 0.15s, color 0.15s;
+}
+.av-card:hover .av-qa,
+.av-card.has-actions .av-qa,
+.agents-view .av-qa:focus-visible { opacity: 1; }
+@media (hover: none) { .agents-view .av-qa { opacity: 1; } }
+.agents-view .av-qa:hover:not(:disabled):not([aria-disabled="true"]) { background: rgb(var(--qc, var(--text)) / 0.16); color: rgb(var(--qc, var(--text))); }
+.agents-view .av-qa:disabled,
+.agents-view .av-qa[aria-disabled="true"] { cursor: default; opacity: 0.45; }
+.av-qa--queue { --qc: var(--accent); }
+.av-qa--unqueue,
+.av-qa--run { --qc: var(--cyan); }
+.av-qa--reply { --qc: var(--accent-3); }
+.av-qa--done { --qc: var(--accent-2); }
+.av-qa--retry { --qc: var(--red); }
+.av-qa-play { fill: currentColor; }
+/* While it runs: a thin bar on the card's bottom edge. */
+.av-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  display: block;
+  height: 2px;
+  border-radius: 2px;
+  background: rgb(var(--cyan) / 0.18);
+  overflow: hidden;
+}
+.av-bar b { display: block; height: 100%; background: rgb(var(--cyan)); transition: width 0.6s; }
+
+/* The state in words, right of the card (outside it): its colour, on a dotted lead. The lead grows
+   by `--dxm − --dx` (the arc of the cards, to come) so every label sits on the same vertical. */
+.av-stl {
+  position: absolute;
+  top: 8px;
+  left: calc(100% + 4px);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: rgb(var(--c));
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s;
+  /* A new state's words fade in (the label is keyed by its state). */
+  animation: av-fade 0.25s ease-out backwards;
+}
+.av-stl::before {
+  content: '';
+  width: calc(12px + var(--dxm, 0px) - var(--dx, 0px));
+  border-top: 1px dotted rgb(var(--c) / 0.6);
+}
+.av-stl.agent-tone--open,
+.av-stl.agent-tone--unknown { --c: var(--text-muted); color: rgb(var(--text-muted) / 0.75); font-weight: 400; }
+.av-stl.agent-tone--done { font-weight: 400; color: rgb(var(--accent-2) / 0.8); }
+/* Only with room for them (the column 400 px or more): the cards give up to 96 px so they fit. */
+@container av-fan (min-width: 400px) {
+  .av-card,
+  .av-addf { width: min(332px, calc(100% - 160px)); }
+  .av-stl { opacity: 1; }
+}
+/* With the detail open there is no room for them (and the detail says the state). */
+.agents-view.has-detail .av-card,
+.agents-view.has-detail .av-addf { width: min(332px, calc(100% - 64px)); }
+.agents-view.has-detail .av-stl { opacity: 0; }
+/* …and the tasks not chosen step back, the chosen one whole with its amber border. */
+.av-fan.has-sel .av-card:not(.is-sel),
+.av-fan.has-sel .av-addt,
+.av-fan.has-sel .av-more { opacity: 0.5; }
+
+/* ── Reordering (SPEC § 5): the handle, the copy that follows the pointer, the line where it lands. */
+.av-grip {
+  position: absolute;
+  left: -27px;
+  top: 7px;
+  width: 13px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: rgb(var(--text-muted) / 0.7);
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity 0.15s, color 0.15s, background-color 0.15s;
+}
+.av-card:hover .av-grip { opacity: 1; }
+.av-grip:hover { color: rgb(var(--text)); background: rgb(var(--text) / 0.07); }
+.av-card.is-dragging { opacity: 0.32; }
+.av-card.av-ghost {
+  background: linear-gradient(rgb(var(--text) / var(--av-lift)), rgb(var(--text) / var(--av-lift))), rgb(var(--av-card));
+  box-shadow: 0 0 0 1px rgb(var(--text) / 0.16), 0 18px 40px -14px rgb(0 0 0 / calc(var(--av-shadow) + 0.15));
+  opacity: 0.96;
+  animation: none;
+}
+.av-ghost .av-grip { opacity: 1; }
+.av-ghost .av-stl { display: none; }
+.av-drop-line {
+  position: absolute;
+  z-index: 5;
+  height: 2px;
+  border-radius: 2px;
+  background: rgb(var(--accent));
+  box-shadow: 0 0 8px rgb(var(--accent) / 0.6);
+  pointer-events: none;
+  transition: top 0.08s;
+}
+.av-drop-line::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(var(--accent));
+}
+body.av-is-dragging,
+body.av-is-dragging * { cursor: grabbing !important; user-select: none; }
+
+/* ── Column 3: the detail of the chosen task (SPEC § 6) ───────────────────── */
+
+.av-detail {
+  position: absolute;
+  z-index: 3;
+  top: 52px;
+  bottom: 16px;
+  left: calc(100% - var(--av-dw) - 16px);
+  width: var(--av-dw);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  opacity: 0;
+  transform: translateX(28px);
+  pointer-events: none;
+  transition: transform 0.46s var(--av-ease), opacity 0.3s, left 0.46s var(--av-ease);
+}
+.agents-view.has-detail .av-detail {
+  left: calc(var(--av-g) * 3 + var(--av-gw) + var(--av-cw) - 18px);
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  border-color: rgb(var(--text) / 0.2);
+}
+.av-d { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: av-rise 0.34s var(--av-ease) backwards; }
+.av-d-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 14px;
+  padding: 16px 18px 10px;
+  scrollbar-width: thin;
+}
+.av-d-scroll > * { min-width: 0; }
+.agents-view .av-ib {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  color: rgb(var(--text-muted));
+  transition: background-color 0.15s, color 0.15s;
+}
+.agents-view .av-ib:hover:not(:disabled) { background: rgb(var(--text) / 0.08); color: rgb(var(--text)); }
+.agents-view .av-ib--danger:hover:not(:disabled) { background: rgb(var(--red) / 0.12); color: rgb(var(--red)); }
+.agents-view .av-ib:disabled { opacity: 0.45; cursor: default; }
+.agents-view .av-ib--small { width: 20px; height: 20px; margin-left: auto; }
+.av-d-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.av-d-st { font-weight: 600; color: rgb(var(--c)); }
+.av-d-st.agent-tone--open,
+.av-d-st.agent-tone--unknown { color: rgb(var(--text-muted)); }
+.av-d-st.agent-tone--done { --c: var(--accent-2); }
+.av-d-when { color: rgb(var(--text-muted)); font-variant-numeric: tabular-nums; }
+.agents-view .av-d-close { margin-left: auto; }
+/* The title: reads as text, marked under the pointer, the amber ring while it is edited. */
+.av-d-title {
+  display: block;
+  width: calc(100% + 12px);
+  margin: -4px -6px;
+  padding: 4px 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 7px;
+  outline: none;
+  resize: none;
+  background: none;
+  color: inherit;
+  font: 600 17px/1.35 var(--app-font-family, 'Inter', system-ui, sans-serif);
+  letter-spacing: -0.01em;
+  field-sizing: content;
+  transition: background-color 0.15s, box-shadow 0.15s;
+}
+.av-d-title:hover { background: rgb(var(--text) / 0.04); }
+.av-d-title:focus { background: rgb(var(--text) / 0.05); box-shadow: inset 0 0 0 1px rgb(var(--accent) / 0.4); }
+/* Project / section: two quiet menus that move the task. */
+.av-d-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: rgb(var(--text-muted));
+}
+.av-d-path .av-tab { margin-right: 4px; }
+.av-d-path select,
+.av-scope select {
+  min-width: 0;
+  max-width: 180px;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: rgb(var(--text-muted));
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.av-d-path select:hover:not(:disabled),
+.av-scope select:hover { background: rgb(var(--text) / 0.07); color: rgb(var(--text)); }
+.av-d-path select:disabled { cursor: default; opacity: 0.75; }
+.agents-view option { background: rgb(var(--bg-2)); color: rgb(var(--text)); }
+.av-d-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: rgb(var(--text-muted));
+}
+.av-d-meta > span { display: inline-flex; align-items: center; gap: 5px; }
+.av-d-imp { display: inline-block; width: 6px; height: 6px; border-radius: 50%; }
+.av-d-imp.is-low { background: rgb(var(--accent-2)); }
+.av-d-imp.is-medium { background: rgb(var(--accent-3)); }
+.av-d-imp.is-high { background: rgb(var(--red)); }
+.av-d-lbl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgb(var(--text-muted));
+}
+.av-d-hint { margin: 0; font-size: 12px; color: rgb(var(--text-muted)); }
+/* What the agent asks, or why it failed: a rule of the state's colour on the left. */
+.av-d-say {
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid rgb(var(--c));
+  font-size: 13px;
+  line-height: 1.55;
+}
+.av-d-say b { color: rgb(var(--c)); font-weight: 600; }
+.av-d-say p { margin: 0; overflow-wrap: anywhere; }
+.av-d-say small { display: block; margin-top: 4px; font-size: 11.5px; color: rgb(var(--text-muted)); }
+.av-d-prog { display: grid; gap: 6px; font-size: 12.5px; }
+.av-d-prog div { display: flex; justify-content: space-between; gap: 10px; }
+.av-d-prog i { display: block; height: 3px; border-radius: 3px; background: rgb(var(--cyan) / 0.15); overflow: hidden; }
+.av-d-prog i b { display: block; height: 100%; background: rgb(var(--cyan)); transition: width 0.6s; }
+/* The brief: rendered, a press turns it into a field. */
+.av-d-body {
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgb(var(--text) / 0.92);
+  overflow-wrap: anywhere;
+}
+.av-d-body.is-editable { cursor: text; }
+.av-d-body.is-editable:hover { background: rgb(var(--text) / 0.04); }
+.av-d-body.is-empty { color: rgb(var(--text-muted)); font-style: italic; }
+.av-d-body code,
+.av-d-tl code { padding: 0.05em 0.35em; border-radius: 4px; background: rgb(var(--text) / 0.07); font: 500 0.9em var(--av-mono); }
+.av-d-body a { color: rgb(var(--accent)); }
+.av-d-edit {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  outline: none;
+  resize: vertical;
+  background: rgb(var(--text) / 0.05);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent) / 0.4);
+  color: inherit;
+  font: 13px/1.6 var(--app-font-family, 'Inter', system-ui, sans-serif);
+  field-sizing: content;
+}
+/* The timeline: the hour (when the block has one) and what happened. */
+.av-d-tl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.av-d-tl li { display: contents; }
+.av-d-tl time,
+.av-d-tl-time { color: rgb(var(--text-muted)); font-variant-numeric: tabular-nums; }
+.av-d-tl-time { display: inline-flex; align-items: center; justify-content: flex-end; opacity: 0.7; }
+.av-d-tl li > span:last-child { overflow-wrap: anywhere; }
+.av-d-tl li.is-now > span:last-child { color: rgb(var(--text)); }
+.av-d-report.chat-md.prose-editor .ProseMirror { font-size: 13px; }
+/* The foot, fixed: three icons, then the one action the state waits for. */
+.av-d-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 14px;
+  border-top: 1px solid rgb(var(--text) / 0.08);
+}
+.av-d-spacer { flex: 1; }
+.agents-view .av-d-prim {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: rgb(var(--accent));
+  color: rgb(var(--bg-0));
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: filter 0.15s;
+}
+.agents-view .av-d-prim:hover:not(:disabled) { filter: brightness(1.08); }
+.agents-view .av-d-prim:disabled { opacity: 0.6; cursor: default; }
+.agents-view .av-d-prim.is-danger { background: rgb(var(--red)); }
+.agents-view .av-d-sec {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: rgb(var(--text-muted));
+  font-size: 12.5px;
+}
+.agents-view .av-d-sec:hover { background: rgb(var(--text) / 0.08); color: rgb(var(--text)); }
+.av-d-confirm { flex: 1 1 100%; margin: 0 0 4px; font-size: 12px; color: rgb(var(--text)); }
+
+/* ── Bottom left: who is working, and the prompt (SPEC § 7) ────────────────── */
+
+.av-dock {
+  position: absolute;
+  z-index: 2;
+  left: 18px;
+  bottom: 16px;
+  width: max(200px, min(400px, calc(var(--av-wl) - 34px)));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+  transition: opacity 0.3s, visibility 0.3s;
+}
+.agents-view.has-detail .av-dock { opacity: 0; visibility: hidden; pointer-events: none; }
+.av-lead {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+}
+.av-lead-h { display: flex; align-items: center; gap: 7px; min-width: 0; color: rgb(var(--text-muted)); }
+.av-lead-h.is-on { color: rgb(var(--text)); }
+.av-lead-t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agents-view .av-lane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px;
+  width: 100%;
+  padding: 3px 4px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.agents-view .av-lane:hover { background: rgb(var(--text) / 0.05); }
+.av-lane span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.av-lane em { font-style: normal; color: rgb(var(--cyan)); font-variant-numeric: tabular-nums; }
+.av-lane i { grid-column: 1 / -1; display: block; height: 2px; border-radius: 2px; background: rgb(var(--cyan) / 0.15); overflow: hidden; }
+.av-lane i b { display: block; height: 100%; background: rgb(var(--cyan)); transition: width 0.6s; }
+.av-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 8px 10px 7px 12px;
+  border-radius: 10px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.av-prompt:focus-within {
+  border-color: rgb(var(--accent) / 0.7);
+  box-shadow: 0 0 24px rgb(var(--accent) / 0.14), 0 10px 30px rgb(0 0 0 / var(--av-shadow));
+}
+.av-prompt-mark { font: 600 14px var(--av-mono); line-height: 1.35; color: rgb(var(--accent)); }
+.av-scope {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  font: 400 11px var(--av-mono);
+  color: rgb(var(--text-muted));
+}
+.av-scope select { color: rgb(var(--text)); max-width: 140px; }
+.av-scope-sp { flex: 1; }
+
+@keyframes av-rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes av-fade { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .agents-view *,
+  .agents-view *::before,
+  .agents-view *::after { animation: none !important; transition: none !important; }
+}
+
+/* ── Narrow (< 820 px of the brain's area: `is-narrow`, SPEC § 2) ─────────────
+   The layout of variant A, in one column: the brain in a band on top (BrainView
+   puts it there; `--av-band` is its height), then — scrolling under it — the
+   header, which may wrap; the ganglia in a strip that scrolls sideways (150 px
+   each at least, 200 the focused one, still open on its sections); the detail,
+   when one is open, the full width; and the tasks as ONE panel: its header and,
+   under it, the sections apart by a rule, each task a ROW (no box, no arc: the
+   box inline, the title and on the right Today / Overdue / %, under it the
+   question or the reason). No veil, no console, no state labels; the only lines
+   are the brain's, to the ganglia. */
+.agents-view.is-narrow .av-veil { display: none; }
+.agents-view.is-narrow .av-layout {
+  top: var(--av-band, 250px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 12px 14px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  pointer-events: auto;
+  scrollbar-width: thin;
+}
+.agents-view.is-narrow .av-layout > *,
+.agents-view.is-narrow .av-work > * { flex: none; }
+.agents-view.is-narrow .av-hud {
+  position: relative;
+  left: auto;
+  top: auto;
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.agents-view.is-narrow .av-work { display: contents; }
+.agents-view.is-narrow .av-empty { order: 1; width: 100%; }
+.agents-view.is-narrow .av-gang {
+  order: 1;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: auto;
+  padding: 0 0 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.agents-view.is-narrow .av-gang::before,
+.agents-view.is-narrow .av-gang::after { display: none; }
+.agents-view.is-narrow .av-chip { width: auto; min-width: 150px; max-width: 240px; }
+.agents-view.is-narrow .av-chip.is-focused { min-width: 200px; }
+.agents-view.is-narrow .av-newp,
+.agents-view.is-narrow .av-newp-box { margin-top: 0; }
+.agents-view.is-narrow .av-newp-box { width: 250px; }
+.agents-view.is-narrow .av-detail,
+.agents-view.is-narrow.has-detail .av-detail {
+  order: 2;
+  position: relative;
+  inset: auto;
+  left: auto;
+  width: auto;
+  display: none;
+  overflow: visible;
+  transform: none;
+  opacity: 1;
+}
+.agents-view.is-narrow.has-detail .av-detail { display: flex; }
+.agents-view.is-narrow .av-col2 {
+  order: 3;
+  min-height: auto;
+  border: 1px solid rgb(var(--text) / var(--av-hair));
+  border-radius: 14px;
+  background: rgb(var(--av-glass) / var(--av-glass-a));
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.agents-view.is-narrow .av-colhead { padding: 14px 14px 10px 16px; }
+.agents-view.is-narrow .av-fh,
+.agents-view.is-narrow .av-runnote { width: 100%; }
+.agents-view.is-narrow .av-runmenu {
+  position: relative;
+  top: auto;
+  left: auto;
+  width: 100%;
+  max-height: none;
+  margin-top: 8px;
+}
+.agents-view.is-narrow .av-fan {
+  flex: none;
+  overflow: visible;
+  padding: 2px 10px 14px 18px;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.agents-view.is-narrow .av-fan::before,
+.agents-view.is-narrow .av-fan::after { display: none; }
+.agents-view.is-narrow .av-grp { gap: 0; margin: 0; padding: 8px 0 4px; }
+.agents-view.is-narrow .av-grp + .av-grp { border-top: 1px solid rgb(var(--text) / 0.07); }
+.agents-view.is-narrow .av-gh { margin: 0; padding: 2px 2px 4px 8px; font-size: 12px; font-weight: 600; }
+.agents-view.is-narrow .av-gh::after { display: none; }
+/* Each task one of A's rows. */
+.agents-view.is-narrow .av-card,
+.agents-view.is-narrow.has-detail .av-card.av-glass {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  column-gap: 6px;
+  align-items: start;
+  width: 100%;
+  padding: 5px 6px 5px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  translate: none !important;
+}
+.agents-view.is-narrow .av-card:hover { background: rgb(var(--text) / 0.045); }
+.agents-view.is-narrow .av-card.is-sel,
+.agents-view.is-narrow.has-detail .av-card.is-sel.av-glass {
+  background: rgb(var(--accent) / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent) / 0.42);
+}
+.agents-view.is-narrow .av-fan.has-sel .av-card:not(.is-sel),
+.agents-view.is-narrow .av-fan.has-sel .av-addt,
+.agents-view.is-narrow .av-fan.has-sel .av-more { opacity: 1; }
+.agents-view.is-narrow .av-port {
+  position: static;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: none;
+}
+.agents-view.is-narrow .av-card-b,
+.agents-view.is-narrow .av-card.has-two .av-card-b { padding: 2px 0 1px; }
+.agents-view.is-narrow .av-qas { position: static; align-self: start; }
+.agents-view.is-narrow .av-bar { left: 32px; right: 8px; bottom: 1px; }
+.agents-view.is-narrow .av-grip { left: -15px; top: 6px; }
+.agents-view.is-narrow .av-stl { display: none; }
+.agents-view.is-narrow .av-addt,
+.agents-view.is-narrow .av-more { margin: 2px 0 0 6px; }
+.agents-view.is-narrow .av-addf { width: 100%; margin-top: 4px; }

@@ -106,10 +106,17 @@ const BOX = { x: 0.75, y: 0.75, width: 12.5, height: 12.5, rx: 2.25 }
 
 /** The states drawn in the task's own checkbox: agentBoxGlyph (running, done) + agentBoxTint (the ones that ask for a look). */
 export type AgentBoxDrawing = AgentBoxGlyph | 'waiting' | 'review' | 'failed' | 'interrupted' | 'no-signal'
+/**
+ * Every box the agents view of the brain draws (one per task, whatever its
+ * state): the editor's drawings, plus the two the editor leaves to its own CSS
+ * checkbox — a plain box (no agent has it) and a queued one (dashed, a spark on
+ * its corner).
+ */
+export type AgentBoxKind = AgentBoxDrawing | 'open' | 'queued'
 
 /** A dot on the box's top-right corner (waiting, review, failed): a ring of the page's colour lifts it off the border. */
-function cornerDot(pulse = false) {
-  return <circle cx="12.95" cy="1.05" r="2.6" fill="currentColor" className={`agent-box-g-dot${pulse ? ' agent-box-g-pulse' : ''}`} />
+function cornerDot(pulse = false, small = false) {
+  return <circle cx="12.95" cy="1.05" r={small ? 2.1 : 2.6} fill="currentColor" className={`agent-box-g-dot${pulse ? ' agent-box-g-pulse' : ''}`} />
 }
 
 /**
@@ -120,9 +127,21 @@ function cornerDot(pulse = false) {
  * Strokes thinner than the 1.5 of the CSS box: a centred SVG stroke in a
  * bright colour reads heavier.
  */
-export function AgentTaskBoxGlyph({ kind }: { kind: AgentBoxDrawing }) {
+export function AgentTaskBoxGlyph({ kind, size = 14 }: { kind: AgentBoxKind; size?: number }) {
+  // Drawn smaller (the agents view, 12 px): the corner's dot and spark shrink with the box.
+  const small = size <= 12
+  const spark = sparkPath(12.8, 1.2, small ? 3.2 : 4)
   const body = (() => {
     switch (kind) {
+      case 'open':
+        return <rect {...BOX} strokeWidth="1.2" opacity=".7" />
+      case 'queued':
+        return (
+          <>
+            <rect {...BOX} strokeWidth="1.2" strokeDasharray="2.2 2.2" />
+            <path d={spark} stroke="none" className="agent-box-g-spark agent-box-g-spark--queued" />
+          </>
+        )
       case 'running':
         return (
           <>
@@ -135,14 +154,14 @@ export function AgentTaskBoxGlyph({ kind }: { kind: AgentBoxDrawing }) {
           <>
             <rect {...BOX} className="agent-box-g-fill" strokeWidth="1.1" />
             <path d="M4.2 7.2l1.9 1.9 3.7-4" strokeWidth="1.1" />
-            <path d={sparkPath(12.8, 1.2, 4)} fill="currentColor" stroke="none" className="agent-box-g-spark" />
+            <path d={spark} fill="currentColor" stroke="none" className="agent-box-g-spark" />
           </>
         )
       case 'waiting':
         return (
           <g className="agent-box-g-glow">
             <rect {...BOX} strokeWidth="1.3" />
-            {cornerDot(true)}
+            {cornerDot(true, small)}
           </g>
         )
       case 'interrupted':
@@ -163,13 +182,13 @@ export function AgentTaskBoxGlyph({ kind }: { kind: AgentBoxDrawing }) {
         return (
           <>
             <rect {...BOX} strokeWidth="1.1" />
-            {cornerDot()}
+            {cornerDot(false, small)}
           </>
         )
     }
   })()
   return (
-    <svg className={`agent-box-g agent-tone--${kind}`} width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+    <svg className={`agent-box-g agent-tone--${kind}`} width={size} height={size} viewBox="0 0 14 14" aria-hidden>
       {body}
     </svg>
   )

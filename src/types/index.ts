@@ -926,6 +926,8 @@ declare global {
       agentRunInfo: () => Promise<{ terminal: boolean; node: boolean }>
       /** The note's project folder on this machine (null without one) and whether it still exists. */
       agentRunGetFolder: (noteId: string) => Promise<{ folder: string | null; exists: boolean }>
+      /** Every note with a project folder on this machine, at once (read only): note id → folder and whether it still exists. */
+      agentRunListFolders: () => Promise<Record<string, { folder: string; exists: boolean }>>
       /** BEFORE queueing or moving any task: everything a run needs that can be known already —
        *  the feature on, the note not encrypted, its folder (asked for with the native dialog when
        *  it has none), a custom command / link approved (main's native dialog) and, for a

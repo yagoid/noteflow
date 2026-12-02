@@ -109,6 +109,13 @@ consumidores** (related ✅, grafo ✅, chat ✅).
     fallback `navigator` anterior.
   - **`BrainCanvas.tsx` (2D, FALLBACK sin WebGL):** `<canvas>` 2D propio + `d3-force`
     (`useForceLayout.ts`) con pan/zoom/drag/hover.
+  - **Modo Agentes** (solo con las tareas con agentes activadas): la vista cerebro tiene dos modos,
+    Agentes y Cerebro (`brainSettingsStore.viewMode`). En Agentes, la **vista de agentes**
+    (`components/Brain/agents/`) se dibuja encima del cerebro: el panel de IA se pliega, el cerebro se
+    desplaza a la izquierda (sigue girando como siempre) y baja al 78 %, y unas sinapsis unen los nodos de
+    las notas-proyecto con sus tareas. La escena 3D expone para ello `brainSceneHandle.ts` (proyectar un
+    nodo o el núcleo, desplazar la vista, onda) sin re-render de React.
+    Detalle: `patterns.md` § «Tareas con agentes: la vista de agentes del cerebro».
   Ambos comparten el modelo (`useBrainGraph.ts`) con dos capas de aristas: estructura sólida (color de
   grupo) + contenido tenue (resaltada al seleccionar/hover, con toggle). Excluye notas
   archivadas/cifradas/temporales. Dos campos del nodo son solo para el 3D: **`centered`** en el nodo

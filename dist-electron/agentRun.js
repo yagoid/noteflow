@@ -46,6 +46,7 @@ exports.parseAgentTerminalRequest = parseAgentTerminalRequest;
 exports.parseAgentAppRequest = parseAgentAppRequest;
 exports.agentFolderOf = agentFolderOf;
 exports.withAgentFolder = withAgentFolder;
+exports.agentFolders = agentFolders;
 exports.agentKnownFolders = agentKnownFolders;
 exports.agentRunInfo = agentRunInfo;
 exports.agentCustomLaunch = agentCustomLaunch;
@@ -133,6 +134,21 @@ function withAgentFolder(storedAgentTasks, noteId, folder) {
     else
         delete folders[noteId];
     return { ...base, folders };
+}
+/**
+ * Every note that has a project folder stored, with it: note id → folder. Only
+ * ids that look like note ids and non-empty string folders (settings.json can
+ * be edited by hand). The agents view of the brain lists its projects from it.
+ */
+function agentFolders(storedAgentTasks) {
+    const s = storedAgentTasks && typeof storedAgentTasks === 'object' && !Array.isArray(storedAgentTasks) ? storedAgentTasks : {};
+    const folders = s.folders && typeof s.folders === 'object' && !Array.isArray(s.folders) ? s.folders : {};
+    const out = {};
+    for (const [noteId, folder] of Object.entries(folders)) {
+        if (isAgentNoteId(noteId) && typeof folder === 'string' && folder !== '')
+            out[noteId] = folder;
+    }
+    return out;
 }
 /** Every project folder stored (all the notes'): where a program that runs the CLI must never be looked for. */
 function agentKnownFolders(storedAgentTasks) {
