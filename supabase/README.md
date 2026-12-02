@@ -403,6 +403,8 @@ un máximo de peticiones simultáneas), que se **liquida** con el coste real al 
    la lee la función con el service role); la 0013 añade `usage_events.quota_usd`, las RPC
    `reserve_ai_cost` y `get_month_cost`, las columnas nuevas de `ai_models` y el catálogo actual
    (5 modelos; los 6 anteriores retirados con sucesor). Las RPC y columnas viejas **no se borran**.
+   La **0019** (solo datos, sin redeploy) cambia `gpt-5.6-luna`/`gpt-5.6-sol` por `gpt-6-luna`/
+   `gpt-6.2-sol` y retira los 5.6 con sucesor.
    ⚠️ **Orden:** la migración **antes** de `supabase functions deploy ai-proxy`, y el deploy **justo
    después** — la función nueva llama a `reserve_ai_cost` y sin ella respondería 500
    (`quota_check_failed`) a todo chat; la vieja es compatible con el esquema nuevo, pero entre la
@@ -488,7 +490,7 @@ un máximo de peticiones simultáneas), que se **liquida** con el coste real al 
    -- Retirarlo (mejor que borrar) CON SUCESOR: el proxy reescribe al sucesor las
    -- peticiones que sigan llegando con el id retirado (clientes viejos, cachés).
    update public.ai_models
-      set enabled = false, replaced_by = 'openai/gpt-5.6-sol'
+      set enabled = false, replaced_by = 'openai/gpt-6.2-sol'
     where id = 'google/gemini-x-pro';
 
    -- Actualizar precios (solo afectan a la ESTIMACIÓN de la reserva y al cost_index
@@ -498,7 +500,7 @@ un máximo de peticiones simultáneas), que se **liquida** con el coste real al 
 
    -- Cambiar el modelo recomendado (destacado en la app y referencia del cost_index).
    -- Para que además sea el de por defecto, darle el menor sort_order.
-   update public.ai_models set recommended = (id = 'openai/gpt-5.6-luna');
+   update public.ai_models set recommended = (id = 'openai/gpt-6-luna');
    ```
 
    - El **primer** modelo habilitado (menor `sort_order`) es el que usa por defecto quien activa

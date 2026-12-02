@@ -12,6 +12,24 @@ release publicado antes de tiempo rompe la actualización de todos los usuarios 
    `origin/main`; ningún draft viejo en `gh release list`; saber **qué cambió en `.github/` desde el
    último tag** (lo que cambió corre por primera vez en este release: tratarlo como no probado hasta
    ver el draft); tour, CLI y skill coherentes con la versión.
+
+   **Modelos registrados a mano, al día.** Hay listas de modelos escritas en el código que nada
+   actualiza solo; lo que se publique las congela hasta la versión siguiente:
+   - **Tareas con agentes — los modelos que se pueden elegir** (fila "Model" de Ajustes → IA y el ▾ de
+     Run): `AGENT_MODEL_CHOICES` en `src/lib/agentRun.ts`. Solo Claude Code tiene lista (Codex y
+     Gemini CLI van vacíos a propósito: cualquier nombre se escribe a mano). Las entradas `latest`
+     (`opus`, `sonnet`, `haiku`) son alias que Claude Code resuelve al más nuevo y **no** se tocan; las
+     de versión fija (`claude-opus-5-5` → "Opus 5.5", …) se **revisan contra la doc de modelos de
+     Claude Code** (`code.claude.com/docs/en/model-config`): añadir las versiones nuevas y quitar las
+     retiradas. El `name` es también lo que muestra el informe de la tarea (`agentModelShown`). El test
+     `tests/lib/agentRun.test.ts` fija la lista exacta: actualizarlo a la vez.
+   - **Tareas con agentes — precios del gasto** (lo que `task report/finish` apunta como `usd=`):
+     `AGENT_CLAUDE_PRICES` y `AGENT_OPENAI_PRICES` en `cli/noteflow.js` (cabecera "Official API
+     prices… read on <fecha>"). Un modelo que no esté ahí se registra sin `usd`. Si se tocan: subir
+     `CLI_VERSION` y la skill a la vez (regla de `AGENTS.md`) y actualizar la fecha de la cabecera.
+   - **No es de la app — NoteFlow AI (plan gestionado):** sus modelos son las filas de la tabla
+     `public.ai_models` de Supabase y **tampoco se actualizan solos** (nada sigue las versiones nuevas
+     de OpenRouter); se cambian en el servidor, sin release — ver el paso 1.
 1. **Servidor (Supabase) antes que el cliente:** todo lo que la versión nueva llama tiene que estar
    desplegado **antes** de publicar. Son tres cosas, y las tres se comprueban contra el proyecto real
    (no fiarse de la memoria ni de la doc):
@@ -27,6 +45,15 @@ release publicado antes de tiempo rompe la actualización de todos los usuarios 
    - **Secretos:** `supabase secrets list` (solo nombres) frente a los `Deno.env.get(...)` de las
      funciones nuevas.
    - Buscar además `pendiente del operador` en `.agents/context/` y `supabase/README.md`.
+   - **Catálogo de NoteFlow AI** (no bloquea el release, pero es buen momento para mirarlo): las
+     filas `enabled` de `public.ai_models` (Table Editor del Dashboard) frente a los modelos actuales
+     de OpenRouter. Si hay versiones nuevas, el cambio es de datos, sin release ni redeploy:
+     insertar la fila del nuevo y retirar el viejo **con `replaced_by`** (receta en
+     `supabase/README.md` § 6, "Gestionar el catálogo de modelos"), mejor como migración versionada
+     de solo datos (modelo: `0019_ai_models_gpt6.sql`) aplicada con `supabase db push`. Ojo: la app no conoce los alias,
+     así que quien tenía elegido el modelo retirado pasa al **primero** del catálogo, no a su sucesor
+     (`effectiveModel`, ver `monetization.md`). Es una decisión del propietario, como cualquier cambio
+     en el servidor.
 
    Desplegar funciones o tocar secretos de cobro es decisión del propietario: avisar y esperar su OK.
    Lo que se despliegue sin probar de punta a punta **no se anuncia** en las notas y se deja escrito
@@ -169,6 +196,11 @@ supabase secrets list                            # solo nombres
 #   src/assets/whats-new/: <id>.en.webm y <id>.es.webm (+ .png) por cada id
 #   scripts/whats-new-capture.cjs: WHATS_NEW_SEEN incluye 'release-X-Y-Z'
 #   cli/noteflow.js (cabecera `// v` y CLI_VERSION) = `version:` de cli/noteflow-cli/SKILL.md
+
+# Modelos registrados a mano
+#   src/lib/agentRun.ts: AGENT_MODEL_CHOICES.claude (versiones fijas) + tests/lib/agentRun.test.ts
+#   cli/noteflow.js: AGENT_CLAUDE_PRICES / AGENT_OPENAI_PRICES (y su fecha "read on")
+#   Supabase: filas enabled de public.ai_models (catálogo de NoteFlow AI, sin release)
 
 # Lint contra el tag anterior (worktree temporal que reutiliza node_modules con un junction)
 $wt = "$env:TEMP\opencode\nf-prev"

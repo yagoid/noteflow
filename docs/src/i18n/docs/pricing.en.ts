@@ -115,16 +115,16 @@ export const pricingEn = {
     modelsTitle: 'Everyday models',
     models: [
       'deepseek/deepseek-v4.1-flash-1017',
-      'openai/gpt-5.6-luna',
+      'openai/gpt-6-luna',
       'anthropic/claude-haiku-5.5',
       'xiaomi/mimo-v2.6-pro',
     ],
     modelsAdvancedTitle: 'Advanced model — spends the allowance much faster',
     modelsAdvanced: [
-      'openai/gpt-5.6-sol',
+      'openai/gpt-6.2-sol',
     ],
     modelsNote:
-      'All curated models support tool-calling (the agent) and vision (image attachments); <strong>deepseek-v4.1-flash</strong> is the recommended default. Because the allowance follows the real cost of each request, pricier models use it up sooner: the everyday models cost about the same per message as the default, or up to roughly twice as much, while the advanced model — the most capable one — spends it <strong>around 30× faster</strong>. Keep it for the hardest questions.',
+      'All curated models support tool-calling (the agent) and vision (image attachments); <strong>deepseek-v4.1-flash</strong> is the recommended default. Because the allowance follows the real cost of each request, pricier models use it up sooner: the everyday models cost about the same per message as the default, or up to roughly twice as much, while the advanced model — the most capable one — spends it <strong>around 14× faster</strong>. Keep it for the hardest questions.',
     alt: {
       title: 'The free way to the same capability',
       html: 'Run a local model with <strong>Ollama</strong> — nothing ever leaves your machine — or bring your own API key from any supported provider. Same chat, same agent, same features; you just manage the model yourself.',

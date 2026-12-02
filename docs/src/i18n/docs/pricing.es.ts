@@ -113,16 +113,16 @@ export const pricingEs: PricingContent = {
     modelsTitle: 'Modelos del día a día',
     models: [
       'deepseek/deepseek-v4.1-flash-1017',
-      'openai/gpt-5.6-luna',
+      'openai/gpt-6-luna',
       'anthropic/claude-haiku-5.5',
       'xiaomi/mimo-v2.6-pro',
     ],
     modelsAdvancedTitle: 'Modelo avanzado — gasta la asignación mucho más rápido',
     modelsAdvanced: [
-      'openai/gpt-5.6-sol',
+      'openai/gpt-6.2-sol',
     ],
     modelsNote:
-      'Todos los modelos curados soportan tool-calling (el agente) y visión (adjuntar imágenes); <strong>deepseek-v4.1-flash</strong> es el recomendado por defecto. Como la asignación sigue el coste real de cada petición, los modelos más caros la agotan antes: los del día a día cuestan por mensaje lo mismo que el recomendado o, como mucho, en torno al doble, mientras que el modelo avanzado — el más capaz — la gasta <strong>unas 30 veces más rápido</strong>. Resérvalo para las preguntas más difíciles.',
+      'Todos los modelos curados soportan tool-calling (el agente) y visión (adjuntar imágenes); <strong>deepseek-v4.1-flash</strong> es el recomendado por defecto. Como la asignación sigue el coste real de cada petición, los modelos más caros la agotan antes: los del día a día cuestan por mensaje lo mismo que el recomendado o, como mucho, en torno al doble, mientras que el modelo avanzado — el más capaz — la gasta <strong>unas 14 veces más rápido</strong>. Resérvalo para las preguntas más difíciles.',
     alt: {
       title: 'La vía gratuita a la misma capacidad',
       html: 'Ejecuta un modelo local con <strong>Ollama</strong> — nada sale nunca de tu máquina — o trae tu propia API key de cualquier proveedor soportado. Mismo chat, mismo agente, mismas funciones; solo que el modelo lo gestionas tú.',

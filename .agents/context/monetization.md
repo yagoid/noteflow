@@ -471,7 +471,12 @@ es **un preset más**, no una implementación nueva.
   `subscriptions`. **Añadir un modelo = insertar una fila** (con precios): el proxy lo sirve en
   ≤ 60 s y la app (desde la versión que descarga el catálogo; las anteriores nunca lo ven hasta
   actualizar) lo muestra en el picker al siguiente refresco, sin redeploy ni release (procedimiento
-  en `supabase/README.md` § 6). **Retirarlo = `enabled = false` + `replaced_by = <sucesor>`**: el
+  en `supabase/README.md` § 6). Lo que **no** hay es nada automático que siga las versiones nuevas
+  de OpenRouter: si nadie toca la tabla, el plan sigue sirviendo los mismos modelos (los
+  `gpt-5.6-*` de la 0013 se sirvieron hasta el 2026-12-02, con `gpt-6-luna` publicado desde
+  septiembre; los cambió a mano la 0019); revisarla va en el checklist de release (`release.md`,
+  paso 1). Un cambio así conviene dejarlo como **migración versionada de solo datos** (como la
+  0019), aplicada con `supabase db push`, para que el repo registre el catálogo vivo. **Retirarlo = `enabled = false` + `replaced_by = <sucesor>`**: el
   proxy reescribe al sucesor las peticiones al id retirado, así que nadie recibe 400 (ver "Upstream
   OpenRouter" abajo). Proxy (`ai-proxy/index.ts` `getModelCatalog`): lee **todas** las filas
   (también las deshabilitadas, por su `replaced_by`) con **caché en memoria por isolate de 60 s**
@@ -556,7 +561,7 @@ es **un preset más**, no una implementación nueva.
     que subestima la entrada real (texto CJK, sobre todo) o recargos sobre el precio de lista
     (tarifa punta ×2 de DeepSeek, contexto largo). Cota: **peticiones en vuelo (≤ `max_inflight`) ×
     error de estimación** de cada una, una vez por usuario y mes. Una reserva grande (8 MiB en
-    `openai/gpt-5.6-sol` ≈ $8,5) ya no se admite con un presupuesto de $2 — es una estimación, no una
+    `openai/gpt-5.6-sol` de la 0013 ≈ $8,5) ya no se admite con un presupuesto de $2 — es una estimación, no una
     tokenización; lo cobrado al liquidar es siempre el coste real.
   - **Efectos para el usuario:** una petición que falla a mitad de stream sin `usage` ni
     generación consultable le cuesta la estimación completa (entrada + `max_tokens`); 3 isolates
@@ -600,11 +605,11 @@ es **un preset más**, no una implementación nueva.
     BD (el tag v2.0.0 es anterior a NoteFlow AI); esos builds siguen diciendo "2.0.0" pero son de
     `main`, así que esto es comodidad para QA, no un contrato con usuarios.
   - **Razonamiento:** controlado solo por el servidor — `ai_models.reasoning_effort` se inyecta como
-    `reasoning: {effort}`; el del cliente se descarta. Hoy solo `openai/gpt-5.6-sol` (`low`).
+    `reasoning: {effort}`; el del cliente se descarta. Hoy solo `openai/gpt-6.2-sol` (`low`; antes `gpt-5.6-sol`).
   - **`cost_index` (`GET /models`):** coste de un mensaje típico (mezcla `0,9 × price_in + 0,1 ×
     price_out`, ~90 % entrada en el chat agéntico) relativo al modelo `recommended` (o al primero),
-    redondeado, mínimo 1 (`costIndexes`). Con el catálogo actual: deepseek 1, luna 2, haiku 1,
-    mimo 2, sol 29. El cliente etiqueta "(≈N× quota)" desde 2. Ni `GET /models` ni `GET /usage`
+    redondeado, mínimo 1 (`costIndexes`). Con el catálogo actual (0019): deepseek 1, luna 1, haiku 1,
+    mimo 2, sol 14 (con el de la 0013: luna 2, sol 29). El cliente etiqueta "(≈N× quota)" desde 2. Ni `GET /models` ni `GET /usage`
     exponen USD, y la app nunca los muestra (aunque el usuario **puede** leer sus propias filas de
     `usage_events` —`cost_usd`/`quota_usd` incluidos— por la policy de lectura de la 0003: no son
     secretos; los precios de `ai_models` sí quedan solo en el servidor).
@@ -618,7 +623,7 @@ es **un preset más**, no una implementación nueva.
     límite` **o** si `used + estimación > límite` (espejo puro: `computeQuota(used, limit,
     estimate)`). Una petición solo entra si su estimación **entera** cabe en lo que queda, así que
     con poco saldo un modelo caro se bloquea antes que uno barato (una petición típica de
-    `gpt-5.6-sol` reserva ~8 % de los $2; una de deepseek, < 1 %): por eso el 429 —y su texto
+    `gpt-5.6-sol` a los precios de la 0013 reservaba ~8 % de los $2; una de deepseek, < 1 %): por eso el 429 —y su texto
     localizado en `chatErrors.quotaExceeded`— dice "agotada **o lo que queda no basta para esta
     petición** — prueba con un modelo más barato". El exceso sobre el presupuesto ya **solo** puede
     venir de que la estimación se quede corta frente al coste real (tarifa punta ×2 de DeepSeek,
@@ -795,7 +800,7 @@ es **un preset más**, no una implementación nueva.
   de `LlmConfigView`, que desde esta versión muestra un **porcentaje** ("N% of this month’s AI
   allowance used").
 - **Upstream OpenRouter:** una key, cientos de modelos, cambiar el catálogo sin tocar infra
-  (sobrecoste ~5%, asumido). Catálogo curado actual (0013; todos tool-calling **y con visión**;
+  (sobrecoste ~5%, asumido). Catálogo curado de la 0013 (todos tool-calling **y con visión**;
   precios de lista USD/1M entrada/salida del 2026-10-24), en orden:
   `deepseek/deepseek-v4.1-flash-1017` (0,15/0,60, **recomendado** y por defecto; tarifa punta ×2
   entre semana 01-04 y 06-10 UTC — se guarda el precio base, el cobro real lo da `usage.cost`),
@@ -804,9 +809,13 @@ es **un preset más**, no una implementación nueva.
   más listo y el más caro). **Retirados con sucesor** (`enabled = false` + `replaced_by`):
   `deepseek/deepseek-v4-pro` y `deepseek/deepseek-v4-flash` → `deepseek-v4.1-flash-1017`;
   `xiaomi/mimo-v2.5-pro` → `mimo-v2.6-pro`; `anthropic/claude-haiku-4.5` → `claude-haiku-5.5`;
-  `x-ai/grok-4.5` (a $2/$6 daba ~50-75 mensajes al mes) y `moonshotai/kimi-k3` → `gpt-5.6-sol`. El
-  **orden importa**: el primero es el modelo por defecto de facto (`suggestedModels[0]`). Ese es el
-  catálogo de la 0013 y de los dos respaldos (`FALLBACK_MODEL_CATALOG` + `FALLBACK_MODEL_ALIASES` en
+  `x-ai/grok-4.5` (a $2/$6 daba ~50-75 mensajes al mes) y `moonshotai/kimi-k3` → `gpt-5.6-sol`.
+  **Catálogo vivo desde la 0019 (aplicada el 2026-12-02, solo datos):** el mismo con
+  `openai/gpt-6-luna` (0,10/0,50) en lugar de `gpt-5.6-luna` y `openai/gpt-6.2-sol` (2/10, `low`)
+  en lugar de `gpt-5.6-sol` (precios del 2026-12-02); los dos 5.6 quedan retirados con su sucesor 6.x,
+  y grok/kimi llegan a `gpt-6.2-sol` por la cadena (`→ gpt-5.6-sol → gpt-6.2-sol`). El
+  **orden importa**: el primero es el modelo por defecto de facto (`suggestedModels[0]`). El de la
+  0013 (no el de la 0019) es el catálogo de los dos respaldos (`FALLBACK_MODEL_CATALOG` + `FALLBACK_MODEL_ALIASES` en
   `ai-proxy/logic.ts`; `NOTEFLOW_AI_MODELS` + `NOTEFLOW_AI_MODEL_META` en `presets.ts`), que el test
   `tests/supabase/ai-catalog-mirror.test.ts` mantiene idénticos (el `costIndex` del cliente = el
   `cost_index` que el proxy calcula para el mismo catálogo); el catálogo **vivo** es la tabla (ver
@@ -829,8 +838,10 @@ es **un preset más**, no una implementación nueva.
   `suggestedModels[0]` (el recomendado), solo en memoria (el guardado no se reescribe). El cliente
   **no** recibe los alias (`GET /models` no los incluye), así que cae al recomendado aunque el
   sucesor sea otro (p. ej. quien tenía `kimi-k3` pasa a `deepseek-v4.1-flash` en esta versión, y a
-  `gpt-5.6-sol` vía alias en un build anterior a b74fad0). En los presets BYO el modelo es libre y
-  **no** se toca.
+  `gpt-5.6-sol` vía alias en un build anterior a b74fad0; con la 0019, quien tenía `gpt-5.6-sol` o
+  `gpt-5.6-luna` elegido también pasa a deepseek, no a su 6.x — aceptado por el propietario; seguir
+  `replaced_by` en el cliente sería un cambio de app pendiente de decidir). En los presets BYO el
+  modelo es libre y **no** se toca.
 - **Cliente:** preset `noteflow` **primero** en `presets.ts` (`impl: 'openai'`, `baseUrl` =
   `AI_PROXY_URL` de `cloudConfig.ts`, `needsKey: false`, `editableBaseUrl: false`).
   ⚠️ `presetOf()` con id desconocido cae **explícitamente en `anthropic`** (ya no en `PRESETS[0]`)
