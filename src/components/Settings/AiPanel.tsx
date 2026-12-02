@@ -26,6 +26,8 @@ import { LlmConfigView } from '../AiPanel/LlmConfigView'
 import { useAgentModelDraft } from '../Editor/useAgentModelDraft'
 import { SettingsListSection, SettingsSegmented, SettingsToggle, StatusBadge, settingsButtonClass } from './ui'
 import { TONE_TEXT } from './statusTone'
+import { NESTED_ROW, NotesRow } from './notesRows'
+import { AgentRemoteHostRows, AgentRemoteRequesterRows } from './AgentRemoteRows'
 import type { SettingsIntent } from './SettingsModal'
 
 const SMALL_BUTTON = `flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono flex-shrink-0 ${settingsButtonClass}`
@@ -241,6 +243,10 @@ function AgentTasksRows() {
           </NotesRow>
 
           <AgentRunRows />
+
+          {/* "Run on another computer": this computer as a host, and the computers it can ask. */}
+          <AgentRemoteHostRows />
+          <AgentRemoteRequesterRows />
         </AgentSubRows>
       )}
     </div>
@@ -547,30 +553,6 @@ function AutocompleteRow() {
           onToggle={() => void setEnabled(!enabled)}
         />
       </div>
-    </div>
-  )
-}
-
-/** Grid of an option hanging from a switch (inside AgentSubRows): a narrower label column,
- *  compact vertical padding, and the guide's own left padding. */
-const NESTED_ROW = 'grid-cols-[100px_minmax(0,1fr)_auto] gap-x-3 pl-3 py-[7px]'
-
-/** One "label | description | control" row of the section (the assistant form's 112px label
- *  column); the control sits at the end of the same line. `nested`: an option hanging from a
- *  switch row (AgentSubRows) — compact, narrower label, one weight lighter. `warning`: said in
- *  place of the description (what is wrong with the control's value). */
-function NotesRow(
-  { label, description, warning, nested = false, children }: { label: string; description: string; warning?: string; nested?: boolean; children?: ReactNode },
-) {
-  return (
-    <div className={`grid items-center ${nested ? NESTED_ROW : 'grid-cols-[112px_minmax(0,1fr)_auto] gap-3 px-3.5 py-3'}`}>
-      <span className={`text-xs font-mono text-text ${nested ? 'font-medium' : 'font-semibold'}`}>{label}</span>
-      {warning ? (
-        <p className={`min-w-0 text-[11px] font-mono leading-relaxed ${TONE_TEXT.warn}`} role="status">{warning}</p>
-      ) : (
-        <p className="min-w-0 text-[11px] font-mono text-text-muted leading-relaxed">{description}</p>
-      )}
-      {children ? <div className="flex items-center justify-end">{children}</div> : <span />}
     </div>
   )
 }

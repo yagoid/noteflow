@@ -1003,6 +1003,12 @@ cada backend (`planLiveCatchUp` de `cloudSync.ts` / `githubSync.ts`, expuesto en
 
 ### `agent.md` en el sync (tareas para agentes)
 
+> «Run en otro equipo» (2026-12-02): la petición firmada viaja en el bloque de la tarea de `agent.md`
+> (`runOn`/`runVia`/`runAt`/`runSig`, `note-format.md`), así que llega igual por GitHub y por Cloud, sin
+> nada propio de ningún backend; el anfitrión mira tras cada pull. Con un anfitrión activo y GitHub, el
+> autosync sin foco baja de 5 min a 60 s (`githubAutoSyncDelayMs`); Cloud no lo necesita (Realtime).
+> Detalle: `patterns.md` § "Tareas con agentes: ejecutar desde otro dispositivo".
+
 `agent.md` es el fichero **reservado** de una carpeta de nota con los informes de las tareas encargadas a
 agentes (`note-format.md` § "Tareas para agentes"). Lo escriben sobre todo **otras máquinas** (el CLI de
 un agente). **No es una sección**: ningún `note.md` lo lista. Sube y baja como un fichero de sección

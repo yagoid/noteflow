@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { Bot, Check, ChevronDown, ChevronRight, Copy, ListPlus, Play } from 'lucide-react'
+import { Bot, Check, ChevronDown, ChevronRight, Copy, ListPlus, Monitor, Play } from 'lucide-react'
 import { useT } from '../../i18n/useT'
-import { plural } from '../../i18n/format'
+import { plural, tf } from '../../i18n/format'
 import { OWN_KEYS_PROPS } from '../../lib/keyScope'
 import { agentEffortPreset, agentModelPreset } from '../../lib/agentRun'
 import {
@@ -30,8 +30,11 @@ import {
   agentRunHint,
   copyAgentPrompt,
   newAgentTaskIdFor,
+  agentRemoteFeedback,
   prepareAgentRun,
+  requestAgentTasks,
   runAgentTasks,
+  useAgentRemoteHosts,
   useAgentRunVisible,
 } from './useAgentTask'
 import './agentTasks.css'
@@ -157,6 +160,13 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
   // The saved folder is gone: the ▾ that holds it says so.
   const folderMissing = !!folderState?.folder && folderState.exists === false
   const showFolder = runVisible && !!noteId
+  // "Run on another computer": one action per paired computer, in the popover of Run (▾) and of the pill.
+  const remoteHosts = useAgentRemoteHosts()
+  const canRequest = remoteHosts.length > 0 && !!noteId && editor.isEditable
+  // The ▾ exists for Run's options or for the computers to ask (also where Run itself is not offered).
+  const canMore = showFolder || canRequest
+  const [requesting, setRequesting] = useState<string | null>(null)
+  const [remoteFeedback, setRemoteFeedback] = useState<{ hostId: string; text: string; tone: 'ok' | 'warn' } | null>(null)
   const canOpenView = useCanOpenInAgentsView(noteId)
   // Run in a terminal with an agent that takes a model: the ▾ (and the pill) say which one and change it.
   const modelAgent = useAgentTasksStore((st) => agentModelPreset(st.settings))
@@ -179,6 +189,12 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
     const id = setTimeout(() => setFeedback(null), FEEDBACK_MS)
     return () => clearTimeout(id)
   }, [feedback])
+
+  useEffect(() => {
+    if (!remoteFeedback) return
+    const id = setTimeout(() => setRemoteFeedback(null), RUN_FEEDBACK_MS)
+    return () => clearTimeout(id)
+  }, [remoteFeedback])
 
   useEffect(() => {
     if (!runFeedback) return
@@ -254,7 +270,7 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
 
   // The ▾ of Run only exists while something is queued: its menu goes with it (adjusted while rendering,
   // so it never floats without its anchor nor comes back by itself).
-  if (open === 'more' && !(counts.queued > 0 && showFolder)) setOpen(null)
+  if (open === 'more' && !(counts.queued > 0 && canMore)) setOpen(null)
 
   // Nothing left to count (the last one finished): the bar goes, and its popover with it — never left
   // open behind a bar that is not there (its listeners would outlive it).
@@ -303,6 +319,20 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
       setRunFeedback(agentRunFeedback(t, ids.length > 0 ? await runAgentTasks(editor, ids) : { kind: 'error', code: 'no_queued_tasks' }))
     } finally {
       setRunning(false)
+    }
+  }
+
+  /** "Run on <computer>": the queued tasks of the section, asked of that computer (it runs them when it syncs). */
+  async function requestRemote(hostId: string) {
+    if (requesting) return
+    setRequesting(hostId)
+    setRemoteFeedback(null)
+    try {
+      const ids = queuedAgentIds(agentTasksOfDoc(editor.state.doc))
+      const outcome = ids.length > 0 ? await requestAgentTasks(editor, ids, hostId) : { ok: false as const, code: 'not_queued' as const }
+      setRemoteFeedback({ hostId, ...agentRemoteFeedback(t, outcome) })
+    } finally {
+      setRequesting(null)
     }
   }
 
@@ -405,9 +435,44 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
       <span aria-live="polite">{ranOk ? runFeedback.text : running ? s.run.starting : s.run.label}</span>
     </button>
   )
-  // What went wrong with a run (or a prompt that had to be copied): said next to the actions.
-  const runNote = runFeedback?.tone === 'warn' && (
-    <span className="agent-run-note" role="status" title={runFeedback.text}>{runFeedback.text}</span>
+  // What went wrong with a run (or a prompt that had to be copied, or a request): said next to the actions.
+  const warning = runFeedback?.tone === 'warn' ? runFeedback.text : remoteFeedback?.tone === 'warn' ? remoteFeedback.text : null
+  const runNote = warning && (
+    <span className="agent-run-note" role="status" title={warning}>{warning}</span>
+  )
+  const remoteButtons = canRequest && (
+    <div className="agent-queue-actions agent-queue-remote">
+      {remoteHosts.map((h) => {
+        const said = remoteFeedback?.hostId === h.hostId && remoteFeedback.tone === 'ok' ? remoteFeedback : null
+        return (
+          <button
+            key={h.hostId}
+            type="button"
+            className={`agent-queue-btn${said ? ' is-done' : ''}`}
+            title={tf(s.remote.runOnHint, { host: h.name })}
+            disabled={requesting !== null}
+            onClick={() => { void requestRemote(h.hostId) }}
+          >
+            {said ? <Check size={14} aria-hidden /> : <Monitor size={13} aria-hidden />}
+            <span aria-live="polite">{said ? said.text : requesting === h.hostId ? s.remote.requesting : tf(s.remote.runOn, { host: h.name })}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+  const moreButton = (
+    <button
+      ref={moreRef}
+      type="button"
+      className={`agent-queue-more${open === 'more' ? ' is-open' : ''}${folderMissing ? ' is-missing' : ''}`}
+      aria-haspopup="dialog"
+      aria-expanded={open === 'more'}
+      aria-label={folderMissing ? `${s.run.more}. ${s.run.folderMissing}` : s.run.more}
+      title={folderMissing ? `${s.run.more}. ${s.run.folderMissing}` : s.run.more}
+      onClick={() => setOpen((v) => (v === 'more' ? null : 'more'))}
+    >
+      <ChevronDown size={13} aria-hidden />
+    </button>
   )
   const queued = counts.queued > 0
   // How several tasks are done only matters when there are several to send.
@@ -432,25 +497,12 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
             <div className="agent-queue-actions">
               {canQueueAll && queueAllButton(false)}
               {copyButton(!runVisible)}
-              {runVisible && (
+              {runVisible ? (
                 <span className="agent-run-split">
                   {runButton}
-                  {showFolder && (
-                    <button
-                      ref={moreRef}
-                      type="button"
-                      className={`agent-queue-more${open === 'more' ? ' is-open' : ''}${folderMissing ? ' is-missing' : ''}`}
-                      aria-haspopup="dialog"
-                      aria-expanded={open === 'more'}
-                      aria-label={folderMissing ? `${s.run.more}. ${s.run.folderMissing}` : s.run.more}
-                      title={folderMissing ? `${s.run.more}. ${s.run.folderMissing}` : s.run.more}
-                      onClick={() => setOpen((v) => (v === 'more' ? null : 'more'))}
-                    >
-                      <ChevronDown size={13} aria-hidden />
-                    </button>
-                  )}
+                  {canMore && moreButton}
                 </span>
-              )}
+              ) : canMore && <span className="agent-queue-more-alone">{moreButton}</span>}
             </div>
           </>
         )}
@@ -504,12 +556,14 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
               {runVisible && runButton}
             </div>
           )}
+          {open === 'pill' && queued && remoteButtons}
           {open === 'pill' && runNote}
           {queued && runVisible && <AgentRunWithRow />}
           {several && <AgentBatchRow />}
           {queued && runVisible && modelAgent && <AgentModelRow key={`model-${modelAgent}`} agent={modelAgent} />}
           {queued && runVisible && effortAgent && <AgentEffortRow key={`effort-${effortAgent}`} agent={effortAgent} />}
           {showFolder && noteId && <AgentFolderRow noteId={noteId} />}
+          {open === 'more' && queued && remoteButtons}
           {open === 'more' && queued && <div className="agent-queue-actions">{copyButton(true)}</div>}
         </div>,
         document.body,

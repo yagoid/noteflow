@@ -317,3 +317,19 @@ export function planAgentSettingsUpdate(
     changed: JSON.stringify(next) !== JSON.stringify(stored),
   }
 }
+
+/**
+ * A file name the PAGE asks main to write, delete or expect in a note folder
+ * (`fs:write-note`: files, deleteFiles, expectFiles; `notes:write-imported`),
+ * already checked by main as a safe note file: never agent.md. That file is
+ * main's and the CLI's alone (agentTasksFile.ts, under the lock) — it holds
+ * signed run requests ("Run on another computer", agentRemote.ts): a page that
+ * could write it raw could sign one for this very computer with a secret it
+ * once showed and skip both the `own_computer` refusal and the native dialogs.
+ * Compared without case (on Windows `Agent.md` is the same file), and with no
+ * `:` at all (an NTFS stream `agent.md:x.md` would write into it). Throws.
+ */
+export function refuseAgentFileFromPage(name: string): string {
+  if (name.includes(':') || name.toLowerCase() === agentTasks.AGENT_MD) throw new Error(`${agentTasks.AGENT_MD} cannot be written from the page`)
+  return name
+}

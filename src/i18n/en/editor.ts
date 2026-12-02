@@ -535,6 +535,49 @@ export const editor = {
       },
     },
 
+    // "Run on another computer": ask a paired computer (Settings → AI → Agent tasks) to run the
+    // tasks there; it starts when that computer syncs. {host} = its name.
+    remote: {
+      runOn: 'Run on {host}',
+      runOnHint: 'Asks {host} to run it, in a terminal there. It starts when {host} syncs',
+      requesting: 'Asking…',
+      // In the report of a queued task.
+      requested: 'Requested on {host}',
+      requestedAt: 'Requested on {host} · {when}',
+      // The chip of a queued task with a request (it opens the report), and its line in the queue bar's list.
+      chipRequested: 'Requested on {host}',
+      chipRejected: "Didn't run on {host}",
+      rejected: "{host} couldn't run it: {reason}",
+      // Why the other computer did not run it (a code it writes).
+      reasons: {
+        bad_signature: 'the request was not signed by a paired device, or the task changed after it was asked for',
+        unknown_device: 'this device is no longer paired with it',
+        expired: 'the request was more than a day old when it arrived',
+        replayed: 'that request had already been run',
+        not_queued: 'the task was no longer queued there',
+        encrypted: 'the note is encrypted',
+        linked: 'the note is a linked file',
+        no_folder: 'the note has no project folder there. Choose one there with Run',
+        unattended_unsupported: 'its agent cannot run with nobody there with those permissions',
+        node_not_found: 'Node.js 18 or later is not installed there',
+        agent_not_found: 'the agent is not installed there',
+        launch_failed: 'the terminal could not be opened there',
+        disabled: 'agent tasks are switched off there',
+        unknown: 'an unknown reason',
+      },
+      // Why the request was not written here.
+      errors: {
+        invalid_request: 'Could not ask for it',
+        disabled: 'Agent tasks cannot run from this note',
+        not_paired: 'That computer is no longer paired. Add it again in Settings → AI',
+        own_computer: 'That is this computer: use Run instead',
+        task_not_found: 'The task is not saved yet. Try again',
+        not_queued: 'The task is not queued',
+        busy: 'An agent is writing this note right now. Try again',
+        failed: 'Could not ask for it',
+      },
+    },
+
     // The bar right of the note title: the agent tasks of the open section.
     queueBar: {
       label: 'Agent tasks of this section',

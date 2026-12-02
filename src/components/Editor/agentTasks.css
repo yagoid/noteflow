@@ -172,6 +172,11 @@ svg.agent-g[class*="agent-tone--"] { color: rgb(var(--c)); }
   text-overflow: ellipsis;
   max-width: 14ch;
 }
+/* A queued task asked of another computer (AgentRemoteBadge): the host's name needs more room
+   than a state's; the refused one keeps the failed tone's tint, a little stronger, to be seen. */
+.agent-chip--remote .agent-chip-label { max-width: 24ch; }
+.agent-chip--remote.agent-tone--failed { background: rgb(var(--c) / 0.14); }
+.agent-chip-remote-icon { flex: none; }
 
 /* Narrow editor (a sticky note, a split pane, a small window): the chip keeps
    only its state glyph, in the state's colour; the name stays in the button's
@@ -563,6 +568,39 @@ html[data-color-scheme="light"] .agent-report {
   color: rgb(var(--text-muted));
 }
 
+/* "Run on another computer" (lib/agentRemote.ts): what became of a request — a
+   quiet line, orange once a computer refused it — and one "Run on <host>" per
+   paired computer, right-aligned like the actions of the foot below. */
+.agent-report-remote {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 0 10px 0 12px;
+}
+.agent-report-remote-status {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: rgb(var(--text-muted));
+  overflow-wrap: anywhere;
+}
+.agent-report-remote-status > svg { flex: none; margin-top: 1px; }
+.agent-report-remote-status.is-rejected { color: rgb(var(--orange)); }
+.agent-report-remote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.agent-report-remote .agent-report-run-note { order: 0; margin: 0; }
+
 /* Foot: copy id and discard as icons on the left; on the right the actions that
    move the task — the one the state waits for as a solid button. */
 .agent-report-foot {
@@ -803,6 +841,14 @@ html[data-color-scheme="light"] .agent-report {
 .agent-queue .agent-queue-more.is-open { filter: brightness(1.08); }
 /* The saved project folder no longer exists: the ▾ turns to the warning colour (the reason is its tooltip). */
 .agent-queue .agent-queue-more.is-missing { background: rgb(var(--orange)); }
+/* Without Run (no terminal here) the ▾ only holds "Run on <computer>": a quiet icon button, not half of a split. */
+.agent-queue .agent-queue-more-alone .agent-queue-more {
+  border-radius: 7px;
+  color: rgb(var(--text-muted));
+  background: transparent;
+}
+.agent-queue .agent-queue-more-alone .agent-queue-more:hover,
+.agent-queue .agent-queue-more-alone .agent-queue-more.is-open { filter: none; color: rgb(var(--text)); background: rgb(var(--text) / 0.07); }
 .agent-queue-btn:disabled { opacity: 0.6; cursor: default; }
 /* Why a run did not start: short, next to the actions; the whole text is its tooltip. */
 .agent-run-note {
@@ -1321,6 +1367,8 @@ html[data-color-scheme="light"] .agent-tasklist {
   font-size: 11px;
   color: rgb(var(--text-muted));
 }
+/* A queued task's request to another computer, in the list: quiet while it waits, red once refused. */
+.agent-tasklist-remote.is-rejected { color: rgb(var(--red)); }
 /* The agent's question: what there is to read in the list — the task's text colour behind a rule in "needs you". */
 .agent-tasklist-ask {
   margin-top: 1px;

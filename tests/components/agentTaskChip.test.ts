@@ -588,3 +588,60 @@ describe('AgentReportPopover', () => {
     expect((window.noteflow.openUrl as ReturnType<typeof vi.fn>)).toHaveBeenCalledWith('https://example.com/pr/1')
   })
 })
+
+describe('a queued task asked of another computer (Run on …)', () => {
+  beforeEach(() => {
+    ;(window as unknown as { noteflow: unknown }).noteflow = {
+      openUrl: vi.fn(),
+      agentRemoteGet: async () => ({ enabled: false, hostId: '', name: 'pc', permissions: 'edits', pairs: [], hosts: {} }),
+      agentRemoteHosts: async () => [{ hostId: 'a1b2c3d4e5', name: 'Office', pairedAt: '' }],
+      onAgentRemoteChanged: () => () => {},
+    }
+  })
+
+  async function settle() {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  }
+
+  it('pending: the chip says "Requested on <host>" and opens the report instead of taking it out of the queue', async () => {
+    setBlocks([{ id: 'aaaa1', meta: { state: 'queued', runOn: 'a1b2c3d4e5', runAt: FRESH }, body: '' }])
+    const { button, onAction } = mountTrigger({ agentId: 'aaaa1', agentState: 'queued' })
+    await settle()
+    expect(button?.querySelector('.agent-chip--remote.agent-tone--queued')?.textContent).toBe('Requested on Office')
+    expect(button?.getAttribute('title')).toContain('Requested on Office · ')
+    act(() => button?.click())
+    expect(onAction).toHaveBeenCalledWith('report', button)
+  })
+
+  it('refused: the chip in the failed tone, and the box drawn like a failed one opens the report', async () => {
+    setBlocks([{ id: 'aaaa1', meta: { state: 'queued', runRejected: 'no_folder', runRejectedBy: 'a1b2c3d4e5', runRejectedAt: FRESH }, body: '' }])
+    const { button, onAction } = mountTrigger({ agentId: 'aaaa1', agentState: 'queued' })
+    await settle()
+    expect(button?.querySelector('.agent-chip--remote.agent-tone--failed')?.textContent).toBe("Didn't run on Office")
+    expect(button?.getAttribute('title')).toContain('no project folder')
+    act(() => button?.click())
+    expect(onAction).toHaveBeenCalledWith('report', button)
+    act(() => root?.unmount())
+    const onOpenReport = vi.fn()
+    render(createElement(AgentTaskBox, {
+      agentId: 'aaaa1', agentState: 'queued', checked: false, open: false, className: 'task-checkbox-label', onOpenReport,
+      children: createElement('label', { className: 'task-checkbox-label' }, createElement('input', { type: 'checkbox' })),
+    }))
+    await settle()
+    const box = host!.querySelector('button.agent-box--failed') as HTMLButtonElement | null
+    expect(box).not.toBeNull()
+    act(() => box?.click())
+    expect(onOpenReport).toHaveBeenCalledWith(box)
+  })
+
+  it('it follows agent.md live: a refusal that lands turns the chip', async () => {
+    setBlocks([{ id: 'aaaa1', meta: { state: 'queued', runOn: 'a1b2c3d4e5' }, body: '' }])
+    const { button } = mountTrigger({ agentId: 'aaaa1', agentState: 'queued' })
+    await settle()
+    expect(button?.textContent).toBe('Requested on Office')
+    act(() => setBlocks([{ id: 'aaaa1', meta: { state: 'queued', runRejected: 'agent_not_found', runRejectedBy: 'a1b2c3d4e5' }, body: '' }]))
+    expect(host!.querySelector('button')?.textContent).toBe("Didn't run on Office")
+    act(() => setBlocks([{ id: 'aaaa1', meta: { state: 'queued' }, body: '' }]))
+    expect(host!.querySelector('.agent-chip--remote')).toBeNull()
+  })
+})

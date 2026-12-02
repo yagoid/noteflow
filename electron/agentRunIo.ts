@@ -549,6 +549,53 @@ export async function runInTerminal(host: AgentRunHost, raw: unknown, parent: Br
   }
 }
 
+// ── Unattended: a run another device asked for (agentRemoteHost.ts) ─────────
+
+/**
+ * Everything about an unattended launch that can be known before anything is
+ * written — NO dialog, nobody is at the keyboard: something to run the CLI with
+ * ('node_not_found'), a launcher script for these paths, and a dry run of that
+ * very run (`args` + `--dry-run --json`, in the folder): an agent that is not
+ * installed is 'agent_not_found', anything else 'launch_failed'. `start` then
+ * writes the script and opens the terminal (true once it opened). The gate of
+ * a launch from the page (authorizeAgentLaunch) is not used: the request was
+ * judged by the host (agentRemote.judgeRemoteRequests), and only a preset runs.
+ */
+export async function prepareUnattended(
+  host: AgentRunHost,
+  input: { folder: string; args: readonly string[] },
+): Promise<{ ok: true; start(): Promise<boolean> } | { ok: false; code: 'node_not_found' | 'agent_not_found' | 'launch_failed'; detail?: string }> {
+  if (!terminalAvailable()) return { ok: false, code: 'launch_failed', detail: 'not_available' }
+  const runner = await cliRunnerFor(host, input.folder)
+  if (!runner) return { ok: false, code: 'node_not_found' }
+  const script = launcherScript(host, runner, input.folder, input.args)
+  if (!script.ok) return { ok: false, code: 'launch_failed', detail: `${script.code}: ${script.value}` }
+  let verdict: { ok: true } | agentRun.AgentRunFailure
+  try {
+    verdict = await dryRun(host, runner, input.folder, input.args)
+  } catch (err) {
+    return { ok: false, code: 'launch_failed', detail: err instanceof Error ? err.message : String(err) }
+  }
+  if (!verdict.ok) return { ok: false, code: verdict.code === 'agent_not_found' ? 'agent_not_found' : 'launch_failed', detail: verdict.detail }
+  return {
+    ok: true,
+    async start() {
+      const dir = tmpDir()
+      const scriptName = `${newStem()}${script.ext}`
+      const scriptFile = path.join(dir, scriptName)
+      try {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+        fs.writeFileSync(scriptFile, script.text, { encoding: 'utf-8', mode: 0o700 })
+        if (await openTerminal(dir, scriptName)) return true
+      } catch (err) {
+        console.warn('[agent-remote] could not open the terminal:', err instanceof Error ? err.message : err)
+      }
+      removeQuietly(scriptFile)
+      return false
+    },
+  }
+}
+
 // ── Desktop app ──────────────────────────────────────────────────────────────
 
 /**

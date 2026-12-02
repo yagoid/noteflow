@@ -497,6 +497,21 @@ const api = {
     agentRunCheckUrl: (template) => electron_1.ipcRenderer.invoke('agent-run:check-url', template),
     agentRunTerminal: (request) => electron_1.ipcRenderer.invoke('agent-run:terminal', request),
     agentRunOpenApp: (request) => electron_1.ipcRenderer.invoke('agent-run:open-app', request),
+    // Agent tasks → "Run on another computer" (electron/agentRemote.ts). No secret ever reaches the
+    // page: the host's pairing code is answered once by 'agent-remote:pair'; a request is signed in main.
+    agentRemoteGet: () => electron_1.ipcRenderer.invoke('agent-remote:get'),
+    agentRemoteSet: (patch) => electron_1.ipcRenderer.invoke('agent-remote:set', patch),
+    agentRemotePair: (label) => electron_1.ipcRenderer.invoke('agent-remote:pair', label),
+    agentRemoteUnpair: (pairId) => electron_1.ipcRenderer.invoke('agent-remote:unpair', pairId),
+    agentRemoteHosts: () => electron_1.ipcRenderer.invoke('agent-remote:hosts'),
+    agentRemoteAddHost: (code) => electron_1.ipcRenderer.invoke('agent-remote:add-host', code),
+    agentRemoteRemoveHost: (hostId) => electron_1.ipcRenderer.invoke('agent-remote:remove-host', hostId),
+    agentRemoteRequest: (request) => electron_1.ipcRenderer.invoke('agent-remote:request', request),
+    onAgentRemoteChanged: (cb) => {
+        const listener = () => cb();
+        electron_1.ipcRenderer.on('agent-remote:changed', listener);
+        return () => electron_1.ipcRenderer.removeListener('agent-remote:changed', listener);
+    },
     // agent.md of the note folder `dirPath` changed on disk (the CLI, a pull, this app).
     onAgentTasksChanged: (cb) => {
         const listener = (_, dirPath) => cb(dirPath);

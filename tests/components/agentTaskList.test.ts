@@ -72,7 +72,12 @@ const press = (key: string) => act(() => {
 
 beforeEach(() => {
   resetAgentTasksStoreForTests()
-  ;(window as unknown as { noteflow: unknown }).noteflow = {}
+  ;(window as unknown as { noteflow: unknown }).noteflow = {
+    // "Run on another computer": no paired computer (useAgentRemoteHosts loads them).
+    agentRemoteGet: async () => ({ enabled: false, hostId: '', name: 'pc', permissions: 'edits', pairs: [], hosts: {} }),
+    agentRemoteHosts: async () => [],
+    onAgentRemoteChanged: () => () => {},
+  }
   useNotesStore.setState({ notes: [NOTE] })
   useAgentTasksStore.setState({ settings: { ...useAgentTasksStore.getState().settings, enabled: true } })
   setBlocks([

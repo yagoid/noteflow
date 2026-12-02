@@ -415,8 +415,9 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     sobrescribe; su porcentaje, `percent`, va aparte: abajo), `question`, `failReason`, `gitBranch`, `gitStartHead`, `gitEndHead`, `gitCommits`,
     `gitFilesChanged`, `orphanedAt`. Timestamps ISO. Las claves vacías no se escriben; las desconocidas se
     conservan (detrás de las conocidas). Fuera de esa lista (detrás, en el mismo sitio en todas las
-    versiones) van `run`, `model`, `effort` y `claim` (abajo), además de `percent`, `usage`, `gitFiles` y
-    `desktopSession`.
+    versiones) van `run`, `model`, `effort` y `claim` (abajo), además de `percent`, `usage`, `gitFiles`,
+    `desktopSession` y las de una petición a otro equipo (`runOn`, `runVia`, `runAt`, `runSig`,
+    `runRejected`, `runRejectedAt`, `runRejectedBy`).
   - **`claim`** (CLI 2.27.0, pasada de producción P3): el token del claim que tiene la tarea —
     `<8 hex aleatorios>.<8 hex de comprobación>`, la comprobación un FNV-1a de `aleatorio|startedAt|machine`
     (`agentClaimToken`, `electron/sectionMerge.ts`, generado en el CLI). Lo graba cada `task start`/`run`
@@ -512,6 +513,24 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     del `start` de un run. La app la usa para *Open in Claude* del informe (`patterns.md` § "Tareas con
     agentes: interfaz"): solo en el equipo de `machine`. **Fuera de `AGENT_META_KEYS`**, como `run` y
     `model`. Es contenido de disco/sync: main la vuelve a validar antes de construir ningún enlace.
+  - **Petición de «Run en otro equipo»** (CLI 2.29.0 + escritorio, 2026-12-02; `patterns.md` § "Tareas con
+    agentes: ejecutar desde otro dispositivo"): `runOn` (el `hostId` del anfitrión, 10 hex), `runVia` (el id
+    del par con el que se firmó, 8 hex), `runAt` (ISO de la petición) y `runSig` (HMAC-SHA256 en hex). Las
+    escriben `noteflow task request` y *Run on <equipo>* de la app (la línea queda `queued`); el anfitrión
+    las borra al lanzar o al rechazar, y cualquier `task start`/`run` que reclame la tarea también. Si el
+    anfitrión no puede: **`runRejected`** (un código: `bad_signature`, `unknown_device`, `expired`,
+    `replayed`, `not_queued`, `encrypted`, `linked`, `no_folder`, `unattended_unsupported`,
+    `node_not_found`, `agent_not_found`, `launch_failed`, `disabled`) + **`runRejectedAt`** (ISO) +
+    **`runRejectedBy`** (su `hostId`); una petición nueva los borra. **Algoritmo de la firma** (el móvil lo
+    portará tal cual): clave = el secreto del par (64 hex) **decodificado a 32 bytes**; mensaje = el texto
+    UTF-8 `noteflow-run-request/1`, `hostId`, `pairId`, `noteId` (el `id` del frontmatter), `taskId`,
+    `runAt` y el **digest**, unidos con `\n` (sin `\n` final). Digest = sha256 en hex (UTF-8) de
+    `agentRequestBody` = `<título de la nota>\n<nombre de la sección>\n<texto de la tarea>`: título y
+    nombre en una línea (cada tramo de blancos → un espacio, sin blancos en los extremos) y el texto de la
+    tarea (`agentRequestText`) = `agentTaskText` de su primera línea, sus continuaciones (`more`) y sus
+    hijos (`agentTaskChildren`, verbatim, sin `\r`), unidos con `\n`. Es **todo** lo de la nota que entra en
+    el prompt de un run desatendido. Fixture con valores literales en `tests/electron/agentRemote.test.ts`. **Fuera de `AGENT_META_KEYS`**, como `run`: versiones anteriores y
+    la fusión por claves las conservan detrás de las conocidas.
   - **Escritura:** el CLI escribe `agent.md` (y la línea de la tarea, y `note.md`) de forma **atómica** y
     bajo un **lock por carpeta de nota** que vive fuera del directorio de notas — contrato en `patterns.md`
     § CLI "Lock entre procesos". La app toma **el mismo lock** y escribe `agent.md` igual de atómico desde

@@ -29,6 +29,26 @@ export type AgentAppResult =
   | { ok: true; app: 'claude-desktop' | 'codex-app' | 'opencode-app' | 'custom-url'; promptCopied: boolean }
   | AgentRunFailure
 
+/** 'agent-remote:get' — this computer as a HOST of runs other devices ask for (no secret). Mirror of
+ *  AgentRemoteView in electron/agentRemote.ts; `hosts`: hostId → name of every host this computer
+ *  knows (its own and the paired ones), for the reports. */
+export interface AgentRemoteInfo {
+  enabled: boolean
+  hostId: string
+  name: string
+  permissions: 'edits' | 'all'
+  pairs: Array<{ id: string; label: string; createdAt: string }>
+  hosts: Record<string, string>
+}
+/** A computer this one may ask to run tasks (settings.json → remoteHosts, without its secret). */
+export interface AgentRemoteHostView {
+  hostId: string
+  name: string
+  pairedAt: string
+}
+/** Why a request to run on another computer was not written. Mirror of electron/agentRemoteHost.ts. */
+export type AgentRemoteRequestCode = 'invalid_request' | 'disabled' | 'not_paired' | 'own_computer' | 'task_not_found' | 'not_queued' | 'busy' | 'failed'
+
 export interface AgentTasksRead {
   blocks: AgentBlock[]
   /** Ids of the finished (done / failed — by the task's line on disk, else by the block's
@@ -943,6 +963,22 @@ declare global {
       agentRunTerminal: (request: { noteId: string; ids: string[]; context?: string | null; prompt?: string | null }) => Promise<AgentTerminalResult>
       /** Opens the desktop agent app of the settings on the note's folder, with `prompt` filled in. */
       agentRunOpenApp: (request: { noteId: string; prompt: string }) => Promise<AgentAppResult>
+      // Agent tasks → "Run on another computer". HOST: requests signed by a paired device arrive in
+      // agent.md and main launches `noteflow run --unattended`. REQUESTER: remoteHosts.
+      agentRemoteGet: () => Promise<AgentRemoteInfo>
+      agentRemoteSet: (patch: { enabled?: boolean; name?: string; permissions?: 'edits' | 'all' }) => Promise<AgentRemoteInfo>
+      /** A new pair for a device, after main's native confirmation: its code (with the secret) is
+       *  answered once and never again; `canceled` = the user said no there (nothing changed). */
+      agentRemotePair: (label: string) => Promise<{ code: string } | { canceled: true }>
+      agentRemoteUnpair: (pairId: string) => Promise<void>
+      agentRemoteHosts: () => Promise<AgentRemoteHostView[]>
+      /** Pairs this computer with a host from its `nfrun1.…` code (checked in main). */
+      agentRemoteAddHost: (code: string) => Promise<{ ok: true; host: AgentRemoteHostView } | { ok: false; code: 'invalid_code' | 'own_computer' }>
+      agentRemoteRemoveHost: (hostId: string) => Promise<void>
+      /** Asks host `hostId` to run tasks `ids` (already queued and saved): main signs and writes agent.md. */
+      agentRemoteRequest: (request: { noteId: string; ids: string[]; hostId: string }) => Promise<{ ok: true; host: string } | { ok: false; code: AgentRemoteRequestCode }>
+      /** The host's settings or the paired hosts changed (any window). */
+      onAgentRemoteChanged: (cb: () => void) => () => void
       /** agent.md of the note folder `dirPath` (absolute) changed on disk. */
       onAgentTasksChanged: (cb: (dirPath: string) => void) => () => void
       /** The `agentTasks` settings changed (Settings → AI, from any window). */

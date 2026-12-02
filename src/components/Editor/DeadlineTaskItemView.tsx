@@ -15,7 +15,7 @@ import { altKey } from '../../lib/platform'
 import type { AgentChipAction } from '../../lib/agentTaskUi'
 import { AgentTaskBox, AgentTaskTrigger } from './AgentTaskChip'
 import { AgentReportPopover } from './AgentReportPopover'
-import { agentCheckRuleOf, agentNoteId, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled } from './useAgentTask'
+import { agentCheckRuleOf, agentNoteId, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, requestAgentTasks, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled, type AgentRemoteOutcome } from './useAgentTask'
 import { withTasksQueued, type AgentRunOutcome } from '../../lib/agentRun'
 import { taskLineText } from '../../lib/agentTaskList'
 import { TaskHint } from './TaskHint'
@@ -203,6 +203,13 @@ export function DeadlineTaskItemView({ node, editor, getPos, updateAttributes, e
     return withTasksQueued(await runAgentTasks(editor, [agentId]), moved)
   }
 
+  /** "Run on <computer>" of the report menu: back to the queue if needed, then the request (main signs it). */
+  async function requestAgentTaskRemote(hostId: string): Promise<AgentRemoteOutcome> {
+    if (!agentId) return { ok: false, code: 'invalid_request' }
+    if (agentState !== 'queued') requeueAgentTask()
+    return requestAgentTasks(editor, [agentId], hostId)
+  }
+
   function closeReport(fromKeyboard: boolean) {
     setReportTrigger(null)
     if (fromKeyboard && editor.isEditable) editor.view.focus()
@@ -346,6 +353,7 @@ export function DeadlineTaskItemView({ node, editor, getPos, updateAttributes, e
           onDismiss={dismissAgentTask}
           onCopyPrompt={agentEnabled ? copyAgentTaskPrompt : undefined}
           onRun={agentEnabled ? runAgentTask : undefined}
+          onRequestRemote={agentEnabled ? requestAgentTaskRemote : undefined}
           noteId={agentNoteId(editor)}
           onClose={closeReport}
         />

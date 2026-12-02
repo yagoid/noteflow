@@ -7,10 +7,15 @@ import { agentTaskTextsOfDoc } from '../../lib/agentSend'
 import { agentNamedKey, agentRunAgentKey, agentRunErrorKey, agentRunFailureOutcome, agentRunVisible, type AgentRunOutcome } from '../../lib/agentRun'
 import { agentCheckByLine, agentCheckEffect, noteHasAgentMarkers, resolveAgentDisplayState, type AgentCheckEffect, type AgentCheckRule, type AgentTone } from '../../lib/agentTaskUi'
 import { useAgentTasksStore } from '../../stores/agentTasksStore'
+import { agentRemoteNames, useAgentRemoteStore } from '../../stores/agentRemoteStore'
 import { useLanguageStore } from '../../stores/languageStore'
 import { settleNoteWrites, useNotesStore } from '../../stores/notesStore'
 import type { Messages } from '../../i18n'
+import type { AgentRemoteHostView, AgentRemoteRequestCode } from '../../types'
+import { agentRemoteStatus, type AgentRemoteStatus } from '../../lib/agentRemote'
 import { tf } from '../../i18n/format'
+import { formatDate } from '../../i18n/formatDate'
+import { isSameDay } from 'date-fns'
 
 // Agent tasks in the editor: what the task item NodeView, the kanban board and
 // the editor shell share. The components are AgentTaskChip.tsx (the chip) and
@@ -509,4 +514,101 @@ export async function copyAgentPromptFor(
     console.error('Failed to copy the agent prompt:', err)
     return false
   }
+}
+
+// "Run on another computer" ─ ask a paired computer to run tasks (main signs; lib/agentRemote.ts).
+
+export type AgentRemoteOutcome = { ok: true; host: string } | { ok: false; code: AgentRemoteRequestCode }
+
+/**
+ * The computers this one can ask to run tasks (Settings → AI → Agent tasks → Computers you can
+ * run on), loaded on first use; [] while the feature is off (then nothing is read).
+ */
+export function useAgentRemoteHosts(): AgentRemoteHostView[] {
+  const enabled = useAgentTasksStore((s) => s.settings.enabled)
+  const hosts = useAgentRemoteStore((s) => s.hosts)
+  const ensureLoaded = useAgentRemoteStore((s) => s.ensureLoaded)
+  useEffect(() => { if (enabled) void ensureLoaded() }, [enabled, ensureLoaded])
+  return enabled ? hosts : EMPTY_HOSTS
+}
+const EMPTY_HOSTS: AgentRemoteHostView[] = []
+
+/** hostId → name of every host this computer knows (its own and the paired ones), for the reports. */
+export function useAgentRemoteNames(active: boolean): Record<string, string> {
+  const info = useAgentRemoteStore((s) => s.info)
+  const hosts = useAgentRemoteStore((s) => s.hosts)
+  const ensureLoaded = useAgentRemoteStore((s) => s.ensureLoaded)
+  useEffect(() => { if (active) void ensureLoaded() }, [active, ensureLoaded])
+  return useMemo(() => agentRemoteNames({ info, hosts }), [info, hosts])
+}
+
+/**
+ * Asks computer `hostId` to run tasks `taskIds` of the editor's note. The tasks must already be
+ * queued in the editor (the caller puts them back in the queue first, as Run does): the note is
+ * WRITTEN first — main signs the request over the task lines it reads from disk — and then main
+ * writes the request in agent.md. Never throws.
+ */
+export async function requestAgentTasks(editor: Editor, taskIds: readonly string[], hostId: string): Promise<AgentRemoteOutcome> {
+  return requestAgentTasksFor(agentNoteId(editor), taskIds, hostId)
+}
+
+/** requestAgentTasks for note `noteId`, without an editor. */
+export async function requestAgentTasksFor(noteId: string | null, taskIds: readonly string[], hostId: string): Promise<AgentRemoteOutcome> {
+  if (!noteId || taskIds.length === 0) return { ok: false, code: 'invalid_request' }
+  try {
+    await Promise.race([
+      settleNoteWrites(noteId).catch((err) => { console.error('Failed to save the note before asking another computer:', err) }),
+      new Promise((resolve) => setTimeout(resolve, RUN_SETTLE_MS)),
+    ])
+    const res = await useAgentRemoteStore.getState().request(noteId, taskIds, hostId)
+    if (!res.ok) console.warn('Could not ask the other computer:', res.code)
+    return res
+  } catch (err) {
+    console.error('Failed to ask the other computer:', err)
+    return { ok: false, code: 'failed' }
+  }
+}
+
+/** What to tell the user after asking: "Requested on <host>", or why not. */
+export function agentRemoteFeedback(t: Messages, outcome: AgentRemoteOutcome): { text: string; tone: 'ok' | 'warn' } {
+  const r = t.editor.agentTask.remote
+  if (outcome.ok) return { text: tf(r.requested, { host: outcome.host }), tone: 'ok' }
+  return { text: r.errors[outcome.code] ?? r.errors.failed, tone: 'warn' }
+}
+
+/**
+ * What became of a request to run task `agentId` on another computer, for its chip, its box and
+ * the queue bar's list: pending or refused (agentRemoteStatus) — only while the state SHOWN is
+ * `queued`, read from the block the store keeps (it follows agent.md live). Null otherwise; the
+ * names of the hosts are only read (and loaded) for a task that has one.
+ */
+export function useAgentRemoteMark(agentId: string | null | undefined, displayState: string | null | undefined): AgentRemoteStatus | null {
+  const meta = useAgentTasksStore((s) => (agentId ? s.byId[agentId]?.meta : undefined))
+  const active = displayState === 'queued' && !!meta && !!(meta.runOn || meta.runRejected)
+  const info = useAgentRemoteStore((s) => (active ? s.info : null))
+  const hosts = useAgentRemoteStore((s) => (active ? s.hosts : EMPTY_HOSTS))
+  const ensureLoaded = useAgentRemoteStore((s) => s.ensureLoaded)
+  useEffect(() => { if (active) void ensureLoaded() }, [active, ensureLoaded])
+  return useMemo(
+    () => (active ? agentRemoteStatus(meta, true, agentRemoteNames({ info, hosts })) : null),
+    [active, meta, info, hosts],
+  )
+}
+
+/** The chip's words for a request (agentRemoteStatus): "Requested on <host>" / "Didn't run on <host>". */
+export function agentRemoteChipLabel(t: Messages, remote: AgentRemoteStatus): string {
+  const r = t.editor.agentTask.remote
+  return tf(remote.kind === 'requested' ? r.chipRequested : r.chipRejected, { host: remote.host })
+}
+
+/** What the chip / box of a task with a request says in full (its tooltip): when it was asked, or why it was refused. */
+export function agentRemoteTitle(t: Messages, remote: AgentRemoteStatus, nowMs: number): string {
+  const r = t.editor.agentTask.remote
+  const s = t.editor.agentTask
+  const state = remote.kind === 'rejected'
+    ? tf(r.rejected, { host: remote.host, reason: r.reasons[remote.code] })
+    : remote.at !== null
+      ? tf(r.requestedAt, { host: remote.host, when: formatDate(remote.at, isSameDay(remote.at, nowMs) ? s.timeFormat : s.dayFormat) })
+      : tf(r.requested, { host: remote.host })
+  return tf(s.openReport, { state })
 }

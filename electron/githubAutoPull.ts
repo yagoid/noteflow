@@ -2,7 +2,7 @@
 // I/O in githubSync.autoPullNotes). Tested in tests/electron/githubAutoPull.test.ts.
 //
 // The loop ticks every 15 s while a NoteFlow window is focused and every 5 min
-// otherwise. Each tick first asks GitHub for the branch head with the ETag of
+// otherwise (60 s while this computer hosts runs for other devices). Each tick first asks GitHub for the branch head with the ETag of
 // the last answer (`GET /repos/{o}/{r}/git/ref/heads/{branch}` +
 // `If-None-Match`): 304 — or 200 with the same commit — means the remote has
 // not moved since the last complete auto pull, so the tree is not fetched.
@@ -15,13 +15,20 @@
 export const GITHUB_AUTO_SYNC_FOCUSED_INTERVAL_MS = 15_000
 /** Tick interval while no NoteFlow window has the focus (minimized, tray, another app). */
 export const GITHUB_AUTO_SYNC_IDLE_INTERVAL_MS = 5 * 60 * 1000
+/**
+ * …and while this computer is a HOST of "Run on another computer" (agentRemote.ts):
+ * a request from another device arrives through the sync, and nobody is going to
+ * focus the window to bring it sooner. (NoteFlow Cloud needs nothing: Realtime.)
+ */
+export const GITHUB_AUTO_SYNC_HOST_INTERVAL_MS = 60_000
 /** A complete pull older than this is redone even if the head did not move. */
 export const GITHUB_FULL_PULL_MAX_AGE_MS = 5 * 60 * 1000
 /** Focusing the app runs a tick right away unless one started less than this ago. */
 export const GITHUB_FOCUS_TICK_MIN_GAP_MS = 5_000
 
-export function githubAutoSyncDelayMs(focused: boolean): number {
-  return focused ? GITHUB_AUTO_SYNC_FOCUSED_INTERVAL_MS : GITHUB_AUTO_SYNC_IDLE_INTERVAL_MS
+export function githubAutoSyncDelayMs(focused: boolean, remoteHost = false): number {
+  if (focused) return GITHUB_AUTO_SYNC_FOCUSED_INTERVAL_MS
+  return remoteHost ? GITHUB_AUTO_SYNC_HOST_INTERVAL_MS : GITHUB_AUTO_SYNC_IDLE_INTERVAL_MS
 }
 
 /**

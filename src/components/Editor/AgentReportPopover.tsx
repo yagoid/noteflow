@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Bot, Check, CircleCheck, ClipboardCopy, Hash, MessageSquareShare, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
+import { Bot, Check, CircleCheck, ClipboardCopy, Hash, MessageSquareShare, Monitor, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
 import { isSameDay } from 'date-fns'
 import { useT } from '../../i18n/useT'
 import { plural, tf } from '../../i18n/format'
@@ -9,7 +9,9 @@ import { OWN_KEYS_PROPS } from '../../lib/keyScope'
 import { htmlFromMarkdown } from '../../lib/markdownHtml'
 import { AGENT_DESKTOP_SESSION_RE, AGENT_NO_SIGNAL, agentDesktopSessionHere } from '../../lib/agentTasks'
 import { agentModelShown, agentRanWith, type AgentRunOutcome } from '../../lib/agentRun'
+import { agentRemoteStatus } from '../../lib/agentRemote'
 import {
+  agentCanSend,
   agentDismissNeedsConfirm,
   agentFacts,
   agentFootLayout,
@@ -32,7 +34,7 @@ import { followTaskMenu, taskMenuPosition, type TaskMenuPlacement } from './task
 import { AgentStateGlyph } from './AgentGlyphs'
 import { AgentChangedFiles } from './AgentChangedFiles'
 import { openInAgentsView, useCanOpenInAgentsView } from '../Brain/agents/openInAgentsView'
-import { agentRunFeedback, agentRunHint, agentStateLabel, useAgentDisplayState, useAgentRunVisible } from './useAgentTask'
+import { agentRemoteFeedback, agentRunFeedback, agentRunHint, agentStateLabel, useAgentDisplayState, useAgentRemoteHosts, useAgentRemoteNames, useAgentRunVisible, type AgentRemoteOutcome } from './useAgentTask'
 import './agentTasks.css'
 
 // The report of an agent task, a small card ("Ficha"): the state (its glyph,
@@ -97,6 +99,11 @@ interface AgentReportPopoverProps {
    * queue when it is not queued. Without it the menu does not offer "Run".
    */
   onRun?: () => Promise<AgentRunOutcome>
+  /**
+   * Asks a paired computer (`hostId`) to run this ONE task — putting it back in the queue first
+   * when it is not queued. Without it the menu offers no "Run on …".
+   */
+  onRequestRemote?: (hostId: string) => Promise<AgentRemoteOutcome>
   /** The task's note (the editor's: agentNoteId). Without it the menu does not offer the task's detail in the agents view. */
   noteId?: string | null
   /** `fromKeyboard`: closed with Escape or after an action — the focus goes back to the text. */
@@ -132,7 +139,7 @@ const ACTION_ICONS: Record<AgentReportAction, ReactNode> = {
 }
 
 export function AgentReportPopover({
-  trigger, agentId, agentState, title, checked, editable, encrypted = false, onMarkDone, onRequeue, onReopen, onDismiss, onCopyPrompt, onRun, noteId = null, onClose,
+  trigger, agentId, agentState, title, checked, editable, encrypted = false, onMarkDone, onRequeue, onReopen, onDismiss, onCopyPrompt, onRun, onRequestRemote, noteId = null, onClose,
 }: AgentReportPopoverProps) {
   const t = useT()
   const lang = useLanguageStore((st) => st.lang)
@@ -151,6 +158,10 @@ export function AgentReportPopover({
   const [copied, setCopied] = useState(false)
   const [promptFeedback, setPromptFeedback] = useState<'copied' | 'failed' | null>(null)
   const runVisible = useAgentRunVisible()
+  // "Run on another computer": the computers this one can ask, and what the block says of a request.
+  const remoteHosts = useAgentRemoteHosts()
+  const [requesting, setRequesting] = useState<string | null>(null)
+  const [remoteFeedback, setRemoteFeedback] = useState<{ hostId: string; text: string; tone: 'ok' | 'warn' } | null>(null)
   const canViewInAgents = useCanOpenInAgentsView(noteId)
   const [running, setRunning] = useState(false)
   const [runFeedback, setRunFeedback] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null)
@@ -183,6 +194,10 @@ export function AgentReportPopover({
   const facts = useMemo(() => agentFacts(meta ?? {}, display, now), [meta, display, now])
   const thread = useMemo(() => agentThread(meta ?? {}, display, facts), [meta, display, facts])
   const body = queued ? '' : block?.body ?? ''
+  const remoteNames = useAgentRemoteNames(!!(block?.meta.runOn || block?.meta.runRejected))
+  // Only while the task waits in the queue: a request (or its refusal) is old news once it runs.
+  const remoteStatus = agentRemoteStatus(block?.meta, queued, remoteNames)
+  const canRequest = !!onRequestRemote && editable && !encrypted && remoteHosts.length > 0 && agentCanSend(display, checked)
   const html = useMemo(() => (body ? htmlFromMarkdown(body, { columnWidths: false }) : ''), [body])
 
   const actions = agentReportActions(display, { checked, editable, session: sessionHere })
@@ -317,6 +332,21 @@ export function AgentReportPopover({
     const id = setTimeout(() => setRunFeedback(null), 5000)
     return () => clearTimeout(id)
   }, [runFeedback])
+
+  useEffect(() => {
+    if (!remoteFeedback) return
+    const id = setTimeout(() => setRemoteFeedback(null), 5000)
+    return () => clearTimeout(id)
+  }, [remoteFeedback])
+
+  function requestRemote(hostId: string) {
+    if (requesting || !onRequestRemote) return
+    setRequesting(hostId)
+    setRemoteFeedback(null)
+    void onRequestRemote(hostId)
+      .then((outcome) => setRemoteFeedback({ hostId, ...agentRemoteFeedback(t, outcome) }), () => setRemoteFeedback({ hostId, ...agentRemoteFeedback(t, { ok: false, code: 'failed' }) }))
+      .finally(() => setRequesting(null))
+  }
 
   useEffect(() => {
     if (!sessionOpened) return
@@ -683,6 +713,44 @@ export function AgentReportPopover({
           </p>
         )}
       </div>
+
+      {(remoteStatus || canRequest) && (
+        <div className="agent-report-remote">
+          {remoteStatus && (
+            <p className={`agent-report-remote-status${remoteStatus.kind === 'rejected' ? ' is-rejected' : ''}`} role="status">
+              <Monitor size={13} aria-hidden />
+              <span>
+                {remoteStatus.kind === 'requested'
+                  ? remoteStatus.at !== null
+                    ? tf(s.remote.requestedAt, { host: remoteStatus.host, when: when(remoteStatus.at) })
+                    : tf(s.remote.requested, { host: remoteStatus.host })
+                  : tf(s.remote.rejected, { host: remoteStatus.host, reason: s.remote.reasons[remoteStatus.code] })}
+              </span>
+            </p>
+          )}
+          {canRequest && (
+            <div className="agent-report-remote-actions">
+              {remoteHosts.map((h) => {
+                const said = remoteFeedback?.hostId === h.hostId ? remoteFeedback : null
+                return (
+                  <button
+                    key={h.hostId}
+                    type="button"
+                    className={`agent-report-btn agent-report-btn--secondary${said?.tone === 'ok' ? ' is-done' : ''}`}
+                    title={tf(s.remote.runOnHint, { host: h.name })}
+                    disabled={requesting !== null}
+                    onClick={() => requestRemote(h.hostId)}
+                  >
+                    {said?.tone === 'ok' ? <Check size={14} aria-hidden /> : <Monitor size={14} aria-hidden />}
+                    <span aria-live="polite">{said?.tone === 'ok' ? said.text : requesting === h.hostId ? s.remote.requesting : tf(s.remote.runOn, { host: h.name })}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {remoteFeedback?.tone === 'warn' && <p className="agent-report-run-note" role="status">{remoteFeedback.text}</p>}
+        </div>
+      )}
 
       <footer ref={footRef} className="agent-report-foot">
         {confirming ? (

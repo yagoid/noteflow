@@ -17,7 +17,7 @@ import { agentStateTone, formatAgentDuration } from '../../lib/agentTaskUi'
 import { useAgentTasksStore } from '../../stores/agentTasksStore'
 import { useEditorSettingsStore } from '../../stores/editorSettingsStore'
 import { AgentStateGlyph } from './AgentGlyphs'
-import { agentCheckRuleOf, agentDisplayStateNow, agentStateLabel, dismissAgentReport, reconcileAgentReport } from './useAgentTask'
+import { agentCheckRuleOf, agentDisplayStateNow, agentStateLabel, dismissAgentReport, reconcileAgentReport, useAgentRemoteMark } from './useAgentTask'
 import './agentTasks.css'
 
 // The list the queue bar's counts open (AgentQueueBar.tsx, its popover): every
@@ -60,6 +60,8 @@ export function AgentTaskListRow({ row, onPick, aside }: { row: AgentTaskListRow
   const detail = agentTaskListDetail(row.display, meta, now)
   const tone = agentStateTone(row.display)
   const text = row.task.text || s.untitled
+  // A queued task asked of another computer: what became of it, under its text.
+  const remote = useAgentRemoteMark(row.task.id, row.display)
 
   let sub: ReactNode = null
   if (row.display === 'running' && detail.doing) sub = <span className="agent-tasklist-sub">{detail.doing}</span>
@@ -67,6 +69,14 @@ export function AgentTaskListRow({ row, onPick, aside }: { row: AgentTaskListRow
   else if (row.display === 'no-signal' && detail.silentMs !== null) {
     sub = <span className="agent-tasklist-sub">{tf(s.queueBar.silentFor, { time: formatAgentDuration(detail.silentMs) })}</span>
   } else if (row.display === 'failed' && detail.failReason) sub = <span className="agent-tasklist-sub">{detail.failReason}</span>
+  else if (remote) {
+    const r = s.remote
+    sub = (
+      <span className={`agent-tasklist-sub agent-tasklist-remote${remote.kind === 'rejected' ? ' is-rejected' : ''}`}>
+        {remote.kind === 'rejected' ? tf(r.rejected, { host: remote.host, reason: r.reasons[remote.code] }) : tf(r.requested, { host: remote.host })}
+      </span>
+    )
+  }
 
   let side: ReactNode = null
   if (row.display === 'running' && detail.percent !== null) {

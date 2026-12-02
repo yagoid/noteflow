@@ -33,7 +33,7 @@ import { convertBoardToTaskList } from './kanbanCommands'
 import { CardView, InlineEditor, KanbanMenu, type MenuItem, type PickerKind } from './KanbanParts'
 import type { AgentChipAction } from '../../lib/agentTaskUi'
 import { AgentReportPopover } from './AgentReportPopover'
-import { agentCheckRuleOf, agentNoteId, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled } from './useAgentTask'
+import { agentCheckRuleOf, agentNoteId, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, requestAgentTasks, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled } from './useAgentTask'
 import { withTasksQueued } from '../../lib/agentRun'
 import {
   DRAG_THRESHOLD,
@@ -840,6 +840,18 @@ export function KanbanBoardView({ node, editor, getPos, updateAttributes, delete
               reconcileAgentReport(editor, id)
             }
             return withTasksQueued(await runAgentTasks(editor, [id]), !wasQueued)
+          }}
+          // "Run on <computer>": back to the queue if needed (as "Run"), then the request.
+          onRequestRemote={!agentEnabled ? undefined : (hostId) => {
+            const id = agentReport.id
+            if (reportCard.agentState !== 'queued') {
+              applyToAgentCard(id, (b, ref) => {
+                const queued = updateCard(b, ref, { agentState: 'queued' })
+                return b.columns[ref.col].cards[ref.idx].checked ? toggleCard(queued, ref) : queued
+              })
+              reconcileAgentReport(editor, id)
+            }
+            return requestAgentTasks(editor, [id], hostId)
           }}
           noteId={agentNoteId(editor)}
           onClose={closeAgentReport}

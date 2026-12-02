@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 'use strict'
-// v2.28.0 — human-readable version marker (keep in sync with CLI_VERSION below)
+// v2.29.0 — human-readable version marker (keep in sync with CLI_VERSION below)
 
 const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const https = require('node:https')
-const { randomBytes, webcrypto, createHash } = require('node:crypto')
+const { randomBytes, webcrypto, createHash, createHmac } = require('node:crypto')
 const { execSync, execFileSync, spawn } = require('node:child_process')
 const readline = require('node:readline')
 
@@ -14,7 +14,7 @@ const readline = require('node:readline')
 
 // ⚠️ keep in sync with the "// v" header comment above (informational marker;
 // self-update compares full file contents, not this version).
-const CLI_VERSION = '2.28.0'
+const CLI_VERSION = '2.29.0'
 
 const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR'
 const DEFAULT_REPO = 'noteflow-notes'
@@ -18003,17 +18003,23 @@ function cmdTaskList(opts) {
   }
   const { staleMinutes } = agentTaskSettings()
   const now = Date.now()
+  const names = remoteHostNames()
   const rows = tasks.map(t => {
     const meta = (agentBlockOf(ctx, t.note.dirname, t.id) || { meta: {} }).meta
+    // A request to run it on another computer: only while it waits in the queue.
+    const remote = t.state === 'queued' ? agentRequestStatus(meta, names) : null
     return {
       id: t.id, state: agentDisplayState(t.state, meta.lastSignal, staleMinutes, now), markerState: t.state, checked: t.checked,
       note: t.note.title, dirname: t.note.dirname, section: t.sec.name, text: t.text,
       lastSignal: meta.lastSignal || null, machine: meta.machine || null, agent: meta.agent || null,
       progress: meta.progress || null, percent: parseAgentPercent(meta.percent), question: meta.question || null,
+      request: remote && remote.kind === 'requested' ? { host: remote.host, hostId: remote.hostId, at: remote.at } : null,
+      rejected: remote && remote.kind === 'rejected' ? { host: remote.host, hostId: remote.hostId, code: remote.code, at: remote.at } : null,
       ...agentUsageJson(meta),
+      remoteLine: agentRequestStatusLine(remote, now),
     }
   }).filter(r => opts.state === undefined || r.state === opts.state)
-  if (opts.json) { jsonOut(rows); return }
+  if (opts.json) { jsonOut(rows.map(({ remoteLine, ...r }) => r)); return }
   if (!rows.length) { out('  No agent tasks'); return }
   out('')
   for (const r of rows) {
@@ -18021,6 +18027,7 @@ function cmdTaskList(opts) {
     const progress = [r.percent !== null ? `${r.percent}%` : '', r.progress || ''].filter(Boolean).join(' · ')
     if (r.state === 'waiting' && r.question) out(`           ? ${r.question}`)
     else if (AGENT_LIVE_STATES.includes(r.markerState) && progress) out(`           … ${progress}`)
+    else if (r.remoteLine) out(`           → ${r.remoteLine}`)
   }
   out('')
 }
@@ -18196,7 +18203,8 @@ const AGENT_LANGUAGE_NAMES = { en: 'English', es: 'Spanish' }
 function agentBriefing(t, children, rest, onFinish, opts = {}) {
   const id = t.id
   const lines = [
-    '', `TASK ${id}`, `Note: ${t.note.title}`, `Section: ${t.sec.name}`,
+    // Title and section on one line, blanks collapsed: exactly what a run request signs (agentRequestBody).
+    '', `TASK ${id}`, `Note: ${agentRequestOneLine(t.note.title)}`, `Section: ${agentRequestOneLine(t.sec.name)}`,
   ]
   // A task with line breaks in it: each of its lines on a line of its own, under the first.
   const more = t.task.more || []
@@ -18253,7 +18261,14 @@ function agentRunSession() {
   const ids = String(process.env.NOTEFLOW_RUN_TASKS || '').split(',').map(s => s.trim()).filter(id => AGENT_ID_RE.test(id))
   const model = String(process.env.NOTEFLOW_RUN_MODEL || '').trim()
   const effort = String(process.env.NOTEFLOW_RUN_EFFORT || '').trim()
+  // An unattended run hands down the digest the host verified for each task (`run --expect`).
+  let expect = null
+  if (/^[a-f0-9]{16}$/.test(token) && process.env.NOTEFLOW_RUN_EXPECT) {
+    const parsed = parseRunExpect(String(process.env.NOTEFLOW_RUN_EXPECT).split(',').filter(Boolean))
+    expect = parsed.error ? new Map() : parsed.expect // a broken one starts nothing rather than everything
+  }
   return {
+    expect,
     token: /^[a-f0-9]{16}$/.test(token) ? token : '', ids, agent: agentOneLine(process.env.NOTEFLOW_RUN_AGENT),
     model: AGENT_MODEL_RE.test(model) ? model : '',
     effort: AGENT_EFFORT_LEVELS.includes(effort) ? effort : '',
@@ -18266,13 +18281,30 @@ async function cmdTaskStart(ids, opts) {
   await agentPullFirst(opts)
   const gitStart = agentGitStart(process.cwd()) // before the lock: git is slow
   const stamp = claimStamp()
-  const { value: { claim, taken }, pushes } = agentTransaction(
+  const { value: { claim, taken, changed }, pushes } = agentTransaction(
     ctx => ids.map(id => resolveAgentTask(ctx, id, opts).note.dirname),
     ctx => {
+      // Inside an unattended run (`run --unattended`): only its own tasks, and each one only
+      // while it is still what the host verified — checked here, under the lock, after the pull.
+      const session = agentRunSession()
+      if (session.expect) {
+        const outside = ids.filter(id => !session.expect.has(id))
+        if (outside.length) {
+          err(`Nobody is at the keyboard in this run: it only starts the tasks it was asked to run (${[...session.expect.keys()].join(', ')}), not ${outside.join(', ')} — nothing was changed`)
+          exit(1)
+        }
+        const changed = failChangedTasks(ctx, ids, session.expect)
+        if (changed.length) return { taken: [], claim: null, changed }
+      }
       const taken = snapshotRunBatch(ctx, ids)
-      return { taken, claim: claimAgentTasks(ctx, ids, { ...opts, gitStart, stamp }) }
+      return { taken, claim: claimAgentTasks(ctx, ids, { ...opts, gitStart, stamp }), changed: [] }
     },
   )
+  if (changed.length) {
+    await syncAgentWrite(pushes)
+    err(`Not started: ${changed.join(', ')} changed after it was requested from another device, so it was marked failed. Do not work on it; go on with the next task of the run, if any`)
+    exit(1)
+  }
   // The briefing comes before the lines of the sync but is only given after it: a
   // claim the remote did not take (another machine started the task meanwhile)
   // must not set an agent to work.
@@ -18374,6 +18406,8 @@ function claimAgentTasks(ctx, ids, opts) {
     else if (!String(block.meta.batch || '').split(',').includes(t.id)) delete block.meta.batch
   }
   for (const t of others) if (t.state !== 'queued') setAgentTaskState(ctx, t, 'queued')
+  // Started here: a pending request to run them on another computer (and its refusal) is moot.
+  for (const t of tasks) for (const key of [...AGENT_REQUEST_KEYS, ...AGENT_REJECT_KEYS]) delete t.block.meta[key]
   const block = setAgentTaskState(ctx, first, 'running')
   for (const key of ['finishedAt', 'progress', 'percent', 'question', 'failReason', 'gitBranch', 'gitStartHead', 'gitEndHead', 'gitCommits', 'gitFilesChanged', 'gitFiles', 'agent', 'model', 'effort', 'run', 'desktopSession', 'usage']) {
     delete block.meta[key]
@@ -18641,11 +18675,17 @@ function cmdTaskShow(id, opts) {
       id, state, markerState: lineHere ? t.state : null, checked: lineHere ? t.task.checked : null,
       note: t.note.title, dirname: t.note.dirname, section, text, percent: parseAgentPercent(meta.percent), ...agentUsageJson(meta),
       files: parseAgentGitFiles(meta.gitFiles), meta, report,
+      remote: (() => {
+        const r = t.state === 'queued' ? agentRequestStatus(meta, remoteHostNames()) : null
+        return r ? { kind: r.kind, host: r.host, hostId: r.hostId, at: r.at, ...(r.kind === 'rejected' ? { code: r.code } : {}) } : null
+      })(),
     })
     return
   }
+  const remote = agentRequestStatus(meta, remoteHostNames())
   const lines = ['', `  Task ${id} — ${state}${lineHere ? '' : '  (its line is no longer in the note)'}`,
-    `  ${t.note.title}${section ? ` › ${section}` : ''}: ${text}`, '']
+    `  ${t.note.title}${section ? ` › ${section}` : ''}: ${text}`,
+    ...(remote && t.state === 'queued' ? [`  → ${agentRequestStatusLine(remote, Date.now())}`] : []), '']
   for (const key of [...AGENT_META_KEYS, ...Object.keys(meta).filter(k => !AGENT_META_KEYS.includes(k))]) {
     if (key === 'title' || key === 'section' || key === 'state' || key === 'gitFiles' || !meta[key]) continue
     lines.push(`  ${key}: ${meta[key]}`)
@@ -18739,10 +18779,404 @@ async function cmdTask(positional, opts) {
       if (!a || more.length) { err('Usage: noteflow task dismiss <id>'); exit(1) }
       await cmdTaskDismiss(a, opts)
       break
+    case 'request':
+      if (!a || opts.on === undefined) { err('Usage: noteflow task request <id> [<id>…] --on <computer>  (see noteflow devices)'); exit(1) }
+      await cmdTaskRequest([a, ...more], opts)
+      break
     default:
-      err("Usage: noteflow task list|queue|next|start|report|ask|finish|fail|show|dismiss …  (see 'noteflow help task')")
+      err("Usage: noteflow task list|queue|next|start|report|ask|finish|fail|show|dismiss|request …  (see 'noteflow help task')")
       exit(1)
   }
+}
+
+// ── Run on another computer (noteflow task request · noteflow devices) ───────
+// A computer with NoteFlow open can be a HOST: it runs `noteflow run
+// --unattended` for tasks another device asks for (the app: Settings → AI →
+// Agent tasks → Run requests from other devices). This CLI is a REQUESTER:
+//   - `devices pair <code>` keeps the host's pairing code in settings.json →
+//     remoteHosts: [{ hostId, name, pairId, secret, pairedAt }] (the desktop
+//     app's "Add a computer" writes the same key);
+//   - `task request <ids> --on <host>` signs a request in each task's block of
+//     agent.md — runOn, runVia, runAt, runSig — and leaves its line queued; the
+//     host sees it when it syncs.
+// The signature: HMAC-SHA256, key = the pair's 64-hex secret as 32 bytes, over
+//   noteflow-run-request/1 \n hostId \n pairId \n noteId \n taskId \n runAt \n sha256hex(brief)
+// where the brief is agentRequestText. Mirror of electron/agentRemote.ts (the
+// host checks it there) — parity in tests/cli/agentRemote.test.ts.
+// Docs: .agents/context/patterns.md "Tareas con agentes: ejecutar desde otro dispositivo".
+
+const AGENT_REMOTE_CODE_PREFIX = 'nfrun1'
+const AGENT_REQUEST_SIGNING_TAG = 'noteflow-run-request/1'
+const AGENT_REMOTE_HOST_ID_RE = /^[a-f0-9]{10}$/
+const AGENT_REMOTE_PAIR_ID_RE = /^[a-f0-9]{8}$/
+const AGENT_REMOTE_SECRET_RE = /^[a-f0-9]{64}$/
+const AGENT_REMOTE_NAME_MAX = 40
+// The request in a block, and the host's refusal (who, what, when): out of AGENT_META_KEYS, like `run`.
+const AGENT_REQUEST_KEYS = ['runOn', 'runVia', 'runAt', 'runSig']
+const AGENT_REJECT_KEYS = ['runRejected', 'runRejectedAt', 'runRejectedBy']
+// What a host's refusal code means, in a line (the app has its own words in src/i18n).
+const AGENT_REMOTE_REJECT_TEXT = {
+  bad_signature: 'the request is not signed by a paired device, or the task changed after it was asked for',
+  unknown_device: 'this device is no longer paired with it — pair again (noteflow devices pair <code>)',
+  expired: 'the request was too old (over 24 h) by the time it arrived',
+  replayed: 'that request had already been run',
+  not_queued: 'the task was no longer queued there',
+  encrypted: 'the note is encrypted',
+  linked: 'the note is a linked file',
+  no_folder: 'the note has no project folder on that computer — choose one there (Run once)',
+  unattended_unsupported: 'its agent cannot run with nobody at the keyboard with those permissions (a custom command, or OpenCode with "Edits only")',
+  node_not_found: 'Node.js 18 or later is not installed there',
+  agent_not_found: 'the agent is not installed there',
+  launch_failed: 'the terminal could not be opened there',
+  disabled: 'agent tasks are switched off there',
+}
+
+/** Pure: a name as kept — one line, no control characters, trimmed, at most AGENT_REMOTE_NAME_MAX characters. */
+function agentRemoteName(value) {
+  if (typeof value !== 'string') return ''
+  const one = value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim()
+  return Array.from(one).slice(0, AGENT_REMOTE_NAME_MAX).join('').trim()
+}
+
+/** Pure: a host's pairing code — nfrun1.<hostId>.<pairId>.<secretHex>.<base64url(name)>. */
+function agentPairingCode(hostId, pairId, secret, name) {
+  return [AGENT_REMOTE_CODE_PREFIX, hostId, pairId, secret, Buffer.from(name, 'utf8').toString('base64url')].join('.')
+}
+
+/**
+ * Pure: a pairing code read back → { hostId, pairId, secret, name }, or null
+ * when it is not one (mirror of parseAgentPairingCode in electron/agentRemote.ts):
+ * five parts, the prefix, the hex fields, a canonical base64url name (no
+ * padding) of valid UTF-8 that is a name once cleaned.
+ */
+function parseAgentPairingCode(code) {
+  if (typeof code !== 'string') return null
+  const text = code.trim()
+  if (text.length > 400) return null
+  const parts = text.split('.')
+  if (parts.length !== 5 || parts[0] !== AGENT_REMOTE_CODE_PREFIX) return null
+  const [, hostId, pairId, secret, encoded] = parts
+  if (!AGENT_REMOTE_HOST_ID_RE.test(hostId) || !AGENT_REMOTE_PAIR_ID_RE.test(pairId) || !AGENT_REMOTE_SECRET_RE.test(secret)) return null
+  if (!/^[A-Za-z0-9_-]+$/.test(encoded)) return null
+  const bytes = Buffer.from(encoded, 'base64url')
+  if (bytes.toString('base64url') !== encoded) return null
+  let decoded
+  try { decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { return null }
+  const name = agentRemoteName(decoded)
+  return name ? { hostId, pairId, secret, name } : null
+}
+
+/**
+ * Pure: the brief a request signs — the task's first line as text (no marker,
+ * no 📅/⏰/🔺), its continuation lines, then the lines indented under it
+ * verbatim (agentTaskChildren: the "Details" of the briefing), joined with \n.
+ * `index`: the task's first line in `content` (a section's markdown).
+ */
+function agentRequestText(content, index) {
+  const task = agentTaskLines(content).find(t => t.index === index)
+  if (!task) return ''
+  return [agentTaskText(task.body), ...task.more, ...agentTaskChildren(content, index)].join('\n')
+}
+
+/**
+ * Pure: EVERYTHING of the note an unattended run puts in its prompt for this
+ * task — the note's title and the section's name (each on one line, blanks
+ * collapsed) and agentRequestText — as `<title>\n<section>\n<task text>`. What a
+ * request signs (its sha256) and what `run --unattended --expect` checks again.
+ * Mirror of agentRequestBody in electron/agentRemote.ts.
+ */
+function agentRequestBody(noteTitle, sectionName, content, index) {
+  return `${agentRequestOneLine(noteTitle)}\n${agentRequestOneLine(sectionName)}\n${agentRequestText(content, index)}`
+}
+
+/** Pure: a title / section name as it is signed and shown to an agent: one line, blanks collapsed, trimmed. */
+function agentRequestOneLine(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim()
+}
+
+/** Pure: sha256 hex of agentRequestBody (UTF-8). */
+function agentRequestDigest(body) {
+  return createHash('sha256').update(body, 'utf8').digest('hex')
+}
+
+/** The digest of a task of `ctx` (a line of ctx.tasks: { note, sec, index }) as it is now. */
+function agentTaskRequestDigest(t) {
+  return agentRequestDigest(agentRequestBody(t.note.title, t.sec.name, t.sec.content, t.index))
+}
+
+// `run --unattended --expect <id>=<digest>`: the digest the host verified for each task.
+const AGENT_EXPECT_RE = /^([a-z0-9]{5})=([a-f0-9]{64})$/
+const AGENT_TASK_CHANGED_REASON = 'The task changed after it was requested from another device, so it was not run. Ask for it again.'
+
+/** Pure: the values of --expect (one or several) → { expect: Map(id → digest) } or { error }. */
+function parseRunExpect(values) {
+  const list = values === undefined ? [] : Array.isArray(values) ? values : [values]
+  const expect = new Map()
+  for (const value of list) {
+    const m = AGENT_EXPECT_RE.exec(String(value).trim())
+    if (!m) return { error: `--expect takes <task id>=<sha256 hex>, not "${agentOneLine(value)}"` }
+    if (expect.has(m[1]) && expect.get(m[1]) !== m[2]) return { error: `--expect names task ${m[1]} twice` }
+    expect.set(m[1], m[2])
+  }
+  return { expect }
+}
+
+/** Pure: the ids of `ids` whose only task line in `ctx` is no longer what `expect` says (a task on no line, or on several, is left to the claim). */
+function agentTasksChangedSince(ctx, ids, expect) {
+  return ids.filter(id => {
+    const lines = ctx.tasks.filter(t => t.id === id)
+    return lines.length === 1 && agentTaskRequestDigest(lines[0]) !== expect.get(id)
+  })
+}
+
+/** On `ctx` (under the lock): every task of `ids` that changed since it was requested is closed as failed, with why. Returns their ids. */
+function failChangedTasks(ctx, ids, expect) {
+  const changed = agentTasksChangedSince(ctx, ids, expect)
+  for (const id of changed) failAgentTask(ctx, resolveAgentTask(ctx, id, {}), AGENT_TASK_CHANGED_REASON)
+  return changed
+}
+
+/** Pure: the exact text that is signed ({ hostId, pairId, noteId, taskId, runAt, digest }, LF between them). */
+function agentRequestSigningText(f) {
+  return [AGENT_REQUEST_SIGNING_TAG, f.hostId, f.pairId, f.noteId, f.taskId, f.runAt, f.digest].join('\n')
+}
+
+/** Pure: HMAC-SHA256 hex of agentRequestSigningText, keyed with the secret's 32 bytes. */
+function agentRequestSignature(secret, f) {
+  if (!AGENT_REMOTE_SECRET_RE.test(String(secret))) throw new Error('Invalid secret')
+  return createHmac('sha256', Buffer.from(secret, 'hex')).update(agentRequestSigningText(f), 'utf8').digest('hex')
+}
+
+/** Pure: settings.json → remoteHosts, the well-formed entries only (one per host). */
+function sanitizeRemoteHosts(raw) {
+  const hosts = []
+  for (const h of Array.isArray(raw) ? raw : []) {
+    if (!h || typeof h !== 'object') continue
+    if (!AGENT_REMOTE_HOST_ID_RE.test(String(h.hostId)) || !AGENT_REMOTE_PAIR_ID_RE.test(String(h.pairId)) || !AGENT_REMOTE_SECRET_RE.test(String(h.secret))) continue
+    if (hosts.some(x => x.hostId === h.hostId)) continue
+    hosts.push({ hostId: h.hostId, name: agentRemoteName(h.name) || h.hostId, pairId: h.pairId, secret: h.secret, pairedAt: typeof h.pairedAt === 'string' ? h.pairedAt : '' })
+  }
+  return hosts
+}
+
+/** The computers this one may ask to run tasks (settings.json → remoteHosts). */
+function readRemoteHosts() {
+  return sanitizeRemoteHosts(readSettings().remoteHosts)
+}
+
+/** Exits 1 unless `query` names exactly one paired host (its id, or its name without regard to case). */
+function findRemoteHost(hosts, query) {
+  const q = String(query ?? '').trim()
+  if (!q) { err('Which computer? Pass --on <name|host id> — see: noteflow devices'); exit(1) }
+  const byId = hosts.find(h => h.hostId === q)
+  if (byId) return byId
+  const byName = hosts.filter(h => h.name.toLowerCase() === q.toLowerCase())
+  if (byName.length === 1) return byName[0]
+  if (byName.length > 1) {
+    err(`${byName.length} paired computers are called "${q}" — pass its host id instead: ${byName.map(h => h.hostId).join(', ')}`)
+    exit(1)
+  }
+  err(`No paired computer called "${q}"${hosts.length ? ` (paired: ${hosts.map(h => `"${h.name}"`).join(', ')})` : ''}. Pair it first: noteflow devices pair <code>`
+    + ' — the code is in NoteFlow on that computer: Settings → AI → Agent tasks → Run requests from other devices → Pair a device')
+  exit(1)
+}
+
+/** Pure: "5 min ago"-like text of a past instant (empty for an unreadable one). */
+function agentAgoText(iso, nowMs) {
+  const at = Date.parse(iso || '')
+  if (!Number.isFinite(at)) return ''
+  const s = Math.max(0, Math.round((nowMs - at) / 1000))
+  if (s < 60) return 'just now'
+  const m = Math.round(s / 60)
+  if (m < 60) return `${m} min ago`
+  const h = Math.round(m / 60)
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`
+}
+
+/**
+ * Pure: what a block says of a request to another computer — { kind:
+ * 'requested', host, hostId, at } while one is pending, { kind: 'rejected',
+ * host, hostId, code, text, at } once a host refused it — null otherwise.
+ * `names`: hostId → name (remoteHosts); an unknown host is its id.
+ */
+function agentRequestStatus(meta, names = {}) {
+  const m = meta || {}
+  const nameOf = id => (id && Object.hasOwn(names, id) ? names[id] : id || 'the other computer')
+  if (m.runOn) return { kind: 'requested', host: nameOf(m.runOn), hostId: m.runOn, at: m.runAt || null }
+  if (m.runRejected) {
+    const code = String(m.runRejected)
+    return { kind: 'rejected', host: nameOf(m.runRejectedBy), hostId: m.runRejectedBy || null, code, text: AGENT_REMOTE_REJECT_TEXT[code] || code, at: m.runRejectedAt || null }
+  }
+  return null
+}
+
+/** One line for `task list` / `task show` of agentRequestStatus. */
+function agentRequestStatusLine(status, nowMs) {
+  if (!status) return ''
+  if (status.kind === 'requested') return `requested on ${status.host}${status.at ? ` · ${agentAgoText(status.at, nowMs)}` : ''}`
+  return `rejected by ${status.host}: ${status.text}`
+}
+
+/** hostId → name of every host this computer knows (for the lines above). */
+function remoteHostNames() {
+  return Object.fromEntries(readRemoteHosts().map(h => [h.hostId, h.name]))
+}
+
+/** Pure mirror of agentCanSend (src/lib/agentTaskUi.ts): may this task be handed to an agent now? */
+function agentCanSendTask(displayState, checked) {
+  if (checked) return false
+  if (!displayState) return true
+  return ['queued', 'failed', 'interrupted', 'review', AGENT_NO_SIGNAL, 'done'].includes(displayState)
+}
+
+/** Is there a sync backend this CLI pushes to? (Without one a request stays on this computer.) */
+function agentSyncConfigured() {
+  if (cloudActive()) return true
+  const sync = getSyncSettings()
+  return Boolean(sync.enabled && sync.owner && sync.repo && getToken())
+}
+
+// noteflow task request <id> [<id>…] --on <name|hostId> [--no-pull] [--title <note>] [--json]
+async function cmdTaskRequest(ids, opts) {
+  const host = findRemoteHost(readRemoteHosts(), opts.on)
+  await agentPullFirst(opts)
+  const runAt = new Date().toISOString()
+  const { staleMinutes } = agentTaskSettings()
+  const { value, pushes } = agentTransaction(ctx => ids.map(id => resolveAgentTask(ctx, id, opts).note.dirname), ctx => {
+    const tasks = [...new Set(ids)].map(id => resolveAgentTask(ctx, id, opts))
+    // Everything is judged before anything changes.
+    for (const t of tasks) {
+      requireKnownAgentState(t)
+      if (!t.task || t.task.reattach) {
+        err(`Task ${t.id} has a report in ${AGENT_MD} but its line is no longer in "${t.note.title}" — nothing to request`)
+        exit(1)
+      }
+      const meta = t.block ? t.block.meta : {}
+      const shown = agentDisplayState(t.state, meta.lastSignal, staleMinutes, Date.now())
+      if (!agentCanSendTask(shown, t.task.checked)) {
+        err(t.task.checked
+          ? `Task ${t.id} is checked off ("${t.task.text}") — nothing to request`
+          : `Task ${t.id} is ${shown}${meta.machine ? ` on ${meta.machine}` : ''} — a task an agent is working on is not handed to another one. Nothing was changed`)
+        exit(1)
+      }
+    }
+    for (const t of tasks) {
+      const block = t.state !== 'queued' ? setAgentTaskState(ctx, t, 'queued') : (t.block || agentBlockOf(ctx, t.note.dirname, t.id, true))
+      t.block = block
+      if (!block.meta.title) block.meta.title = t.task.text
+      if (!block.meta.section) block.meta.section = t.sec.name
+      if (!block.meta.state) block.meta.state = 'queued'
+      const digest = agentRequestDigest(agentRequestBody(t.note.title, t.sec.name, t.sec.content, t.task.index))
+      const runSig = agentRequestSignature(host.secret, { hostId: host.hostId, pairId: host.pairId, noteId: String(t.note.id || ''), taskId: t.id, runAt, digest })
+      for (const key of AGENT_REJECT_KEYS) delete block.meta[key]
+      Object.assign(block.meta, { runOn: host.hostId, runVia: host.pairId, runAt, runSig })
+      ctx.dirty.add(t.note.dirname)
+    }
+    return tasks.map(t => t.id)
+  })
+  await syncAgentWrite(pushes, {
+    done: () => {
+      if (opts.json) jsonOut({ requested: value, host: { hostId: host.hostId, name: host.name }, runAt })
+      else out(`  Requested on ${host.name}. It starts when ${host.name} syncs.`)
+      if (!agentSyncConfigured()) out(`  Note: no sync is set up here — the request only reaches ${host.name} once these notes sync (noteflow login / noteflow cloud login)`)
+    },
+  })
+}
+
+// noteflow devices [list] [--json] · devices pair <code> [--json] · devices remove <name|hostId>
+async function cmdDevices(positional, opts) {
+  const [sub, ...rest] = positional
+  const arg = rest.join(' ')
+  if (sub === undefined || sub === 'list') {
+    if (rest.length) { err('Usage: noteflow devices [list] [--json]'); exit(1) }
+    const hosts = readRemoteHosts()
+    if (opts.json) { jsonOut(hosts.map(({ hostId, name, pairedAt }) => ({ hostId, name, pairedAt: pairedAt || null }))); return }
+    if (!hosts.length) {
+      out('  No paired computers. Pair one with: noteflow devices pair <code>  (NoteFlow on that computer → Settings → AI → Agent tasks)')
+      return
+    }
+    out('')
+    for (const h of hosts) out(`    ${h.name}  (${h.hostId})${h.pairedAt ? `  paired ${h.pairedAt.slice(0, 10)}` : ''}`)
+    out('')
+    return
+  }
+  if (sub === 'pair') {
+    if (!arg) { err('Usage: noteflow devices pair <code>'); exit(1) }
+    const parsed = parseAgentPairingCode(arg)
+    if (!parsed) {
+      err('That is not a pairing code (it starts with "nfrun1." — copy it whole from NoteFlow on the other computer: Settings → AI → Agent tasks → Pair a device). Nothing was changed')
+      exit(1)
+    }
+    const ownRemote = (readSettings().agentTasks || {}).remote
+    if (ownRemote && typeof ownRemote === 'object' && ownRemote.hostId === parsed.hostId) {
+      err("That is this computer's own pairing code: here, run the tasks with 'noteflow run'. Nothing was changed")
+      exit(1)
+    }
+    const settings = readSettings()
+    const list = Array.isArray(settings.remoteHosts) ? settings.remoteHosts : []
+    const host = { hostId: parsed.hostId, name: parsed.name, pairId: parsed.pairId, secret: parsed.secret, pairedAt: new Date().toISOString() }
+    const again = list.some(h => h && h.hostId === host.hostId)
+    settings.remoteHosts = [...list.filter(h => !h || h.hostId !== host.hostId), host]
+    writeSettings(settings)
+    if (opts.json) { jsonOut({ hostId: host.hostId, name: host.name, pairedAt: host.pairedAt, replaced: again }); return }
+    out(`  ${again ? 'Paired again' : 'Paired'} with ${host.name} (${host.hostId}). Ask it to run tasks with: noteflow task request <id> --on "${host.name}"`)
+    return
+  }
+  if (sub === 'remove' || sub === 'rm') {
+    if (!arg) { err('Usage: noteflow devices remove <name|host id>'); exit(1) }
+    const host = findRemoteHost(readRemoteHosts(), arg)
+    const settings = readSettings()
+    settings.remoteHosts = (Array.isArray(settings.remoteHosts) ? settings.remoteHosts : []).filter(h => !h || h.hostId !== host.hostId)
+    writeSettings(settings)
+    out(`  Removed ${host.name} (${host.hostId}): this computer can no longer ask it to run tasks. To stop its requests on that computer too, remove this device there`)
+    return
+  }
+  err("Usage: noteflow devices [list] | devices pair <code> | devices remove <name|host id>  (see 'noteflow help devices')")
+  exit(1)
+}
+
+// How each preset runs with NOBODY at the keyboard (`run --unattended`), by
+// --permissions. Checked against each tool (re-check before changing one):
+//   claude    `--remote-control=<name>` (the session shows in the Claude app,
+//             where the user can write to it) + `--permission-mode acceptEdits | auto`
+//             — Claude Code 2.1.330 (`claude --help`); NEVER bypassPermissions / dontAsk
+//   gemini    `--approval-mode auto_edit | yolo` + `-p` (headless) — Gemini CLI `--help`
+//   codex     `exec` (non-interactive) + `--sandbox workspace-write` | `--approve-for-me`
+//             — per its docs (learn.chatgpt.com/codex/non-interactive-mode), UNTESTED:
+//             not installed where this was written
+//   opencode  `run --auto` ("auto-approve permissions that are not explicitly
+//             denied", `opencode run --help`); only with 'all' — what `run` does
+//             without --auto on an "ask" permission is unknown (it may wait forever)
+const AGENT_RUN_UNATTENDED = {
+  claude: { edits: ['--permission-mode', 'acceptEdits'], all: ['--permission-mode', 'auto'] },
+  gemini: { edits: ['--approval-mode', 'auto_edit'], all: ['--approval-mode', 'yolo'] },
+  codex: { edits: ['--sandbox', 'workspace-write'], all: ['--approve-for-me'] },
+  opencode: { all: ['--auto'] },
+}
+// The model flag of each unattended preset (opencode: none from here, like its interactive session).
+const AGENT_RUN_UNATTENDED_MODEL_FLAGS = { claude: '--model', gemini: '--model', codex: '-m' }
+const AGENT_REMOTE_SESSION_MAX = 60
+
+/** Pure: the Remote Control name of a session: "NoteFlow · <first task>", at most 60 characters, nothing a .cmd acts on. */
+function agentRemoteSessionName(text) {
+  const prefix = 'NoteFlow · '
+  const title = agentPromptTitle(String(text || '').replace(/[%!^"]/g, ' '), AGENT_REMOTE_SESSION_MAX - prefix.length)
+  return title ? `${prefix}${title}` : 'NoteFlow'
+}
+
+/**
+ * Pure: the launch template of a preset with nobody at the keyboard, or null
+ * when it has none for these permissions (a custom command, opencode with
+ * 'edits'). `model` / `effort` already validated by the caller.
+ */
+function unattendedRunTemplate(preset, permissions, { session = 'NoteFlow', model = null, effort = null } = {}) {
+  const mode = Object.hasOwn(AGENT_RUN_UNATTENDED, preset) ? AGENT_RUN_UNATTENDED[preset][permissions] : undefined
+  if (!mode) return null
+  const m = model ? [AGENT_RUN_UNATTENDED_MODEL_FLAGS[preset], model] : []
+  if (preset === 'claude') return ['claude', `--remote-control=${session}`, ...mode, ...m, ...(effort ? ['--effort', effort] : []), '{prompt}']
+  if (preset === 'gemini') return ['gemini', ...mode, ...m, '-p', '{prompt}']
+  if (preset === 'codex') return ['codex', 'exec', ...mode, ...m, '{prompt}']
+  return ['opencode', 'run', ...mode, '{prompt}']
 }
 
 // ── noteflow run — launch an agent on a batch of tasks ───────────────────────
@@ -18800,7 +19234,7 @@ const AGENT_RUN_MAX_ARG = process.platform === 'win32' ? 24000 : 100000
 // The prompt of `noteflow run`, in the app's two languages. The keys the app
 // has too (src/i18n/{en,es}/editor.ts → agentTask.prompt) hold the SAME text —
 // tests/cli/agentRun.test.ts fails when they drift; `started`, `nextStart`,
-// `promptFile`, `dashGuard` and the closing texts exist only here. `promptFile` stays ASCII:
+// `promptFile`, `dashGuard`, the unattended rules and the closing texts exist only here. `promptFile` stays ASCII:
 // it is the one line that crosses a .cmd shim.
 const AGENT_RUN_PROMPT_TEXT = {
   en: {
@@ -18837,6 +19271,8 @@ const AGENT_RUN_PROMPT_TEXT = {
     closedByUser: 'Closed by the user from `noteflow run`: the agent exited without closing the task.',
     exitedReason: 'The agent exited without closing the task.',
     dashGuard: 'Your instructions follow.',
+    unattendedRemote: 'Nobody is at this computer: the user follows this session from the Claude app (Remote Control) and answers there. If you need something from them, run {command}, then ask it in this session and wait for the answer.',
+    unattendedAlone: 'Nobody is at this computer and nobody can answer you: do not ask questions (this wins over any rule below about asking). If you cannot go on without the user, run {command} with the reason.',
   },
   es: {
     intro: { one: 'Haz esta tarea de NoteFlow: {ids}', other: 'Haz estas {count} tareas de NoteFlow, en orden: {ids}' },
@@ -18872,6 +19308,8 @@ const AGENT_RUN_PROMPT_TEXT = {
     closedByUser: 'Cerrada por el usuario desde `noteflow run`: el agente salió sin cerrar la tarea.',
     exitedReason: 'El agente salió sin cerrar la tarea.',
     dashGuard: 'Estas son tus instrucciones.',
+    unattendedRemote: 'No hay nadie delante de este equipo: el usuario sigue esta sesión desde la app de Claude (Remote Control) y contesta allí. Si necesitas algo de él, ejecuta {command} y luego pregúntaselo en esta sesión y espera su respuesta.',
+    unattendedAlone: 'No hay nadie delante de este equipo y nadie puede contestarte: no hagas preguntas (esto manda sobre cualquier regla de abajo sobre preguntar). Si no puedes seguir sin el usuario, ejecuta {command} con el motivo.',
   },
 }
 
@@ -18979,12 +19417,13 @@ function buildRunPrompt(input) {
   const several = ids.length > 1
   const pick = v => (several ? v.other : v.one)
   if (input.parallel && several) return buildParallelRunPrompt(p, input)
+  const alone = unattendedPromptLines(p, input)
   const started = [fillTemplate(p.started, { id: ids[0] }), '', String(input.briefing || '').replace(/^\s*\n/, '').replace(/\s+$/, '')]
   if (several) {
     started.push('', fillTemplate(p.nextStart, { command: 'noteflow task start <id>' }), fillTemplate(p.startRecover, { command: 'noteflow pull' }))
   }
   if (input.fileText !== undefined && input.fileText !== null) {
-    return [String(input.fileText).replace(/\r\n?/g, '\n').replace(/\s+$/, ''), '', ...started].join('\n')
+    return [String(input.fileText).replace(/\r\n?/g, '\n').replace(/\s+$/, ''), '', ...alone, ...started].join('\n')
   }
   const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim()
   // The quoted text as the app quotes it: LF line ends, no blank lines around it, indentation kept.
@@ -18993,6 +19432,7 @@ function buildRunPrompt(input) {
     fillTemplate(pick(p.intro), { ids: agentPromptTaskList(ids, input.texts, p.taskTitled), count: ids.length }),
     fillTemplate(p.source, { note: oneLine(input.noteTitle), section: oneLine(input.sectionName) }),
     '',
+    ...alone,
     // No "Rules:" block after it: the briefing (agentBriefing, the text
     // `task start` prints) already carries the RULES, with the id filled in.
     ...started,
@@ -19002,6 +19442,19 @@ function buildRunPrompt(input) {
     lines.push('', fillTemplate(p.contextLabel, { open, close }), open, context, close)
   }
   return lines.join('\n')
+}
+
+/**
+ * Pure: the rule of a run with nobody at the keyboard (`input.unattended`):
+ * 'remote' — Claude Code with Remote Control: the user follows the session from
+ * the Claude app, so a question goes through 'task ask' and that session;
+ * 'alone' — every other agent: nobody can answer, so no questions, 'task fail'
+ * with the reason. [] for an ordinary run. Followed by a blank line.
+ */
+function unattendedPromptLines(p, input) {
+  if (input.unattended === 'remote') return [fillTemplate(p.unattendedRemote, { command: `noteflow task ask <id> "<${p.phQuestion}>"` }), '']
+  if (input.unattended === 'alone') return [fillTemplate(p.unattendedAlone, { command: `noteflow task fail <id> "<${p.phReason}>"` }), '']
+  return []
 }
 
 /** buildRunPrompt with --parallel and 2+ tasks: the lines of the app's parallel prompt (agentParallelLines in src/lib/agentPrompt.ts). */
@@ -19018,14 +19471,16 @@ function buildParallelRunPrompt(p, input) {
     p.parallelFallback,
     p.parallelRelay,
   ]
+  const alone = unattendedPromptLines(p, input)
   if (input.fileText !== undefined && input.fileText !== null) {
-    return [String(input.fileText).replace(/\r\n?/g, '\n').replace(/\s+$/, ''), '', ...start].join('\n')
+    return [String(input.fileText).replace(/\r\n?/g, '\n').replace(/\s+$/, ''), '', ...alone, ...start].join('\n')
   }
   const context = String(input.contextText ?? '').replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '')
   const lines = [
     fillTemplate(p.introParallel, { count: ids.length, ids: agentPromptTaskList(ids, input.texts, p.taskTitled) }),
     fillTemplate(p.source, { note: oneLine(input.noteTitle), section: oneLine(input.sectionName) }),
     '',
+    ...alone,
     ...start,
     '',
     p.rulesParallelLabel,
@@ -19547,13 +20002,14 @@ async function askRunOutcomes(pending, lang) {
  * settles every task of the batch still running / waiting (askRunOutcomes) —
  * queued ones stay queued — prints the summary and syncs what it wrote.
  */
-async function closeRunBatch(ids, lang, notices = []) {
+async function closeRunBatch(ids, lang, notices = [], { unattended = false } = {}) {
   let ctx = loadAgentContext()
   const pending = ids.map(id => runBatchTask(ctx, id)).filter(t => t && AGENT_LIVE_STATES.includes(t.state))
   let pushes = []
   let reports = [] // [task id, text]
   if (pending.length) {
-    const outcomes = await askRunOutcomes(pending, lang)
+    // Unattended: nobody to ask — what is still open is interrupted.
+    const outcomes = unattended ? pending.map(t => ({ id: t.id, kind: 'interrupted' })) : await askRunOutcomes(pending, lang)
     reports = outcomes.filter(o => o.kind === 'done' && String(o.text || '').trim()).map(o => [o.id, o.text])
     // The answers may have taken minutes: act on what is on disk NOW, under the locks.
     const gitEnds = new Map() // task id → its git facts, worked out before the locks
@@ -19760,16 +20216,42 @@ async function cmdRun(positional, opts) {
   if (effort !== null && !AGENT_EFFORT_LEVELS.includes(effort)) {
     usage(`--effort takes one of ${AGENT_EFFORT_LEVELS.join(', ')} — not "${agentOneLine(opts.effort)}"`)
   }
+  // --unattended: nobody at the keyboard (a run another device asked for — the app launches it).
+  const unattended = Boolean(opts.unattended)
+  const permissions = opts.permissions === undefined ? 'edits' : String(opts.permissions).trim()
+  if (opts.permissions !== undefined && !unattended) usage('--permissions only works with --unattended')
+  if (unattended && permissions !== 'edits' && permissions !== 'all') usage(`--permissions takes 'edits' or 'all', not "${agentOneLine(opts.permissions)}"`)
+  if (unattended && !tracked) usage('--unattended needs tasks: pass their ids (or a note)')
+  if (unattended && (opts['prompt-file'] !== undefined || opts['context-file'] !== undefined)) {
+    usage('--unattended takes no --prompt-file / --context-file: its prompt holds nothing but the tasks it checks (--expect)')
+  }
+  if (opts.expect !== undefined && !unattended) usage('--expect only works with --unattended')
+  const parsedExpect = parseRunExpect(opts.expect)
+  if (parsedExpect.error) usage(parsedExpect.error)
+  const expect = parsedExpect.expect
   const fileText = readRunTextFile(opts, 'prompt-file')
   const contextText = readRunTextFile(opts, 'context-file')
   const settings = agentTaskSettings()
   const agent = resolveRunAgent(opts.agent, settings)
   if (agent.error) failRun(agent.error, 'agent_invalid')
-  const modelled = withRunModel(agent, model)
-  if (modelled.error) usage(modelled.error)
-  const effortful = withRunEffort(agent, modelled.template, effort)
-  if (effortful.error) usage(effortful.error)
-  agent.template = effortful.template
+  if (unattended) {
+    if (!agent.preset || !unattendedRunTemplate(agent.name, permissions)) {
+      failRun(agent.preset
+        ? `${agent.name} cannot run unattended with --permissions ${permissions} (it may wait for an answer nobody gives) — use --permissions all, or another agent. Nothing was started`
+        : `--unattended only works with a preset agent (${Object.keys(AGENT_RUN_UNATTENDED).join(', ')}): a command of your own may wait for an answer nobody gives. Nothing was started`,
+      'unattended_unsupported', { agent: agent.name })
+    }
+    if (model && !AGENT_RUN_UNATTENDED_MODEL_FLAGS[agent.name]) usage(`--model: ${agent.name} takes no model when it runs unattended`)
+    if (effort && !AGENT_RUN_EFFORT_FLAGS[agent.name]) usage(`--effort: ${agent.name} takes no effort flag here — only ${Object.keys(AGENT_RUN_EFFORT_FLAGS).join(', ')} does`)
+    // Provisional (the session's name comes from the first task, once the tasks are known).
+    agent.template = unattendedRunTemplate(agent.name, permissions, { model, effort })
+  } else {
+    const modelled = withRunModel(agent, model)
+    if (modelled.error) usage(modelled.error)
+    const effortful = withRunEffort(agent, modelled.template, effort)
+    if (effortful.error) usage(effortful.error)
+    agent.template = effortful.template
+  }
   const lang = uiLanguage()
   // A dry run changes nothing — not the notes dir either. Without tasks there is nothing to pull for.
   if (tracked && !opts.dryRun) await agentPullFirst(opts)
@@ -19780,7 +20262,14 @@ async function cmdRun(positional, opts) {
     ctx = loadAgentContext()
     ids = resolveRunIds(ctx, positional)
   }
-  const plan = planAgentLaunch(agent.template)
+  if (unattended) {
+    // What the host verified, for every task and nothing else: a run nobody is watching runs no task unchecked.
+    const missing = ids.filter(id => !expect.has(id))
+    if (missing.length) usage(`--unattended needs --expect <id>=<digest> for every task — missing for ${missing.join(', ')}`)
+    const extra = [...expect.keys()].filter(id => !ids.includes(id))
+    if (extra.length) usage(`--expect names ${extra.join(', ')}, which this run does not run`)
+  }
+  let plan = planAgentLaunch(agent.template)
   if (!plan) {
     failRun(`Agent "${agent.name}": the command "${agent.template[0]}" was not found in PATH — nothing was started. Install it, or choose another agent:`
       + ` --agent <${Object.keys(AGENT_RUN_PRESETS).join('|')}|"command {prompt}">, or agentTasks.agent in ${SETTINGS_PATH}`,
@@ -19806,20 +20295,42 @@ async function cmdRun(positional, opts) {
     if (opts.dryRun) {
       // In memory only: nothing is locked, nothing written.
       before = new Map(ctx.tasks.map(t => [t.id, t.state]))
+      const changed = unattended ? agentTasksChangedSince(ctx, ids, expect) : []
+      if (changed.length) failRun(`Task ${changed.join(', ')} changed after it was requested from another device — it would not run`, 'task_changed', { ids: changed })
       claim = claimAgentTasks(ctx, ids, claimOpts)
     } else {
       const gitStart = agentGitStart(process.cwd()) // before the locks: git is slow
       const tx = agentTransaction(fresh => ids.map(id => resolveAgentTask(fresh, id, {}).note.dirname), fresh => {
-        const taken = snapshotRunBatch(fresh, ids) // how to take the claim back, should the launch fail
-        return { taken, claim: claimAgentTasks(fresh, ids, { ...claimOpts, gitStart }) }
+        // Unattended: what the host verified is checked again HERE — under the lock, after the
+        // pull — and a task changed since is closed as failed instead of run.
+        const changed = unattended ? failChangedTasks(fresh, ids, expect) : []
+        const left = ids.filter(id => !changed.includes(id))
+        if (!left.length) return { changed, taken: [], claim: null }
+        const taken = snapshotRunBatch(fresh, left) // how to take the claim back, should the launch fail
+        const leftOpts = { ...claimOpts, parallel: claimOpts.parallel && left.length > 1, run: { ...claimOpts.run, ids: left }, gitStart }
+        return { changed, taken, claim: claimAgentTasks(fresh, left, leftOpts) }
       })
       claim = tx.value.claim
       snapshot = tx.value.taken
       pushes = tx.pushes
+      if (tx.value.changed.length) {
+        err(`Not run: ${tx.value.changed.join(', ')} changed after ${tx.value.changed.length === 1 ? 'it was' : 'they were'} requested from another device — marked failed`)
+      }
+      if (!claim) {
+        await syncAgentWrite(pushes)
+        exit(1)
+      }
+      parallel = parallel && claim.ids.length > 1
+    }
+    if (unattended) {
+      // Claude's Remote Control session is named after the first task: how the user finds it in the Claude app.
+      agent.template = unattendedRunTemplate(agent.name, permissions, { session: agentRemoteSessionName(claim.first.task.text), model, effort })
+      plan = planAgentLaunch(agent.template) || plan
     }
     built = buildRunPrompt({
       lang, ids: claim.ids, noteTitle: claim.first.note.title, sectionName: claim.first.sec.name, briefing: claim.briefing, fileText, contextText,
       parallel, onFinish: claim.onFinish, texts: Object.fromEntries(claim.tasks.map(t => [t.id, t.task.text])),
+      unattended: unattended ? (agent.name === 'claude' ? 'remote' : 'alone') : null,
     })
   } else {
     built = fileText // as it is: no notice, no briefing, no rules
@@ -19836,6 +20347,7 @@ async function cmdRun(positional, opts) {
     if (opts.json) {
       jsonOut({
         dryRun: true, tracked, ids: tracked ? claim.ids : [], tasks, onFinish: tracked ? claim.onFinish : null, parallel, model, effort, cwd: process.cwd(),
+        unattended, permissions: unattended ? permissions : null,
         agent: { name: agent.name, source: agent.source, preset: agent.preset, command: agent.template[0], executable: plan.executable, via: plan.via, argv, promptInFile: shown.promptInFile },
         promptSource, contextSource: contextText === undefined ? null : 'file', promptGuarded: prompt !== built, language: lang, prompt,
       })
@@ -19849,6 +20361,7 @@ async function cmdRun(positional, opts) {
       `  Agent: ${agent.name} (${agent.source}) → ${plan.executable}  [${plan.via}]`,
       ...(model ? [`  Model: ${model}`] : []),
       ...(effort ? [`  Effort: ${effort}`] : []),
+      ...(unattended ? [`  Unattended, permissions: ${permissions}`] : []),
       `  Would run, in ${process.cwd()}:`,
       `    ${argv.map(a => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`,
       ...(tracked ? [`  On finish: ${claim.onFinish}`] : []),
@@ -19866,6 +20379,7 @@ async function cmdRun(positional, opts) {
     delete env.NOTEFLOW_RUN_AGENT
     delete env.NOTEFLOW_RUN_MODEL
     delete env.NOTEFLOW_RUN_EFFORT
+    delete env.NOTEFLOW_RUN_EXPECT
     out(`  Launching ${agent.name}${runWith(model, effort)} (no tasks: nothing is tracked)…`)
     const { result, launchError } = await launchRunAgent(plan, prompt, lang, env, [], settings.staleMinutes)
     if (launchError) {
@@ -19878,10 +20392,13 @@ async function cmdRun(positional, opts) {
   }
 
   const first = claim.first
-  out(`  Launching ${agent.name}${runWith(model, effort)} on ${claim.ids.length === 1 ? `task ${first.id}` : `${claim.ids.length} tasks (${claim.ids.join(' ')})${parallel ? ', in parallel' : ''}`}…`)
+  out(`  Launching ${agent.name}${runWith(model, effort)}${unattended ? ` unattended (${permissions})` : ''} on ${claim.ids.length === 1 ? `task ${first.id}` : `${claim.ids.length} tasks (${claim.ids.join(' ')})${parallel ? ', in parallel' : ''}`}…`)
   await syncAgentClaim(pushes, claim, snapshot)
 
   const env = agentChildEnv({ NOTEFLOW_RUN_ID: token, NOTEFLOW_RUN_TASKS: claim.ids.join(','), NOTEFLOW_RUN_AGENT: agent.name })
+  // Unattended: each `task start` of the run checks its task again against what the host verified.
+  if (unattended) env.NOTEFLOW_RUN_EXPECT = claim.ids.map(id => `${id}=${expect.get(id)}`).join(',')
+  else delete env.NOTEFLOW_RUN_EXPECT
   // The model goes with the run: a task the agent starts itself records it too. None: not an outer run's.
   if (model) env.NOTEFLOW_RUN_MODEL = model
   else delete env.NOTEFLOW_RUN_MODEL
@@ -19899,7 +20416,7 @@ async function cmdRun(positional, opts) {
     exit(1)
   }
 
-  await closeRunBatch(claim.ids, lang, notices)
+  await closeRunBatch(claim.ids, lang, notices, { unattended })
   const code = runExitCode(result)
   if (code !== 0) exit(code)
 }
@@ -21976,6 +22493,40 @@ function cmdHelp(topic) {
                             task (see "The prompt"). Every task still carries
                             this run's "alive" signal and is asked about at
                             the end.
+    --unattended            Nobody is at the keyboard: what a computer that runs
+                            tasks for other devices launches (NoteFlow does it;
+                            see 'noteflow help devices'). Tasks only, a preset
+                            agent only, in its non-interactive mode:
+                              claude    --remote-control="NoteFlow · <task>"
+                                        --permission-mode acceptEdits | auto —
+                                        the session shows in the Claude app,
+                                        where the user can answer
+                              gemini    --approval-mode auto_edit | yolo -p
+                              codex     exec --sandbox workspace-write |
+                                        exec --approve-for-me (per its docs,
+                                        untested)
+                              opencode  run --auto (only --permissions all)
+                            The prompt says nobody is there (with Claude: ask
+                            in the session through 'task ask'; the others: no
+                            questions, 'task fail' with the reason). No
+                            closing questions: what is still open when the
+                            agent exits is interrupted. Not possible →
+                            exit 1, code unattended_unsupported.
+                            Needs --expect for every task, and takes no
+                            --prompt-file / --context-file.
+    --expect <id>=<sha256>  With --unattended, once per task (only then): the
+                            digest of the task's note title, section name and
+                            text that the requesting device signed and this
+                            computer verified. Checked again under the note's
+                            lock when the run claims the task (after its pull)
+                            and by every 'task start' inside the run: a task
+                            that changed is closed as failed and not run (exit
+                            1 when none is left); the run starts no task of
+                            its own. Dry run: code task_changed.
+    --permissions edits|all With --unattended: 'edits' (default) — the agent
+                            edits files and asks for anything else (Claude in
+                            the Claude app; the others cannot run commands);
+                            'all' — it runs commands without asking.
     --no-pull               Skip the pull
     --dry-run               Resolve the tasks, the agent and the prompt and
                             print them — nothing is claimed, pulled or launched.
@@ -21983,7 +22534,8 @@ function cmdHelp(topic) {
     --json                  With --dry-run only: { dryRun, tracked, ids, tasks,
                             onFinish, parallel, model, effort, cwd, agent: {
                             name, source, preset, command, executable, via,
-                            argv, promptInFile }, promptSource, contextSource,
+                            argv, promptInFile }, unattended, permissions,
+                            promptSource, contextSource,
                             promptGuarded, language, prompt } — without tasks:
                             tracked false, ids [], onFinish null; without
                             --model / --effort, model / effort null.
@@ -22010,6 +22562,44 @@ function cmdHelp(topic) {
     noteflow run --prompt-file prompt.md
     noteflow run k3f9a --dry-run
 `,
+    devices: `
+  noteflow devices [list] [--json]
+  noteflow devices pair <code> [--json]
+  noteflow devices remove <name|host id>
+
+  The computers this one may ask to run agent tasks ("Run on another
+  computer"). A computer with NoteFlow open can run tasks other devices ask
+  for: on it, Settings → AI → Agent tasks → Run requests from other devices →
+  switch it on and "Pair a device". That gives a code, shown once:
+      nfrun1.<host id>.<pair id>.<secret>.<name>
+  'devices pair <code>' keeps it here (settings.json → remoteHosts, the same
+  list NoteFlow's "Add a computer" writes on this computer). Then:
+      noteflow task request <id> [<id>…] --on "<name>"
+  signs a request in each task's block of agent.md and syncs it; that computer
+  sees it when it syncs and opens a terminal with
+  'noteflow run <ids> --unattended' in the note's project folder — the note
+  needs a project folder THERE (Run once from that computer), and it must stay
+  on with NoteFlow open. With Claude Code the session shows in the Claude app
+  (Remote Control).
+
+  The request is signed with the pair's secret over the computer, the pairing,
+  the note's id, the task's id, the time and a digest of everything of the note
+  the agent's prompt holds: the note's title, the section's name and the task's
+  text (its continuation lines and the lines indented under it). Someone who can
+  write your notes repo but has no secret cannot make one, nor change any of
+  that afterwards: that computer checks the signature, and its run checks the
+  digest again when it claims each task — a task changed since is closed as
+  failed, not run. A request over 24 h old is not run, nor one already run.
+  'devices pair' refuses this computer's own code.
+
+  'devices remove' forgets a computer here; to stop its runs for this device
+  there too, remove the device on that computer (Settings → AI).
+
+  Examples:
+    noteflow devices pair nfrun1.3fa9c2d1e0.9b1c22aa.…
+    noteflow task request k3f9a a81zq --on "Office PC"
+    noteflow devices remove "Office PC"
+`,
     task: `
   noteflow task list    [--title <note>] [--section <s>] [--state <state>] [--json]
   noteflow task queue   <note> <section> --match "<part of the task text>" [--json]
@@ -22021,6 +22611,7 @@ function cmdHelp(topic) {
   noteflow task fail    <id> "<reason>"
   noteflow task show    <id> [--json]
   noteflow task dismiss <id>
+  noteflow task request <id> [<id>…] --on <computer> [--no-pull] [--json]
 
   Checklist tasks ("- [ ] …") handed to an AI agent. The state of a task is a
   marker at the end of its own line, after the date / alarm / priority ones:
@@ -22096,6 +22687,15 @@ function cmdHelp(topic) {
     show     A task's metadata and its report (--json: … percent, usage, meta,
              report).
     dismiss  Removes the marker and the report; the checkbox is not touched.
+    request  Asks another computer to run the tasks ('noteflow help devices'):
+             signs a request in each task's report block for the paired
+             computer --on names (its name or host id) — over the note's
+             title, the section's name and the task's text —, leaves the
+             task queued and syncs. Prints "Requested on <name>. It starts when
+             <name> syncs." Only tasks that could be handed to an agent (not
+             checked, not being worked on). 'list' and 'show' then say
+             "requested on <name> · <when>" — or, if that computer could not
+             run it, "rejected by <name>: <why>" (the task stays queued).
 
   An unknown id fails with "Did you mean". A report whose task line was deleted
   is kept for 7 days (orphan) and then removed — only once its id is nowhere
@@ -22167,7 +22767,9 @@ function cmdHelp(topic) {
     task fail <id> <reason>         Could not be completed
     task show <id>                  Metadata and report of a task
     task dismiss <id>               Remove the marker and the report
+    task request <id>… --on <pc>    Ask another computer to run them — 'noteflow help devices'
     run <id>… | <title> [sec]       YOU launch an agent (claude, codex…) on tasks — 'noteflow help run'
+    devices [pair <code> | remove <pc>]   Computers this one may ask to run tasks
 
   Group / folder commands:
     groups                List all groups
@@ -22279,17 +22881,21 @@ const BOOLEAN_FLAGS = {
   '--any': ['any', true],
   // run: several tasks at the same time, one subagent per task.
   '--parallel': ['parallel', true],
+  // run: nobody at the keyboard (a run another device asked for).
+  '--unattended': ['unattended', true],
 }
 const VALUE_FLAGS = [
   '--tag', '--title', '--section', '--group', '--folder', '--color', '--text', '--file', '--code', '--show', '--restore',
   // noteflow task …
   '--match', '--state', '--on-finish', '--agent', '--summary', '--percent',
   // noteflow run
-  '--prompt-file', '--context-file', '--model', '--effort',
+  '--prompt-file', '--context-file', '--model', '--effort', '--permissions', '--expect',
+  // noteflow task request
+  '--on',
 ]
 
 // Flags given more than once keep all their values, as an array.
-const REPEATABLE_FLAGS = ['--tag']
+const REPEATABLE_FLAGS = ['--tag', '--expect']
 
 /** Pure: the tags of `--tag` (repeatable) — the non-empty values, each once, in order. */
 function tagsOf(opts) {
@@ -22370,11 +22976,14 @@ const COMMAND_FLAGS = {
   'task report': ['--percent', '--title'], 'task ask': ['--title'], 'task fail': ['--title'],
   'task finish': ['--file', '--stdin', '--summary', '--title'],
   'task show': ['--json', '--title'], 'task dismiss': ['--title'],
+  'task request': ['--on', '--no-pull', '--title', '--json'],
   // --json only with --dry-run (cmdRun).
-  run: ['--agent', '--model', '--effort', '--prompt-file', '--context-file', '--on-finish', '--parallel', '--no-pull', '--dry-run', '--json'],
+  run: ['--agent', '--model', '--effort', '--prompt-file', '--context-file', '--on-finish', '--parallel', '--unattended', '--permissions', '--expect', '--no-pull', '--dry-run', '--json'],
+  // Run on another computer: the computers this one may ask.
+  devices: ['--json'], 'devices list': ['--json'], 'devices pair': ['--json'], 'devices remove': [],
 }
 const COMMAND_ALIASES = { rm: 'delete', pin: 'favorite', update: 'pull' }
-const SUBCOMMAND_PARENTS = ['section', 'group', 'folder', 'cloud', 'origin', 'task']
+const SUBCOMMAND_PARENTS = ['section', 'group', 'folder', 'cloud', 'origin', 'task', 'devices']
 
 /**
  * Pure: the first flag in `seen` that `cmd [sub]` doesn't support → its error
@@ -22612,6 +23221,7 @@ async function main() {
       break
     }
     case 'task':          await cmdTask(positional, flags); break
+    case 'devices':       await cmdDevices(positional, flags); break
     case 'run': {
       const printed = jsonOutCount
       try {
@@ -22736,6 +23346,10 @@ if (require.main === module) {
     AGENT_RUN_PRESETS, AGENT_RUN_MODEL_FLAGS, AGENT_MODEL_RE, AGENT_RUN_EFFORT_FLAGS, AGENT_EFFORT_LEVELS, AGENT_RUN_PROMPT_TEXT, buildRunPrompt, agentPromptTitle, agentPromptTaskList,
     splitCommandTemplate, resolveRunAgent, withRunModel, withRunEffort, runWith,
     findExecutable, unwrapNpmShim, winCmdArg, agentContextDelimiters, dashSafePrompt, cmdRouteProblem,
+    // Run on another computer: pairing, the signed request, unattended runs
+    parseAgentPairingCode, agentPairingCode, agentRemoteName, agentRequestText, agentRequestBody, agentRequestDigest, parseRunExpect, agentTasksChangedSince, agentRequestSigningText, agentRequestSignature,
+    sanitizeRemoteHosts, agentRequestStatus, agentRequestStatusLine, agentCanSendTask, unattendedRunTemplate, agentRemoteSessionName,
+    AGENT_RUN_UNATTENDED, AGENT_REQUEST_KEYS, AGENT_REJECT_KEYS, AGENT_REMOTE_REJECT_TEXT, cmdDevices, cmdTaskRequest,
     agentPullFirst, cliExit: exit, agentLockPath, withAgentTaskLock, writeFileAtomic, startRunHeartbeat,
     // The whole command line (process.argv), for tests that need the real
     // --json routing (stdout vs stderr) against the in-memory Cloud server.

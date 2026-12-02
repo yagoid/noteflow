@@ -1,9 +1,11 @@
 import { cloneElement, isValidElement, useId, useRef, type ReactElement, type ReactNode } from 'react'
-import { Bot } from 'lucide-react'
+import { Bot, Monitor } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { tf } from '../../i18n/format'
 import { agentBoxGlyph, agentBoxTint, agentChipAction, agentStateTone, type AgentChipAction } from '../../lib/agentTaskUi'
-import { agentStateLabel, useAgentDisplayState, useAgentHandName, useAgentRunVisible } from './useAgentTask'
+import { agentRemoteBoxOpensReport, agentRemoteChipAction, type AgentRemoteStatus } from '../../lib/agentRemote'
+import { useAgentTasksStore } from '../../stores/agentTasksStore'
+import { agentRemoteChipLabel, agentRemoteTitle, agentStateLabel, useAgentDisplayState, useAgentHandName, useAgentRemoteMark, useAgentRunVisible } from './useAgentTask'
 import { AgentQueuedSpark, AgentStateGlyph, AgentTaskBoxGlyph, type AgentBoxDrawing } from './AgentGlyphs'
 import { TaskHint } from './TaskHint'
 import { useTaskHint } from './useTaskHint'
@@ -22,6 +24,11 @@ import './agentTasks.css'
 //         task list (`hint`) it explains itself with a hint card (TaskHint)
 //         instead of the native tooltip;
 //       - queued: the text chip; a click takes the task back;
+//       - queued with a request to another computer ("Run on …",
+//         lib/agentRemote.ts): the chip says what became of it — "Requested
+//         on <host>", or, in the warning tone of a failed task, "Didn't run on
+//         <host>" (then its box is drawn like a failed one too) — and a click
+//         opens the report, which says it in full;
 //       - any other state: the text chip; a click opens the report menu
 //         (AgentReportPopover).
 // A task that carries a marker shows its state whatever the feature's switch
@@ -36,6 +43,21 @@ export function AgentBadge({ state }: { state: string }) {
       <AgentStateGlyph tone={tone} size={11} />
       {/* A state this version has no name for (a newer client's) shows as written. */}
       <span className="agent-chip-label">{tone === 'unknown' ? state : agentStateLabel(t, tone)}</span>
+    </span>
+  )
+}
+
+/**
+ * The chip of a queued task with a request to another computer: the remote motif (the monitor
+ * of the "Run on …" buttons) and what became of it — in the queued tone while it waits, in the
+ * failed tone once the computer refused it.
+ */
+export function AgentRemoteBadge({ remote }: { remote: AgentRemoteStatus }) {
+  const t = useT()
+  return (
+    <span className={`agent-chip agent-chip--remote agent-tone--${remote.kind === 'rejected' ? 'failed' : 'queued'}`}>
+      <Monitor size={11} aria-hidden className="agent-chip-remote-icon" />
+      <span className="agent-chip-label">{agentRemoteChipLabel(t, remote)}</span>
     </span>
   )
 }
@@ -96,7 +118,10 @@ export function AgentTaskTrigger({
   const stateName = useStateName(display)
   const guard = usePressGuard(open)
 
-  const action = agentChipAction(agentId, agentState)
+  // A queued task with a request to another computer: its chip says what became of it and opens the report.
+  const remote = useAgentRemoteMark(agentId, display)
+  const now = useAgentTasksStore((st) => (remote ? st.now : 0))
+  const action = agentRemoteChipAction(agentChipAction(agentId, agentState), remote)
   // The hint card: only for the "hand over" icon of a task list item.
   const withHint = hint && action === 'queue' && canQueue
   const agentName = useAgentHandName(t, withHint)
@@ -109,10 +134,11 @@ export function AgentTaskTrigger({
 
   const queueTitle = agentName ? tf(t.editor.agentTask.queueTo, { agent: agentName }) : t.editor.agentTask.queue
   const title =
-    action === 'queue' ? queueTitle
-      : action === 'unqueue' && editable ? t.editor.agentTask.unqueue
-        : action === 'unqueue' ? stateName
-          : tf(t.editor.agentTask.openReport, { state: stateName })
+    remote ? agentRemoteTitle(t, remote, now)
+      : action === 'queue' ? queueTitle
+        : action === 'unqueue' && editable ? t.editor.agentTask.unqueue
+          : action === 'unqueue' ? stateName
+            : tf(t.editor.agentTask.openReport, { state: stateName })
   const hintAnchor = withHint ? hintState.anchor : null
 
   return (
@@ -132,7 +158,7 @@ export function AgentTaskTrigger({
         onMouseDown={guard.onMouseDown}
         onClick={(e) => { if (guard.consume()) onAction(action, e.currentTarget) }}
       >
-        {display ? <AgentBadge state={display} /> : <Bot size={iconSize} className={iconClassName} aria-hidden />}
+        {remote ? <AgentRemoteBadge remote={remote} /> : display ? <AgentBadge state={display} /> : <Bot size={iconSize} className={iconClassName} aria-hidden />}
       </button>
       {hintAnchor && <AgentQueueHint anchor={hintAnchor} title={queueTitle} textId={hintTextId} />}
     </>
@@ -185,9 +211,14 @@ export function AgentTaskBox({ agentId, agentState, checked, open, className, ch
   const stateName = useStateName(display)
   const guard = usePressGuard(open)
   const tone = display ? agentStateTone(display) : null
-  // Running / done, or a state that asks for a look (agentBoxTint): drawn in the box.
-  const kind: AgentBoxDrawing | null = tone ? (agentBoxGlyph(tone, checked) ?? (agentBoxTint(tone, checked) as AgentBoxDrawing | null)) : null
-  const title = tf(t.editor.agentTask.openReport, { state: stateName })
+  const remote = useAgentRemoteMark(agentId, display)
+  const now = useAgentTasksStore((st) => (remote ? st.now : 0))
+  // Running / done, or a state that asks for a look (agentBoxTint): drawn in the box. A queued
+  // task another computer refused to run asks for a look too: drawn like a failed one.
+  const kind: AgentBoxDrawing | null = agentRemoteBoxOpensReport(remote, checked)
+    ? 'failed'
+    : tone ? (agentBoxGlyph(tone, checked) ?? (agentBoxTint(tone, checked) as AgentBoxDrawing | null)) : null
+  const title = remote ? agentRemoteTitle(t, remote, now) : tf(t.editor.agentTask.openReport, { state: stateName })
   if (!kind && tone === 'queued' && !checked && isValidElement(children) && children.type === 'label') {
     // Still the plain box (a click takes it out of the queue), drawn like the
     // "satellite": dashed, with a spark on its corner.

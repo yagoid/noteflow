@@ -88,6 +88,10 @@ beforeEach(() => {
   reconciled = []
   ;(window as unknown as { noteflow: unknown }).noteflow = {
     agentTasksReconcile: async (_dir: string, id: string) => { reconciled.push(id); return { ok: true } },
+    // "Run on another computer": no paired computer (useAgentRemoteHosts loads them).
+    agentRemoteGet: async () => ({ enabled: false, hostId: '', name: 'pc', permissions: 'edits', pairs: [], hosts: {} }),
+    agentRemoteHosts: async () => [],
+    onAgentRemoteChanged: () => () => {},
   }
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,

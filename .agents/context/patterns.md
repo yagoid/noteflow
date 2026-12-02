@@ -3039,6 +3039,215 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
   solo se comprobó contra su código, no con una 2.4.x instalada— (y si Windows acepta enlaces
   de ese tamaño), y el encaje visual de Run, la nota de error y la fila de la carpeta en todos los temas.
 
+### Tareas con agentes: ejecutar desde otro dispositivo («Run en otro equipo»)
+
+Fase 1 (escritorio + CLI 2.29.0, 2026-12-02). Desde otro dispositivo —el CLI de otro equipo, o esta misma
+app en un portátil; el móvil en la fase 2, otro repo— se pide que **un PC con NoteFlow abierto** (el
+**anfitrión**) ejecute una o varias tareas. El anfitrión ve la petición al sincronizar y lanza
+`noteflow run --unattended` en una terminal **sin ningún diálogo**: no hay nadie delante. Decisiones del
+usuario: Cloud y GitHub a la par (la petición viaja en `agent.md`, como todo), peticiones **firmadas** con un
+secreto de emparejamiento, y todos los agentes preset (Claude Code con Remote Control; los demás en su modo
+no interactivo). Piezas: **`electron/agentRemote.ts`** (pura: emparejamiento, firma, comprobaciones del
+anfitrión, argumentos), **`electron/agentRemoteHost.ts`** (la ronda del anfitrión y la petición del
+solicitante de la app, con disco/lock/lanzamiento inyectados), `agentRunIo.prepareUnattended` (Node, script,
+dry-run y terminal, sin diálogos), los handlers `agent-remote:*` de `main.ts` (IPC en `architecture.md`),
+`src/lib/agentRemote.ts` + `src/stores/agentRemoteStore.ts` (renderer) y, en el CLI, la sección «Run on
+another computer» (`task request`, `devices`, `run --unattended`).
+
+- **Identidades (todo local, nunca sincronizado).** El anfitrión guarda `settings.json` →
+  `agentTasks.remote`: `enabled`, `hostId` (10 hex, se crea una vez, al activarlo o emparejar), `name` (por
+  defecto `os.hostname()`, una línea, ≤ 40), `permissions` (`edits` por defecto | `all`), `pairs` (un par
+  **por dispositivo**, para poder revocar uno: `{id: 8 hex, label, secret: 64 hex, createdAt}`) y
+  `consumed` (firmas ya ejecutadas, FIFO de 500). El solicitante guarda `settings.json` → `remoteHosts`:
+  `[{hostId, name, pairId, secret, pairedAt}]` — **la misma clave** la escriben `noteflow devices pair` y el
+  *Add a computer* de la app, así que en un mismo equipo comparten los emparejamientos (en Windows es el mismo
+  fichero; con `npm run dev` o en macOS/Linux, no).
+- **Nada de esto lo escribe ni lo lee la página:** `patchAgentTaskSettings` no copia `remote` (como
+  `approved`/`folders`), `agent-tasks:get-settings` no lo devuelve, `agent-remote:get` da `pairs` sin secreto
+  y sin `consumed`, `agent-remote:hosts` da `remoteHosts` sin `pairId` ni secreto. El único secreto que llega
+  a la página es el **código de un par recién creado**, una vez (`agent-remote:pair`), para enseñarlo en el
+  modal de emparejar. Los secretos viven en claro en `settings.json` (como el token de GitHub del CLI): la
+  protección es el modo `0600` del fichero, no un cifrado.
+- **Código de emparejamiento:** `nfrun1.<hostId>.<pairId>.<secretHex>.<base64url(nombre UTF-8)>`.
+  `parseAgentPairingCode` (los dos lados, test de paridad): exactamente 5 partes, el prefijo, los tres campos
+  hex en minúscula con su longitud, un nombre en base64url **canónico sin relleno** de UTF-8 válido que,
+  limpio (una línea, sin caracteres de control ni U+2028/2029, ≤ 40), no queda vacío; ≤ 400 caracteres.
+- **La petición** (claves del bloque, formato en `note-format.md`): `runOn` (hostId), `runVia` (pairId),
+  `runAt` (ISO), `runSig`. Firma = **HMAC-SHA256 con la clave = el secreto como 32 bytes (hex
+  decodificado)** sobre el texto UTF-8 `noteflow-run-request/1\n<hostId>\n<pairId>\n<noteId>\n<taskId>\n<runAt>\n<digest>`.
+  **Qué cubre la firma:** el equipo, el par, la nota (`id` del frontmatter), la tarea, la hora y el
+  **digest** = sha256 hex de `agentRequestBody` = `<título de la nota>\n<nombre de la sección>\n<texto de la
+  tarea>` (título y sección en una línea: blancos colapsados, sin extremos). El **texto de la tarea**
+  (`agentRequestText`, mismo código en `electron/agentRemote.ts` y en el CLI): la primera línea como texto
+  (`agentTaskText`: sin 🤖 ni 📅/⏰/🔺), sus continuaciones (`more`) y las líneas sangradas bajo ella **tal
+  cual** (`agentTaskChildren`, el «Details» del encargo de `task start`; sin `\r`), unidas con `\n`. Es
+  **todo** lo de la nota que entra en el prompt de un run desatendido, y el agente lo ve **igual** que se firmó
+  (el encargo de `task start` y la línea `Note: … · Section: …` del prompt imprimen título y sección con el
+  mismo colapso de blancos, `agentRequestOneLine`) (el resto del prompt son reglas fijas,
+  ids y ajustes locales; `run --unattended` no admite `--prompt-file` ni `--context-file`). Cambiar el estado
+  de la línea no cambia la firma; cambiar el texto, lo que cuelga, el título o el nombre de la sección, sí:
+  quien pueda escribir el repo sin el secreto no puede pedir ni alterar una tarea ya pedida. No cubre el
+  texto de **otras** tareas ni secciones (no van al prompt), ni el estado de la línea. Fixture con valores
+  literales en `tests/electron/agentRemote.test.ts` (el móvil lo portará: que dé lo mismo).
+- **Se comprueba dos veces** (revisión 2026-12-02: había una ventana entre la ronda y el pull del CLI). El
+  anfitrión verifica la firma con lo que tiene en disco y pasa el digest verificado de cada tarea al run:
+  `--expect <id>=<digest>` (repetible; hex, seguro en el `.cmd`). `run --unattended` **exige** un `--expect`
+  por cada id (y ninguno de más), y **bajo el lock, tras su pull**, recalcula el digest de cada tarea al
+  reclamar: la que no casa no se ejecuta, se cierra `failed` con «The task changed after it was requested
+  from another device…» y el run sigue con las demás (si no queda ninguna, sale 1 sin lanzar nada). El dry-run
+  del anfitrión hace la misma comprobación (`task_changed`). El run pasa los esperados a su agente
+  (`NOTEFLOW_RUN_EXPECT`, como `NOTEFLOW_RUN_TASKS`) y **cada `task start` dentro del run** vuelve a
+  comprobar su tarea bajo el lock (las siguientes de un lote secuencial y las de los subagentes, que
+  arrancan minutos después tras su propio pull): si cambió, la cierra `failed` y sale 1 sin imprimir el
+  encargo; y un id que no es del run se rechaza (un run desatendido no arranca nada más).
+  ⚠️ Los hijos van **verbatim**: si el editor reescribe su sangría (p. ej. al guardar una nota editada en
+  otro sitio) entre la petición y la ronda, la firma deja de casar (`bad_signature`).
+- **Pedir.** CLI: `noteflow task request <ids…> --on <nombre|hostId>` (ciclo NoteWrite de los demás
+  `task`: pull antes, push después, rehecho sobre el remoto con el mismo `runAt`); solo tareas que
+  `agentCanSend` permitiría (no marcadas; `queued`, `failed`, `interrupted`, `review`, sin señal o `done`
+  desmarcada); las que no estaban en cola vuelven a `queued`; borra un rechazo anterior. Sin par para ese
+  nombre → error que remite a `noteflow devices pair`. App: *Run on <equipo>* (abajo); el renderer encola
+  las tareas en el editor como Run, espera `settleNoteWrites` y manda `{noteId, ids, hostId}`; **main firma**
+  sobre las líneas que lee de disco (`requestRemoteRun`) y escribe `agent.md` bajo el lock (crea el bloque si
+  falta; la carpeta encontrada por nombre tiene que tener ese `id` en su frontmatter). Mismas puertas que Run
+  (función activa, nota ni cifrada ni vinculada); no necesita carpeta local. **Nunca a este mismo equipo**
+  (`own_computer`, en `add-host`, en la petición y en `noteflow devices pair`).
+- **`agent.md` nunca se escribe desde la página.** Las rutas por las que la página manda nombres de fichero de
+  una nota —`fs:write-note` (`files`, `deleteFiles`, `expectFiles`) y `notes:write-imported`— pasan por
+  `ensurePageNoteFile` (`main.ts`) = `ensureSafeNoteFile` + `agentTasksFile.refuseAgentFileFromPage`, que
+  rechaza `agent.md` **sin distinguir mayúsculas** (en Windows `Agent.md` es el mismo fichero) y cualquier
+  nombre con `:` (un stream NTFS `agent.md:x.md` escribiría dentro). Por qué: `agent.md` lleva las peticiones
+  firmadas; una página comprometida que vio un secreto (el QR del emparejamiento) podría escribir en crudo
+  una petición firmada para este mismo equipo y saltarse `own_computer` y los diálogos nativos. Solo lo
+  escriben main (`agentTasksFile`, bajo el lock) y el CLI; ningún código de `src/` lo manda por esos canales
+  (la carpeta de una nota se reconstruye sin él: `noteUtils.ts`). Test: `tests/electron/agentRemote.test.ts`
+  (la función, y que esos caminos de `main.ts` la usan). Límite: una sección cuyo id fuera exactamente
+  `agent` (`agent.md`) ya no se podría guardar; los ids de la app son nanoid y no lo son.
+- **Lo que deja a otro dispositivo lanzar agentes aquí se confirma en un diálogo NATIVO de main**
+  (`dialog.showMessageBox`, *Cancelar* por defecto y con `Esc`, como la aprobación de un comando propio):
+  **activar el anfitrión**, **elegir `all`** y **crear un emparejamiento** (antes de generar el secreto). La
+  página puede pedirlo (Ajustes es una página) pero no hacerlo sola: sin esto, una página comprometida podía
+  activar el anfitrión con `all`, emparejar, añadir su propio código como solicitante y lanzar un agente aquí
+  sin que nadie lo aprobara. Cancelar no cambia nada (`setAgentRemoteHost`, `pairAgentRemoteDevice` en
+  `agentRemoteHost.ts`, con el diálogo inyectado en los tests).
+- **El anfitrión** (`runRemoteRound`, single-flight en main: `checkRemoteRunRequests`). Mira **solo con
+  `remote.enabled`** y en una build con Run en terminal (no Microsoft Store): con el anfitrión apagado **no
+  escribe nada** (el solicitante sigue viendo «pedida»). Se llama tras cada `broadcastPullResult` (GitHub y
+  Cloud; también el primer pull del arranque), cuando el watcher ve cambiar un `agent.md` (debounce de 2 s),
+  15 s después de arrancar y cada 60 s. Recorre las notas con `agent.md` cuyo texto contiene
+  `runOn: <hostId>`. Por cada bloque para este equipo, en este orden (el primero que falla es el código,
+  `judgeRemoteRequests`): `unknown_device` (`runVia` no es un par de aquí) · `encrypted` / `linked` ·
+  `not_queued` si ninguna línea lleva el id · `bad_signature` (`timingSafeEqual`) · `expired` (> 24 h o > 5 min
+  en el futuro, o `runAt` ilegible) · `replayed` (en `consumed`) · `disabled` (la función de tareas está
+  apagada aquí aunque el anfitrión siga activado) · `not_queued` (la línea no está `queued` o está marcada) ·
+  `no_folder` (sin carpeta en `agentTasks.folders` o ya no existe; **no se abre ningún diálogo**) ·
+  `unattended_unsupported` (el agente de los ajustes no tiene modo desatendido con esos permisos, o es un
+  comando propio). Luego, por nota: `node_not_found`, `agent_not_found` o `launch_failed` según
+  `prepareUnattended` (Node, script, y un dry-run de **ese mismo run** con los ids).
+  - **Orden de llegada:** `agent.md` y la sección que re-encoló la tarea son ficheros distintos y un sync puede
+    traer antes el primero. Con un `runAt` de **menos de 10 min** (`AGENT_REQUEST_ARRIVAL_GRACE_MS`),
+    `not_queued` y `bad_signature` **no se escriben**: la petición espera a la ronda siguiente. Pasado ese
+    margen, sí. Los demás códigos no esperan.
+  - **Rechazo:** `runRejected: <código>` + `runRejectedAt` + **`runRejectedBy: <hostId>`** (añadida a la spec:
+    sin ella el solicitante no sabría qué equipo lo rechazó), se borran las cuatro claves de la petición y la
+    tarea **sigue en `queued`**. El texto legible lo pone el renderer (`editor.agentTask.remote.reasons`) o el
+    CLI (`AGENT_REMOTE_REJECT_TEXT`): main solo escribe códigos.
+  - **Aceptadas:** las de una misma nota van en **un** `noteflow run <ids>`, en el orden de sus líneas. Antes
+    de lanzar: sus firmas a `consumed` (así un sync que devuelva la petición nunca la ejecuta dos veces), se
+    borran las claves (solo si el bloque sigue con **esa** firma: una petición más nueva espera a la
+    siguiente ronda) y se abre la terminal (la misma `openTerminal`/script lanzador que Run). Si no abre →
+    `launch_failed`.
+  - Argumentos (`agentRemoteRunArgs`): `run <ids> --unattended --permissions <p> --expect <id>=<digest>…
+    --on-finish <ajuste> [--parallel] [--model m] [--effort e] --agent <preset>` — `--parallel` con 2+ y `batchMode: parallel`, y
+    modelo/esfuerzo como Run en terminal (aunque *Run with* sea una app de escritorio: aquí siempre es
+    terminal).
+  - Escribe solo `agent.md` (con el lock del CLI, `agentTasksFile.writeAgentFile`, que lo sube); **nunca
+    `note.md` ni una sección**.
+- **GitHub con anfitrión:** el autosync **sin foco** baja de 5 min a **60 s** (`githubAutoSyncDelayMs(focused,
+  remoteHost)`; anfitrión = `remote.enabled` + función activa). Con Cloud no cambia nada: Realtime ya lo trae.
+- **`noteflow run --unattended [--permissions edits|all]`** (por defecto `edits`): solo con tareas y con un
+  preset; un comando propio, u OpenCode con `edits` → `unattended_unsupported` (exit 1, también en el JSON del
+  dry-run). Presets (`AGENT_RUN_UNATTENDED` / `unattendedRunTemplate`):
+
+  | Preset | `edits` | `all` |
+  |---|---|---|
+  | claude | `claude --remote-control=<nombre> --permission-mode acceptEdits [--model] [--effort] {prompt}` | igual con `--permission-mode auto` |
+  | gemini | `gemini --approval-mode auto_edit [--model] -p {prompt}` | `--approval-mode yolo` |
+  | codex | `codex exec --sandbox workspace-write [-m] {prompt}` *(según docs, sin probar)* | `codex exec --approve-for-me [-m] {prompt}` *(según docs, sin probar)* |
+  | opencode | no admitido | `opencode run --auto {prompt}` |
+
+  `<nombre>` = `NoteFlow · <título de la primera tarea>`, ≤ 60 caracteres y sin `% ! ^ "` (un argumento
+  directo al proceso; si el agente pasara por un `.cmd` no npm, `cmdRouteProblem` lo seguiría vigilando).
+  Nunca `bypassPermissions` ni `dontAsk` (test). El prompt lleva una regla más, en el idioma de la app
+  (`unattendedRemote` / `unattendedAlone`, solo del CLI): con Claude, «el usuario te sigue desde la app de
+  Claude: si necesitas algo, `task ask` y pregúntalo en esta sesión»; con los demás, «nadie puede contestar:
+  no preguntes; si no puedes seguir, `task fail` con el motivo». **Sin el diálogo final**: lo que quede
+  `running`/`waiting` se cierra como `interrupted`. Cualquier `task start`/`run` que reclame una tarea borra
+  una petición pendiente y su rechazo (ya no aplican).
+- **Hechos comprobados en el PC del usuario (2026-12-02):** `claude --remote-control=<nombre> "<prompt>"` en
+  una terminal nueva arranca la sesión, envía el prompt y la sesión aparece en la app de Claude del móvil,
+  desde donde se puede escribir — también lanzado como lo hace la app (`.cmd` + `cmd start` + `node.exe
+  cli/noteflow.js run --prompt-file … --agent "claude --remote-control=x {prompt}"`) y con la sesión de
+  Windows **bloqueada**. Claude Code 2.1.330: `--permission-mode` admite `acceptEdits, auto,
+  bypassPermissions, manual, dontAsk, plan`. Gemini CLI: `-p` = headless, `--approval-mode
+  default|auto_edit|yolo|plan`. OpenCode: `opencode run [--auto] [--model] <mensaje…>`.
+- **Sin verificar:** Codex (no instalado: escrito según su documentación), **OpenCode `run` sin `--auto`**
+  ante un permiso «ask» (por eso solo se admite con `all`), todo macOS y Linux, una ronda real de punta a punta
+  con la app (lo probado es la ronda como función contra un dir temporal con el lanzamiento simulado:
+  `tests/cli/agentRemote.test.ts`), y el encaje visual de la UI en todos los temas.
+- **UI (app).** Ajustes → IA → Agent tasks, bajo *Run with*:
+  - **Run requests from other devices** (solo con Run en terminal posible en esta build): interruptor; con él
+    encendido, *This computer's name*, *Permissions* (*Edits only* — «Claude asks the rest in the Claude app;
+    other agents can't run commands» / *Everything* — «Agents run commands without asking»; la descripción de
+    la fila es la de la opción elegida), *Paired devices* (lista con *Remove* y el botón *Pair a device*) y
+    una nota (solo notas con carpeta aquí; con Claude Code la sesión sale en la app de Claude; el PC encendido
+    con NoteFlow abierto). *Pair a device* abre un modal: primero la etiqueta (por defecto *Phone*), luego el
+    **QR** (`qrcode` 1.5.4, devDependency exacta: lo empaqueta Vite; dibujado como un `<path>` SVG negro sobre
+    blanco con zona de silencio, a propósito fuera de los colores del tema para que se escanee), el código
+    con *Copy* y el aviso de que solo se ve una vez. Antes de crearlo, main pide confirmación nativa (si se
+    cancela, el modal sigue en el primer paso). Con el código a la vista **solo se cierra con *Done* o la ×**
+    (ni con clic fuera ni con `Esc`): cerrarlo lo olvida (`AgentRemoteRows.tsx`). **El `Esc` lo coge el propio
+    modal en `window`, fase de captura**, mientras está abierto, y no lo deja pasar: si no, con el foco en
+    `<body>` (tras un clic fuera) llegaba al `Esc` de Ajustes, que cerraba Ajustes y el modal con el código
+    (encontrado probándolo a mano). Un clic en el fondo además no le quita el foco. Test:
+    `tests/components/agentRemotePair.test.ts`. Activar el interruptor y
+    elegir *Everything* también pasan por el diálogo nativo.
+  - **Computers you can run on** (con la función activa, **también en Microsoft Store**: pedir no lanza nada
+    aquí): lista de `remoteHosts` con *Remove* y *Add a computer* (campo para pegar el código; main lo valida).
+  - **Run on <equipo>**: en el menú del informe de una tarea (una fila propia sobre el pie, un botón por equipo
+    emparejado, visible si `agentCanSend`) y en la barra de cola (en el popover del **▾** de Run —que ahora
+    existe también sin Run, como botón discreto, si hay equipos emparejados— y en el de la píldora). Feedback
+    en el propio botón (*Requested on <equipo>*) y, en error, el aviso al lado como Run. **No** está en la
+    píldora de selección (no encajaba sin forzar su fila de acciones; queda pendiente).
+  - **La línea de la tarea** (2026-12-02, tras probarlo a mano: una tarea `queued` no abre el informe, y una
+    rechazada parecía solo «En cola»). Con una petición pendiente (`runOn`), el chip dice *Requested on
+    <equipo>* (tooltip con la hora) en vez de *Queued*, con el motivo del monitor de *Run on …*, y **pulsarlo
+    abre el informe** en vez de quitarla de la cola (el informe sigue ofreciendo *Discard*). Con un rechazo
+    (`runRejected`), el chip dice *Didn't run on <equipo>* en el tono de *failed* y **la casilla se dibuja
+    como la de una fallida** (el punto en la esquina): casilla y chip abren el informe, que da el motivo y
+    deja volver a pedir o ejecutar. La casilla de una pendiente sigue siendo la de *Queued* (pulsarla la saca
+    de la cola). Reglas puras en `src/lib/agentRemote.ts` (`agentRemoteChipAction`, `agentRemoteBoxOpensReport`),
+    el estado con `useAgentRemoteMark` (lee el bloque del store, que sigue `agent.md` en vivo; solo mientras
+    el estado mostrado es `queued`; los nombres solo se piden para una tarea que tiene petición) y el chip en
+    `AgentRemoteBadge` (`AgentTaskChip.tsx`): lo comparten las tareas de lista y las tarjetas kanban. En la
+    **lista del contador** de la barra de cola, una línea bajo la tarea: *Requested on <equipo>* o, en rojo,
+    *<equipo> couldn't run it: <motivo>*.
+  - **El informe** de una tarea en cola dice *Requested on <equipo> · <hora>* o, en naranja, *<equipo>
+    couldn't run it: <motivo>*. Nombres: los de `remoteHosts` y el propio de este equipo (`agent-remote:get`
+    → `hosts`); si no, los 6 primeros caracteres del `hostId`. Solo mientras la tarea está `queued`.
+- Tests: `tests/electron/agentRemote.test.ts` (firma con valores literales —título y sección incluidos— y
+  paridad con el CLI, código de emparejamiento —ida y vuelta, no ASCII, rechazos, el propio equipo—, ajustes
+  no parcheables y saneador, cada código de rechazo, la espera de 10 min, ventana de tiempo, replay, orden de
+  las líneas, el digest de `--expect`, la ronda con disco en memoria, el solicitante de la app —propio equipo,
+  carpeta con otro `id`— y los **diálogos nativos inyectados**: cancelar no cambia nada ni genera secreto),
+  `tests/cli/agentRemote.test.ts` (tabla de presets, errores, `--expect` obligatorio, prompt en EN/ES,
+  ejecución real sin diálogo final, **una tarea —o el título— cambiada entre la verificación y el claim se
+  cierra `failed` sin ejecutarse**, el `task start` dentro del run que vuelve a comprobar y rechaza ids
+  ajenos, `devices`, `task request` y la prueba de punta a punta: emparejar → `task request` → ronda del
+  anfitrión como función sobre el dir temporal → argumentos (con `--expect`) aceptados por `run --dry-run`,
+  claves limpias, y el replay),
+  `tests/lib/agentRemote.test.ts` y el intervalo en `tests/electron/githubAutoPull.test.ts`.
+
 ### Tareas con agentes: la vista de agentes del cerebro
 
 Diseño aprobado en prototipo (v7 «Actual revisada», 2026-12-01; el SPEC y el prototipo viven en la rama
@@ -6853,7 +7062,8 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
 de `cli/noteflow.js` (`cmdRun`). Lo ejecuta **el usuario** —o la app, que abre una terminal con él (fase
 4b: § "Tareas con agentes: ejecutar")—
 **dentro de la carpeta del proyecto**; no es un comando para que un agente se lance a sí mismo. Ayuda:
-`noteflow help run`.
+`noteflow help run`. Con `--unattended` (CLI 2.29.0) es lo que lanza un anfitrión para otro dispositivo, sin
+diálogo final; eso, `task request` y `devices`: § "Tareas con agentes: ejecutar desde otro dispositivo".
 - **Contrato.** `noteflow run <id> [<id>…]` o `noteflow run "<nota>" ["<sección>"]` (las tareas `queued`
   sin marcar de la nota/sección, en orden de documento; ninguna → exit 1, `no_queued_tasks`), o **sin
   tareas**: `noteflow run --prompt-file <ruta>`. Palabras que parecen ids (5 `[a-z0-9]`) son ids si la

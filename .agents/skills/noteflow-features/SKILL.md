@@ -1346,6 +1346,38 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   - Si no se puede abrir una terminal, el aviso remite a *Copy prompt*, que sigue al lado. En la versión
     de **Microsoft Store** Run solo existe con una app de escritorio elegida (no puede abrir una terminal
     con el CLI).
+- **Run en otro equipo** (2026-12-02): pedir desde un dispositivo que **otro PC con NoteFlow abierto** ejecute
+  tareas, sin nadie delante de ese PC (detalle técnico: `patterns.md` § "Tareas con agentes: ejecutar desde
+  otro dispositivo").
+  - **En el PC que ejecuta** (Ajustes → AI → Agent tasks, solo donde Run en terminal es posible): *Run
+    requests from other devices* (apagado por defecto). Encendido: el nombre del equipo, *Permissions* —
+    *Edits only* (Claude pregunta lo demás en la app de Claude; los otros agentes no pueden ejecutar
+    comandos) o *Everything* (los agentes ejecutan comandos sin preguntar)—, *Paired devices* con *Remove* y
+    **Pair a device**: un modal pide la etiqueta del dispositivo (por defecto *Phone*) y enseña **una sola
+    vez** un QR y el código `nfrun1.…` con *Copy*; al cerrarlo no hay forma de volver a verlo (se empareja
+    otro). Solo se ejecutan las notas que tienen **carpeta de proyecto en ese PC**; con Claude Code la
+    sesión aparece en la **app de Claude** (Remote Control) y desde ahí se le contesta. El PC tiene que estar
+    encendido, con NoteFlow abierto. Activar el interruptor, elegir *Everything* y crear un emparejamiento
+    piden antes confirmación en un **diálogo del sistema** (Cancelar por defecto); con el código a la vista,
+    el modal solo se cierra con *Done*. Si alguien cambia el texto de la tarea, el título de la nota o el
+    nombre de la sección después de pedirla, esa tarea no se ejecuta (queda *Failed* con el motivo).
+  - **En el dispositivo que pide**: *Computers you can run on* (en Ajustes, también en la versión de
+    Microsoft Store) — *Add a computer* pide pegar el código (no admite el de este mismo equipo); *Remove* lo
+    olvida. Luego, **Run on
+    <equipo>** en el menú del informe de una tarea y en el **▾** de la barra de cola (o el popover de su
+    píldora): deja las tareas en cola y firma la petición; el botón dice *Requested on <equipo>*. Empieza
+    cuando ese PC sincroniza (con GitHub, como mucho ~1 min; con Cloud, al momento). En el CLI: `noteflow
+    devices pair <código>` y `noteflow task request <id> --on "<equipo>"`.
+  - **En la línea de la tarea**: pedida, el chip dice *Requested on <equipo>* (tooltip con la hora) en vez de
+    *Queued*, y pulsarlo abre el informe (no la saca de la cola). Rechazada, el chip dice *Didn't run on
+    <equipo>* en rojo y la casilla se dibuja como la de una tarea fallida; los dos abren el informe. En la
+    lista del contador de la barra de cola, una línea bajo la tarea lo dice también. Se actualiza en vivo.
+  - **El informe** de la tarea en cola dice *Requested on <equipo> · <hora>* o, en naranja, *<equipo>
+    couldn't run it: <motivo>* (sin carpeta allí, agente no instalado, petición de más de un día…); la tarea
+    sigue en cola.
+  - Con el código de emparejar a la vista, ni `Esc` ni un clic fuera cierran el modal ni Ajustes: solo *Done*.
+  - Sin nadie delante, el agente arranca en su modo no interactivo y, al acabar, lo que quedó abierto queda
+    *Interrupted* (no hay preguntas finales).
 - **Vista de agentes en el cerebro:** todas las tareas con agentes de todas las notas, por proyecto, con
   su estado, su ficha y *Run*, sin abrir la nota — ver «La Vista Cerebro» § «Vista de agentes».
 

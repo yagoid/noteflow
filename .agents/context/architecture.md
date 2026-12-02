@@ -36,6 +36,9 @@ noteflow/
 │   │                    #   enlace de la app de escritorio y su denylist — patterns.md "Tareas con agentes: ejecutar"
 │   ├── agentRunIo.ts    # …su IO (handlers agent-run:*): carpeta por nota, temporales en userData/tmp,
 │   │                    #   dry-run del CLI, spawn de la terminal, shell.openExternal, portapapeles
+│   ├── agentRemote.ts   # "Run en otro equipo", lógica PURA: emparejamiento (código nfrun1), firma HMAC de la
+│   │                    #   petición en agent.md, comprobaciones del anfitrión — patterns.md "…ejecutar desde otro dispositivo"
+│   ├── agentRemoteHost.ts # …la ronda del anfitrión y la petición del solicitante (disco, lock y lanzamiento inyectados)
 │   ├── systemNode.ts    # …localizar el Node.js del equipo (PURA, fs/spawn inyectados): en Windows el CLI
 │   │                    #   corre en la terminal con node.exe, no con el binario de la app (sin consola)
 │   ├── migration.ts     # Migración única v1→v2 (flat .md → carpetas), idempotente
@@ -564,6 +567,14 @@ propio preload (zoom nativo del "UI text size", ver `patterns.md` → "UI text s
 | `agent-run:clear-folder` | handle | `(noteId)` — olvida la carpeta de la nota |
 | `agent-run:check-url` | handle | `(template)` → `boolean` — ¿se puede abrir esta plantilla de enlace personalizado? (la misma comprobación que hace `open-app`; para el aviso de Ajustes) |
 | `agent-run:terminal` | handle | `({noteId, ids, context?, prompt?})` → `{ok: true}` \| `{ok: false, code, agent?, detail?}` — valida con `noteflow run … --dry-run --json` y abre una **terminal externa** en la carpeta de la nota con el CLI empaquetado (`run <ids> [--context-file] --on-finish …`, o `run --prompt-file` sin tareas). El renderer **no** manda comandos ni rutas: ids validados (`[a-z0-9]{5}`), el agente y la carpeta salen de `settings.json`. Pasa la misma puerta que el preflight (sin pedir carpeta; un personalizado sin aprobar vuelve a preguntar). `code`: los del CLI (`agent_not_found`, `agent_invalid`, `no_queued_tasks`, `task_not_found`, `file_unreadable`…) o `no_folder`, `unc_folder`, `disabled`, `canceled`, `agent_missing` (comando personalizado vacío), `no_terminal`, `unsafe_path`, `not_available`, `cli_missing`, `node_not_found` (Windows sin Node.js 18+ en el `PATH`: ahí el CLI corre en la terminal con `node.exe`, no con el binario de la app), `invalid_request`, `failed` — `patterns.md` § "Tareas con agentes: ejecutar" |
+| `agent-remote:get` | handle | `()` → `{enabled, hostId, name, permissions, pairs: [{id, label, createdAt}], hosts: {[hostId]: name}}` — este equipo como **anfitrión** de "Run en otro equipo" (`settings.json` → `agentTasks.remote`) **sin ningún secreto** ni la lista `consumed`; `hosts` = los nombres de los equipos que conoce (el suyo y los de `remoteHosts`), para el informe. No escribe nada (`hostId` es `''` hasta que se activa o se empareja). `patterns.md` § "Tareas con agentes: ejecutar desde otro dispositivo" |
+| `agent-remote:set` | handle | `({enabled?, name?, permissions?})` → lo mismo que `get` — solo esas tres claves, saneadas (`patchAgentRemote`; nombre de una línea ≤ 40, `edits` \| `all`); crea el `hostId` la primera vez. **Activar el anfitrión y elegir `all` piden antes confirmación en un diálogo NATIVO** de main (`setAgentRemoteHost`; *Cancelar* por defecto y con `Esc`): si se cancela no cambia nada. Emite `agent-remote:changed` |
+| `agent-remote:pair` | handle | `(label)` → `{code}` \| `{canceled: true}` — tras confirmarlo en un **diálogo nativo** (antes de generar ningún secreto; `pairAgentRemoteDevice`), un par nuevo (8 hex de id + 32 bytes de secreto, de `crypto` de main) y su código `nfrun1.<hostId>.<pairId>.<secreto>.<base64url(nombre)>`, que **solo se devuelve aquí, una vez**. Emite `agent-remote:changed` |
+| `agent-remote:unpair` | handle | `(pairId)` — quita ese par: sus peticiones dejan de ejecutarse (`unknown_device`) |
+| `agent-remote:hosts` | handle | `()` → `[{hostId, name, pairedAt}]` — este equipo como **solicitante**: `settings.json` → `remoteHosts` (la misma clave que escribe `noteflow devices pair`) sin `pairId` ni secreto |
+| `agent-remote:add-host` | handle | `(code)` → `{ok: true, host}` \| `{ok: false, code: 'invalid_code' \| 'own_computer'}` — empareja con un anfitrión desde su código (lo valida main con `parseAgentPairingCode`, el mismo parser que el CLI); el mismo `hostId` sustituye su entrada. **Nunca el código de este mismo equipo** (`own_computer`) |
+| `agent-remote:remove-host` | handle | `(hostId)` — lo olvida de `remoteHosts` |
+| `agent-remote:request` | handle | `({noteId, ids, hostId})` → `{ok: true, host}` \| `{ok: false, code}` — pide a ese anfitrión que ejecute esas tareas: **main firma** (el renderer nunca ve secreto ni firma) sobre las líneas **en disco** (el renderer ya las dejó `queued` y esperó a que se guardaran) y escribe `runOn/runVia/runAt/runSig` en el bloque de cada tarea de `agent.md` (crea el bloque si falta; nunca toca una sección), bajo el lock. `code`: `invalid_request`, `disabled` (función apagada, nota cifrada o vinculada), `not_paired`, `own_computer` (el `hostId` de este equipo), `task_not_found` (también si la carpeta encontrada por nombre no tiene ese `id` en su frontmatter), `not_queued`, `busy` (lock), `failed` |
 | `agent-run:open-app` | handle | `({noteId, prompt})` → `{ok: true, app, promptCopied}` \| `{ok: false, code}` — abre la app de escritorio de los ajustes (`claude://`, `codex://`, `opencode://` (OpenCode ≥ 2.4) o la plantilla personalizada **validada y aprobada por el usuario en el diálogo nativo**) en la carpeta de la nota con el prompt. Main construye la URL; canal propio (`app:open-url` sigue siendo solo https). `promptCopied`: el prompt no cabía en un enlace → está en el portapapeles y el enlace lleva solo la carpeta. `code`: `no_folder`, `disabled`, `canceled`, `url_missing` (enlace personalizado vacío), `agent_missing`, `invalid_url`, `open_failed`, `invalid_request` |
 | `whats-new:get-seen` | handle | Tour "What's new": `{seen: string[], disabled: boolean}` — ids de diapositiva ya mostradas en este dispositivo (`settings.whatsNewSeen`, saneado) y `disabled` = env `NOTEFLOW_DISABLE_WHATS_NEW=1` (sin popup de arranque) |
 | `whats-new:mark-seen` | handle | `(ids)` → unión saneada con `settings.whatsNewSeen` (nunca borra; solo escribe si cambia) → devuelve la lista resultante |
@@ -683,7 +694,8 @@ emite `notes-updated` por ese fichero: no es parte de la nota que tiene el edito
 proceso, sí lo pasa al catch-up en vivo que lo sube — `sync.md` § "Catch-up en vivo de cambios externos". Lo escucha
 `agentTasksStore`, que relee los bloques de esa nota si algún editor de la ventana la muestra),
 `agent-tasks:settings-changed` (los ajustes `agentTasks` saneados — los cambió Ajustes → IA en cualquier
-ventana; así el interruptor aplica al momento en los editores abiertos, stickies incluidas), `groups-updated` (sin payload — el watcher vio `groups.json` / `folders.json` /
+ventana; así el interruptor aplica al momento en los editores abiertos, stickies incluidas), `agent-remote:changed`
+(sin payload — cambió el anfitrión de "Run en otro equipo" o la lista `remoteHosts`: `agentRemoteStore` vuelve a leer), `groups-updated` (sin payload — el watcher vio `groups.json` / `folders.json` /
 `note-order.json` escritos FUERA de la app, p. ej. por el CLI; `App.tsx` (principal y sticky) y
 `SectionWindowApp.tsx` recargan solo `groupsStore.loadGroups()`), `update:download-progress` (percent),
 `update:installing` (fase de instalación, post-descarga),
@@ -913,8 +925,14 @@ Estructura de `settings.json`:
     "models": { "claude": "claude-opus-5-5" },
     "efforts": { "claude": "high" },
     "folders": { "abc12345": "C:\\Users\\me\\projects\\website" },
-    "approved": ["<sha256 de 'command\\n' + el comando aprobado>"]
+    "approved": ["<sha256 de 'command\\n' + el comando aprobado>"],
+    "remote": {
+      "enabled": true, "hostId": "a1b2c3d4e5", "name": "Office PC", "permissions": "edits",
+      "pairs": [{ "id": "0badc0de", "label": "Phone", "secret": "<64 hex>", "createdAt": "2026-12-02T10:00:00.000Z" }],
+      "consumed": ["<runSig ya ejecutadas, máx. 500>"]
+    }
   },
+  "remoteHosts": [{ "hostId": "f00dfeed11", "name": "Laptop", "pairId": "12345678", "secret": "<64 hex>", "pairedAt": "2026-12-02T10:00:00.000Z" }],
   "welcomeNoteSeeded": true,
   "aiChatWindow": { "bounds": { "x": 1200, "y": 120, "width": 440, "height": 680 } }
 }
@@ -942,7 +960,13 @@ Estructura de `settings.json`:
 > no pasa por el saneador ni viaja al renderer con los ajustes: tiene sus IPC `agent-run:*-folder` y `agent-run:list-folders`) y
 > `approved` (hashes de los comandos/enlaces **personalizados** que el usuario aprobó en el diálogo
 > nativo). **`folders` y `approved` solo los escribe main tras un diálogo nativo:** ningún IPC del
-> renderer puede escribirlos (`agent-tasks:set-settings` ignora esas claves). Las
+> renderer puede escribirlos (`agent-tasks:set-settings` ignora esas claves). `remote` (este equipo como
+> **anfitrión** de "Run en otro equipo": `enabled`, `hostId` —10 hex, se crea una vez—, `name`,
+> `permissions` `edits` | `all`, `pairs` —un secreto de 32 bytes por dispositivo— y `consumed` —firmas ya
+> ejecutadas, FIFO de 500—): `agent-tasks:set-settings` tampoco lo copia; `enabled`/`name`/`permissions`
+> se cambian solo con `agent-remote:set`, y `pairs`/`hostId`/`consumed` solo los escribe main
+> (`agent-remote:pair`/`unpair` y la ronda del anfitrión); ningún IPC devuelve un secreto salvo el código
+> de un par recién creado, una vez. Las
 > claves de lanzamiento (y `onFinish`, `batchMode`, `commit`, `models` y `efforts`) solo existen en el fichero cuando el usuario las ha tocado (`enabled`, `staleMinutes` y `discardAfterDays` se escriben en cada cambio). El **CLI** lee
 > `onFinish`, `staleMinutes`, `agent` y `agentCommand` de esta misma clave (no `batchMode`, `models` ni `efforts`: le llegan como `--parallel`, `--model` y `--effort`) (en Windows comparte fichero
 > con la app; en macOS/Linux y con `npm run dev` no, y entonces la app se los pasa a `noteflow run` por

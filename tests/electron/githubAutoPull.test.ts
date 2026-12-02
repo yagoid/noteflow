@@ -33,6 +33,13 @@ describe('githubAutoSyncDelayMs', () => {
     expect(githubAutoSyncDelayMs(false)).toBe(5 * 60_000)
     expect(GITHUB_AUTO_SYNC_FOCUSED_INTERVAL_MS).toBeLessThan(GITHUB_AUTO_SYNC_IDLE_INTERVAL_MS)
   })
+
+  it('ticks every 60 s unfocused while this computer hosts runs for other devices', () => {
+    expect(githubAutoSyncDelayMs(false, true)).toBe(60_000)
+    expect(githubAutoSyncDelayMs(false, false)).toBe(5 * 60_000)
+    // Focused, the host changes nothing.
+    expect(githubAutoSyncDelayMs(true, true)).toBe(15_000)
+  })
 })
 
 describe('remoteHeadKey', () => {

@@ -8,6 +8,11 @@ import type { CliConnectResult, CliConnectStatus } from './cliConnectLogic'
 import type { CloudVersionTarget, CloudVersionsListResult, CloudVersionGetResult, CloudVersionsSnapshotResult } from './cloudVersionsLogic'
 import type { AgentTaskSettings } from './agentTasks'
 import type { AgentAppResult, AgentPreflightResult, AgentTerminalResult } from './agentRunIo'
+import type { AgentRemoteHostView, AgentRemoteView } from './agentRemote'
+import type { AgentRemoteRequestCode } from './agentRemoteHost'
+
+/** 'agent-remote:get': the host's settings (no secret) + names of the known hosts. */
+type AgentRemoteInfo = AgentRemoteView & { hosts: Record<string, string> }
 
 export type NoteDirRecord = {
   dir: string
@@ -776,6 +781,24 @@ const api = {
     ipcRenderer.invoke('agent-run:terminal', request),
   agentRunOpenApp: (request: { noteId: string; prompt: string }): Promise<AgentAppResult> =>
     ipcRenderer.invoke('agent-run:open-app', request),
+  // Agent tasks → "Run on another computer" (electron/agentRemote.ts). No secret ever reaches the
+  // page: the host's pairing code is answered once by 'agent-remote:pair'; a request is signed in main.
+  agentRemoteGet: (): Promise<AgentRemoteInfo> => ipcRenderer.invoke('agent-remote:get'),
+  agentRemoteSet: (patch: { enabled?: boolean; name?: string; permissions?: 'edits' | 'all' }): Promise<AgentRemoteInfo> =>
+    ipcRenderer.invoke('agent-remote:set', patch),
+  agentRemotePair: (label: string): Promise<{ code: string } | { canceled: true }> => ipcRenderer.invoke('agent-remote:pair', label),
+  agentRemoteUnpair: (pairId: string): Promise<void> => ipcRenderer.invoke('agent-remote:unpair', pairId),
+  agentRemoteHosts: (): Promise<AgentRemoteHostView[]> => ipcRenderer.invoke('agent-remote:hosts'),
+  agentRemoteAddHost: (code: string): Promise<{ ok: true; host: AgentRemoteHostView } | { ok: false; code: 'invalid_code' | 'own_computer' }> =>
+    ipcRenderer.invoke('agent-remote:add-host', code),
+  agentRemoteRemoveHost: (hostId: string): Promise<void> => ipcRenderer.invoke('agent-remote:remove-host', hostId),
+  agentRemoteRequest: (request: { noteId: string; ids: string[]; hostId: string }): Promise<{ ok: true; host: string } | { ok: false; code: AgentRemoteRequestCode }> =>
+    ipcRenderer.invoke('agent-remote:request', request),
+  onAgentRemoteChanged: (cb: () => void) => {
+    const listener = () => cb()
+    ipcRenderer.on('agent-remote:changed', listener)
+    return () => ipcRenderer.removeListener('agent-remote:changed', listener)
+  },
   // agent.md of the note folder `dirPath` changed on disk (the CLI, a pull, this app).
   onAgentTasksChanged: (cb: (dirPath: string) => void) => {
     const listener = (_: unknown, dirPath: string) => cb(dirPath)

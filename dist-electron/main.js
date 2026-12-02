@@ -77,6 +77,8 @@ const agentLock = __importStar(require("./agentLock"));
 const diskBases_1 = require("./diskBases");
 const agentRun = __importStar(require("./agentRun"));
 const agentRunIo = __importStar(require("./agentRunIo"));
+const agentRemote = __importStar(require("./agentRemote"));
+const agentRemoteHost = __importStar(require("./agentRemoteHost"));
 const uiSettings_1 = require("./uiSettings");
 const importers = __importStar(require("./importers"));
 const migration_1 = require("./migration");
@@ -597,6 +599,8 @@ function broadcastPullResult(result, backend, opts = { manual: false }) {
     broadcastPulledNotes(result, opts);
     emitSyncStatusChanged();
     expireNotesAfterPull(result, backend);
+    // A pull may bring a request to run tasks here ("Run on another computer").
+    scheduleRemoteRunCheck();
 }
 // Every pull funnels here (broadcastPullResult + the manual GitHub pull): with sync
 // connected this is the only place temporary notes are expired — see maybeCheckExpiredNotes.
@@ -613,7 +617,7 @@ function scheduleAutoSyncTick(delayMs) {
         return;
     if (autoSyncTimer)
         clearTimeout(autoSyncTimer);
-    const delay = delayMs ?? (0, githubAutoPull_1.githubAutoSyncDelayMs)(electron_1.BrowserWindow.getFocusedWindow() !== null);
+    const delay = delayMs ?? (0, githubAutoPull_1.githubAutoSyncDelayMs)(electron_1.BrowserWindow.getFocusedWindow() !== null, remoteHostActive());
     autoSyncDueAt = Date.now() + delay;
     autoSyncTimer = setTimeout(() => {
         autoSyncTimer = null;
@@ -685,7 +689,7 @@ async function autoSyncTickBody() {
         emitSyncStatusChanged();
     }
 }
-/** Starts the GitHub auto-sync loop: every 15 s with a NoteFlow window focused, 5 min otherwise. */
+/** Starts the GitHub auto-sync loop: every 15 s with a NoteFlow window focused, 5 min otherwise (60 s as a host of remote runs). */
 function startAutoSync() {
     if (autoSyncActive)
         return;
@@ -1073,6 +1077,10 @@ function ensureSafeNoteFile(file) {
     if (name.length > 160)
         throw new Error('Note file name is too long');
     return name;
+}
+/** ensureSafeNoteFile for a name the PAGE sends (`fs:write-note`, `notes:write-imported`): never agent.md (agentTasksFile.refuseAgentFileFromPage). */
+function ensurePageNoteFile(file) {
+    return agentTasksFile.refuseAgentFileFromPage(ensureSafeNoteFile(file));
 }
 function parseHttpsUrl(rawUrl) {
     try {
@@ -2522,6 +2530,8 @@ function startNotesWatcher() {
             pendingWatchDebounce.set(key, setTimeout(() => {
                 pendingWatchDebounce.delete(key);
                 broadcastAgentTasksChanged(dir);
+                // Another process (a sync of the CLI, a merge) may have brought a run request.
+                scheduleRemoteRunCheck();
             }, 150));
             return;
         }
@@ -2684,9 +2694,9 @@ function applyNoteWrite(payload, senderId, opts) {
     const writes = Object.entries(payload.files ?? {}).map(([f, content]) => {
         if (typeof content !== 'string')
             throw new Error('Invalid note file content');
-        return [ensureSafeNoteFile(f), content];
+        return [ensurePageNoteFile(f), content];
     });
-    const deletes = (payload.deleteFiles ?? []).map((f) => ensureSafeNoteFile(f));
+    const deletes = (payload.deleteFiles ?? []).map((f) => ensurePageNoteFile(f));
     if (writes.length === 0)
         throw new Error('Empty note write');
     // Checked and written in the same synchronous run: a pull can't land in between.
@@ -2706,7 +2716,7 @@ function applyNoteWrite(payload, senderId, opts) {
         for (const [f, text] of Object.entries(payload.expectFiles)) {
             if (typeof text !== 'string')
                 throw new Error('Invalid note file expectation');
-            expect[ensureSafeNoteFile(f)] = text;
+            expect[ensurePageNoteFile(f)] = text;
         }
         const readText = (f) => {
             try {
@@ -3229,6 +3239,215 @@ electron_1.ipcMain.handle('agent-run:check-url', (_event, template) => typeof te
 electron_1.ipcMain.handle('agent-run:preflight', (event, noteId) => agentRunIo.preflight(agentRunHost, noteId, agentRunParent(event)));
 electron_1.ipcMain.handle('agent-run:terminal', (event, request) => agentRunIo.runInTerminal(agentRunHost, request, agentRunParent(event)));
 electron_1.ipcMain.handle('agent-run:open-app', (event, request) => agentRunIo.openApp(agentRunHost, request, agentRunParent(event)));
+// ── Agent tasks: "Run on another computer" (agentRemote.ts / agentRemoteHost.ts) ──
+// HOST: another device (the CLI of another computer, this app on a laptop, the
+// phone later) signs a request in a task's block of agent.md; it arrives here by
+// the sync and, with the host switched on, `noteflow run --unattended` opens in a
+// terminal — no dialog, nobody is at the keyboard. The pairs (one secret per
+// device), the host id and the signatures already run live in settings.json →
+// agentTasks.remote and are written by main alone: 'agent-tasks:set-settings'
+// never copies `remote`, and 'agent-remote:get' carries no secret. A pairing code
+// (with its secret) is shown once, as 'agent-remote:pair' answers.
+// REQUESTER: settings.json → remoteHosts (the key the CLI's `devices pair`
+// writes too). The page names a host and the tasks; main signs.
+function agentRemoteBroadcast() {
+    electron_1.BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('agent-remote:changed'));
+}
+function updateAgentTasksSettings(change) {
+    const settings = readSettings();
+    settings.agentTasks = change(settings.agentTasks);
+    writeSettings(settings);
+}
+/** Is this computer a host now (switched on, with the agent-tasks feature)? */
+function remoteHostActive() {
+    try {
+        return agentRemote.agentRemoteHostActive(readSettings().agentTasks, os_1.default.hostname());
+    }
+    catch {
+        return false;
+    }
+}
+/** The view of the page (no secret). Reading writes nothing: the host id is made when the host is switched on or pairs. */
+function agentRemoteViewNow() {
+    const settings = readSettings();
+    const view = agentRemote.agentRemoteView(settings.agentTasks, os_1.default.hostname());
+    // Names of the hosts this computer knows, to show in a task's report (no secret).
+    const hosts = {};
+    for (const h of agentRemote.remoteHostsView(settings.remoteHosts))
+        hosts[h.hostId] = h.name;
+    if (view.hostId)
+        hosts[view.hostId] = view.name;
+    return { ...view, hosts };
+}
+/** The note folder of a note id (folders are named `<slug>-<id>`, or the id itself). */
+function noteDirOfId(noteId) {
+    return noteFormat.listNoteDirs(NOTES_DIR).find((d) => d === noteId || d.endsWith(`-${noteId}`)) ?? null;
+}
+function readNoteForRemote(dir) {
+    const note = noteFormat.parseNoteDir(path_1.default.join(NOTES_DIR, dir));
+    return note ? { id: note.id, title: note.title, encrypted: !!note.encryption, sections: note.sections } : null;
+}
+const agentRemoteHostDeps = {
+    hostname: os_1.default.hostname(),
+    readAgentTasks: () => readSettings().agentTasks,
+    updateAgentTasks: (change) => updateAgentTasksSettings(change),
+    get terminalAvailable() {
+        return agentRunIo.terminalAvailable();
+    },
+    agentNoteDirs: () => noteFormat.listNoteDirs(NOTES_DIR).filter((d) => fs_1.default.existsSync(agentFileOf(d))),
+    readAgentText: (dir) => agentFileDeps.readAgentText(dir),
+    readNote: readNoteForRemote,
+    isLinkedNote: (noteId) => (0, linkedNotesLogic_1.isLinkedNoteId)(noteId),
+    isDirectory: (folder) => {
+        try {
+            return path_1.default.isAbsolute(folder) && fs_1.default.statSync(folder).isDirectory();
+        }
+        catch {
+            return false;
+        }
+    },
+    withLock: (dir, work) => withAgentNoteLock(dir, work),
+    writeBlocks: (dir, blocks) => { agentTasksFile.writeAgentFile(agentFileDeps, dir, blocks); },
+    prepare: async ({ folder, args }) => {
+        const res = await agentRunIo.prepareUnattended(agentRunHost, { folder, args });
+        if (!res.ok)
+            console.warn('[agent-remote] a requested run cannot start:', res.code, res.detail ?? '');
+        return res;
+    },
+    now: () => Date.now(),
+};
+// Single flight: a round that is running when another is asked for runs once
+// more when it ends (what arrived meanwhile is seen).
+let remoteRunRunning = false;
+let remoteRunAgain = false;
+let remoteRunTimer = null;
+async function checkRemoteRunRequests() {
+    if (remoteRunRunning) {
+        remoteRunAgain = true;
+        return;
+    }
+    remoteRunRunning = true;
+    try {
+        do {
+            remoteRunAgain = false;
+            const res = await agentRemoteHost.runRemoteRound(agentRemoteHostDeps);
+            for (const r of res.launched)
+                console.log(`[agent-remote] launched ${r.ids.join(' ')} of ${r.dir}`);
+            for (const r of res.rejected)
+                console.log(`[agent-remote] refused ${r.id} of ${r.dir}: ${r.code}`);
+        } while (remoteRunAgain);
+    }
+    catch (err) {
+        console.warn('[agent-remote] the round failed:', err instanceof Error ? err.message : err);
+    }
+    finally {
+        remoteRunRunning = false;
+    }
+}
+/** A round soon (debounced): after a pull, a change of an agent.md, a change of the host's settings. */
+function scheduleRemoteRunCheck(delayMs = 2000) {
+    if (remoteRunTimer)
+        clearTimeout(remoteRunTimer);
+    remoteRunTimer = setTimeout(() => {
+        remoteRunTimer = null;
+        // Cheap when it is off: one read of settings.json.
+        if (agentRemote.sanitizeAgentRemote(readSettings().agentTasks, os_1.default.hostname()).enabled)
+            void checkRemoteRunRequests();
+    }, delayMs);
+}
+/** At start (a moment after the first sync) and every 60 s as a safety net. */
+function startRemoteRunLoop() {
+    scheduleRemoteRunCheck(15000);
+    setInterval(() => scheduleRemoteRunCheck(0), 60000).unref?.();
+}
+electron_1.ipcMain.handle('agent-remote:get', () => agentRemoteViewNow());
+/**
+ * The native "are you sure?" of what lets other devices launch agents here
+ * (agentRemoteHost.AgentRemoteConfirmKind): the page cannot draw, press or skip
+ * it. Cancel is the default button, and Escape.
+ */
+async function confirmAgentRemote(parent, kind) {
+    const t = mainMessages().dialogs;
+    const [message, detail, confirm] = kind === 'enable'
+        ? [t.agentRemoteEnable, t.agentRemoteEnableDetail, t.agentRemoteEnableConfirm]
+        : kind === 'all'
+            ? [t.agentRemoteAll, t.agentRemoteAllDetail, t.agentRemoteAllConfirm]
+            : [t.agentRemotePair, t.agentRemotePairDetail, t.agentRemotePairConfirm];
+    const options = { type: 'warning', message, detail, buttons: [t.agentApproveCancel, confirm], defaultId: 0, cancelId: 0, noLink: true };
+    const result = parent ? await electron_1.dialog.showMessageBox(parent, options) : await electron_1.dialog.showMessageBox(options);
+    return result.response === 1;
+}
+function agentRemoteSettingsDeps(parent) {
+    return {
+        hostname: os_1.default.hostname(),
+        readAgentTasks: () => readSettings().agentTasks,
+        updateAgentTasks: (change) => updateAgentTasksSettings(change),
+        newHostId: () => (0, crypto_1.randomBytes)(5).toString('hex'),
+        confirm: (kind) => confirmAgentRemote(parent, kind),
+    };
+}
+// Switching the host on and choosing 'all' ask natively first (canceled: nothing changed).
+electron_1.ipcMain.handle('agent-remote:set', async (event, patch) => {
+    const wasActive = remoteHostActive();
+    const { canceled } = await agentRemoteHost.setAgentRemoteHost(agentRemoteSettingsDeps(agentRunParent(event)), patch);
+    if (!canceled) {
+        agentRemoteBroadcast();
+        // Switched on: look now; and the GitHub loop takes the host's cadence.
+        if (remoteHostActive() !== wasActive)
+            scheduleAutoSyncTick();
+        scheduleRemoteRunCheck(500);
+    }
+    return agentRemoteViewNow();
+});
+// A new pair, asked natively first (before any secret is made): its code (with the secret) is
+// answered ONCE — it is never readable again.
+electron_1.ipcMain.handle('agent-remote:pair', async (event, label) => {
+    const res = await agentRemoteHost.pairAgentRemoteDevice(agentRemoteSettingsDeps(agentRunParent(event)), label, {
+        pairId: () => (0, crypto_1.randomBytes)(4).toString('hex'),
+        secret: () => (0, crypto_1.randomBytes)(32).toString('hex'),
+        nowIso: () => new Date().toISOString(),
+    });
+    if ('code' in res)
+        agentRemoteBroadcast();
+    return res;
+});
+electron_1.ipcMain.handle('agent-remote:unpair', (_event, pairId) => {
+    updateAgentTasksSettings((stored) => agentRemote.removeAgentRemotePair(stored, pairId, os_1.default.hostname()).next);
+    agentRemoteBroadcast();
+});
+// REQUESTER: the computers this one may ask (settings.json → remoteHosts, shared with the CLI).
+electron_1.ipcMain.handle('agent-remote:hosts', () => agentRemote.remoteHostsView(readSettings().remoteHosts));
+// Never this computer's own code ('own_computer'): asking itself would run an agent here nobody approved.
+electron_1.ipcMain.handle('agent-remote:add-host', (_event, code) => {
+    const settings = readSettings();
+    const own = agentRemote.sanitizeAgentRemote(settings.agentTasks, os_1.default.hostname()).hostId;
+    const res = agentRemote.addRemoteHost(settings.remoteHosts, code, new Date().toISOString(), own);
+    if (!res.ok)
+        return { ok: false, code: res.code };
+    settings.remoteHosts = res.hosts;
+    writeSettings(settings);
+    agentRemoteBroadcast();
+    return { ok: true, host: { hostId: res.host.hostId, name: res.host.name, pairedAt: res.host.pairedAt } };
+});
+electron_1.ipcMain.handle('agent-remote:remove-host', (_event, hostId) => {
+    const settings = readSettings();
+    const res = agentRemote.removeRemoteHost(settings.remoteHosts, hostId);
+    if (res.removed) {
+        settings.remoteHosts = res.hosts;
+        writeSettings(settings);
+        agentRemoteBroadcast();
+    }
+});
+electron_1.ipcMain.handle('agent-remote:request', (_event, payload) => agentRemoteHost.requestRemoteRun({
+    readSettings: () => readSettings(),
+    noteDirOf: noteDirOfId,
+    readNote: readNoteForRemote,
+    isLinkedNote: (noteId) => (0, linkedNotesLogic_1.isLinkedNoteId)(noteId),
+    readAgentText: (dir) => agentFileDeps.readAgentText(dir),
+    withLock: (dir, work) => withAgentNoteLock(dir, work),
+    writeBlocks: (dir, blocks) => { agentTasksFile.writeAgentFile(agentFileDeps, dir, blocks); },
+    now: () => Date.now(),
+}, payload));
 electron_1.ipcMain.handle('fs:write-note', (event, payload) => {
     try {
         applyNoteWrite(payload, event.sender.id);
@@ -3831,7 +4050,7 @@ electron_1.ipcMain.handle('notes:write-imported', async (_event, entries) => {
             const writes = Object.entries(entry.files ?? {}).map(([f, content]) => {
                 if (typeof content !== 'string')
                     throw new Error('Import content must be a string');
-                return [ensureSafeNoteFile(f), content];
+                return [ensurePageNoteFile(f), content];
             });
             if (!writes.some(([f]) => f === noteFormat.NOTE_MD))
                 throw new Error('Imported note is missing note.md');
@@ -6832,6 +7051,8 @@ electron_1.app.whenReady().then(async () => {
     startNotesWatcher();
     // Context / prompt files of earlier "Run"s that were not removed in time.
     agentRunIo.sweepTmp();
+    // "Run on another computer": the host's safety-net loop (it only looks when switched on).
+    startRemoteRunLoop();
     electron_1.app.on('activate', () => {
         // A dock click while quitting isn't a launch: nothing to relaunch.
         if (!isQuitting)

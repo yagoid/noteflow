@@ -96,6 +96,10 @@ beforeEach(() => {
     agentRunClearFolder: async (noteId: string) => { calls.push(['clear-folder', noteId]); folder = { folder: null, exists: false } },
     agentRunTerminal: async (request: unknown) => { calls.push(['terminal', request]); return terminal(request) },
     agentRunOpenApp: async (request: unknown) => { calls.push(['open-app', request]); return openApp(request) },
+    // "Run on another computer": no paired computer (useAgentRemoteHosts loads them).
+    agentRemoteGet: async () => ({ enabled: false, hostId: '', name: 'pc', permissions: 'edits', pairs: [], hosts: {} }),
+    agentRemoteHosts: async () => [],
+    onAgentRemoteChanged: () => () => {},
   }
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { calls.push(['clipboard', text]) } } })
   useNotesStore.setState({ notes: [NOTE] })
