@@ -32,6 +32,7 @@ import { useAgentsViewStore, type AgentViewTaskRef } from '../../../stores/agent
 import { proseFontStack, useEditorSettingsStore } from '../../../stores/editorSettingsStore'
 import { useNotesStore } from '../../../stores/notesStore'
 import { AgentTaskBoxGlyph } from '../../Editor/AgentGlyphs'
+import { AgentChangedFiles } from '../../Editor/AgentChangedFiles'
 import { dueDate, dueUrgency } from '../../Editor/taskBadge'
 import { agentRunAgentName, agentRunFeedback, copyAgentPromptFor, useAgentRunVisible } from '../../Editor/useAgentTask'
 import {
@@ -73,7 +74,9 @@ import '../../Editor/agentTasks.css'
 //      it into a field, written when left (a kanban card has none: one line);
 //   7. the timeline of what the agent's block records (lib/agentTaskUi.ts →
 //      agentThread: no event or hour is made up);
-//   8. to review / done: the agent's report.
+//   8. to review / done: the agent's report;
+//   9. the files it changed, when `task finish` recorded them (AgentChangedFiles;
+//      after the report, as they can be dozens).
 // The foot: "view it in the note", "copy prompt" and "discard" as icons, and the
 // ONE action the state waits for (none while an agent works).
 // Before an action writes, the task shown is checked to be the one chosen (its
@@ -425,6 +428,8 @@ function DetailBody({ project, task, projects, onOpenNote }: {
             ) : <p className="av-d-hint">{reportEmpty}</p>}
           </div>
         )}
+
+        {task.id && <AgentChangedFiles meta={meta} labelClassName="av-d-lbl" />}
       </div>
 
       <footer className="av-d-foot">

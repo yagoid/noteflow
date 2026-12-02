@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
 import {
+  agentTaskTextsOfDoc,
   agentTasksOfDoc,
   openAgentTaskCount,
   openAgentTasksOfDoc,
@@ -108,6 +109,11 @@ describe('agentTasksOfDoc / agentStateCounts / queuedAgentIds', () => {
 
   it('"copy prompt" of the bar takes the queued, unchecked tasks in document order (cards too)', () => {
     expect(queuedAgentIds(agentTasksOfDoc(doc))).toEqual(['bbbb2', 'ffff6'])
+  })
+
+  it('the text of the tasks asked for (the prompt names them by it): an item\'s own line, a card\'s text', () => {
+    expect(agentTaskTextsOfDoc(doc, ['aaaa1', 'bbbb2', 'ffff6', 'zzzz9'])).toEqual({ aaaa1: 'One', bbbb2: 'Child', ffff6: 'Card' })
+    expect(agentTaskTextsOfDoc(doc, [])).toEqual({})
   })
 })
 

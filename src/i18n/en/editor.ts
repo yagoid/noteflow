@@ -362,6 +362,23 @@ export const editor = {
     // The one-line strip of facts: "fix/login · 2 commits · 5 files".
     commits: { one: '{count} commit', other: '{count} commits' },
     files: { one: '{count} file', other: '{count} files' },
+    // The files the task changed (recorded by `noteflow task finish` in a git
+    // repo), listed after the report: path, then "+24 −7".
+    changes: {
+      label: 'Changes',
+      // The lines of one file or of all of them, for screen readers and the tooltip.
+      lines: '{added} lines added, {deleted} removed',
+      // A file whose lines git does not count.
+      binary: 'binary',
+      // The tooltip of a row: "Modified · src/components/view.ts".
+      added: 'Added',
+      modified: 'Modified',
+      deleted: 'Deleted',
+      showAll: 'Show all {count} files',
+      showFewer: 'Show fewer',
+      // Files the task changed beyond those recorded (only the first 50 are).
+      notListed: { one: '{count} more file not listed', other: '{count} more files not listed' },
+    },
     // date-fns patterns: the time of an event today, its day otherwise, and the whole date in its tooltip.
     timeFormat: 'HH:mm',
     dayFormat: 'MMM d',
@@ -435,6 +452,7 @@ export const editor = {
         custom: 'your command',
         claudeDesktop: 'Claude Desktop',
         codexApp: 'Codex',
+        opencodeApp: 'OpenCode',
         customUrl: 'your app',
       },
       // The project folder of the note: where the agent works. Local to this computer.
@@ -578,8 +596,10 @@ export const editor = {
     // ({command} is filled in by lib/agentPrompt.ts); the ph* strings are the
     // placeholders inside them.
     prompt: {
-      // {ids} = the task ids, space separated.
+      // {ids} = the task ids, space separated — or, when their text is known, each one as taskTitled, comma separated.
       intro: { one: 'Do this NoteFlow task: {ids}', other: 'Do these {count} NoteFlow tasks, in order: {ids}' },
+      // A task in {ids}: its text, shortened ({title}), then its id. The desktop apps title the session from it.
+      taskTitled: '"{title}" ({id})',
       source: 'Note: "{note}" · Section: "{section}"',
       startLabel: 'Start with:',
       startHint: {

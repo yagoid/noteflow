@@ -11,6 +11,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import { AgentQueueBar } from '../../src/components/Editor/AgentQueueBar'
 import { AgentReportPopover } from '../../src/components/Editor/AgentReportPopover'
 import { AgentSelectionButton } from '../../src/components/Editor/AgentSelectionButton'
+import { AgentRunMenu } from '../../src/components/Brain/agents/AgentRunMenu'
 import { schemaExtensions } from '../../src/components/Editor/editorExtensions'
 import { agentRunFeedback, prepareAgentRun, runAgentTasks, setAgentNoteId } from '../../src/components/Editor/useAgentTask'
 import { createDebouncedSave } from '../../src/lib/pendingEdits'
@@ -520,7 +521,7 @@ describe('the queue bar', () => {
     expect(select().value).toBe('terminal:claude')
     expect(groups()).toEqual([
       ['Terminal', ['Claude Code', 'Codex CLI', 'Gemini CLI', 'OpenCode', 'Custom command']],
-      ['Desktop app', ['Claude Desktop', 'Codex app', 'Custom link']],
+      ['Desktop app', ['Claude Desktop', 'Codex app', 'OpenCode app', 'Custom link']],
     ])
     // A desktop app: written at once; the model and effort rows go, the menu stays.
     await choose('claude-desktop')
@@ -543,7 +544,7 @@ describe('the queue bar', () => {
       settings({ launch: 'codex-app' })
       useAgentTasksStore.setState({ runNode: false })
     })
-    expect(groups()).toEqual([['Desktop app', ['Claude Desktop', 'Codex app', 'Custom link']]])
+    expect(groups()).toEqual([['Desktop app', ['Claude Desktop', 'Codex app', 'OpenCode app', 'Custom link']]])
     expect(select().value).toBe('codex-app')
   })
 
@@ -829,5 +830,36 @@ describe('runAgentTasks / prepareAgentRun', () => {
     expect(agentRunFeedback(es, { kind: 'app', promptCopied: true })).toEqual({ text: 'Prompt copiado: pégalo en Claude Desktop', tone: 'warn' })
     expect(agentRunFeedback(es, { kind: 'app', promptCopied: false })).toEqual({ text: 'Abierto en Claude Desktop. Pulsa Enter allí para empezar', tone: 'ok' })
     expect(agentRunFeedback(es, { kind: 'app', promptCopied: false })).toEqual({ text: 'Abierto en Claude Desktop', tone: 'ok' })
+  })
+})
+
+describe('the Run ▾ of the brain\'s agents view: copy the prompt from the project\'s row', () => {
+  const menu = (props: { projectQueued: number; onCopyProject: () => Promise<boolean> }) => createElement(AgentRunMenu, {
+    menuRef: { current: null }, noteId: 'n1', projectName: 'Website relaunch', allQueued: 5, running: false,
+    onRunProject: () => undefined, onRunAll: () => undefined, ...props,
+  })
+  const copy = () => host!.querySelector<HTMLButtonElement>('.av-rr-pair .av-rr-copy')
+
+  it('the copy icon ends the "Only <project>" row; once copied it says so for a moment', async () => {
+    let copies = 0
+    render(menu({ projectQueued: 2, onCopyProject: async () => { copies++; return true } }))
+    expect(host!.querySelector('.av-rr-pair .av-rr')?.textContent).toBe('Only Website relaunch2')
+    expect(copy()?.getAttribute('aria-label')).toBe('Copy the prompt of the 2 queued tasks of Website relaunch, to paste it in your agent')
+    act(() => copy()!.click())
+    await flush()
+    expect(copies).toBe(1)
+    expect(copy()?.getAttribute('aria-label')).toBe('Prompt copied')
+    expect(copy()?.classList.contains('is-copied')).toBe(true)
+    act(() => { vi.advanceTimersByTime(1600) })
+    expect(copy()?.classList.contains('is-copied')).toBe(false)
+  })
+
+  it('nothing queued: nothing to copy; a copy that fails says nothing here (the column\'s note does)', async () => {
+    render(menu({ projectQueued: 0, onCopyProject: async () => true }))
+    expect(copy()?.disabled).toBe(true)
+    act(() => root!.render(menu({ projectQueued: 1, onCopyProject: async () => false })))
+    act(() => copy()!.click())
+    await flush()
+    expect(copy()?.classList.contains('is-copied')).toBe(false)
   })
 })

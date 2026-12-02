@@ -332,6 +332,10 @@ function AgentRunRows() {
         <NotesRow nested label="" description={a.agentRunNoNode} />
       )}
 
+      {settings.launch === 'opencode-app' && (
+        <NotesRow nested label="" description={a.agentRunOpenCodeApp} />
+      )}
+
       {settings.launch === 'terminal' && settings.agent === 'custom' && (
         <AgentTemplateRow nested label={a.agentRunCommand} description={a.agentRunCommandHint} notes={[a.agentRunApprovalNote]}>
           <input

@@ -2129,6 +2129,21 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
     cuando el CLI escribió el bloque por primera vez, a menudo al empezar). El evento actual lleva el punto
     relleno del color del estado (el inicio solo es "ahora" mientras corre sin nada más que decir). Hora
     `HH:mm` si es de hoy, día (`Nov 19`) si no; la fecha completa en el tooltip.
+  - **Ficheros cambiados** (2026-12-02; `AgentChangedFiles.tsx`, `.agent-files*` en `agentTasks.css`):
+    después del informe, la lista de `gitFiles` (`agentChangedFiles`, puro, con test;
+    formato en `note-format.md`) — en cualquier estado menos `queued`, **solo si el bloque tiene
+    `finishedAt`** (la escribe `finish`; un CLI anterior a 2.28 no la borra al reclamar, pero sí
+    `finishedAt`: así una tarea que vuelve a correr no enseña la lista del intento anterior). Rótulo discreto *Changes* (11 px apagado) con los totales a la derecha
+    (`+62 −7`, solo si están todos los ficheros listados), y una fila por fichero: ruta en mono 12 px,
+    acortada a su primera carpeta y su nombre si es profunda (`agentShortPaths`: `src/…/view.ts`; si dos
+    se leerían igual, conservan la carpeta padre y, si aun así chocan, la ruta entera; la completa y el
+    estado —*Added*/*Modified*/*Deleted*— en el `title` y para lectores de pantalla) y sus líneas a la
+    derecha, `+24` en `--accent-2` y `−7` en `--red`, **un cero apagado** (el color solo donde hay
+    líneas); un borrado, tachado y apagado; un binario, *binary* en cursiva. Sin cajas ni fondo. Más de
+    6 ficheros → se ven 5 y *Show all N files* despliega el resto; si la tarea cambió más de los 50 que se
+    guardan, una línea apagada *N more files not listed*. Se eligió así (petición del usuario con
+    captura de referencia, 2026-12-02: «Cambios», rutas acortadas y `+N −N` en verde/rojo) y la misma
+    pieza va en la ficha de la vista de agentes con el rótulo de esa ficha (`av-d-lbl`).
   - **Informe del agente**: plegado bajo la línea de tiempo (vista previa de 132 px con degradado);
     *Read the full report* lo despliega dentro de la ficha (y *Show less* lo vuelve a plegar). El botón
     solo sale si el informe no cabe en la vista previa. Renderizado con `htmlFromMarkdown` (el renderer de
@@ -2307,6 +2322,25 @@ del agente no puede leerlas), ni en ventanas sticky (`Editor` lo recibe con las 
     varias, `<id>`. **No repite el encargo**: el detalle de cada tarea lo da la salida de `task start`
     (`agentBriefing` del CLI), que es la fuente de verdad. Solo ids bien formados (`AGENT_ID_RE`) llegan a
     un comando, y sin repetir.
+  - **La primera línea nombra las tareas por su texto, abreviado** (2026-12-02; `taskTexts` →
+    `agentPromptTaskList` / `agentPromptTitle`, puras): `Haz esta tarea de NoteFlow: «Arregla la
+    redirección del login» (k3f9a)`; con varias, las **3 primeras** así (`AGENT_PROMPT_TITLED_TASKS`) y el
+    resto por id, separadas por comas. **Por qué:** Claude Desktop (y las demás apps) titulan la sesión a
+    partir del primer mensaje, y con solo ids salían títulos como «NoteFlow tarea l1gfn». Su enlace
+    `claude://code/new` **no admite título** (comprobado en el `app.asar` de Claude Desktop 6.28899: solo
+    `q`/`prompt`, `folder`, `file`, `environment`, `runner_pool` y los de SSH), así que el único sitio es el
+    prompt. El título: `agentTaskText` (sin marcador ni 📅/⏰/🔺), enlaces reducidos a su texto, sin
+    `**`/`__`/`~~`/`==`/backticks, una línea, ≤ 80 caracteres con una tarea y ≤ 60 con varias, cortado en
+    una palabra si hay una cerca del límite y con `…`; las comillas son las del idioma (`taskTitled`:
+    `"{title}" ({id})` / `«{title}» ({id})`). Sin texto conocido para ninguna, la línea es la de siempre
+    (`ids` separados por espacios). Los comandos siguen con los ids a secas. **De dónde sale el texto:**
+    `agentPromptForNote` lo lee de las secciones de la nota en el store (`agentTaskLines`); `copyAgentPrompt`
+    arranca `settleNoteWrites` **antes** de montar el prompt (vuelca al store, en el acto, la edición
+    pendiente del editor: una tarea recién puesta en cola ya tiene su texto) y `agentPromptFor(editor)` lo
+    toma del documento (`agentTaskTextsOfDoc` en `agentSend.ts`: el primer párrafo del ítem o el texto de la
+    tarjeta). El CLI hace lo mismo en `noteflow run` con el texto de las tareas reclamadas (espejo, con test
+    de paridad en `tests/cli/agentRun.test.ts`). Es texto de la nota sin vallar (solo una línea corta): el
+    agente lo ve igual, entero, en el encargo de `task start`.
   - **Varias tareas en paralelo** (2026-11-21; `agentTasks.batchMode: 'parallel'`, **el predeterminado** desde
     2026-11-22 — un `batchMode` ausente se lee así; solo el `sequential` que guarda el usuario al elegir
     *One after another* lo cambia, y se conserva; entra en
@@ -2664,9 +2698,9 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
 
 - **Qué lanza** (Ajustes → IA → Agent tasks → **Run with**, un `<select>` con dos grupos; `AgentRunRows`
   en `Settings/AiPanel.tsx`): *Terminal* — Claude Code, Codex, Gemini CLI, OpenCode, *Custom command*
-  (campo con `{prompt}` / `{promptFile}`) — o *Desktop app* — Claude Desktop, Codex, *Custom link*
+  (campo con `{prompt}` / `{promptFile}`) — o *Desktop app* — Claude Desktop, Codex, OpenCode, *Custom link*
   (campo con `{prompt}` / `{folder}`). Se guarda en `agentTasks`: `launch` (`terminal` |
-  `claude-desktop` | `codex-app` | `custom-url`), `agent` (`claude` | `codex` | `gemini` | `opencode` |
+  `claude-desktop` | `codex-app` | `opencode-app` | `custom-url`), `agent` (`claude` | `codex` | `gemini` | `opencode` |
   `custom`: **la clave que ya lee `noteflow run`**), `agentCommand` (también la lee el CLI) y `agentUrl`.
   Por defecto: terminal + `claude`.
   - **Saneador** (`sanitizeAgentTaskSettings`, los dos espejos): `launch` desconocido → `terminal`; `agent`
@@ -2683,14 +2717,14 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
   agente). Fila **Model** bajo *Run with* (`AgentModelRow` en `AiPanel.tsx`): campo de texto con
   sugerencias (`<datalist>` con `value` = id y `label` legible) de **`AGENT_MODEL_CHOICES`** en
   `src/lib/agentRun.ts` — el único sitio de la lista, con un aviso de revisarla cuando salgan modelos
-  nuevos. Para Claude Code, en este orden: los alias `opus` / `sonnet` / `haiku` (*Opus (latest)*…:
+  nuevos (y un paso del checklist de release que lo recuerda: `release.md`, paso 0). Para Claude Code, en este orden: los alias `opus` / `sonnet` / `haiku` (*Opus (latest)*…:
   Claude Code los resuelve al arrancar, así que siguen solos al modelo más nuevo) y las versiones fijas
   `claude-opus-5-5` / `claude-sonnet-5-5` / `claude-haiku-5-5` / `claude-fable-5-2` (*Opus 5.5*…, ids
   actuales de la familia Claude 5). Codex y Gemini CLI ninguna — nombran sus modelos por versión y
   cambian demasiado. Placeholder *Agent's default*, se escribe al salir / Enter. Un nombre que `--model`
   rechazaría se queda en el campo con aviso y **nunca se escribe** (`agentModelInput`).
   - **Solo aplica a Run en terminal con un preset que admite modelo** (`agentModelPreset` /
-    `agentRunModel`): con app de escritorio la fila no sale (los enlaces `claude://` / `codex://` no llevan
+    `agentRunModel`): con app de escritorio la fila no sale (los enlaces `claude://` / `codex://` / `opencode://` no llevan
     modelo); **con *Custom command* tampoco** — la plantilla del comando ya lleva los argumentos que el
     usuario quiera, y un marcador `{model}` no encaja limpio (vacío dejaría un `--model` colgando; la app no
     tiene dónde guardar el modelo de un comando propio, y lo aprobado es el texto exacto del comando); **ni
@@ -2736,7 +2770,7 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
   - Una petición de lanzamiento lleva `noteId`, ids de tarea y texto (`parseAgentTerminalRequest` /
     `parseAgentAppRequest`: ids contra `[a-z0-9]{5}`, sin repetir, ≤ 100; textos ≤ 1 M de caracteres).
     **Nunca un comando, una ruta ni un enlace.**
-  - Los **presets son fijos** (`claude`, `codex`, `gemini`, `opencode`; `claude://`, `codex://`) y no
+  - Los **presets son fijos** (`claude`, `codex`, `gemini`, `opencode`; `claude://`, `codex://`, `opencode://`) y no
     piden nada.
   - Un **comando o enlace personalizado** es texto de `settings.json`, y **el renderer sí puede escribir
     ese texto** (`agent-tasks:set-settings`: Ajustes es una página). Por eso **solo se lanza tras la
@@ -2898,8 +2932,20 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
   prompt* (con tareas: reglas + ids, y el agente arranca con `noteflow task start`; sin tareas: el
   texto). No hay envoltorio: el seguimiento depende del agente. Enlaces (`buildAgentAppUrl`, pura):
   Claude Desktop `claude://code/new?q=<prompt>&folder=<ruta>`, Codex `codex://new?prompt=<prompt>&path=<ruta>`,
+  OpenCode `opencode://new-session?directory=<ruta>&prompt=<prompt>`,
   personalizado = la plantilla con `{prompt}` y `{folder}` sustituidos (una sola pasada,
   `encodeURIComponent`).
+  - **OpenCode desktop** (app Electron, `ai.opencode.desktop`; añadida el 2026-12-02): registra
+    `opencode://` al arrancar (`setAsDefaultProtocolClient`; en Windows, `HKCU\Software\Classes\opencode`
+    → `OpenCode.exe "%1"`). Su código (`packages/app/src/shell/deep-links/machine.ts` de
+    `anomalyco/opencode`) entiende `open-project?directory=` y `new-session?directory=&prompt=` («the
+    prompt typed in, not sent») y exige una **carpeta absoluta local** (ni relativa ni UNC: igual que
+    pide NoteFlow). **Requisito: 2.4.0 o posterior** — la reescritura a Electron (2.3.x) recibe el
+    enlace y lo descarta sin abrir nada (comprobado en el `app.asar` de la 2.3.2: nadie escucha el
+    evento `opencode:deep-link`); lo arregló #65332 (2.4.0). **Desde 2.4.3** pide confirmar la
+    carpeta en un diálogo propio (con *Cancel* enfocado y un extracto del prompt) antes de abrirla.
+    Ajustes lo dice bajo el selector (`agentRunOpenCodeApp`). Sin modelo ni esfuerzo (el enlace no los
+    lleva), como Claude Desktop y Codex.
   - **Seguridad.** Canal propio: `app:open-url` sigue abriendo solo https. La URL la construye main; el
     renderer no puede pasar una. Presets: esquema fijo. Plantilla (`agentUrlTemplateScheme`): exige
     `^[a-z][a-z0-9+.-]*://`, sin espacios ni caracteres de control, ≤ 2000, y rechaza la lista
@@ -2987,7 +3033,8 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
 - **Sin verificar**: tras el cambio a `node.exe`, una sesión completa con un agente real lanzada desde
   la app (botón → ventana → agente interactivo → pregunta al salir) y la variante con Windows Terminal
   (lo medido es con `cmd start`), todo macOS y Linux —incluido
-  que Electron-como-Node reciba el TTY dentro de un `.app`: se razona que sí, no se ha medido—, los enlaces `claude://` / `codex://` contra las apps reales (y si Windows acepta enlaces
+  que Electron-como-Node reciba el TTY dentro de un `.app`: se razona que sí, no se ha medido—, los enlaces `claude://` / `codex://` / `opencode://` contra las apps reales —el de OpenCode
+  solo se comprobó contra su código, no con una 2.4.x instalada— (y si Windows acepta enlaces
   de ese tamaño), y el encaje visual de Run, la nota de error y la fila de la carpeta en todos los temas.
 
 ### Tareas con agentes: la vista de agentes del cerebro
@@ -3058,10 +3105,19 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   **columna de tareas** del enfocado (`AgentProjectColumn`: cabecera con nombre, carpeta —«Choose a project
   folder…» con el diálogo de Run— y el **«▶ Run N ▾»** partido, el único Run de la vista: solo la cola del
   proyecto; la ▾ ejecuta todos y lleva los ajustes de ejecución, `AgentRunMenu` con las filas de
-  `Editor/AgentRunSettingsRows.tsx` que comparte con la ▾ del editor); **tarjetas** (`AgentTaskCard`: la
+  `Editor/AgentRunSettingsRows.tsx` que comparte con la ▾ del editor. **Copiar el prompt** (2026-12-02,
+  petición del usuario: «integrado, no un botón suelto pegado»): la fila «▶ Only <proyecto> N» de esa ▾
+  acaba en un icono de copiar (`.av-rr-copy`, apagado; tooltip/aria con el recuento y el proyecto,
+  `brain.agents.copyOnly`) que copia el prompt de **las mismas tareas** que esa fila ejecutaría
+  (`copyAgentPromptFor` con la cola del proyecto, sin tocar la nota); al copiar, el icono pasa a ✓ en
+  `--accent-2` 1,6 s, la nota de la columna dice *Prompt copied* y la ▾ **no se cierra**. «All projects» no
+  lo lleva (un prompt es de una nota); su recuento se alinea con el de arriba con un margen. Sin Run
+  posible —Microsoft Store, Windows sin Node— el botón principal ya es *Copy prompt* y la ▾ no tiene
+  esas filas); **tarjetas** (`AgentTaskCard`: la
   casilla `AgentTaskBoxGlyph` a caballo del borde, título, «Today»/«Overdue»/%, la pregunta o el motivo,
   acciones por estado, barra de progreso, estado en palabras a la derecha); **ficha** (`AgentTaskDetail`:
-  título y encargo editables, proyecto/sección que **mueven** la tarea, línea de tiempo, informe; la
+  título y encargo editables, proyecto/sección que **mueven** la tarea, línea de tiempo, informe, ficheros
+  cambiados —la misma `AgentChangedFiles` del informe del editor—; la
   cierran su ✕, pulsar de nuevo la tarjeta o **un clic en el fondo** —el cerebro/velo o el hueco entre
   columnas; no tarjetas, ganglios, cabecera, consola/prompt, menús ni la propia ficha (`NOT_BACKGROUND` en
   `AgentsView`)—: escucha `pointerdown`/`pointerup` en captura sobre el área del cerebro y solo cuenta un
@@ -6514,6 +6570,22 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
   escribió **mientras** la tarea corría sí (no hay forma de distinguirlo sin instrumentar al agente): es una
   cota superior. Los borrados sin commitear no cuentan (no tienen `mtime`). `gitCommits` sigue siendo solo
   `rev-list --count`.
+  **Desde CLI v2.28.0** los ficheros commiteados salen de `diff --name-only -z --no-renames` (antes sin
+  `-z`: una ruta no ASCII llegaba entrecomillada y no casaba con la de `status -z`; y un renombrado
+  commiteado cuenta ahora como sus **dos** rutas, la borrada y la nueva, igual que en la lista) y
+  `finish` guarda además **la lista**, `gitFiles` (`agentGitFileStats` → `serializeAgentGitFiles`;
+  formato en `note-format.md`): para cada fichero de ese mismo conjunto, su estado y sus líneas
+  **del commit inicial al árbol de trabajo** (`git diff --numstat -z` y `--name-status -z`, con
+  `--no-renames --no-ext-diff --no-textconv`, del repo entero y filtrado al conjunto; un fichero sin
+  seguimiento no sale en el diff: es `A` y sus líneas se cuentan leyéndolo —binario si lleva un NUL en
+  los primeros 8000 bytes o pasa de 8 MB—; uno con seguimiento que volvió a como estaba, `M 0 0`; uno que
+  ya no existe y git no ve —creado y borrado durante la tarea— se queda fuera de la lista, no del
+  recuento). **El trabajo por fichero tiene tope** (revisión de 2026-12-02): las rutas se recorren en el
+  orden de `gitFiles` y se para al llegar a 50 entradas; qué ficheros no tienen seguimiento lo dice el
+  `??` del `status -z` que ya lee `agentGitDirtySince` (sin una llamada a git por fichero), así que como
+  mucho se leen 50 ficheros y el resto son las dos llamadas a `git diff` del repo entero. Misma cota superior que el recuento: en un árbol compartido, las líneas de un fichero que
+  otro tocó también entran. `task show` la enseña después del informe (`agentChangedFilesLines`:
+  `Changes — 3 files  +62 -7` y una fila por fichero; `--json` añade `files`), no como clave suelta.
 - **Reparación tolerante** (`resolveAgentTask`): marcador sin bloque → el bloque se crea en la siguiente
   escritura; bloque sin marcador (lo quitaron a mano) → se busca una única tarea sin marcar con el mismo
   texto (primero en su sección) y se vuelve a marcar; si no aparece, `report`/`ask`/`finish`/`fail`
@@ -6890,11 +6962,14 @@ de `cli/noteflow.js` (`cmdRun`). Lo ejecuta **el usuario** —o la app, que abre
   las `RULES` con el id puesto (salían dos veces; la regla de cierre del encargo pide ahora un informe con
   «what you did, how, how it ended up, what is left and how to verify it», lo que decía la de la app); (b) **`--prompt-file`**: ese texto tal cual (solo se normaliza CRLF y se recorta el
   final), seguido del mismo aviso + encargo. (Con `--parallel`, otra forma: arriba.) **Paridad con la app:** las claves que la app también tiene
-  (`intro`, `source`, `startRecover`, `rulesLabel`, `ruleReport`, `ruleAsk`, `ruleFinish`, `ruleFail`,
+  (`intro`, `taskTitled`, `source`, `startRecover`, `rulesLabel`, `ruleReport`, `ruleAsk`, `ruleFinish`, `ruleFail`,
   `ruleNoEdit`, los cuatro `ph*`, `contextLabel` y las nueve del modo paralelo) llevan **el mismo texto** que `src/i18n/{en,es}/editor.ts` →
   `agentTask.prompt`; `tests/cli/agentRun.test.ts` falla si divergen (compara las cadenas y, línea a línea,
   el prompt de `buildAgentPrompt` con el del CLI: las dos primeras líneas, la recuperación y el final con
-  el contexto; el bloque de reglas de la app no tiene espejo aquí). Al tocar una, toca las dos.
+  el contexto; el bloque de reglas de la app no tiene espejo aquí). Al tocar una, toca las dos. **La
+  primera línea nombra las tareas por su texto abreviado** (`agentPromptTitle` / `agentPromptTaskList`,
+  espejo de las de `src/lib/agentPrompt.ts`, con el `text` de las tareas reclamadas; desde la 2.28.0): la
+  regla y el porqué en § "Tareas con agentes: enviar".
 - **`task start` dentro de un run: reimprime el encargo y no toca nada.** El prompt que copia la app (si
   alguien lo pasa por `--prompt-file`; el botón de la app usará ids + `--context-file` y no pasa por aquí)
   dice «Empieza con: `noteflow task start <ids>`», pero el envoltorio ya reclamó la tanda: ese `start`

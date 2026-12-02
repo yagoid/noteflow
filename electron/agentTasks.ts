@@ -541,8 +541,8 @@ export function newAgentTaskId(
 export type AgentBatchMode = 'sequential' | 'parallel'
 
 /** How "Run" launches an agent: the bundled CLI in a terminal window, or a desktop app through a link. */
-export type AgentLaunchMode = 'terminal' | 'claude-desktop' | 'codex-app' | 'custom-url'
-export const AGENT_LAUNCH_MODES: readonly AgentLaunchMode[] = ['terminal', 'claude-desktop', 'codex-app', 'custom-url']
+export type AgentLaunchMode = 'terminal' | 'claude-desktop' | 'codex-app' | 'opencode-app' | 'custom-url'
+export const AGENT_LAUNCH_MODES: readonly AgentLaunchMode[] = ['terminal', 'claude-desktop', 'codex-app', 'opencode-app', 'custom-url']
 
 /** The agent `noteflow run` launches in a terminal: a preset of the CLI, or 'custom' (the template in `agentCommand`). */
 export type AgentRunPreset = 'claude' | 'codex' | 'gemini' | 'opencode' | 'custom'

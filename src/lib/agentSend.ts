@@ -55,6 +55,34 @@ export function agentTasksOfDoc(doc: PMNode): AgentDocTask[] {
   return tasks
 }
 
+/**
+ * The text of the tasks `ids` of `doc` (id → text; the first task that carries
+ * each id): an item's first paragraph, a card's text. The prompt names the
+ * tasks by it (lib/agentPrompt.ts agentPromptTaskList).
+ */
+export function agentTaskTextsOfDoc(doc: PMNode, ids: readonly string[]): Record<string, string> {
+  const texts: Record<string, string> = {}
+  const wanted = new Set(ids)
+  if (wanted.size === 0) return texts
+  const take = (id: unknown, text: string) => {
+    if (typeof id === 'string' && wanted.has(id) && !Object.hasOwn(texts, id)) texts[id] = text
+  }
+  doc.descendants((node) => {
+    if (node.isTextblock) return false
+    if (node.type.name === TASK_ITEM_NODE) {
+      const first = node.firstChild
+      if (first?.isTextblock) take(node.attrs.agentId, first.textBetween(0, first.content.size, ' ', ' '))
+    } else if (node.attrs.board !== undefined) {
+      for (const column of normalizeBoard(node.attrs.board).columns) {
+        for (const card of column.cards) take(card.agentId, card.md)
+      }
+      return false
+    }
+    return true
+  })
+  return texts
+}
+
 /** The ids "Copy prompt" of the queue bar hands over: the queued, unchecked tasks, in document order. */
 export function queuedAgentIds(tasks: readonly AgentDocTask[]): string[] {
   return [...new Set(tasks.filter((t) => t.state === 'queued' && !t.checked).map((t) => t.id))]

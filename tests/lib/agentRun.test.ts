@@ -48,7 +48,7 @@ describe('agentRunVisible', () => {
   })
 
   it('a desktop app is a link: always', () => {
-    for (const launch of ['claude-desktop', 'codex-app', 'custom-url'] as const) {
+    for (const launch of ['claude-desktop', 'codex-app', 'opencode-app', 'custom-url'] as const) {
       expect(agentRunVisible({ launch, agent: 'claude' }, false)).toBe(true)
       expect(agentRunVisible({ launch, agent: 'claude' }, null)).toBe(true)
     }
@@ -61,6 +61,7 @@ describe('agentNamedKey (the agent a task is handed to, in its hint)', () => {
     expect(agentNamedKey({ launch: 'terminal', agent: 'codex' })).toBe('codex')
     expect(agentNamedKey({ launch: 'claude-desktop', agent: 'codex' })).toBe('claudeDesktop')
     expect(agentNamedKey({ launch: 'codex-app', agent: 'claude' })).toBe('codexApp')
+    expect(agentNamedKey({ launch: 'opencode-app', agent: 'claude' })).toBe('opencodeApp')
   })
 
   it('a custom command or link has no name of its own: null', () => {
@@ -107,6 +108,7 @@ describe('the "Run with" selector', () => {
     expect(agentRunAgentKey({ launch: 'terminal', agent: 'custom' })).toBe('custom')
     expect(agentRunAgentKey({ launch: 'claude-desktop', agent: 'gemini' })).toBe('claudeDesktop')
     expect(agentRunAgentKey({ launch: 'codex-app', agent: 'claude' })).toBe('codexApp')
+    expect(agentRunAgentKey({ launch: 'opencode-app', agent: 'claude' })).toBe('opencodeApp')
     expect(agentRunAgentKey({ launch: 'custom-url', agent: 'claude' })).toBe('customUrl')
   })
 

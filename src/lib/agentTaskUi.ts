@@ -410,6 +410,86 @@ export function agentFacts(meta: Readonly<Record<string, string>>, displayState:
   }
 }
 
+// The files a task changed ─ the block's optional `gitFiles` line, written by
+// `task finish` in the same git repo: 'M 24 7 src/a.ts; A 38 0 tests/a.test.ts;
+// A - - logo.png' (status, lines added and removed — `-` for a binary file —,
+// the path with '%', ';', control characters, U+2028/9 and edge white space as the
+// %XX of their UTF-8 bytes). At most
+// 50 files are recorded; gitFilesChanged keeps the whole count.
+
+export interface AgentChangedFile {
+  /** A(dded), M(odified) or D(eleted). */
+  status: 'A' | 'M' | 'D'
+  path: string
+  /** Lines added / removed; null for a binary file. */
+  added: number | null
+  deleted: number | null
+}
+
+export interface AgentChangedFiles {
+  files: AgentChangedFile[]
+  /** All the files the task changed (gitFilesChanged, never fewer than those listed). */
+  total: number
+  /** Lines added / removed over the text files listed; null when not every file is listed. */
+  added: number | null
+  deleted: number | null
+}
+
+const AGENT_GIT_FILE_RE = /^([AMD]) (\d{1,9}|-) (\d{1,9}|-) (.+)$/
+
+/**
+ * The files of a block's `gitFiles`, with the totals the report shows — or
+ * null with none. Tolerant: an entry that does not read is skipped. The files
+ * are read by the same rule as the CLI's (parseAgentGitFiles).
+ */
+export function agentChangedFiles(meta: Readonly<Record<string, string>> | null | undefined): AgentChangedFiles | null {
+  const value = meta?.gitFiles
+  if (typeof value !== 'string') return null
+  const files: AgentChangedFile[] = []
+  for (const raw of value.split(';')) {
+    const m = AGENT_GIT_FILE_RE.exec(raw.trim())
+    if (!m || (m[2] === '-') !== (m[3] === '-')) continue
+    // A run of %XX is UTF-8 bytes (decodeAgentGitPath in the CLI); one that is not stays as is.
+    const path = m[4].replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+      try { return decodeURIComponent(run) } catch { return run }
+    })
+    files.push({
+      status: m[1] as AgentChangedFile['status'],
+      path,
+      added: m[2] === '-' ? null : Number(m[2]),
+      deleted: m[3] === '-' ? null : Number(m[3]),
+    })
+  }
+  if (files.length === 0) return null
+  const total = Math.max(metaCount(meta?.gitFilesChanged) ?? 0, files.length)
+  const complete = total === files.length
+  const sum = (key: 'added' | 'deleted') => files.reduce((n, f) => n + (f[key] ?? 0), 0)
+  return { files, total, added: complete ? sum('added') : null, deleted: complete ? sum('deleted') : null }
+}
+
+/**
+ * How each path of a list is shown in a narrow column: up to two segments as
+ * is; deeper, its first folder and its name with an ellipsis between
+ * ('src/…/view.ts'). Paths that would read the same keep their parent folder
+ * too ('src/…/agents/index.ts'), and if even that collides, the whole path.
+ */
+export function agentShortPaths(paths: readonly string[]): string[] {
+  const shorten = (p: string, keep: number) => {
+    const parts = p.split('/')
+    return parts.length <= keep + 1 ? p : `${parts[0]}/…/${parts.slice(-keep).join('/')}`
+  }
+  const clashes = (shown: string[]) => {
+    const seen = new Map<string, number>()
+    for (const s of shown) seen.set(s, (seen.get(s) ?? 0) + 1)
+    return (i: number) => (seen.get(shown[i]) ?? 0) > 1
+  }
+  let shown = paths.map((p) => shorten(p, 1))
+  const once = clashes(shown)
+  shown = shown.map((s, i) => (once(i) ? shorten(paths[i], 2) : s))
+  const twice = clashes(shown)
+  return shown.map((s, i) => (twice(i) ? paths[i] : s))
+}
+
 /**
  * One event of the report's timeline. Only what the block says — no event or
  * hour is made up: `at` is null when the block has no time for it (a progress

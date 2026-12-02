@@ -31,11 +31,12 @@ export function agentRunVisible(settings: LaunchSettings, terminal: boolean | nu
 }
 
 /** The i18n key (editor.agentTask.run.agents) of the agent "Run" launches with these settings. */
-export type AgentRunAgentKey = 'claude' | 'codex' | 'gemini' | 'opencode' | 'custom' | 'claudeDesktop' | 'codexApp' | 'customUrl'
+export type AgentRunAgentKey = 'claude' | 'codex' | 'gemini' | 'opencode' | 'custom' | 'claudeDesktop' | 'codexApp' | 'opencodeApp' | 'customUrl'
 
 const APP_KEYS: Record<Exclude<AgentLaunchMode, 'terminal'>, AgentRunAgentKey> = {
   'claude-desktop': 'claudeDesktop',
   'codex-app': 'codexApp',
+  'opencode-app': 'opencodeApp',
   'custom-url': 'customUrl',
 }
 
@@ -61,7 +62,7 @@ export function agentNamedKey(settings: LaunchSettings): AgentNamedKey | null {
 export type AgentRunChoice = `terminal:${AgentRunPreset}` | Exclude<AgentLaunchMode, 'terminal'>
 
 export const AGENT_RUN_TERMINAL_CHOICES: readonly AgentRunChoice[] = ['terminal:claude', 'terminal:codex', 'terminal:gemini', 'terminal:opencode', 'terminal:custom']
-export const AGENT_RUN_APP_CHOICES: readonly AgentRunChoice[] = ['claude-desktop', 'codex-app', 'custom-url']
+export const AGENT_RUN_APP_CHOICES: readonly AgentRunChoice[] = ['claude-desktop', 'codex-app', 'opencode-app', 'custom-url']
 
 export function agentRunChoice(settings: LaunchSettings): AgentRunChoice {
   return settings.launch === 'terminal' ? `terminal:${settings.agent}` : settings.launch

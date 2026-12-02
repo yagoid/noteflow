@@ -140,7 +140,7 @@ describe("'agent-run:info': Node.js is only looked for when Run in a terminal ca
   })
 
   it('the feature on + a desktop app: nothing is run', async () => {
-    for (const launch of ['claude-desktop', 'codex-app', 'custom-url']) {
+    for (const launch of ['claude-desktop', 'codex-app', 'opencode-app', 'custom-url']) {
       const { d, probes } = deps({ enabled: true, launch }, { found: false })
       expect(await agentRunInfo(d)).toEqual({ terminal: true, node: true })
       expect(probes).toEqual([])
@@ -836,7 +836,7 @@ describe('the link of a desktop app', () => {
   const prompt = 'Haz esta tarea: k3f9a\n«año» & 100% #1 ?x=y'
   const folder = 'C:\\Users\\Ana\\My Project & co'
 
-  it('Claude Desktop and Codex: fixed links, both values URL-encoded', () => {
+  it('Claude Desktop, Codex and OpenCode: fixed links, both values URL-encoded', () => {
     expect(buildAgentAppUrl('claude-desktop', { prompt, folder })).toEqual({
       ok: true, scheme: 'claude', promptOmitted: false,
       url: `claude://code/new?q=${encodeURIComponent(prompt)}&folder=${encodeURIComponent(folder)}`,
@@ -848,6 +848,15 @@ describe('the link of a desktop app', () => {
     const url = new URL((buildAgentAppUrl('claude-desktop', { prompt, folder }) as { url: string }).url)
     expect(url.searchParams.get('q')).toBe(prompt)
     expect(url.searchParams.get('folder')).toBe(folder)
+    expect(buildAgentAppUrl('opencode-app', { prompt, folder })).toEqual({
+      ok: true, scheme: 'opencode', promptOmitted: false,
+      url: `opencode://new-session?directory=${encodeURIComponent(folder)}&prompt=${encodeURIComponent(prompt)}`,
+    })
+    // What OpenCode desktop (2.4+) reads: new-session, `directory` and `prompt`.
+    const open = new URL((buildAgentAppUrl('opencode-app', { prompt, folder }) as { url: string }).url)
+    expect([open.protocol, open.hostname]).toEqual(['opencode:', 'new-session'])
+    expect(open.searchParams.get('directory')).toBe(folder)
+    expect(open.searchParams.get('prompt')).toBe(prompt)
     // A template in the settings never changes a preset's link.
     expect(buildAgentAppUrl('codex-app', { prompt: 'p', folder: '/f', template: 'file:///x?{prompt}' })).toMatchObject({ url: 'codex://new?prompt=p&path=%2Ff' })
   })
@@ -864,6 +873,7 @@ describe('the link of a desktop app', () => {
     const long = 'x'.repeat(AGENT_URL_PROMPT_MAX + 1)
     expect(buildAgentAppUrl('claude-desktop', { prompt: long, folder: '/f' })).toEqual({ ok: true, scheme: 'claude', promptOmitted: true, url: 'claude://code/new?folder=%2Ff' })
     expect(buildAgentAppUrl('codex-app', { prompt: long, folder: '/f' })).toMatchObject({ promptOmitted: true, url: 'codex://new?path=%2Ff' })
+    expect(buildAgentAppUrl('opencode-app', { prompt: long, folder: '/f' })).toMatchObject({ promptOmitted: true, url: 'opencode://new-session?directory=%2Ff' })
     expect(buildAgentAppUrl('custom-url', { prompt: long, folder: '/f', template: 'my://x?p={prompt}&d={folder}' })).toMatchObject({ promptOmitted: true, url: 'my://x?p=&d=%2Ff' })
     // Under the character limit but over the link's once encoded (every 'ñ' is six characters).
     const wide = 'ñ'.repeat(AGENT_URL_PROMPT_MAX)

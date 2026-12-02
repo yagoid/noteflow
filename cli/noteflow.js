@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict'
-// v2.27.0 — human-readable version marker (keep in sync with CLI_VERSION below)
+// v2.28.0 — human-readable version marker (keep in sync with CLI_VERSION below)
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -14,7 +14,7 @@ const readline = require('node:readline')
 
 // ⚠️ keep in sync with the "// v" header comment above (informational marker;
 // self-update compares full file contents, not this version).
-const CLI_VERSION = '2.27.0'
+const CLI_VERSION = '2.28.0'
 
 const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR'
 const DEFAULT_REPO = 'noteflow-notes'
@@ -17160,9 +17160,10 @@ const AGENT_GIT_MTIME_SLACK_MS = 2000
  * The working tree may be shared (other agents, the user), so only what was
  * written while the task ran counts — what was already dirty at its start and
  * not touched since is left out. Uncommitted deletions are left out too (a
- * deleted file has no time to compare).
+ * deleted file has no time to compare). With an `untracked` Set, the untracked
+ * ones among them (`??`) are also added to it.
  */
-function agentGitDirtySince(cwd, sinceMs) {
+function agentGitDirtySince(cwd, sinceMs, untracked = null) {
   const top = agentGit(['rev-parse', '--show-toplevel'], cwd)
   if (!top) return null
   const status = agentGit(['status', '--porcelain=v1', '-z', '--untracked-files=all'], cwd, { raw: true })
@@ -17177,18 +17178,149 @@ function agentGitDirtySince(cwd, sinceMs) {
     if (/[RC]/.test(xy)) i++ // the next entry is the original path of the rename/copy (X, or Y with intent-to-add)
     let mtime
     try { mtime = fs.statSync(path.join(top, rel)).mtimeMs } catch { continue } // deleted
-    if (mtime >= sinceMs - AGENT_GIT_MTIME_SLACK_MS) files.add(rel)
+    if (mtime >= sinceMs - AGENT_GIT_MTIME_SLACK_MS) {
+      files.add(rel)
+      if (untracked && xy === '??') untracked.add(rel)
+    }
+  }
+  return files
+}
+
+// The files a task changed, with their lines — the optional `gitFiles` key of
+// the block (out of AGENT_META_KEYS, like `usage`), written by `task finish`
+// next to gitFilesChanged. One line (the sync's merge takes a key whole), one
+// entry per file, `; ` between them:
+//   gitFiles: M 24 7 src/components/agents-view.ts; A 38 0 tests/view.test.ts; D 0 12 old.ts; A - - logo.png
+// status A (added) | M (modified) | D (deleted); lines added and deleted from
+// the start commit to the working tree at the finish, or `-` `-` for a binary
+// file; the path from the repo root, with '%', ';', control characters, U+2028/9
+// and white space at its start or end as the %XX of their UTF-8 bytes. Sorted by path, at most
+// AGENT_GIT_FILES_MAX of them: gitFilesChanged keeps the whole count.
+const AGENT_GIT_FILES_MAX = 50
+const AGENT_GIT_FILE_RE = /^([AMD]) (\d{1,9}|-) (\d{1,9}|-) (.+)$/
+// An untracked file larger than this is not read to count its lines (shown as binary).
+const AGENT_GIT_COUNT_MAX_BYTES = 8 * 1024 * 1024
+
+/**
+ * A path for `gitFiles`: '%', ';', control characters, the line separators
+ * U+2028 / U+2029 and any white space at its start or end (all a trim would
+ * take: NBSP, U+3000, U+FEFF…) as the %XX of their UTF-8 bytes.
+ */
+function encodeAgentGitPath(p) {
+  const bytes = ch => [...Buffer.from(ch, 'utf8')].map(b => `%${b.toString(16).toUpperCase().padStart(2, '0')}`).join('')
+  return String(p)
+    .replace(/[%;\x00-\x1f\x7f\u2028\u2029]/g, bytes)
+    .replace(/^\s+|\s+$/g, edge => [...edge].map(bytes).join(''))
+}
+
+/** Pure: a `gitFiles` path as written by encodeAgentGitPath; a run of %XX that is not UTF-8 stays as is. */
+function decodeAgentGitPath(p) {
+  return p.replace(/(?:%[0-9A-Fa-f]{2})+/g, run => { try { return decodeURIComponent(run) } catch { return run } })
+}
+
+/** The order of `gitFiles`: by path, code unit by code unit. */
+const agentGitPathOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * Pure: the `gitFiles` line of `files` ([{ status, path, added, deleted }],
+ * added/deleted null for a binary file): sorted by path, at most
+ * AGENT_GIT_FILES_MAX; '' with none.
+ */
+function serializeAgentGitFiles(files) {
+  return [...files]
+    .filter(f => f && /^[AMD]$/.test(f.status) && f.path)
+    .sort((a, b) => agentGitPathOrder(a.path, b.path))
+    .slice(0, AGENT_GIT_FILES_MAX)
+    .map(f => {
+      const lines = Number.isInteger(f.added) && Number.isInteger(f.deleted) && f.added >= 0 && f.deleted >= 0 ? `${f.added} ${f.deleted}` : '- -'
+      return `${f.status} ${lines} ${encodeAgentGitPath(f.path)}`
+    })
+    .join('; ')
+}
+
+/**
+ * Pure: the files of a block's `gitFiles` value — [{ status: 'A'|'M'|'D', path,
+ * added, deleted }] (added/deleted null: binary) — or null when there is none.
+ * Tolerant: an entry that does not read is skipped. The same rule as the app's
+ * (agentChangedFiles in src/lib/agentTaskUi.ts).
+ */
+function parseAgentGitFiles(value) {
+  if (typeof value !== 'string') return null
+  const files = []
+  for (const raw of value.split(';')) {
+    const m = AGENT_GIT_FILE_RE.exec(raw.trim())
+    if (!m || (m[2] === '-') !== (m[3] === '-')) continue
+    const p = decodeAgentGitPath(m[4])
+    files.push({ status: m[1], path: p, added: m[2] === '-' ? null : Number(m[2]), deleted: m[3] === '-' ? null : Number(m[3]) })
+  }
+  return files.length > 0 ? files : null
+}
+
+/** The lines of an untracked file: [added, deleted], or null (binary, too big, unreadable). */
+function agentUntrackedLines(file) {
+  try {
+    if (fs.statSync(file).size > AGENT_GIT_COUNT_MAX_BYTES) return null
+    const buf = fs.readFileSync(file)
+    if (buf.subarray(0, 8000).includes(0)) return null
+    let lines = 0
+    for (const byte of buf) if (byte === 10) lines++
+    if (buf.length > 0 && buf[buf.length - 1] !== 10) lines++
+    return [lines, 0]
+  } catch { return null }
+}
+
+/**
+ * The files of `paths` (relative to the repo root) with their status and lines
+ * from `startHead` to the working tree — what `gitFiles` records — or null
+ * when git can't tell: in the order `gitFiles` keeps, and only the first
+ * AGENT_GIT_FILES_MAX (the work per file is bounded: two git calls for the
+ * whole repo, then at most that many untracked files read). A path git has no
+ * change for: one of `untracked` (the `??` agentGitDirtySince saw) is added,
+ * its lines counted here; another that is there is back as it was (modified,
+ * 0 / 0); one that no longer exists (created and removed during the task) is
+ * left out.
+ */
+function agentGitFileStats(cwd, startHead, paths, untracked = new Set()) {
+  const top = agentGit(['rev-parse', '--show-toplevel'], cwd)
+  const diff = what => agentGit(['diff', what, '-z', '--no-renames', '--no-ext-diff', '--no-textconv', startHead], cwd, { raw: true })
+  const numstat = top ? diff('--numstat') : null
+  const names = numstat !== null ? diff('--name-status') : null
+  if (numstat === null || names === null) return null
+  const lines = new Map()
+  for (const entry of numstat.split('\0')) {
+    const m = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(entry)
+    if (m) lines.set(m[3], m[1] === '-' || m[2] === '-' ? null : [Number(m[1]), Number(m[2])])
+  }
+  const status = new Map()
+  const parts = names.split('\0')
+  for (let i = 0; i + 1 < parts.length; i += 2) if (parts[i]) status.set(parts[i + 1], parts[i][0])
+  const files = []
+  for (const rel of [...paths].sort(agentGitPathOrder)) {
+    if (files.length >= AGENT_GIT_FILES_MAX) break
+    let counts
+    let st
+    if (lines.has(rel)) {
+      counts = lines.get(rel)
+      st = status.get(rel) === 'A' || status.get(rel) === 'D' ? status.get(rel) : 'M'
+    } else {
+      const file = path.join(top, rel)
+      if (!fs.existsSync(file)) continue
+      st = untracked.has(rel) ? 'A' : 'M'
+      counts = st === 'A' ? agentUntrackedLines(file) : [0, 0]
+    }
+    files.push({ status: st, path: rel, added: counts ? counts[0] : null, deleted: counts ? counts[1] : null })
   }
   return files
 }
 
 /**
- * { gitEndHead, gitCommits, gitFilesChanged } between `startHead` and HEAD —
- * only when `cwd` is in the SAME repo (it holds the start commit); {} otherwise.
- * `gitFilesChanged` counts the files the commits changed plus, with a valid
- * `startedAt` (ISO), the uncommitted ones written since then
- * (agentGitDirtySince): a task that leaves its changes uncommitted is not
- * "0 files".
+ * { gitEndHead, gitCommits, gitFilesChanged, gitFiles } between `startHead`
+ * and HEAD — only when `cwd` is in the SAME repo (it holds the start commit);
+ * {} otherwise. `gitFilesChanged` counts the files the commits changed (a
+ * rename is its two paths) plus, with a valid `startedAt` (ISO), the
+ * uncommitted ones written since then (agentGitDirtySince): a task that leaves
+ * its changes uncommitted is not "0 files". `gitFiles` lists them with their
+ * lines (agentGitFileStats).
  */
 function agentGitEnd(cwd, startHead, startedAt) {
   if (!/^[0-9a-f]{7,64}$/.test(String(startHead || ''))) return {}
@@ -17196,15 +17328,19 @@ function agentGitEnd(cwd, startHead, startedAt) {
   const head = agentGit(['rev-parse', 'HEAD'], cwd)
   if (!head) return {}
   const commits = agentGit(['rev-list', '--count', `${startHead}..${head}`], cwd)
-  const committed = agentGit(['diff', '--name-only', startHead, head], cwd)
+  const committed = agentGit(['diff', '--name-only', '-z', '--no-renames', startHead, head], cwd, { raw: true })
   const sinceMs = Date.parse(String(startedAt || ''))
-  const dirty = Number.isFinite(sinceMs) ? agentGitDirtySince(cwd, sinceMs) : null
+  const untracked = new Set()
+  const dirty = Number.isFinite(sinceMs) ? agentGitDirtySince(cwd, sinceMs, untracked) : null
   const facts = { gitEndHead: head }
   if (commits !== null && /^\d+$/.test(commits)) facts.gitCommits = commits
   if (committed !== null || dirty) {
     const files = new Set(dirty || [])
-    if (committed) for (const f of committed.split('\n')) if (f) files.add(f)
+    if (committed) for (const f of committed.split('\0')) if (f) files.add(f)
     facts.gitFilesChanged = String(files.size)
+    const stats = files.size > 0 ? agentGitFileStats(cwd, startHead, files, untracked) : null
+    const line = stats ? serializeAgentGitFiles(stats) : ''
+    if (line) facts.gitFiles = line
   }
   return facts
 }
@@ -18239,7 +18375,7 @@ function claimAgentTasks(ctx, ids, opts) {
   }
   for (const t of others) if (t.state !== 'queued') setAgentTaskState(ctx, t, 'queued')
   const block = setAgentTaskState(ctx, first, 'running')
-  for (const key of ['finishedAt', 'progress', 'percent', 'question', 'failReason', 'gitBranch', 'gitStartHead', 'gitEndHead', 'gitCommits', 'gitFilesChanged', 'agent', 'model', 'effort', 'run', 'desktopSession', 'usage']) {
+  for (const key of ['finishedAt', 'progress', 'percent', 'question', 'failReason', 'gitBranch', 'gitStartHead', 'gitEndHead', 'gitCommits', 'gitFilesChanged', 'gitFiles', 'agent', 'model', 'effort', 'run', 'desktopSession', 'usage']) {
     delete block.meta[key]
   }
   const cwd = process.cwd()
@@ -18446,7 +18582,7 @@ function finishAgentTask(ctx, t, report, gitEnd = null) {
   block.meta.lastSignal = nowIso
   delete block.meta.question
   delete block.meta.failReason
-  for (const key of ['gitEndHead', 'gitCommits', 'gitFilesChanged']) delete block.meta[key]
+  for (const key of ['gitEndHead', 'gitCommits', 'gitFilesChanged', 'gitFiles']) delete block.meta[key]
   if (gitEnd && gitEnd.startHead === String(block.meta.gitStartHead || '')) Object.assign(block.meta, gitEnd.facts)
   block.body = report
   delete block.meta.run
@@ -18503,18 +18639,40 @@ function cmdTaskShow(id, opts) {
   if (opts.json) {
     jsonOut({
       id, state, markerState: lineHere ? t.state : null, checked: lineHere ? t.task.checked : null,
-      note: t.note.title, dirname: t.note.dirname, section, text, percent: parseAgentPercent(meta.percent), ...agentUsageJson(meta), meta, report,
+      note: t.note.title, dirname: t.note.dirname, section, text, percent: parseAgentPercent(meta.percent), ...agentUsageJson(meta),
+      files: parseAgentGitFiles(meta.gitFiles), meta, report,
     })
     return
   }
   const lines = ['', `  Task ${id} — ${state}${lineHere ? '' : '  (its line is no longer in the note)'}`,
     `  ${t.note.title}${section ? ` › ${section}` : ''}: ${text}`, '']
   for (const key of [...AGENT_META_KEYS, ...Object.keys(meta).filter(k => !AGENT_META_KEYS.includes(k))]) {
-    if (key === 'title' || key === 'section' || key === 'state' || !meta[key]) continue
+    if (key === 'title' || key === 'section' || key === 'state' || key === 'gitFiles' || !meta[key]) continue
     lines.push(`  ${key}: ${meta[key]}`)
   }
-  lines.push('', report || '  (no report yet)', '')
+  const files = agentChangedFilesLines(meta)
+  lines.push('', report || '  (no report yet)')
+  if (files.length > 0) lines.push('', ...files)
+  lines.push('')
   console.log(lines.join('\n'))
+}
+
+/**
+ * Pure: the files a task changed (`gitFiles`), for `task show` — a heading with
+ * the count and the lines, then one row per file — or [] when there is none.
+ */
+function agentChangedFilesLines(meta) {
+  const files = parseAgentGitFiles(meta && meta.gitFiles)
+  if (!files) return []
+  const counted = /^\d+$/.test(String(meta.gitFilesChanged || '').trim()) ? Number(String(meta.gitFilesChanged).trim()) : 0
+  const total = Math.max(counted, files.length)
+  const known = total === files.length // the lines of the text files, once every file is listed (as the app's agentChangedFiles)
+  const sum = key => files.reduce((n, f) => n + (f[key] || 0), 0)
+  const head = `  Changes — ${total} file${total === 1 ? '' : 's'}${known ? `  +${sum('added')} -${sum('deleted')}` : ''}`
+  const width = Math.min(60, Math.max(...files.map(f => f.path.length)))
+  const rows = files.map(f => `    ${f.status}  ${f.path.padEnd(width)}  ${f.added === null ? 'binary' : `+${f.added} -${f.deleted}`}`)
+  if (total > files.length) rows.push(`    … and ${total - files.length} more`)
+  return [head, ...rows]
 }
 
 // noteflow task dismiss <id>
@@ -18647,6 +18805,7 @@ const AGENT_RUN_MAX_ARG = process.platform === 'win32' ? 24000 : 100000
 const AGENT_RUN_PROMPT_TEXT = {
   en: {
     intro: { one: 'Do this NoteFlow task: {ids}', other: 'Do these {count} NoteFlow tasks, in order: {ids}' },
+    taskTitled: '"{title}" ({id})',
     source: 'Note: "{note}" · Section: "{section}"',
     startRecover: 'If the command does not find a task, run {command} and try again.',
     rulesLabel: 'Rules:',
@@ -18681,6 +18840,7 @@ const AGENT_RUN_PROMPT_TEXT = {
   },
   es: {
     intro: { one: 'Haz esta tarea de NoteFlow: {ids}', other: 'Haz estas {count} tareas de NoteFlow, en orden: {ids}' },
+    taskTitled: '«{title}» ({id})',
     source: 'Nota: «{note}» · Sección: «{section}»',
     startRecover: 'Si el comando no encuentra una tarea, ejecuta {command} y repite.',
     rulesLabel: 'Reglas:',
@@ -18713,6 +18873,36 @@ const AGENT_RUN_PROMPT_TEXT = {
     exitedReason: 'El agente salió sin cerrar la tarea.',
     dashGuard: 'Estas son tus instrucciones.',
   },
+}
+
+// The tasks named by their text in the prompt's first line — mirror of
+// agentPromptTitle / agentPromptTaskList in src/lib/agentPrompt.ts, keep them
+// alike (the desktop apps title the session from the prompt: ids alone made
+// titles like "NoteFlow task l1gfn").
+const AGENT_PROMPT_TITLE_MAX = 80
+const AGENT_PROMPT_TITLE_MAX_SEVERAL = 60
+const AGENT_PROMPT_TITLED_TASKS = 3
+
+/** Pure: a task's text as a title, on one line, at most `max` characters (cut at a word, then '…'). */
+function agentPromptTitle(text, max) {
+  const plain = agentTaskText(String(text ?? '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|~~|==|`/g, ''))
+  const chars = Array.from(plain)
+  if (chars.length <= max) return plain
+  let cut = chars.slice(0, max - 1).join('')
+  const space = cut.lastIndexOf(' ')
+  if (space >= cut.length * 0.6) cut = cut.slice(0, space)
+  return `${cut.replace(/[\s,.;:–—-]+$/u, '')}…`
+}
+
+/** Pure: the {ids} of the first line — the ids, or (any text known) the first ones as `titled` and the rest by id. */
+function agentPromptTaskList(ids, texts, titled) {
+  const max = ids.length > 1 ? AGENT_PROMPT_TITLE_MAX_SEVERAL : AGENT_PROMPT_TITLE_MAX
+  const items = ids.map((id, i) => {
+    const text = texts && i < AGENT_PROMPT_TITLED_TASKS && Object.hasOwn(texts, id) ? texts[id] : ''
+    const title = text ? agentPromptTitle(text, max) : ''
+    return title ? { id, label: fillTemplate(titled, { title, id }) } : { id, label: id }
+  })
+  return items.some(item => item.label !== item.id) ? items.map(item => item.label).join(', ') : ids.join(' ')
 }
 
 /** Pure: '{name}' placeholders of `template` filled from `vars` (an unknown one is left as it is). */
@@ -18800,7 +18990,7 @@ function buildRunPrompt(input) {
   // The quoted text as the app quotes it: LF line ends, no blank lines around it, indentation kept.
   const context = String(input.contextText ?? '').replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '')
   const lines = [
-    fillTemplate(pick(p.intro), { ids: ids.join(' '), count: ids.length }),
+    fillTemplate(pick(p.intro), { ids: agentPromptTaskList(ids, input.texts, p.taskTitled), count: ids.length }),
     fillTemplate(p.source, { note: oneLine(input.noteTitle), section: oneLine(input.sectionName) }),
     '',
     // No "Rules:" block after it: the briefing (agentBriefing, the text
@@ -18833,7 +19023,7 @@ function buildParallelRunPrompt(p, input) {
   }
   const context = String(input.contextText ?? '').replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '')
   const lines = [
-    fillTemplate(p.introParallel, { count: ids.length, ids: ids.join(' ') }),
+    fillTemplate(p.introParallel, { count: ids.length, ids: agentPromptTaskList(ids, input.texts, p.taskTitled) }),
     fillTemplate(p.source, { note: oneLine(input.noteTitle), section: oneLine(input.sectionName) }),
     '',
     ...start,
@@ -19629,7 +19819,7 @@ async function cmdRun(positional, opts) {
     }
     built = buildRunPrompt({
       lang, ids: claim.ids, noteTitle: claim.first.note.title, sectionName: claim.first.sec.name, briefing: claim.briefing, fileText, contextText,
-      parallel, onFinish: claim.onFinish,
+      parallel, onFinish: claim.onFinish, texts: Object.fromEntries(claim.tasks.map(t => [t.id, t.task.text])),
     })
   } else {
     built = fileText // as it is: no notice, no briefing, no rules
@@ -21878,8 +22068,10 @@ function cmdHelp(topic) {
              without one, or with an empty one, exit 1 and nothing changes.
              on-finish 'check' → done and the box is checked; 'review' → review
              and the box is left for the user. Also records the commits and
-             files changed since 'start' when run in the same git repo. Prints
-             "Next: noteflow task start <id>" or "Queue complete".
+             files changed since 'start' (each file with its lines added and
+             removed; 'show' lists them after the report) when run in the
+             same git repo. Prints "Next: noteflow task start <id>" or
+             "Queue complete".
     fail     failed, with the reason; prints the same "Next:" line.
 
   Usage: 'report', 'ask', 'finish' and 'fail' also record the tokens the task
@@ -22539,9 +22731,9 @@ if (require.main === module) {
     AGENT_MD, AGENT_TASK_STATES, AGENT_MARKER_RE, parseAgentTaskLine, agentTaskText, withAgentMarker,
     withAgentTaskChecked, agentTaskLines, agentTaskContinues, agentTaskChildren, agentDisplayState, parseAgentDoc, serializeAgentDoc,
     claimIdOf, claimRefusedThere, claimInFlight, CLAIM_IN_FLIGHT_MS, CLAIM_CLOCK_SLACK_MS, agentClaimToken,
-    maintainAgentBlocks, reconcileAgentBlocks, agentIdsIn, agentDocWithLineStates, AGENT_DESKTOP_SESSION_RE, agentDesktopSession, parseAgentPercent, parseAgentUsage, serializeAgentUsage, agentClaudeCost, agentOpenaiCost, agentTaskIdsInCommand, measureClaudeUsage, measureCodexUsage, cmdTask, cmdRun, kanbanCheckedCardMove, agentInKanbanBoard, agentTaskMoreCount,
+    maintainAgentBlocks, reconcileAgentBlocks, agentIdsIn, agentDocWithLineStates, AGENT_DESKTOP_SESSION_RE, agentDesktopSession, parseAgentPercent, parseAgentUsage, serializeAgentUsage, parseAgentGitFiles, serializeAgentGitFiles, agentChangedFilesLines, agentClaudeCost, agentOpenaiCost, agentTaskIdsInCommand, measureClaudeUsage, measureCodexUsage, cmdTask, cmdRun, kanbanCheckedCardMove, agentInKanbanBoard, agentTaskMoreCount,
     // noteflow run: the prompt, the agent to launch and how (pure / filesystem only)
-    AGENT_RUN_PRESETS, AGENT_RUN_MODEL_FLAGS, AGENT_MODEL_RE, AGENT_RUN_EFFORT_FLAGS, AGENT_EFFORT_LEVELS, AGENT_RUN_PROMPT_TEXT, buildRunPrompt,
+    AGENT_RUN_PRESETS, AGENT_RUN_MODEL_FLAGS, AGENT_MODEL_RE, AGENT_RUN_EFFORT_FLAGS, AGENT_EFFORT_LEVELS, AGENT_RUN_PROMPT_TEXT, buildRunPrompt, agentPromptTitle, agentPromptTaskList,
     splitCommandTemplate, resolveRunAgent, withRunModel, withRunEffort, runWith,
     findExecutable, unwrapNpmShim, winCmdArg, agentContextDelimiters, dashSafePrompt, cmdRouteProblem,
     agentPullFirst, cliExit: exit, agentLockPath, withAgentTaskLock, writeFileAtomic, startRunHeartbeat,

@@ -519,7 +519,7 @@ function newAgentTaskId(taken, randomByte = () => Math.floor(Math.random() * 256
     } while (taken.has(id));
     return id;
 }
-exports.AGENT_LAUNCH_MODES = ['terminal', 'claude-desktop', 'codex-app', 'custom-url'];
+exports.AGENT_LAUNCH_MODES = ['terminal', 'claude-desktop', 'codex-app', 'opencode-app', 'custom-url'];
 exports.AGENT_RUN_PRESET_NAMES = ['claude', 'codex', 'gemini', 'opencode', 'custom'];
 /** Other names the CLI takes for its presets (AGENT_RUN_ALIASES in cli/noteflow.js). */
 const AGENT_RUN_PRESET_ALIASES = { 'claude-code': 'claude', 'codex-cli': 'codex', 'gemini-cli': 'gemini' };

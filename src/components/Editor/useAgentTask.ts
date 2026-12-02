@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { Editor } from '@tiptap/core'
-import { AGENT_LIVE_STATES, agentIdsIn, newAgentTaskId } from '../../lib/agentTasks'
+import { AGENT_LIVE_STATES, agentIdsIn, agentTaskLines, newAgentTaskId } from '../../lib/agentTasks'
 import { agentIdsInDoc } from '../../lib/agentTaskNodes'
 import { buildAgentPrompt } from '../../lib/agentPrompt'
+import { agentTaskTextsOfDoc } from '../../lib/agentSend'
 import { agentNamedKey, agentRunAgentKey, agentRunErrorKey, agentRunFailureOutcome, agentRunVisible, type AgentRunOutcome } from '../../lib/agentRun'
 import { agentCheckByLine, agentCheckEffect, noteHasAgentMarkers, resolveAgentDisplayState, type AgentCheckEffect, type AgentCheckRule, type AgentTone } from '../../lib/agentTaskUi'
 import { useAgentTasksStore } from '../../stores/agentTasksStore'
@@ -258,16 +259,25 @@ export function dismissAgentReport(editor: Editor, id: string): void {
  */
 export function agentPromptFor(editor: Editor, taskIds: readonly string[], contextText?: string | null): string {
   const storage = agentStorage(editor)
-  return agentPromptForNote(storage?.noteId ?? null, storage?.sectionId ?? null, taskIds, contextText)
+  // The tasks' text from the document: a task just queued may not be in the notes store yet.
+  const texts = agentTaskTextsOfDoc(editor.state.doc, taskIds)
+  return agentPromptForNote(storage?.noteId ?? null, storage?.sectionId ?? null, taskIds, contextText, texts)
 }
 
 /**
  * The same prompt for note `noteId`, without an editor (the agents view of the
  * brain): the section is `sectionId` when given; otherwise — an editor that
  * was not told (a sticky window), or tasks of several sections — the one whose
- * text carries the first task.
+ * text carries the first task. The prompt names each task by its text
+ * (`taskTexts`; without them, read from the note's sections).
  */
-export function agentPromptForNote(noteId: string | null, sectionId: string | null, taskIds: readonly string[], contextText?: string | null): string {
+export function agentPromptForNote(
+  noteId: string | null,
+  sectionId: string | null,
+  taskIds: readonly string[],
+  contextText?: string | null,
+  taskTexts?: Readonly<Record<string, string>>,
+): string {
   const note = noteId ? useNotesStore.getState().notes.find((n) => n.id === noteId) : undefined
   const marker = taskIds.length > 0 ? `\u{1F916}${taskIds[0]}:` : null
   const section = note?.sections.find((s) => s.id === sectionId)
@@ -278,12 +288,26 @@ export function agentPromptForNote(noteId: string | null, sectionId: string | nu
     noteTitle: note?.title.trim() || dict.common.untitled,
     sectionName: section?.name ?? '',
     taskIds,
+    taskTexts: taskTexts ?? agentTaskTextsOfSections(note?.sections ?? [], taskIds),
     contextText,
     onFinish: useAgentTasksStore.getState().settings.onFinish,
     batchMode: useAgentTasksStore.getState().settings.batchMode,
     lang,
     randomByte: () => crypto.getRandomValues(new Uint8Array(1))[0],
   })
+}
+
+/** The text of the tasks `ids` in these sections' markdown (id → text; the first line that carries each). */
+function agentTaskTextsOfSections(sections: ReadonlyArray<{ content: string }>, ids: readonly string[]): Record<string, string> {
+  const texts: Record<string, string> = {}
+  const wanted = new Set(ids)
+  for (const section of wanted.size > 0 ? sections : []) {
+    for (const task of section.content.includes('🤖') ? agentTaskLines(section.content) : []) {
+      const id = task.marker?.id
+      if (id && wanted.has(id) && !Object.hasOwn(texts, id)) texts[id] = task.text
+    }
+  }
+  return texts
 }
 
 // "Run" ─ launch an agent on the tasks (lib/agentRun.ts; main: electron/agentRunIo.ts).
@@ -467,14 +491,17 @@ export async function copyAgentPromptFor(
   taskIds: readonly string[],
   contextText?: string | null,
 ): Promise<boolean> {
-  const prompt = agentPromptForNote(noteId, sectionId, taskIds, contextText)
-  if (!prompt) return false
-  if (taskIds.length > 0 && noteId) {
-    await Promise.race([
+  // Started first: settleNoteWrites flushes the editor's pending edit into the notes store right away,
+  // so the prompt below reads the text of a task queued a moment ago (it names the tasks by it).
+  const settled = taskIds.length > 0 && noteId
+    ? Promise.race([
       settleNoteWrites(noteId).catch((err) => { console.error('Failed to save the note before copying the prompt:', err) }),
       new Promise((resolve) => setTimeout(resolve, COPY_SETTLE_MS)),
     ])
-  }
+    : null
+  const prompt = agentPromptForNote(noteId, sectionId, taskIds, contextText)
+  if (!prompt) return false
+  if (settled) await settled
   try {
     await navigator.clipboard.writeText(prompt)
     return true

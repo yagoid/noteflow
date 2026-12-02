@@ -441,6 +441,12 @@ describe('agentPromptFor', () => {
     expect(agentPromptFor(editor, ['zzzz9'])).toContain('Section: "Main"')
     // The "when finished" of the settings travels in the start command.
     expect(agentPromptFor(editor, ['aaaa1'])).toContain('--on-finish review')
+    // The task is named by its text (what a desktop app titles the session with): from the editor's
+    // document — a task queued a moment ago may not be in the store yet — or, without an editor, the note's sections.
+    expect(agentPromptFor(editor, ['aaaa1']).split('\n')[0]).toBe('Do this NoteFlow task: "T" (aaaa1)')
+    const { agentPromptForNote } = await import('../../src/components/Editor/useAgentTask')
+    expect(agentPromptForNote('n1', null, ['aaaa1']).split('\n')[0]).toBe('Do this NoteFlow task: "T" (aaaa1)')
+    expect(agentPromptForNote('n1', null, ['zzzz9']).split('\n')[0]).toBe('Do this NoteFlow task: zzzz9')
   })
 })
 

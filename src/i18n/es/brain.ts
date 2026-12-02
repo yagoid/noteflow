@@ -63,6 +63,7 @@ export const brain: Messages['brain'] = {
     runNothing: 'Este proyecto no tiene nada en cola',
     runOnly: 'Solo {project}',
     runAll: 'Todos los proyectos',
+    copyOnly: { one: 'Copia el prompt de la tarea en cola de {project}, para pegarlo en tu agente', other: 'Copia el prompt de las {count} tareas en cola de {project}, para pegarlo en tu agente' },
     states: {
       open: 'Sin encargar',
       queued: 'En cola',

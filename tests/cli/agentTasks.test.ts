@@ -962,6 +962,7 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     commit('c.txt')
     ok(['task', 'finish', a, '--summary', 'ok'], { cwd: repo })
     expect(block(a).meta).toMatchObject({ gitCommits: '2', gitFilesChanged: '2', gitEndHead: git(['rev-parse', 'HEAD'], repo).stdout.trim() })
+    expect(block(a).meta.gitFiles).toBe('A 1 0 b.txt; A 1 0 c.txt')
     // Finished from somewhere else: the git facts are left out, the finish still works.
     const b = queue('docs')
     ok(['task', 'start', b], { cwd: repo })
@@ -999,6 +1000,19 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     fs.rmSync(path.join(repo, 'gone.txt'))
     ok(['task', 'finish', a, '--summary', 'ok'], { cwd: repo })
     expect(block(a).meta).toMatchObject({ gitCommits: '1', gitFilesChanged: '3' }) // b (committed + dirty), a, src/new file.ts
+    // Each with its lines from the start commit to the working tree; the untracked one counted by hand.
+    expect(block(a).meta.gitFiles).toBe('M 1 1 a.txt; M 1 1 b.txt; A 1 0 src/new file.ts')
+    const shown = ok(['task', 'show', a]).stdout
+    expect(shown).toContain('  Changes — 3 files  +3 -2')
+    expect(shown).toMatch(/ {4}A {2}src\/new file\.ts {2}\+1 -0/)
+    expect(shown).not.toContain('gitFiles:')
+    // After the report (a task can change dozens of files).
+    expect(shown.indexOf('Changes —')).toBeGreaterThan(shown.lastIndexOf('ok'))
+    expect((JSON.parse(ok(['task', 'show', a, '--json']).stdout) as { files: unknown }).files).toEqual([
+      { status: 'M', path: 'a.txt', added: 1, deleted: 1 },
+      { status: 'M', path: 'b.txt', added: 1, deleted: 1 },
+      { status: 'A', path: 'src/new file.ts', added: 1, deleted: 0 },
+    ])
 
     // No commit at all: only the uncommitted work counts.
     commitAll('clean slate')
@@ -1007,7 +1021,7 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     ok(['task', 'start', c], { cwd: repo })
     fs.writeFileSync(path.join(repo, 'a.txt'), 'a3')
     ok(['task', 'finish', c, '--summary', 'ok'], { cwd: repo })
-    expect(block(c).meta).toMatchObject({ gitCommits: '0', gitFilesChanged: '1', gitEndHead: head })
+    expect(block(c).meta).toMatchObject({ gitCommits: '0', gitFilesChanged: '1', gitEndHead: head, gitFiles: 'M 1 1 a.txt' })
 
     // A move staged with intent-to-add is a rename in the Y column (` R moved.txt\0orig.txt\0`): its
     // origin path must not be read as an entry of its own ("orig.txt" → "g.txt", here an ignored file
@@ -1021,7 +1035,94 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     fs.renameSync(path.join(repo, 'orig.txt'), path.join(repo, 'moved.txt'))
     git(['add', '-N', 'moved.txt'], repo)
     ok(['task', 'finish', d, '--summary', 'ok'], { cwd: repo })
-    expect(block(d).meta).toMatchObject({ gitCommits: '0', gitFilesChanged: '1' })
+    expect(block(d).meta).toMatchObject({ gitCommits: '0', gitFilesChanged: '1', gitFiles: 'A 1 0 moved.txt' })
+  })
+
+  it('gitFiles: committed renames, deletions, binaries and non-ASCII paths; untracked binaries; at most 50', () => {
+    const git = (args: string[], cwd: string) => spawnSync('git', args, { cwd, encoding: 'utf-8' })
+    const repo = path.join(tmp, 'repo')
+    fs.mkdirSync(repo)
+    if (git(['init', '-q', '-b', 'work'], repo).status !== 0) return // no git here: nothing to check
+    const commitAll = (msg: string) => {
+      git(['add', '-A'], repo)
+      expect(git(['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', msg], repo).status).toBe(0)
+    }
+    fs.writeFileSync(path.join(repo, 'orig.txt'), 'one\ntwo\n')
+    fs.writeFileSync(path.join(repo, 'gone.txt'), 'a\nb\nc\n')
+    commitAll('base')
+    const a = queue('login')
+    ok(['task', 'start', a], { cwd: repo })
+    // Committed during the task: a rename (its two paths), a deletion, a binary, a non-ASCII path.
+    expect(git(['mv', 'orig.txt', 'renamed.txt'], repo).status).toBe(0)
+    fs.rmSync(path.join(repo, 'gone.txt'))
+    fs.writeFileSync(path.join(repo, 'bin.dat'), Buffer.from([0, 1, 2, 0, 255]))
+    fs.writeFileSync(path.join(repo, 'ñandú.md'), 'x\n')
+    commitAll('work')
+    // Left untracked: a binary.
+    fs.writeFileSync(path.join(repo, 'raw.bin'), Buffer.from([0x50, 0, 0x4b]))
+    ok(['task', 'finish', a, '--summary', 'ok'], { cwd: repo })
+    expect(block(a).meta).toMatchObject({
+      gitCommits: '1',
+      gitFilesChanged: '6',
+      gitFiles: 'A - - bin.dat; D 0 3 gone.txt; D 0 2 orig.txt; A - - raw.bin; A 2 0 renamed.txt; A 1 0 ñandú.md',
+    })
+
+    // Many untracked files: 50 listed (the first by path), the count is the whole one.
+    commitAll('clean slate')
+    const b = queue('docs')
+    ok(['task', 'start', b], { cwd: repo })
+    fs.mkdirSync(path.join(repo, 'many'))
+    for (let i = 0; i < 55; i++) fs.writeFileSync(path.join(repo, 'many', `f${String(i).padStart(2, '0')}.txt`), `${i}\n`)
+    ok(['task', 'finish', b, '--summary', 'ok'], { cwd: repo })
+    expect(block(b).meta.gitFilesChanged).toBe('55')
+    const listed = (cli.parseAgentGitFiles as (v: unknown) => { path: string }[])(block(b).meta.gitFiles)
+    expect(listed).toHaveLength(50)
+    expect(listed[0].path).toBe('many/f00.txt')
+    expect(listed.at(-1)!.path).toBe('many/f49.txt')
+  })
+
+  it('gitFiles: one line per block, paths escaped, tolerant reading', () => {
+    type GitFile = { status: string; path: string; added: number | null; deleted: number | null }
+    const serialize = cli.serializeAgentGitFiles as (files: GitFile[]) => string
+    const parse = cli.parseAgentGitFiles as (value: unknown) => GitFile[] | null
+    const files: GitFile[] = [
+      { status: 'M', path: 'src/z.ts', added: 24, deleted: 7 },
+      { status: 'A', path: 'a; b%20 c.md', added: 3, deleted: 0 },
+      { status: 'A', path: ' edge \tname ', added: 1, deleted: 0 },
+      { status: 'D', path: 'img/logo.png', added: null, deleted: null },
+    ]
+    const line = serialize(files)
+    expect(line).toBe('A 1 0 %20edge %09name%20; A 3 0 a%3B b%2520 c.md; D - - img/logo.png; M 24 7 src/z.ts')
+    expect(line).not.toMatch(/[\n\r]/)
+    expect(parse(line)).toEqual([...files].sort((x, y) => (x.path < y.path ? -1 : 1)))
+    // Unicode line separators anywhere, and any white space a trim would take at the edges, as UTF-8 %XX.
+    const unicode: GitFile[] = [
+      { status: 'M', path: '\u00a0a\u2028b\u2029c\u3000', added: 1, deleted: 1 },
+      { status: 'A', path: '\ufeffñ x\u00a0y.md', added: 1, deleted: 0 },
+    ]
+    const uline = serialize(unicode)
+    expect(uline).toBe('M 1 1 %C2%A0a%E2%80%A8b%E2%80%A9c%E3%80%80; A 1 0 %EF%BB%BFñ x\u00a0y.md')
+    expect(uline.split(';').map((entry) => entry.trim())).toEqual(uline.split(';').map((entry) => entry.replace(/^ /, '')))
+    expect(parse(uline)).toEqual(unicode)
+    // An entry that does not read is skipped; nothing readable → null.
+    expect(parse('M 1 1 ok.ts; X 1 1 bad.ts; M 1 - half.ts; garbage;')).toEqual([{ status: 'M', path: 'ok.ts', added: 1, deleted: 1 }])
+    expect(parse('')).toBeNull()
+    expect(parse(undefined)).toBeNull()
+    // At most 50 entries: gitFilesChanged keeps the whole count, `show` says how many more.
+    const many = Array.from({ length: 60 }, (_, i) => ({ status: 'M', path: `f${String(i).padStart(2, '0')}.ts`, added: 1, deleted: 0 }))
+    const capped = serialize(many)
+    expect(parse(capped)).toHaveLength(50)
+    const show = cli.agentChangedFilesLines as (meta: Record<string, string>) => string[]
+    const rows = show({ gitFiles: capped, gitFilesChanged: '60' })
+    expect(rows[0]).toBe('  Changes — 60 files')
+    expect(rows.at(-1)).toBe('    … and 10 more')
+    expect(show({ gitFiles: 'M 2 1 a.ts; A - - b.png', gitFilesChanged: '2' })).toEqual([
+      '  Changes — 2 files  +2 -1',
+      '    M  a.ts   +2 -1',
+      '    A  b.png  binary',
+    ])
+    expect(show({ gitFiles: 'M 2 1 a.ts' })[0]).toBe('  Changes — 1 file  +2 -1')
+    expect(show({})).toEqual([])
   })
 
   it('briefing: the report in the app language; in a git repo, commit or not per agentTasks.commit', () => {

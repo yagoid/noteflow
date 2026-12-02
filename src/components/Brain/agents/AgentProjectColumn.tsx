@@ -167,6 +167,7 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
   const copyPrompt = async () => {
     const ok = await copyAgentPromptFor(project.noteId, null, queued)
     setNotice({ text: ok ? t.editor.agentTask.promptCopied : t.editor.agentTask.copyFailed, tone: ok ? 'ok' : 'warn' })
+    return ok
   }
 
   const folderTitle = folderGone ? `${s.folderGone}\n${folder}` : folder ? `${s.folderHint}\n${folder}` : s.folderMissing
@@ -247,6 +248,7 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
             running={running}
             onRunProject={() => { void runProject() }}
             onRunAll={() => { void runAll() }}
+            onCopyProject={copyPrompt}
           />
         )}
       </header>

@@ -15,14 +15,14 @@
 //     (a selection without tasks: untracked). The terminal never gets a command
 //     line built from user text: main writes a small launcher script with every
 //     value escaped for that interpreter and the terminal runs THAT file.
-//   - a desktop app ('claude-desktop', 'codex-app', 'custom-url'): a link with
-//     the prompt and the folder, opened with the OS.
+//   - a desktop app ('claude-desktop', 'codex-app', 'opencode-app',
+//     'custom-url'): a link with the prompt and the folder, opened with the OS.
 //
 // What the page (the renderer) can and cannot make main do — the real guarantee:
 //   - A launch request carries a note id, task ids and text. Never a command,
 //     a path or a link.
 //   - The PRESETS are fixed here and in the CLI (claude, codex, gemini,
-//     opencode; claude://, codex://).
+//     opencode; claude://, codex://, opencode://).
 //   - A CUSTOM command or link is text of settings.json, and the page CAN write
 //     that text (Settings → AI is a page). So it is only ever launched after
 //     the user approved THAT EXACT TEXT in a native dialog (main's, not the
@@ -590,13 +590,16 @@ function fillAgentUrl(launch, template, prompt, folder) {
         return `claude://code/new?${p === null ? '' : `q=${p}&`}folder=${f}`;
     if (launch === 'codex-app')
         return `codex://new?${p === null ? '' : `prompt=${p}&`}path=${f}`;
+    // OpenCode desktop 2.4.0 or later (2.3.x opens without reading the link; from 2.4.3 it first asks to open that folder).
+    if (launch === 'opencode-app')
+        return `opencode://new-session?directory=${f}${p === null ? '' : `&prompt=${p}`}`;
     // One pass over the template: what a value expands to is never read again as a placeholder.
     return template.trim().replace(/\{(prompt|folder)\}/g, (_m, key) => (key === 'prompt' ? p ?? '' : f));
 }
 /**
  * The link that opens a desktop agent app on `folder` with `prompt` filled in.
  * Built HERE from the stored settings — the presets are fixed (`claude://`,
- * `codex://`), a custom template must pass agentUrlTemplateScheme, and both
+ * `codex://`, `opencode://`), a custom template must pass agentUrlTemplateScheme, and both
  * values are URL-encoded. A prompt over AGENT_URL_PROMPT_MAX characters, or a
  * link over AGENT_URL_MAX, is never cut: the link is rebuilt without the
  * prompt (`promptOmitted`; the caller copies it for the user to paste).
@@ -606,7 +609,7 @@ function buildAgentAppUrl(launch, input) {
     if (launch === 'terminal')
         return { ok: false, code: 'invalid_url' };
     const template = input.template ?? '';
-    const scheme = launch === 'claude-desktop' ? 'claude' : launch === 'codex-app' ? 'codex' : agentUrlTemplateScheme(template);
+    const scheme = launch === 'claude-desktop' ? 'claude' : launch === 'codex-app' ? 'codex' : launch === 'opencode-app' ? 'opencode' : agentUrlTemplateScheme(template);
     if (!scheme)
         return { ok: false, code: 'invalid_url' };
     let promptOmitted = input.omitPrompt === true || input.prompt.length > exports.AGENT_URL_PROMPT_MAX;

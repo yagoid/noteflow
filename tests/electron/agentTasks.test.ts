@@ -296,7 +296,7 @@ for (const [name, mod] of [['electron', main], ['renderer', renderer]] as const)
         return { launch, agent, agentCommand, agentUrl }
       }
       expect(launch({})).toEqual({ launch: 'terminal', agent: 'claude', agentCommand: '', agentUrl: '' })
-      for (const mode of ['terminal', 'claude-desktop', 'codex-app', 'custom-url']) expect(launch({ launch: mode }).launch).toBe(mode)
+      for (const mode of ['terminal', 'claude-desktop', 'codex-app', 'opencode-app', 'custom-url']) expect(launch({ launch: mode }).launch).toBe(mode)
       for (const junk of ['shell', 'TERMINAL', 7, null, ['terminal']]) expect(launch({ launch: junk }).launch).toBe('terminal')
       // The CLI's presets and their aliases, in any case; and what the CLI resolves them to.
       for (const [raw, preset] of [['claude', 'claude'], ['Codex', 'codex'], ['gemini-cli', 'gemini'], ['claude-code', 'claude'], ['codex-cli', 'codex'], ['opencode', 'opencode'], [' custom ', 'custom']]) {

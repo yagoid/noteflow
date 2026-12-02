@@ -1172,7 +1172,11 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   consta: cuándo empezó (y en qué rama), qué está haciendo ahora, su **pregunta** si te necesita (se le
   responde **en su terminal** —o en Claude Desktop—, no en la app), por qué falló, cuándo terminó (con commits y ficheros) o
   que lleva sin señal. Luego el **informe que escribió**, con formato, plegado: *Read the full report* lo
-  despliega. Pie: *Copy id* y *Discard* como iconos a la izquierda; a la derecha la acción que el estado
+  despliega. Después del informe (una tarea puede tocar decenas de ficheros), si el agente cerró en el repo
+  git de la tarea, los **ficheros que cambió** (*Changes*): una fila por fichero con su ruta (acortada,
+  `src/…/view.ts`; la completa en el tooltip) y sus líneas `+24 −7` en verde y rojo, con los totales junto
+  al rótulo; más de seis se pliegan a cinco con *Show all N files*. Igual en la ficha de la vista de
+  agentes y en `noteflow task show`. Pie: *Copy id* y *Discard* como iconos a la izquierda; a la derecha la acción que el estado
   espera, resaltada (**Mark as done** en *To review*, **Back to the queue** en fallida / interrumpida /
   sin señal, **Open in Claude** —abajo— mientras un agente de Claude Desktop la tiene), y las demás al
   lado o como iconos con tooltip. **Discard** retira la tarea de los agentes y
@@ -1275,12 +1279,14 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   - **Copy prompt en el informe** de una tarea (fallida, interrumpida, para revisar, sin señal…): la
     devuelve a la cola y copia su prompt (el tooltip lo avisa). Es la vía con teclado: la píldora de
     selección solo se alcanza con el ratón.
-  Tras copiar, el propio botón lo confirma un momento (*Prompt copied*).
+  Tras copiar, el propio botón lo confirma un momento (*Prompt copied*). La primera línea del prompt
+  nombra cada tarea por su texto abreviado y su id (*Haz esta tarea de NoteFlow: «Arregla el login»
+  (k3f9a)*): así la app de IA titula la sesión con algo reconocible.
 - **Run: lanzar el agente desde la app.** Junto a cada *Copy prompt* (barra de cola, píldora de selección,
   informe) está **Run**, la acción principal; envía exactamente lo mismo que copiaría.
   - **Con qué** se elige en Ajustes → AI → Agent tasks → **Run with**: en una **terminal** (Claude Code —
     por defecto—, Codex CLI, Gemini CLI, OpenCode o un *Custom command* con `{prompt}` / `{promptFile}`) o
-    en una **app de escritorio** (Claude Desktop, Codex app o un *Custom link* con `{prompt}` / `{folder}`).
+    en una **app de escritorio** (Claude Desktop, Codex app, OpenCode app —2.4 o posterior— o un *Custom link* con `{prompt}` / `{folder}`).
     Cada opción se entiende sin su grupo (el desplegable cerrado no lo enseña): «Codex CLI» / «Codex app».
     También se cambia en el menú del **▾** de *Run* (y en el popover de la píldora plegada): es su
     primera fila, *Run with*, un desplegable con los mismos dos grupos. Ahí solo salen las opciones con
@@ -1824,7 +1830,9 @@ se hace aquí se escribe en las mismas líneas de la nota (y lo ve el editor).
     pulsarla abre una tarea nueva ahí.
   - **Las tareas del proyecto**, por secciones y en el orden de la nota (no se recolocan al cambiar de
     estado). Arriba, el nombre, su **carpeta** (pulsarla la cambia) y **▶ Run N** (ejecuta la cola de ese
-    proyecto; la ▾ ejecuta la de todos y tiene los ajustes de ejecución). Cada tarea es una tarjeta con su
+    proyecto; la ▾ ejecuta la de todos y tiene los ajustes de ejecución; en ella, la fila «Only
+    <proyecto>» acaba en un icono de **copiar el prompt** de esas mismas tareas, que pasa a ✓ al copiar).
+    Cada tarea es una tarjeta con su
     casilla de estado (pulsarla la pone o quita de la cola), el título, «Today»/«Overdue» o el %, la
     pregunta del agente o el motivo del fallo, y sus botones (encolar, ejecutar solo esta, responder,
     marcar hecha, reintentar). A la derecha, el **estado en palabras**, todas alineadas. Las tarjetas siguen
@@ -1877,8 +1885,8 @@ La mitad izquierda de la vista cerebro. Su UI sigue el idioma de la app (EN/ES).
   sección) que además **iluminan** esas notas en el cerebro. Arriba: **historial** de chats (crear,
   abrir, borrar — se guardan localmente), botón **nuevo chat**, y un **selector de modelo** para elegir
   con qué modelo se hace la siguiente pregunta (con NoteFlow AI, si el modelo elegido gasta la cuota al
-  menos el doble de rápido que el recomendado, un pequeño badge rojo **"x29"** a su izquierda lo avisa;
-  tooltip "This model uses 29× more of your quota than the recommended one"; también en el panel lateral).
+  menos el doble de rápido que el recomendado, un pequeño badge rojo **"x14"** a su izquierda lo avisa;
+  tooltip "This model uses 14× more of your quota than the recommended one"; también en el panel lateral).
   Si no hay proveedor configurado, muestra un CTA a Ajustes.
   - **¿Ha terminado?** Mientras la IA trabaja siempre hay una señal al pie del chat: **"Thinking…"**
     cuando piensa sin escribir (al empezar, entre acciones o si se queda >~1 s callada a mitad de
@@ -1964,9 +1972,10 @@ La mitad izquierda de la vista cerebro. Su UI sigue el idioma de la app (EN/ES).
     Filas **Quota** (barra de consumo mensual en porcentaje, "N% of this month’s AI allowance used":
     la asignación se mide por el coste real de cada petición, así que los modelos caros la gastan
     antes; a la derecha, "Resets on <fecha>": el 1 del mes siguiente, porque el proxy mide el mes
-    natural en UTC — en hora local, al oeste de UTC es la tarde anterior), **Model** (solo los modelos curados: sin texto libre — hoy ≈2× y ≈29× en los chips) y
+    natural en UTC — en hora local, al oeste de UTC es la tarde anterior), **Model** (solo los modelos curados: sin texto libre — hoy ≈2× y ≈14× en los chips, según el catálogo vivo) y
     **Connection**. La lista de modelos la sirve el servidor: los modelos nuevos **aparecen solos** (sin
-    actualizar la app), se recuerda entre arranques y offline, y tu modelo elegido no cambia. **Sin el
+    actualizar la app), se recuerda entre arranques y offline, y tu modelo elegido no cambia (salvo si se retira: entonces
+    pasa al primero del catálogo). **Sin el
     plan** (sin sesión o sin suscripción), la fila muestra **Plan** con el precio y "View plan", que abre
     el **detalle del plan** en lugar de la lista (enlace "← AI options"): a la
     izquierda **"What's included"** (sin Ollama ni API keys, modelos eficientes con tools e imágenes,

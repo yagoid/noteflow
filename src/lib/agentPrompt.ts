@@ -5,13 +5,19 @@
 // Docs: .agents/context/patterns.md "Tareas con agentes: enviar".
 
 import { getMessages, plural, tf, type Lang } from '../i18n'
-import { AGENT_ID_RE } from './agentTasks'
+import { AGENT_ID_RE, agentTaskText } from './agentTasks'
 
 export interface AgentPromptInput {
   noteTitle: string
   sectionName: string
   /** The tasks to do, in order. None → the text-only prompt. */
   taskIds: readonly string[]
+  /**
+   * The text of each task (id → its text), where known: the first line names
+   * them shortened (agentPromptTaskList) — the desktop apps title the session
+   * from the prompt, and ids alone made titles like "NoteFlow task l1gfn".
+   */
+  taskTexts?: Readonly<Record<string, string>> | null
   /** Text of the note that is not a task: extra context with tasks, THE prompt without them. */
   contextText?: string | null
   /** What `task finish` does (Settings → AI → Agent tasks → When finished). */
@@ -61,6 +67,48 @@ export function agentContextDelimiters(
   return { open: `<${tag}>`, close: `</${tag}>` }
 }
 
+/** Longest title of the one task of a prompt, and of each of several (characters, the ellipsis included). */
+export const AGENT_PROMPT_TITLE_MAX = 80
+export const AGENT_PROMPT_TITLE_MAX_SEVERAL = 60
+/** Of several tasks, the first ones named by their text; the rest go by id alone (the line stays short). */
+export const AGENT_PROMPT_TITLED_TASKS = 3
+
+/**
+ * A task's text as a title, on one line: no 🤖 marker or 📅/⏰/🔺 annotations
+ * (agentTaskText), links reduced to their text, no emphasis / code marks, and
+ * at most `max` characters — cut at a word when one ends near the limit, then
+ * '…'. '' for a task with no text. The CLI has the same (cli/noteflow.js).
+ */
+export function agentPromptTitle(text: string, max: number): string {
+  const plain = agentTaskText(String(text ?? '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|~~|==|`/g, ''))
+  const chars = Array.from(plain)
+  if (chars.length <= max) return plain
+  let cut = chars.slice(0, max - 1).join('')
+  const space = cut.lastIndexOf(' ')
+  if (space >= cut.length * 0.6) cut = cut.slice(0, space)
+  return `${cut.replace(/[\s,.;:–—-]+$/u, '')}…`
+}
+
+/**
+ * The {ids} of the prompt's first line: the ids, space separated — or, when
+ * the text of any is known, the first AGENT_PROMPT_TITLED_TASKS as
+ * "<title>" (<id>) (`titled`, the language's quotes) and the rest by id, comma
+ * separated. Without any text the line is what it always was.
+ */
+export function agentPromptTaskList(
+  ids: readonly string[],
+  texts: Readonly<Record<string, string>> | null | undefined,
+  titled: string,
+): string {
+  const max = ids.length > 1 ? AGENT_PROMPT_TITLE_MAX_SEVERAL : AGENT_PROMPT_TITLE_MAX
+  const items = ids.map((id, i) => {
+    const text = texts && i < AGENT_PROMPT_TITLED_TASKS && Object.hasOwn(texts, id) ? texts[id] : ''
+    const title = text ? agentPromptTitle(text, max) : ''
+    return title ? { id, label: tf(titled, { title, id }) } : { id, label: id }
+  })
+  return items.some((item) => item.label !== item.id) ? items.map((item) => item.label).join(', ') : ids.join(' ')
+}
+
 /** The text as it is quoted: LF line ends, no blank lines around it. Indentation is kept. */
 function quotedText(text: string | null | undefined): string {
   return String(text ?? '').replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '')
@@ -97,8 +145,8 @@ export function buildAgentPrompt(input: AgentPromptInput): string {
   // One task: its id is written into every command. Several: `<id>` stands for the current one.
   const id = ids.length === 1 ? ids[0] : '<id>'
   const onFinish = input.onFinish === 'check' ? 'check' : 'review'
-  const lines = input.batchMode === 'parallel' && ids.length > 1 ? agentParallelLines(p, ids, names, onFinish) : [
-    plural(p.intro, ids.length, { ids: ids.join(' ') }),
+  const lines = input.batchMode === 'parallel' && ids.length > 1 ? agentParallelLines(p, ids, names, onFinish, input.taskTexts) : [
+    plural(p.intro, ids.length, { ids: agentPromptTaskList(ids, input.taskTexts, p.taskTitled) }),
     tf(p.source, names),
     '',
     p.startLabel,
@@ -123,9 +171,15 @@ export function buildAgentPrompt(input: AgentPromptInput): string {
 type PromptMessages = ReturnType<typeof getMessages>['editor']['agentTask']['prompt']
 
 /** Several tasks, one subagent per task: everything but the quoted context. */
-function agentParallelLines(p: PromptMessages, ids: readonly string[], names: { note: string; section: string }, onFinish: 'check' | 'review'): string[] {
+function agentParallelLines(
+  p: PromptMessages,
+  ids: readonly string[],
+  names: { note: string; section: string },
+  onFinish: 'check' | 'review',
+  texts: AgentPromptInput['taskTexts'],
+): string[] {
   return [
-    tf(p.introParallel, { count: ids.length, ids: ids.join(' ') }),
+    tf(p.introParallel, { count: ids.length, ids: agentPromptTaskList(ids, texts, p.taskTitled) }),
     tf(p.source, names),
     '',
     p.startParallel,

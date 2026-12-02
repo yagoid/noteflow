@@ -493,6 +493,71 @@ html[data-color-scheme="light"] .agent-report {
 }
 .agent-report-strip span + span::before { content: '·'; margin-right: 10px; opacity: 0.6; }
 
+/* The files the task changed (AgentChangedFiles), before the report: a plain
+   list — path on the left, its lines on the right — under a quiet label with
+   the totals. Green and red only for lines that are there; a zero stays muted. */
+.agent-files { min-width: 0; }
+.agent-files-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.agent-files-head .av-d-lbl { margin-bottom: 3px; }
+.agent-files-label {
+  font-size: 11px;
+  color: rgb(var(--text-muted));
+}
+.agent-files-list {
+  margin: 3px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-files-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  padding: 1px 0;
+  font: 12px/18px 'JetBrains Mono', ui-monospace, monospace;
+}
+.agent-files-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgb(var(--text) / 0.85);
+}
+.agent-files-row.is-gone .agent-files-path {
+  color: rgb(var(--text-muted));
+  text-decoration: line-through;
+  text-decoration-color: rgb(var(--text-muted) / 0.6);
+}
+.agent-files-lines {
+  flex: none;
+  display: inline-flex;
+  gap: 6px;
+  font: 11.5px/18px 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--text-muted));
+}
+.agent-files-lines .is-added { color: rgb(var(--accent-2)); }
+.agent-files-lines .is-deleted { color: rgb(var(--red)); }
+.agent-files-bin { font-style: italic; }
+.agent-files-more {
+  margin-top: 2px;
+  padding: 2px 0;
+  font-size: 12px;
+  color: rgb(var(--accent));
+}
+.agent-files-more:hover { text-decoration: underline; }
+.agent-files-unlisted {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: rgb(var(--text-muted));
+}
+
 /* Foot: copy id and discard as icons on the left; on the right the actions that
    move the task — the one the state waits for as a solid button. */
 .agent-report-foot {

@@ -1,7 +1,7 @@
 ---
 name: noteflow-cli
 description: Guía del CLI de NoteFlow para agentes de IA. Úsala cuando necesites leer, crear, editar u organizar las notas del usuario (secciones, grupos, carpetas) desde la terminal, sincronizarlas con GitHub o NoteFlow Cloud, o integrar NoteFlow en scripts y flujos automatizados.
-version: 2.27.0
+version: 2.28.0
 ---
 
 # NoteFlow CLI — guía para agentes
@@ -209,7 +209,7 @@ en `list`, `get`, `read`, `path`, `sections`, `new`, `add`, `set`, `delete`, `hi
   el pull ellos solos** antes de buscar la tarea.
 - `noteflow task report <id> "<texto>" [--percent <0-100>]` · `noteflow task ask <id> "<pregunta>"` · `noteflow task
   finish <id> (--file f | --stdin | --summary "<texto>")` · `noteflow task fail <id> "<motivo>"`.
-- `noteflow task show <id> [--json]` — metadatos (con los tokens gastados, `usage`) e informe · `noteflow task dismiss <id>` — quita el
+- `noteflow task show <id> [--json]` — metadatos (con los tokens gastados, `usage`), ficheros cambiados e informe · `noteflow task dismiss <id>` — quita el
   marcador y el informe (no toca la casilla). Los comandos por id (`start`, `report`, `ask`, `finish`,
   `fail`, `show`, `dismiss`) aceptan `--title <nombre de carpeta de la nota>`, que solo hace falta si
   dos notas llevan el mismo id (una copia de conflicto).
@@ -297,6 +297,9 @@ informe en el fichero reservado `agent.md` de la carpeta de la nota.
 5. Al terminar, escribe un informe (qué hiciste, cómo, cómo quedó, qué falta y cómo comprobarlo) y **`noteflow task
    finish <id> --file <informe.md>`** (o `--stdin`; `--summary "<texto>"` para una línea). Sin
    informe no se cierra. Si no puedes completarla: **`noteflow task fail <id> "<motivo>"`**.
+   **Los ficheros cambiados tampoco los listas tú:** ejecutado en el mismo repo git, `finish` guarda
+   los commits y los ficheros que cambiaron desde el `start` (cada uno con sus líneas añadidas y
+   quitadas), y la app y `task show` los enseñan después del informe.
 6. `finish` y `fail` acaban con `Next: noteflow task start <id>` (ejecútalo y sigue con esa tarea)
    o con `Queue complete` (has terminado).
 

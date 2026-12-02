@@ -281,6 +281,17 @@ export const editor = {
     noSignalUnknownDesktop: 'No se sabe nada del agente. Puede que se haya parado: míralo en Claude Desktop o devuelve la tarea a la cola.',
     commits: { one: '{count} commit', other: '{count} commits' },
     files: { one: '{count} fichero', other: '{count} ficheros' },
+    changes: {
+      label: 'Cambios',
+      lines: '{added} líneas añadidas, {deleted} quitadas',
+      binary: 'binario',
+      added: 'Añadido',
+      modified: 'Modificado',
+      deleted: 'Borrado',
+      showAll: 'Ver los {count} ficheros',
+      showFewer: 'Ver menos',
+      notListed: { one: '{count} fichero más sin listar', other: '{count} ficheros más sin listar' },
+    },
     timeFormat: 'HH:mm',
     dayFormat: 'd MMM',
     dateFormat: 'd MMM, HH:mm',
@@ -332,6 +343,7 @@ export const editor = {
         custom: 'tu comando',
         claudeDesktop: 'Claude Desktop',
         codexApp: 'Codex',
+        opencodeApp: 'OpenCode',
         customUrl: 'tu app',
       },
       folder: 'Carpeta del proyecto',
@@ -438,6 +450,7 @@ export const editor = {
 
     prompt: {
       intro: { one: 'Haz esta tarea de NoteFlow: {ids}', other: 'Haz estas {count} tareas de NoteFlow, en orden: {ids}' },
+      taskTitled: '«{title}» ({id})',
       source: 'Nota: «{note}» · Sección: «{section}»',
       startLabel: 'Empieza con:',
       startHint: {

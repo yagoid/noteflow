@@ -418,6 +418,7 @@ export const settings = {
       'terminal:custom': 'Comando personalizado',
       'claude-desktop': 'Claude Desktop',
       'codex-app': 'App de Codex',
+      'opencode-app': 'App de OpenCode',
       'custom-url': 'Enlace personalizado',
     },
     agentModel: 'Modelo',
@@ -437,6 +438,7 @@ export const settings = {
     agentRunUrlInvalid: 'Este enlace no se puede abrir. Debe empezar como miagente:// y no puede ser un enlace a un fichero, a un script o del sistema.',
     agentRunStore: 'La versión de Microsoft Store no puede abrir una terminal con el CLI de noteflow. Elige una app de escritorio o usa Copiar prompt.',
     agentRunNoNode: 'Ejecutar un agente en una terminal necesita Node.js 18 o posterior instalado en este equipo. Instálalo y reinicia NoteFlow, elige una app de escritorio o usa Copiar prompt.',
+    agentRunOpenCodeApp: 'Necesita OpenCode 2.4 o posterior. Puede pedirte que confirmes la carpeta del proyecto antes de abrirla.',
   },
 
   account: {

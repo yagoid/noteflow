@@ -30,6 +30,7 @@ import { useLanguageStore } from '../../stores/languageStore'
 import { proseFontStack, useEditorSettingsStore } from '../../stores/editorSettingsStore'
 import { followTaskMenu, taskMenuPosition, type TaskMenuPlacement } from './taskBadge'
 import { AgentStateGlyph } from './AgentGlyphs'
+import { AgentChangedFiles } from './AgentChangedFiles'
 import { agentRunFeedback, agentRunHint, agentStateLabel, useAgentDisplayState, useAgentRunVisible } from './useAgentTask'
 import './agentTasks.css'
 
@@ -38,7 +39,8 @@ import './agentTasks.css'
 // and model), the task, a timeline of what the block
 // records (started, what the agent is doing, its question, why it failed,
 // finished…), the report the agent wrote — folded, "Read the full report"
-// unfolds it — a one-line strip with the facts no event carries, and the
+// unfolds it —, the files it changed (AgentChangedFiles, from what `task finish`
+// recorded in its git repo; after the report, as they can be dozens), a one-line strip with the facts no event carries, and the
 // actions the state allows (lib/agentTaskUi.ts: agentReportActions laid out by
 // agentFootLayout) — among them "Open in Claude", for an agent that works (or
 // worked) in Claude Desktop on this computer: main opens its conversation.
@@ -649,6 +651,8 @@ export function AgentReportPopover({
         ) : emptyText ? (
           <p className="agent-report-empty">{emptyText}</p>
         ) : null}
+
+        <AgentChangedFiles meta={meta} />
 
         {strip.length > 0 && (
           <p className="agent-report-strip">

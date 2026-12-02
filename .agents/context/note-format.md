@@ -415,7 +415,7 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     sobrescribe; su porcentaje, `percent`, va aparte: abajo), `question`, `failReason`, `gitBranch`, `gitStartHead`, `gitEndHead`, `gitCommits`,
     `gitFilesChanged`, `orphanedAt`. Timestamps ISO. Las claves vacías no se escriben; las desconocidas se
     conservan (detrás de las conocidas). Fuera de esa lista (detrás, en el mismo sitio en todas las
-    versiones) van `run`, `model`, `effort` y `claim` (abajo), además de `percent`, `usage` y
+    versiones) van `run`, `model`, `effort` y `claim` (abajo), además de `percent`, `usage`, `gitFiles` y
     `desktopSession`.
   - **`claim`** (CLI 2.27.0, pasada de producción P3): el token del claim que tiene la tarea —
     `<8 hex aleatorios>.<8 hex de comprobación>`, la comprobación un FNV-1a de `aleatorio|startedAt|machine`
@@ -478,6 +478,27 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     (`parseAgentUsage` del CLI = `agentUsage` de `src/lib/agentTaskUi.ts`, hay test que los compara): un
     grupo o un valor que no se lee se salta. La app la enseña en el informe. **Fuera de
     `AGENT_META_KEYS`**, como `percent`.
+  - **`gitFiles`** (CLI v2.28.0, opcional): los ficheros que cambió la tarea, con sus líneas. La escribe
+    **solo `task finish`** ejecutado en el mismo repo git que el `start` (junto a `gitFilesChanged`, del
+    mismo conjunto de ficheros; cómo se calcula: `patterns.md` § CLI "Hechos git"); la borran el `task
+    start` que reclama y el propio `finish` antes de escribir la suya. **Una sola línea**, una entrada por
+    fichero separadas por `; `:
+    `gitFiles: M 24 7 src/components/view.ts; A 38 0 tests/view.test.ts; D 0 12 old.ts; A - - logo.png`.
+    Estado `A` (nuevo) | `M` (modificado) | `D` (borrado); líneas añadidas y quitadas del commit inicial al
+    árbol de trabajo, o `- -` en un binario; la ruta desde la raíz del repo, con `%`, `;`, los caracteres de
+    control, U+2028/U+2029 y el espacio en blanco del principio o del final (todo lo que quitaría un `trim`:
+    espacio, NBSP, U+3000, U+FEFF…) escritos como el `%XX` de sus bytes UTF-8 (al leer, cada tramo de `%XX`
+    se decodifica como UTF-8 y, si no lo es, se deja tal cual). Ordenadas por ruta y **50 como mucho**
+    (`gitFilesChanged` conserva el recuento entero). Lectura tolerante e idéntica en los dos lados
+    (`parseAgentGitFiles` del CLI = `agentChangedFiles` de `src/lib/agentTaskUi.ts`, hay test que los
+    compara): una entrada que no se lee se salta. La app la enseña después del informe (`patterns.md` §
+    "Tareas con agentes: interfaz"), **solo si el bloque tiene `finishedAt`**. **Fuera de
+    `AGENT_META_KEYS`**, como `usage`: versiones anteriores la conservan detrás de las conocidas.
+    **Límite con un CLI anterior a 2.28:** no conoce la clave, así que ni su `start` ni su `finish` la
+    borran. Mientras la tarea corre no se ve (ese `start` sí borra `finishedAt`), pero si la cierra un
+    `finish` viejo, el bloque se queda con la `gitFiles` del intento anterior junto a un
+    `gitFilesChanged` nuevo, y la app enseña esa lista obsoleta. Se arregla con el siguiente `finish` de
+    un CLI 2.28+ o descartando el informe.
   - **`desktopSession`** (CLI v2.21.0, opcional): la sesión de **Claude Desktop** en la que trabaja el
     agente que empezó la tarea, `local_<uuid>` — la `CLAUDE_CODE_HOST_SESSION_ID` que Claude Desktop da al
     Claude Code que lanza y que heredan los procesos de este (o sea, el `noteflow task start` del agente;

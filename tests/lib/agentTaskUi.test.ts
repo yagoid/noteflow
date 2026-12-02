@@ -7,6 +7,7 @@ import {
   agentBoxOpensReport,
   agentBoxTint,
   agentCanSend,
+  agentChangedFiles,
   agentCheckEffect,
   agentChipAction,
   agentDismissNeedsConfirm,
@@ -19,6 +20,7 @@ import {
   agentPercent,
   agentPrimaryAction,
   agentReportActions,
+  agentShortPaths,
   agentStateTone,
   agentThread,
   agentUsage,
@@ -414,6 +416,61 @@ describe('agentPercent (the agent’s estimate, `task report --percent`)', () =>
     for (const v of ['40', '40%', ' 40 % ', '0', '100', '007', '', '101', '-5', '40.5', 'forty', '40%%']) {
       expect(agentPercent({ percent: v }), v).toBe(cli.parseAgentPercent(v))
     }
+  })
+})
+
+describe('agentChangedFiles (the files a task changed, the block’s `gitFiles`)', () => {
+  it('reads each file with its lines, and the totals once every file is listed', () => {
+    expect(agentChangedFiles({ gitFiles: 'M 24 7 src/a.ts; A 38 0 tests/a.test.ts; A - - logo.png', gitFilesChanged: '3' })).toEqual({
+      files: [
+        { status: 'M', path: 'src/a.ts', added: 24, deleted: 7 },
+        { status: 'A', path: 'tests/a.test.ts', added: 38, deleted: 0 },
+        { status: 'A', path: 'logo.png', added: null, deleted: null },
+      ],
+      total: 3,
+      added: 62,
+      deleted: 7,
+    })
+    // More files changed than recorded: no totals, the count is the whole one.
+    expect(agentChangedFiles({ gitFiles: 'M 1 1 a.ts', gitFilesChanged: '60' })).toMatchObject({ total: 60, added: null, deleted: null })
+    // Without a count, the files listed.
+    expect(agentChangedFiles({ gitFiles: 'M 1 1 a.ts; D 0 4 b.ts' })).toMatchObject({ total: 2, added: 1, deleted: 5 })
+    expect(agentChangedFiles({ gitFiles: 'A 1 0 a%3B b%2520 c%20' })?.files[0].path).toBe('a; b%20 c ')
+    for (const meta of [{}, { gitFiles: '' }, { gitFiles: 'garbage' }, null, undefined]) {
+      expect(agentChangedFiles(meta as Record<string, string>)).toBeNull()
+    }
+  })
+
+  it('the same rule as the CLI', async () => {
+    const { createRequire } = await import('node:module')
+    const cli = createRequire(import.meta.url)('../../cli/noteflow.js') as {
+      parseAgentGitFiles: (v: unknown) => unknown
+      serializeAgentGitFiles: (files: unknown[]) => string
+    }
+    for (const gitFiles of [
+      'M 24 7 src/a.ts; A 38 0 tests/a.test.ts', 'A - - x.png', 'M 1 - half.ts', 'X 1 1 bad.ts', ' M  1 1 a.ts', 'M 1 1 a b.ts ;; D 0 3 %25%3B%7F%C3',
+      'M 1234567890 1 big.ts', '', ';', 'M 1 1 ', 'D 0 0 dir/ü.md', 'M 1 1 %C2%A0a%E2%80%A8b%E3%80%80', 'A 1 0 %E2%80', 'A 1 0 %C3%B1%2', 'A 1 0 %ZZ%41',
+    ]) expect(agentChangedFiles({ gitFiles })?.files ?? null, gitFiles).toEqual(cli.parseAgentGitFiles(gitFiles))
+    const written = cli.serializeAgentGitFiles([{ status: 'M', path: ' a;%\tb ', added: 2, deleted: 1 }, { status: 'A', path: 'z.bin', added: null, deleted: null }])
+    expect(agentChangedFiles({ gitFiles: written })?.files).toEqual([
+      { status: 'M', path: ' a;%\tb ', added: 2, deleted: 1 },
+      { status: 'A', path: 'z.bin', added: null, deleted: null },
+    ])
+  })
+})
+
+describe('agentShortPaths (the paths of the changed files, in a narrow column)', () => {
+  it('keeps short paths, shortens deep ones to their first folder and name', () => {
+    expect(agentShortPaths(['a.ts', 'tests/a.test.ts', 'src/components/Brain/agents-view.ts'])).toEqual([
+      'a.ts', 'tests/a.test.ts', 'src/…/agents-view.ts',
+    ])
+  })
+
+  it('paths that would read the same keep their parent, then the whole path', () => {
+    expect(agentShortPaths(['src/a/x/index.ts', 'src/b/y/index.ts', 'src/c/z/view.ts'])).toEqual([
+      'src/…/x/index.ts', 'src/…/y/index.ts', 'src/…/view.ts',
+    ])
+    expect(agentShortPaths(['src/a/x/index.ts', 'src/b/x/index.ts'])).toEqual(['src/a/x/index.ts', 'src/b/x/index.ts'])
   })
 })
 

@@ -81,6 +81,8 @@ export const brain = {
     // The ▾ of Run: what it runs, then the settings.
     runOnly: 'Only {project}',
     runAll: 'All projects',
+    // The copy icon at the end of the "Only {project}" row: the same tasks, as a prompt to paste in an agent.
+    copyOnly: { one: 'Copy the prompt of the queued task of {project}, to paste it in your agent', other: 'Copy the prompt of the {count} queued tasks of {project}, to paste it in your agent' },
     // The state of a task in words, right of its card.
     states: {
       open: 'Not handed over',

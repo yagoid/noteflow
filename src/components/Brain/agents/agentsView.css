@@ -552,6 +552,25 @@ html[data-color-scheme="light"] .agents-view {
 .agents-view .av-rr:disabled { opacity: 0.45; cursor: default; }
 .av-rr-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .av-rr em { font-style: normal; color: rgb(var(--text-muted)); font-variant-numeric: tabular-nums; }
+/* The focused project's row ends in a copy icon (the same tasks as a prompt): light, a check once copied. */
+.av-rr-pair { display: flex; align-items: center; gap: 2px; }
+.av-rr-pair .av-rr { flex: 1; min-width: 0; }
+/* A row without the icon keeps its count in the same column as the project's. */
+.av-runrows > .av-rr { margin-right: 30px; }
+.agents-view .av-rr-copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: rgb(var(--text-muted));
+  transition: color 0.15s, background-color 0.15s;
+}
+.agents-view .av-rr-copy:hover:not(:disabled) { color: rgb(var(--text)); background: rgb(var(--text) / 0.07); }
+.agents-view .av-rr-copy:disabled { opacity: 0.45; cursor: default; }
+.agents-view .av-rr-copy.is-copied { color: rgb(var(--accent-2)); }
 
 /* The tasks: their own scroll, its ends fading; centred in height while they fit. */
 .av-fan {

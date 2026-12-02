@@ -1,7 +1,7 @@
-import type { RefObject } from 'react'
-import { Play } from 'lucide-react'
+import { useEffect, useState, type RefObject } from 'react'
+import { Check, Copy, Play } from 'lucide-react'
 import { useT } from '../../../i18n/useT'
-import { tf } from '../../../i18n/format'
+import { plural, tf } from '../../../i18n/format'
 import { OWN_KEYS_PROPS } from '../../../lib/keyScope'
 import { agentEffortPreset, agentModelPreset } from '../../../lib/agentRun'
 import type { AgentTaskSettings } from '../../../lib/agentTasks'
@@ -23,8 +23,13 @@ import { useAgentRunVisible } from '../../Editor/useAgentTask'
 // the editor's Run ▾, the same rows (Editor/AgentRunSettingsRows.tsx) on the
 // same surface as that ▾ (`.agent-queue-pop`): only where they are shown
 // changes. "When finished", "Git" and "Reports" join them here.
+// The row of the focused project ends in a copy icon: the same tasks as a
+// prompt to paste in an agent (Copy prompt), next to what Run would do with them.
 
-export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQueued, running, onRunProject, onRunAll }: {
+/** How long the copy icon says "copied" (the editor's Copy prompt says it as long). */
+const COPIED_MS = 1600
+
+export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQueued, running, onRunProject, onRunAll, onCopyProject }: {
   menuRef: RefObject<HTMLDivElement | null>
   noteId: string
   projectName: string
@@ -33,6 +38,8 @@ export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQ
   running: boolean
   onRunProject: () => void
   onRunAll: () => void
+  /** Copies the prompt of the project's queued tasks; true when it was copied. */
+  onCopyProject: () => Promise<boolean>
 }) {
   const t = useT()
   const s = t.brain.agents
@@ -44,6 +51,13 @@ export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQ
   const commit = useAgentTasksStore((st) => st.settings.commit)
   const setSettings = useAgentTasksStore((st) => st.setSettings)
   const failed = (what: string) => (err: unknown) => console.error(`Failed to change ${what}:`, err)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const id = setTimeout(() => setCopied(false), COPIED_MS)
+    return () => clearTimeout(id)
+  }, [copied])
+  const copyHint = copied ? t.editor.agentTask.promptCopied : plural(s.copyOnly, projectQueued, { project: projectName })
 
   return (
     <div
@@ -56,11 +70,23 @@ export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQ
     >
       {runVisible && (
         <div className="av-runrows">
-          <button type="button" className="av-rr" disabled={running || projectQueued === 0} onClick={onRunProject}>
-            <Play size={11} aria-hidden />
-            <span className="av-rr-name">{tf(s.runOnly, { project: projectName })}</span>
-            <em>{projectQueued}</em>
-          </button>
+          <div className="av-rr-pair">
+            <button type="button" className="av-rr" disabled={running || projectQueued === 0} onClick={onRunProject}>
+              <Play size={11} aria-hidden />
+              <span className="av-rr-name">{tf(s.runOnly, { project: projectName })}</span>
+              <em>{projectQueued}</em>
+            </button>
+            <button
+              type="button"
+              className={`av-rr-copy${copied ? ' is-copied' : ''}`}
+              disabled={projectQueued === 0}
+              title={copyHint}
+              aria-label={copyHint}
+              onClick={() => { void onCopyProject().then((ok) => { if (ok) setCopied(true) }) }}
+            >
+              {copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
+            </button>
+          </div>
           <button type="button" className="av-rr" disabled={running || allQueued === 0} onClick={onRunAll}>
             <Play size={11} aria-hidden />
             <span className="av-rr-name">{s.runAll}</span>

@@ -5,7 +5,7 @@
 // nor close its own block.
 
 import { describe, expect, it } from 'vitest'
-import { agentContextDelimiters, buildAgentPrompt, type AgentPromptInput } from '../../src/lib/agentPrompt'
+import { agentContextDelimiters, agentPromptTaskList, agentPromptTitle, buildAgentPrompt, type AgentPromptInput } from '../../src/lib/agentPrompt'
 
 const base: AgentPromptInput = {
   noteTitle: 'Website relaunch',
@@ -210,6 +210,45 @@ describe('buildAgentPrompt — with tasks', () => {
     const out = prompt({ contextText: '\r\n\r\nline one\r\nline two\r\n\r\n' })
     expect(out).not.toContain('\r')
     expect(out.endsWith(`${OPEN}\nline one\nline two\n${CLOSE}`)).toBe(true)
+  })
+})
+
+describe('buildAgentPrompt — the tasks named by their text (what the desktop apps title the session with)', () => {
+  const long = 'In the agent tasks, the titles of the sessions in the AI app (Claude Desktop, for one) are not representative at all'
+
+  it('one task: its text, shortened, then its id — the rest of the prompt is the same', () => {
+    const named = lines(prompt({ taskTexts: { k3f9a: 'Fix the **login** redirect 📅2026-12-01' } }))
+    expect(named[0]).toBe('Do this NoteFlow task: "Fix the login redirect" (k3f9a)')
+    expect(named.slice(1)).toEqual(lines(prompt()).slice(1))
+    expect(lines(prompt({ lang: 'es', taskTexts: { k3f9a: 'Arregla la redirección' } }))[0]).toBe('Haz esta tarea de NoteFlow: «Arregla la redirección» (k3f9a)')
+  })
+
+  it('several: the first three by their text, the rest by id; in parallel too', () => {
+    const taskIds = ['k3f9a', 'a81zq', 'zz001', 'qq002']
+    const taskTexts = { k3f9a: 'One', a81zq: 'Two', qq002: 'Four' }
+    expect(lines(prompt({ taskIds, taskTexts }))[0]).toBe('Do these 4 NoteFlow tasks, in order: "One" (k3f9a), "Two" (a81zq), zz001, qq002')
+    expect(lines(prompt({ taskIds, taskTexts, batchMode: 'parallel' }))[0]).toBe('Do these 4 NoteFlow tasks at the same time, one subagent per task: "One" (k3f9a), "Two" (a81zq), zz001, qq002')
+    // The commands keep the bare ids.
+    expect(prompt({ taskIds, taskTexts })).toContain('noteflow task start k3f9a a81zq zz001 qq002 --on-finish check')
+  })
+
+  it('no text known (or none at all): the line is what it always was', () => {
+    expect(prompt({ taskTexts: {} })).toBe(prompt())
+    expect(prompt({ taskTexts: { k3f9a: '  ' } })).toBe(prompt())
+    expect(prompt({ taskTexts: { other: 'Not asked for' } })).toBe(prompt())
+  })
+
+  it('a title is one line, plain and short: cut at a word, with an ellipsis', () => {
+    expect(agentPromptTitle('See [the docs](https://example.com) and `npm test`\n  again', 80)).toBe('See the docs and npm test again')
+    const cut = agentPromptTitle(long, 80)
+    expect(Array.from(cut).length).toBeLessThanOrEqual(80)
+    expect(cut).toBe('In the agent tasks, the titles of the sessions in the AI app (Claude Desktop…')
+    expect(Array.from(agentPromptTitle(long, 60)).length).toBeLessThanOrEqual(60)
+    // One word longer than the limit: cut inside it.
+    expect(agentPromptTitle('x'.repeat(100), 10)).toBe(`${'x'.repeat(9)}…`)
+    expect(agentPromptTaskList(['aaaa1', 'bbbb2'], null, '«{title}» ({id})')).toBe('aaaa1 bbbb2')
+    // A text that looks like a placeholder stays as it is.
+    expect(agentPromptTaskList(['aaaa1'], { aaaa1: '{id} {count}' }, '«{title}» ({id})')).toBe('«{id} {count}» (aaaa1)')
   })
 })
 

@@ -26,7 +26,7 @@ export type AgentTerminalResult = { ok: true } | AgentRunFailure
 export type AgentPreflightResult = { ok: true; folder: string } | AgentRunFailure
 /** `promptCopied`: the prompt did not fit in the link — it is on the clipboard, to paste in the app. */
 export type AgentAppResult =
-  | { ok: true; app: 'claude-desktop' | 'codex-app' | 'custom-url'; promptCopied: boolean }
+  | { ok: true; app: 'claude-desktop' | 'codex-app' | 'opencode-app' | 'custom-url'; promptCopied: boolean }
   | AgentRunFailure
 
 export interface AgentTasksRead {
