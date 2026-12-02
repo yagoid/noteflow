@@ -54,7 +54,11 @@ function highlightTerms(text: string, terms: string[]): ReactNode {
 function detectWebGL(): boolean {
   try {
     const c = document.createElement('canvas')
-    return !!(c.getContext('webgl2') || c.getContext('webgl'))
+    const gl = c.getContext('webgl2') || c.getContext('webgl')
+    // Release the probe context right away: otherwise it lives in the GPU process until GC
+    // (this runs on every open of the brain view).
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    return !!gl
   } catch {
     return false
   }

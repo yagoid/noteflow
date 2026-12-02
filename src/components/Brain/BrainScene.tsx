@@ -1609,7 +1609,12 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
       grade.dispose()
       if (bloom) bloom.dispose()
       composer.dispose()
+      // dispose() frees three's resources but leaves the WebGL context (and its drawing buffers)
+      // alive in the GPU process until GC, which may never come: ~100 MB leaked per open on
+      // integrated GPUs. Lose the context explicitly, last: nothing may touch GL after this.
+      // (dispose() already removed three's own webglcontextlost listener, and we add none.)
       renderer.dispose()
+      renderer.forceContextLoss()
       if (canvas.parentNode === container) container.removeChild(canvas)
     }
   // Rebuild only when the theme changes (palette). The graph updates live via apiRef.

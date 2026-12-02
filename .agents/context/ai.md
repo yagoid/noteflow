@@ -224,6 +224,13 @@ consumidores** (related ✅, grafo ✅, chat ✅).
       "pensando", ni la cascada de citadas), latido, chispas ni entrada; las notas citadas llevan una
       señal estática; y **render bajo demanda** (0 fotogramas en reposo, también con notas citadas).
       Marcas `performance.measure`: `brain:mesh`, `brain:data`, `brain:scene`.
+      **Contexto WebGL al desmontar:** el cleanup de la escena (cerrar el cerebro, cambiar de tema,
+      pasar a 2D) hace `renderer.dispose()` **y después** `renderer.forceContextLoss()`, lo último
+      antes de quitar el canvas. `dispose()` solo no suelta el contexto: sus búferes se quedan en el
+      proceso GPU de Chromium (~100 MB por apertura, medido; en gráficas integradas es RAM). La sonda
+      de `detectWebGL()` también pierde su contexto en cuanto comprueba el soporte. No hay listeners
+      propios de `webglcontextlost` (el de three lo quita `dispose()`), así que la pérdida forzada no
+      dispara ninguna UI de error. El espejo web (`nf-brain.js`) ya lo hacía igual.
     - **Sin aceleración por GPU (WebGL por software, SwiftShader/llvmpipe) este render es ~4× más
       lento que el anterior** (medido a 1028×866: ≈280 ms por fotograma frente a 66): el coste son los
       quads instanciados de las líneas (alambre visible + oculto ≈140 ms, impulsos ≈55, sinapsis ≈25),
