@@ -6,7 +6,7 @@ import type { WhatsNewSlide } from './whatsNewSlides'
 // A question answered right on a tour slide (`ask` in whatsNewSlides.ts): the question,
 // then ONE big switch whose label says what it does / that it is done, and a muted line
 // under it. Today only the agent-tasks slide asks ("do you use coding agents?"): the
-// switch is the same local, per-device setting as Settings → AI → Agent tasks, so it
+// switch is the same local, per-device setting as Settings → Agent tasks, so it
 // shows its real state (also on a replay) and turns it off again too.
 // Keys: the tour lets Enter/Space on a focused button act natively (WhatsNewTour.tsx).
 // aria-disabled, not disabled, while the settings load: a focused button that becomes

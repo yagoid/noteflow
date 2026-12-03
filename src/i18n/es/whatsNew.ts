@@ -125,7 +125,7 @@ export const whatsNew: Messages['whatsNew'] = {
     question: '¿Usas agentes de código como Claude Code o Codex?',
     off: 'Activar las tareas con agentes',
     on: 'Tareas con agentes activadas',
-    hintOff: 'Solo en este dispositivo. Puedes cambiarlo luego en Ajustes → IA.',
+    hintOff: 'Solo en este dispositivo. Puedes cambiarlo luego en Ajustes → Tareas con agentes.',
     hintOn: 'Busca el robot junto a cualquier tarea de una checklist.',
   },
 

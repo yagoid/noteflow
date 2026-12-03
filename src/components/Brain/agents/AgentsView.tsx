@@ -34,7 +34,7 @@ import './agentsView.css'
 // It keeps nothing of its own: the tasks are the checklist lines of the notes
 // (lib/agentsView.ts, lib/agentsViewEdit.ts), their live state the agent
 // reports (agentTasksStore), read while it is open. Only with agent tasks on
-// (Settings → AI). BrainView mounts it in its Agents mode and hands it the
+// (Settings → Agent tasks). BrainView mounts it in its Agents mode and hands it the
 // projects (it also lights their notes in the brain). The brain answers: a
 // ripple on a project's note when one of its tasks is queued, run or finished.
 // It keeps turning round as always (no sway, no turn to the focused project:

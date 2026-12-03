@@ -297,7 +297,7 @@ export const featuresEs: FeaturesContent = {
     steps: [
       {
         tag: '01 · activar',
-        path: ['Ajustes', 'IA', 'Tareas con agentes'],
+        path: ['Ajustes', 'Tareas con agentes'],
         desc: 'Apagado por defecto. Después, al pasar el ratón por una tarea aparece un icono de robot: un clic la pone en cola, otro la quita.',
       },
       {

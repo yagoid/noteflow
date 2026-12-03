@@ -956,7 +956,7 @@ declare global {
       /** Always asks (to change it). */
       agentRunPickFolder: (noteId: string) => Promise<AgentFolderResult>
       agentRunClearFolder: (noteId: string) => Promise<void>
-      /** May this custom link template (Settings → AI) be opened? Main's own check. */
+      /** May this custom link template (Settings → Agent tasks) be opened? Main's own check. */
       agentRunCheckUrl: (template: string) => Promise<boolean>
       /** Validates the run with the CLI and opens a terminal on it. Tasks (`ids`, + `context`) or,
        *  without tasks, the whole `prompt`. */
@@ -981,7 +981,7 @@ declare global {
       onAgentRemoteChanged: (cb: () => void) => () => void
       /** agent.md of the note folder `dirPath` (absolute) changed on disk. */
       onAgentTasksChanged: (cb: (dirPath: string) => void) => () => void
-      /** The `agentTasks` settings changed (Settings → AI, from any window). */
+      /** The `agentTasks` settings changed (Settings → Agent tasks, from any window). */
       onAgentTasksSettingsChanged: (cb: (settings: AgentTaskSettings) => void) => () => void
       /**
        * Main moved these notes to the local archive ("use only the notes from …"): drop them

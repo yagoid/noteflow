@@ -8,27 +8,27 @@ import { formatDate } from '../../i18n/formatDate'
 import { OWN_KEYS_PROPS } from '../../lib/keyScope'
 import { useAgentRemoteStore } from '../../stores/agentRemoteStore'
 import { useAgentTasksStore } from '../../stores/agentTasksStore'
-import { NESTED_ROW, NotesRow } from './notesRows'
+import { AGENT_FIELD as FIELD, AgentNote, AgentSettingRow } from './agentRows'
 import { TONE_TEXT } from './statusTone'
 import { SettingsSegmented, SettingsToggle, settingsButtonClass } from './ui'
 
-// Settings → AI → Agent tasks, "Run on another computer" (electron/agentRemote.ts):
+// Settings → Agent tasks → Other computers, "Run on another computer" (electron/agentRemote.ts):
 //   - AgentRemoteHostRows: this computer as a HOST — other devices ask it to run tasks and it
 //     opens them in a terminal here, with nobody at the keyboard. Only where Run in a terminal
-//     is possible (not the Microsoft Store build). Its pairs' secrets never reach the page: the
-//     code of a new pair is shown once, in PairDeviceDialog, and then it is gone.
+//     is possible (not the Microsoft Store build). Its options hang from its switch on a thin
+//     rule while it is on. Its pairs' secrets never reach the page: the code of a new pair is
+//     shown once, in PairDeviceDialog, and then it is gone.
 //   - AgentRemoteRequesterRows: the computers this one can ask (settings.json → remoteHosts,
 //     the list the CLI's `devices pair` writes too). Asking launches nothing here: it is shown
 //     wherever the agent-tasks feature is on, the Store build included.
 
 const SMALL_BUTTON = `flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono flex-shrink-0 ${settingsButtonClass}`
-const FIELD = 'bg-surface-2 border border-border rounded-lg px-2 py-1 text-[11px] font-mono text-text outline-none focus:border-text/30 transition-colors'
 /** A quiet text action at the end of a list item ("Remove"). */
 const ITEM_ACTION = 'text-[11px] font-mono text-text-muted hover:text-text underline-offset-2 hover:underline flex-shrink-0'
 
 export function AgentRemoteHostRows() {
   const t = useT()
-  const a = t.settings.ai
+  const a = t.settings.agents
   const terminal = useAgentTasksStore((s) => s.runTerminal)
   const loaded = useAgentRemoteStore((s) => s.loaded)
   const info = useAgentRemoteStore((s) => s.info)
@@ -51,87 +51,97 @@ export function AgentRemoteHostRows() {
   }
 
   return (
-    <>
-      <NotesRow nested label={a.agentRemote} description={a.agentRemoteHint}>
-        <SettingsToggle
-          on={on}
-          disabled={!loaded}
-          title={on ? a.agentRemoteDisable : a.agentRemoteEnable}
-          onToggle={() => void setHost({ enabled: !on })}
-        />
-      </NotesRow>
+    <div className="flex flex-col gap-4">
+      <AgentSettingRow
+        label={a.remote}
+        hint={a.remoteHint}
+        control={
+          <SettingsToggle
+            on={on}
+            disabled={!loaded}
+            title={on ? a.remoteDisable : a.remoteEnable}
+            onToggle={() => void setHost({ enabled: !on })}
+          />
+        }
+      />
 
       {on && info && (
-        <>
-          <NotesRow nested label={a.agentRemoteName} description={a.agentRemoteNameHint}>
-            <input
-              type="text"
-              spellCheck={false}
-              maxLength={40}
-              aria-label={a.agentRemoteName}
-              value={nameDraft ?? info.name}
-              onChange={(e) => setNameDraft(e.target.value)}
-              onBlur={commitName}
-              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-              className={`w-[150px] ${FIELD}`}
-            />
-          </NotesRow>
+        // Its options, hanging from the switch above.
+        <div className="ml-0.5 pl-4 border-l border-border flex flex-col gap-4">
+          <AgentSettingRow
+            label={a.remoteName}
+            hint={a.remoteNameHint}
+            control={
+              <input
+                type="text"
+                spellCheck={false}
+                maxLength={40}
+                aria-label={a.remoteName}
+                value={nameDraft ?? info.name}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={commitName}
+                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                className={`w-[150px] ${FIELD}`}
+              />
+            }
+          />
 
-          <NotesRow nested label={a.agentRemotePermissions} description={info.permissions === 'all' ? a.agentRemoteAllHint : a.agentRemoteEditsHint}>
-            <SettingsSegmented
-              label={a.agentRemotePermissions}
-              options={[
-                { value: 'edits', label: a.agentRemoteEdits },
-                { value: 'all', label: a.agentRemoteAll },
-              ]}
-              value={info.permissions}
-              onChange={(permissions) => void setHost({ permissions })}
-            />
-          </NotesRow>
+          <AgentSettingRow
+            label={a.remotePermissions}
+            hint={info.permissions === 'all' ? a.remoteAllHint : a.remoteEditsHint}
+            control={
+              <SettingsSegmented
+                label={a.remotePermissions}
+                options={[
+                  { value: 'edits', label: a.remoteEdits },
+                  { value: 'all', label: a.remoteAll },
+                ]}
+                value={info.permissions}
+                onChange={(permissions) => void setHost({ permissions })}
+              />
+            }
+          />
 
-          <div className={`grid items-start ${NESTED_ROW}`}>
-            <span className="text-xs font-mono font-medium text-text pt-0.5">{a.agentRemotePaired}</span>
-            <div className="min-w-0 col-span-2 flex flex-col gap-1.5">
-              {info.pairs.length === 0 ? (
-                <p className="text-[11px] font-mono text-text-muted leading-relaxed">{a.agentRemotePairedNone}</p>
-              ) : (
-                <ul className="flex flex-col gap-1">
-                  {info.pairs.map((p) => (
-                    <li key={p.id} className="flex items-baseline gap-2 min-w-0">
-                      <span className="min-w-0 truncate text-[11px] font-mono text-text">{p.label}</span>
-                      {p.createdAt && (
-                        <span className="text-[11px] font-mono text-text-muted/80 flex-shrink-0">
-                          {tf(a.agentRemotePairedOn, { date: formatDate(Date.parse(p.createdAt), t.editor.agentTask.dayFormat) })}
-                        </span>
-                      )}
-                      <span className="flex-1" />
-                      <button type="button" className={ITEM_ACTION} title={tf(a.agentRemoteRemoveHint, { device: p.label })} onClick={() => void unpair(p.id)}>
-                        {a.agentRemoteRemove}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div>
-                <button type="button" className={SMALL_BUTTON} onClick={() => setPairing(true)}>
-                  <QrCode size={11} aria-hidden />
-                  {a.agentRemotePair}
-                </button>
-              </div>
-              <p className="text-[11px] font-mono text-text-muted/80 leading-relaxed">{a.agentRemoteNote}</p>
+          <AgentSettingRow label={a.remotePaired}>
+            {info.pairs.length === 0 ? (
+              <p className="text-[11px] font-mono text-text-muted leading-relaxed">{a.remotePairedNone}</p>
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {info.pairs.map((p) => (
+                  <li key={p.id} className="flex items-baseline gap-2 min-w-0">
+                    <span className="min-w-0 truncate text-[11px] font-mono text-text">{p.label}</span>
+                    {p.createdAt && (
+                      <span className="text-[11px] font-mono text-text-muted/80 flex-shrink-0">
+                        {tf(a.remotePairedOn, { date: formatDate(Date.parse(p.createdAt), t.editor.agentTask.dayFormat) })}
+                      </span>
+                    )}
+                    <span className="flex-1" />
+                    <button type="button" className={ITEM_ACTION} title={tf(a.remoteRemoveHint, { device: p.label })} onClick={() => void unpair(p.id)}>
+                      {a.remoteRemove}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div>
+              <button type="button" className={SMALL_BUTTON} onClick={() => setPairing(true)}>
+                <QrCode size={11} aria-hidden />
+                {a.remotePair}
+              </button>
             </div>
-          </div>
-        </>
+            <AgentNote>{a.remoteNote}</AgentNote>
+          </AgentSettingRow>
+        </div>
       )}
 
       {pairing && <PairDeviceDialog onClose={() => setPairing(false)} />}
-    </>
+    </div>
   )
 }
 
 export function AgentRemoteRequesterRows() {
   const t = useT()
-  const a = t.settings.ai
+  const a = t.settings.agents
   const hosts = useAgentRemoteStore((s) => s.hosts)
   const ensureLoaded = useAgentRemoteStore((s) => s.ensureLoaded)
   const addHost = useAgentRemoteStore((s) => s.addHost)
@@ -157,71 +167,67 @@ export function AgentRemoteRequesterRows() {
   }
 
   return (
-    <div className={`grid items-start ${NESTED_ROW}`}>
-      <span className="text-xs font-mono font-medium text-text pt-0.5">{a.agentRemoteHosts}</span>
-      <div className="min-w-0 col-span-2 flex flex-col gap-1.5">
-        <p className="text-[11px] font-mono text-text-muted leading-relaxed">{a.agentRemoteHostsHint}</p>
-        {hosts.length === 0 ? (
-          <p className="text-[11px] font-mono text-text-muted/80">{a.agentRemoteHostsNone}</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {hosts.map((h) => (
-              <li key={h.hostId} className="flex items-baseline gap-2 min-w-0">
-                <span className="min-w-0 truncate text-[11px] font-mono text-text">{h.name}</span>
-                <span className="text-[11px] font-mono text-text-muted/60 flex-shrink-0">{h.hostId.slice(0, 6)}</span>
-                <span className="flex-1" />
-                <button type="button" className={ITEM_ACTION} title={tf(a.agentRemoteHostRemoveHint, { host: h.name })} onClick={() => void removeHost(h.hostId)}>
-                  {a.agentRemoteRemove}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {draft === null ? (
-          <div>
-            <button type="button" className={SMALL_BUTTON} onClick={() => { setDraft(''); setInvalid(null) }}>
-              <Plus size={11} aria-hidden />
-              {a.agentRemoteAddHost}
+    <AgentSettingRow label={a.remoteHosts} hint={a.remoteHostsHint}>
+      {hosts.length === 0 ? (
+        <p className="text-[11px] font-mono text-text-muted/80">{a.remoteHostsNone}</p>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {hosts.map((h) => (
+            <li key={h.hostId} className="flex items-baseline gap-2 min-w-0">
+              <span className="min-w-0 truncate text-[11px] font-mono text-text">{h.name}</span>
+              <span className="text-[11px] font-mono text-text-muted/60 flex-shrink-0">{h.hostId.slice(0, 6)}</span>
+              <span className="flex-1" />
+              <button type="button" className={ITEM_ACTION} title={tf(a.remoteHostRemoveHint, { host: h.name })} onClick={() => void removeHost(h.hostId)}>
+                {a.remoteRemove}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {draft === null ? (
+        <div>
+          <button type="button" className={SMALL_BUTTON} onClick={() => { setDraft(''); setInvalid(null) }}>
+            <Plus size={11} aria-hidden />
+            {a.remoteAddHost}
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-[11px] font-mono text-text-muted leading-relaxed">{a.remoteAddHostHint}</p>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              spellCheck={false}
+              autoComplete="off"
+              autoFocus
+              maxLength={400}
+              aria-label={a.remoteAddHost}
+              aria-invalid={invalid !== null}
+              placeholder={a.remoteAddHostPlaceholder}
+              value={draft}
+              onChange={(e) => { setDraft(e.target.value); setInvalid(null) }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void add()
+                if (e.key === 'Escape') { e.stopPropagation(); setDraft(null) }
+              }}
+              {...OWN_KEYS_PROPS}
+              className={`min-w-0 flex-1 ${FIELD} ${invalid ? 'border-yellow-400/70' : ''}`}
+            />
+            <button type="button" className={SMALL_BUTTON} disabled={busy || !draft.trim()} onClick={() => void add()}>
+              {a.remoteAddHostAdd}
+            </button>
+            <button type="button" className={SMALL_BUTTON} aria-label={t.common.cancel} title={t.common.cancel} onClick={() => setDraft(null)}>
+              <X size={11} aria-hidden />
             </button>
           </div>
-        ) : (
-          <div className="flex flex-col gap-1.5">
-            <p className="text-[11px] font-mono text-text-muted leading-relaxed">{a.agentRemoteAddHostHint}</p>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
-                spellCheck={false}
-                autoComplete="off"
-                autoFocus
-                maxLength={400}
-                aria-label={a.agentRemoteAddHost}
-                aria-invalid={invalid !== null}
-                placeholder={a.agentRemoteAddHostPlaceholder}
-                value={draft}
-                onChange={(e) => { setDraft(e.target.value); setInvalid(null) }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void add()
-                  if (e.key === 'Escape') { e.stopPropagation(); setDraft(null) }
-                }}
-                {...OWN_KEYS_PROPS}
-                className={`min-w-0 flex-1 ${FIELD} ${invalid ? 'border-yellow-400/70' : ''}`}
-              />
-              <button type="button" className={SMALL_BUTTON} disabled={busy || !draft.trim()} onClick={() => void add()}>
-                {a.agentRemoteAddHostAdd}
-              </button>
-              <button type="button" className={SMALL_BUTTON} aria-label={t.common.cancel} title={t.common.cancel} onClick={() => setDraft(null)}>
-                <X size={11} aria-hidden />
-              </button>
-            </div>
-            {invalid && (
-              <p className={`text-[11px] font-mono leading-relaxed ${TONE_TEXT.warn}`} role="status">
-                {invalid === 'own_computer' ? a.agentRemoteAddHostOwn : a.agentRemoteAddHostInvalid}
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+          {invalid && (
+            <p className={`text-[11px] font-mono leading-relaxed ${TONE_TEXT.warn}`} role="status">
+              {invalid === 'own_computer' ? a.remoteAddHostOwn : a.remoteAddHostInvalid}
+            </p>
+          )}
+        </div>
+      )}
+    </AgentSettingRow>
   )
 }
 
@@ -249,9 +255,9 @@ function qrPath(text: string): { size: number; d: string } {
  */
 export function PairDeviceDialog({ onClose }: { onClose: () => void }) {
   const t = useT()
-  const a = t.settings.ai
+  const a = t.settings.agents
   const pair = useAgentRemoteStore((s) => s.pair)
-  const [label, setLabel] = useState(a.agentRemotePairLabelDefault)
+  const [label, setLabel] = useState(a.remotePairLabelDefault)
   const [code, setCode] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -310,13 +316,13 @@ export function PairDeviceDialog({ onClose }: { onClose: () => void }) {
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={a.agentRemotePair}
+        aria-label={a.remotePair}
         className="w-[340px] bg-surface-1 border border-border rounded-lg shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         {...OWN_KEYS_PROPS}
       >
         <div className="flex items-center gap-2.5 px-4 pt-4 pb-3 border-b border-border">
-          <span className="text-sm font-mono font-semibold text-text flex-1">{a.agentRemotePair}</span>
+          <span className="text-sm font-mono font-semibold text-text flex-1">{a.remotePair}</span>
           <button type="button" className="text-text-muted hover:text-text" aria-label={t.common.close} title={t.common.close} onClick={onClose}>
             <X size={14} />
           </button>
@@ -325,7 +331,7 @@ export function PairDeviceDialog({ onClose }: { onClose: () => void }) {
         {code === null ? (
           <div className="px-4 py-3 flex flex-col gap-2">
             <label className="flex flex-col gap-1">
-              <span className="text-xs font-mono font-medium text-text">{a.agentRemotePairLabel}</span>
+              <span className="text-xs font-mono font-medium text-text">{a.remotePairLabel}</span>
               <input
                 type="text"
                 spellCheck={false}
@@ -335,19 +341,19 @@ export function PairDeviceDialog({ onClose }: { onClose: () => void }) {
                 onKeyDown={(e) => { if (e.key === 'Enter') void create() }}
                 className={FIELD}
               />
-              <span className="text-[11px] font-mono text-text-muted leading-relaxed">{a.agentRemotePairLabelHint}</span>
+              <span className="text-[11px] font-mono text-text-muted leading-relaxed">{a.remotePairLabelHint}</span>
             </label>
-            {failed && <p className={`text-[11px] font-mono ${TONE_TEXT.warn}`} role="status">{a.agentRemotePairFailed}</p>}
+            {failed && <p className={`text-[11px] font-mono ${TONE_TEXT.warn}`} role="status">{a.remotePairFailed}</p>}
             <div className="flex justify-end pt-1">
               <button type="button" className={SMALL_BUTTON} disabled={busy} onClick={() => void create()}>
                 <QrCode size={11} aria-hidden />
-                {a.agentRemotePairCreate}
+                {a.remotePairCreate}
               </button>
             </div>
           </div>
         ) : (
           <div className="px-4 py-3 flex flex-col gap-2.5">
-            <p className="text-[11px] font-mono text-text-muted leading-relaxed">{a.agentRemotePairScan}</p>
+            <p className="text-[11px] font-mono text-text-muted leading-relaxed">{a.remotePairScan}</p>
             {qr && (
               // Black on white whatever the theme: a scanner needs the contrast (and the quiet zone).
               <svg
@@ -355,7 +361,7 @@ export function PairDeviceDialog({ onClose }: { onClose: () => void }) {
                 className="self-center w-48 h-48 rounded-md"
                 shapeRendering="crispEdges"
                 role="img"
-                aria-label={a.agentRemotePairCode}
+                aria-label={a.remotePairCode}
               >
                 <rect x={-4} y={-4} width={qr.size + 8} height={qr.size + 8} fill="#ffffff" />
                 <path d={qr.d} fill="#000000" />
@@ -371,12 +377,12 @@ export function PairDeviceDialog({ onClose }: { onClose: () => void }) {
                 onClick={() => void navigator.clipboard.writeText(code).then(() => setCopied(true), () => undefined)}
               >
                 {copied ? <Check size={11} aria-hidden /> : <Copy size={11} aria-hidden />}
-                <span aria-live="polite">{copied ? a.agentRemotePairCopied : a.agentRemotePairCopy}</span>
+                <span aria-live="polite">{copied ? a.remotePairCopied : a.remotePairCopy}</span>
               </button>
             </div>
-            <p className="text-[11px] font-mono text-text-muted/80 leading-relaxed">{a.agentRemotePairOnce}</p>
+            <p className="text-[11px] font-mono text-text-muted/80 leading-relaxed">{a.remotePairOnce}</p>
             <div className="flex justify-end">
-              <button type="button" className={SMALL_BUTTON} onClick={onClose}>{a.agentRemotePairDone}</button>
+              <button type="button" className={SMALL_BUTTON} onClick={onClose}>{a.remotePairDone}</button>
             </div>
           </div>
         )}

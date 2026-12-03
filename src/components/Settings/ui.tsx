@@ -136,7 +136,7 @@ export function SettingsToggle({ on, title, onToggle, disabled = false }: { on: 
 
 /**
  * Segmented control: pick one of a few options shown side by side (language in General, feedback
- * type in About, the agent-task options in AI). A radiogroup — `label` is its accessible name —
+ * type in About, the agent-task options in Agent tasks). A radiogroup — `label` is its accessible name —
  * whose chosen option is lifted onto a surface-1 pill inside the surface-2 track.
  */
 export function SettingsSegmented<T extends string>({ label, options, value, onChange, disabled = false }: {

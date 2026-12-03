@@ -332,7 +332,7 @@ sección "Agent tasks" de `cli/noteflow.js`; comandos y decisiones en `patterns.
 agentes"). **Fase 4a (CLI v2.18.0, 2026-11-20):** `noteflow run`, el envoltorio que lanza un agente sobre
 una tanda (`patterns.md` § CLI "`noteflow run`"). **Fase 4b (escritorio + CLI v2.18.1, 2026-11-20):** el botón **Run** de la app, que lanza ese envoltorio en una terminal o abre una app de escritorio (`patterns.md` § "Tareas con agentes: ejecutar"), y la app toma el lock del CLI. **Sync (CLI v2.18.2, 2026-11-21; rehecho en CLI 2.27.0):** dos versiones de la **misma** línea de tarea ya no quedan entre marcas ⚠️ al fusionar. Primero con reglas aparte para la línea (`pickAgentTaskLine`, `settleAgentTaskEdit`, retiradas); desde la fusión por ítems el marcador es un atributo del ítem: de dos estados, el más avanzado; marcador frente a ninguno, el marcador salvo que la base diga que un lado lo quitó; texto en un lado y estado en el otro, los dos. Los comandos `task` rehacen su operación sobre el remoto si se movió (ciclo NoteWrite) — `sync.md` § "La línea de una tarea de agente en la fusión". **Fase 2a (escritorio, 2026-11-20): la base** — la app conserva el marcador, no trata
 `agent.md` como sección, lo protege en su sync y expone los IPC. **Fase 2b (escritorio, 2026-11-20): la
-interfaz** — chip de estado junto a cada tarea, menú del informe, interruptor en Ajustes → IA y
+interfaz** — chip de estado junto a cada tarea, menú del informe, interruptor en Ajustes → Agent tasks y
 mantenimiento automático (`patterns.md` § "Tareas con agentes: interfaz"; formato y reglas, en "En la app
 de escritorio" abajo). **Fase 3:** copiar el encargo (`patterns.md` § "Tareas con agentes: enviar"). El
 móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
@@ -560,7 +560,7 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
   (30; `0` = nunca — solo la app), `commit` (`false` por defecto; solo un `true` explícito lo activa y
   solo se escribe cuando el usuario lo cambia). El CLI lee `onFinish`, `commit` (la regla de commit del
   briefing de `task start` en un repo git — `patterns.md` § CLI "Tareas para agentes") y `staleMinutes`, y además dos claves que usa
-  `noteflow run` (CLI v2.18.0) y que la app escribe desde Ajustes → IA → **Run with** (fase 4b): **`agent`** — qué agente lanza: un preset (`claude`,
+  `noteflow run` (CLI v2.18.0) y que la app escribe desde Ajustes → Agent tasks → **Run with** (fase 4b): **`agent`** — qué agente lanza: un preset (`claude`,
   `codex`, `gemini`, `opencode`), `custom`, o un comando / plantilla; sin ella, `claude` — y
   **`agentCommand`** — la plantilla del comando cuando `agent` es `custom`, con los marcadores `{prompt}`
   (el prompt, un argumento) y `{promptFile}` (ruta de un fichero temporal con el prompt). `--agent` gana a
@@ -574,7 +574,7 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
   usuario lo cambia: `patchAgentTaskSettings` conserva las claves que no conoce y un `agent` escrito a
   mano. Saneador único:
   `sanitizeAgentTaskSettings` (mismas reglas que `agentTaskSettings` del CLI para las claves comunes).
-  En la app se cambian en Ajustes → IA → "Your notes and AI" → **Agent tasks** (`enabled`, `onFinish`, `batchMode`, `commit` y
+  En la app se cambian en Ajustes → **Agent tasks** (`enabled`, `onFinish`, `batchMode`, `commit` y
   `discardAfterDays`, más los de **Run with**; `staleMinutes` no tiene control: se edita en el fichero).
 - **Sync en el CLI:** `agent.md` sube y baja como un fichero de sección más (todos los caminos enumeran
   `<dir>/*.md`), con las excepciones que hacen falta por no estar en el índice — detalle y límites en

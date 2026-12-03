@@ -518,7 +518,7 @@ const api = {
         electron_1.ipcRenderer.on('agent-tasks:changed', listener);
         return () => electron_1.ipcRenderer.removeListener('agent-tasks:changed', listener);
     },
-    // The `agentTasks` settings changed (Settings → AI, from any window).
+    // The `agentTasks` settings changed (Settings → Agent tasks, from any window).
     onAgentTasksSettingsChanged: (cb) => {
         const listener = (_, settings) => cb(settings);
         electron_1.ipcRenderer.on('agent-tasks:settings-changed', listener);

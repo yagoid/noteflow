@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict'
-// v2.29.0 — human-readable version marker (keep in sync with CLI_VERSION below)
+// v2.29.1 — human-readable version marker (keep in sync with CLI_VERSION below)
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -14,7 +14,7 @@ const readline = require('node:readline')
 
 // ⚠️ keep in sync with the "// v" header comment above (informational marker;
 // self-update compares full file contents, not this version).
-const CLI_VERSION = '2.29.0'
+const CLI_VERSION = '2.29.1'
 
 const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR'
 const DEFAULT_REPO = 'noteflow-notes'
@@ -18791,7 +18791,7 @@ async function cmdTask(positional, opts) {
 
 // ── Run on another computer (noteflow task request · noteflow devices) ───────
 // A computer with NoteFlow open can be a HOST: it runs `noteflow run
-// --unattended` for tasks another device asks for (the app: Settings → AI →
+// --unattended` for tasks another device asks for (the app: Settings →
 // Agent tasks → Run requests from other devices). This CLI is a REQUESTER:
 //   - `devices pair <code>` keeps the host's pairing code in settings.json →
 //     remoteHosts: [{ hostId, name, pairId, secret, pairedAt }] (the desktop
@@ -18977,7 +18977,7 @@ function findRemoteHost(hosts, query) {
     exit(1)
   }
   err(`No paired computer called "${q}"${hosts.length ? ` (paired: ${hosts.map(h => `"${h.name}"`).join(', ')})` : ''}. Pair it first: noteflow devices pair <code>`
-    + ' — the code is in NoteFlow on that computer: Settings → AI → Agent tasks → Run requests from other devices → Pair a device')
+    + ' — the code is in NoteFlow on that computer: Settings → Agent tasks → Run requests from other devices → Pair a device')
   exit(1)
 }
 
@@ -19092,7 +19092,7 @@ async function cmdDevices(positional, opts) {
     const hosts = readRemoteHosts()
     if (opts.json) { jsonOut(hosts.map(({ hostId, name, pairedAt }) => ({ hostId, name, pairedAt: pairedAt || null }))); return }
     if (!hosts.length) {
-      out('  No paired computers. Pair one with: noteflow devices pair <code>  (NoteFlow on that computer → Settings → AI → Agent tasks)')
+      out('  No paired computers. Pair one with: noteflow devices pair <code>  (NoteFlow on that computer → Settings → Agent tasks)')
       return
     }
     out('')
@@ -19104,7 +19104,7 @@ async function cmdDevices(positional, opts) {
     if (!arg) { err('Usage: noteflow devices pair <code>'); exit(1) }
     const parsed = parseAgentPairingCode(arg)
     if (!parsed) {
-      err('That is not a pairing code (it starts with "nfrun1." — copy it whole from NoteFlow on the other computer: Settings → AI → Agent tasks → Pair a device). Nothing was changed')
+      err('That is not a pairing code (it starts with "nfrun1." — copy it whole from NoteFlow on the other computer: Settings → Agent tasks → Pair a device). Nothing was changed')
       exit(1)
     }
     const ownRemote = (readSettings().agentTasks || {}).remote
@@ -22479,13 +22479,13 @@ function cmdHelp(topic) {
                             session takes no model flag) nor with a command of
                             your own (put the model in its arguments). Without
                             it: the agent's own default. The app passes the
-                            model of Settings → AI → Agent tasks → Model.
+                            model of Settings → Agent tasks → Model.
     --effort <level>        How hard Claude Code thinks: low, medium, high,
                             xhigh or max — passed as its own --effort. Only
                             with the claude preset (any other agent, or a
                             command of your own, is an error). Without it:
                             Claude Code's own default. The app passes the
-                            effort of Settings → AI → Agent tasks → Effort.
+                            effort of Settings → Agent tasks → Effort.
     --context-file <path>   Extra context for the tasks (UTF-8)
     --prompt-file <path>    The prompt to give the agent (UTF-8)
     --on-finish check|review   Like 'task start' (tasks only)
@@ -22569,7 +22569,7 @@ function cmdHelp(topic) {
 
   The computers this one may ask to run agent tasks ("Run on another
   computer"). A computer with NoteFlow open can run tasks other devices ask
-  for: on it, Settings → AI → Agent tasks → Run requests from other devices →
+  for: on it, Settings → Agent tasks → Run requests from other devices →
   switch it on and "Pair a device". That gives a code, shown once:
       nfrun1.<host id>.<pair id>.<secret>.<name>
   'devices pair <code>' keeps it here (settings.json → remoteHosts, the same
@@ -22593,7 +22593,7 @@ function cmdHelp(topic) {
   'devices pair' refuses this computer's own code.
 
   'devices remove' forgets a computer here; to stop its runs for this device
-  there too, remove the device on that computer (Settings → AI).
+  there too, remove the device on that computer (Settings → Agent tasks).
 
   Examples:
     noteflow devices pair nfrun1.3fa9c2d1e0.9b1c22aa.…

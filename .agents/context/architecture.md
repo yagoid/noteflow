@@ -332,8 +332,9 @@ noteflow/
 │   │   │   ├── CliConnectRow.tsx        #   Fila "noteflow CLI" (Cloud: código; GitHub: copia del token); estado en useCliConnect.ts
 │   │   │   ├── CloudPanel.tsx           #   NoteFlow Cloud (cifrado, suscripción): vista general si está activo, si no el detalle — ver monetization.md
 │   │   │   ├── AccountPanel.tsx         #   Cuenta NoteFlow (OTP, entitlements) — ver monetization.md
-│   │   │   ├── AiPanel.tsx              #   Solo el proveedor del LLM (LlmConfigView embebido)
+│   │   │   ├── AiPanel.tsx              #   Proveedor del LLM (LlmConfigView embebido) + "Your notes and AI" (IA local, perfil, autocompletado, skill del CLI; filas de notesRows.tsx)
 │   │   │   ├── DataPanel.tsx            #   Export/Import (lanza ExportImportModal) + dir de notas
+│   │   │   ├── AgentsPanel.tsx          #   Tareas con agentes: interruptor + opciones (filas de agentRows.tsx; "Other computers" en AgentRemoteRows.tsx)
 │   │   │   ├── ShortcutsPanel.tsx       #   Lista de atajos (fuente de verdad de los atajos)
 │   │   │   ├── TutorialPanel.tsx        #   Tutorial: "Play full tour" + tarjeta por diapositiva del tour
 │   │   │   └── AboutPanel.tsx           #   Versión (app:get-version) + check/instalar updates (en la Store, solo un aviso: app:get-distribution) + repo
@@ -693,7 +694,7 @@ en disco: lo escribió el CLI, un pull o la propia app (`dismiss`/`maintain`/cif
 emite `notes-updated` por ese fichero: no es parte de la nota que tiene el editor; si lo escribió otro
 proceso, sí lo pasa al catch-up en vivo que lo sube — `sync.md` § "Catch-up en vivo de cambios externos". Lo escucha
 `agentTasksStore`, que relee los bloques de esa nota si algún editor de la ventana la muestra),
-`agent-tasks:settings-changed` (los ajustes `agentTasks` saneados — los cambió Ajustes → IA en cualquier
+`agent-tasks:settings-changed` (los ajustes `agentTasks` saneados — los cambió Ajustes → Agent tasks en cualquier
 ventana; así el interruptor aplica al momento en los editores abiertos, stickies incluidas), `agent-remote:changed`
 (sin payload — cambió el anfitrión de "Run en otro equipo" o la lista `remoteHosts`: `agentRemoteStore` vuelve a leer), `groups-updated` (sin payload — el watcher vio `groups.json` / `folders.json` /
 `note-order.json` escritos FUERA de la app, p. ej. por el CLI; `App.tsx` (principal y sticky) y
@@ -970,7 +971,7 @@ Estructura de `settings.json`:
 > claves de lanzamiento (y `onFinish`, `batchMode`, `commit`, `models` y `efforts`) solo existen en el fichero cuando el usuario las ha tocado (`enabled`, `staleMinutes` y `discardAfterDays` se escriben en cada cambio). El **CLI** lee
 > `onFinish`, `staleMinutes`, `agent` y `agentCommand` de esta misma clave (no `batchMode`, `models` ni `efforts`: le llegan como `--parallel`, `--model` y `--effort`) (en Windows comparte fichero
 > con la app; en macOS/Linux y con `npm run dev` no, y entonces la app se los pasa a `noteflow run` por
-> `--agent`). En la app: Ajustes → IA → "Your notes and AI" → **Agent tasks** (`staleMinutes` no tiene
+> `--agent`). En la app: Ajustes → **Agent tasks** (`staleMinutes` no tiene
 > control). Los temporales de un *Run* (contexto/prompt y script lanzador) viven en `userData/tmp/`
 > (`agent-run-*`, se limpian solos). Saneador puro
 > `sanitizeAgentTaskSettings` (`electron/agentTasks.ts`); la clave puede no existir (= valores por

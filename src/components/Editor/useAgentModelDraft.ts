@@ -11,7 +11,7 @@ function writeAgentModel(agent: AgentModelPreset, next: string): void {
 }
 
 /**
- * The "Model" field of an agent (Settings → AI and the ▾ menu of Run): what is
+ * The "Model" field of an agent (Settings → Agent tasks and the ▾ menu of Run): what is
  * shown — the draft being typed, or the stored model — and how it is written.
  * `commit` (blur / Enter) writes a draft `--model` would take; one it would
  * refuse stays in the field (`invalid`) and is never written.

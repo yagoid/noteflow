@@ -15,7 +15,7 @@ release publicado antes de tiempo rompe la actualización de todos los usuarios 
 
    **Modelos registrados a mano, al día.** Hay listas de modelos escritas en el código que nada
    actualiza solo; lo que se publique las congela hasta la versión siguiente:
-   - **Tareas con agentes — los modelos que se pueden elegir** (fila "Model" de Ajustes → IA y el ▾ de
+   - **Tareas con agentes — los modelos que se pueden elegir** (fila "Model" de Ajustes → Agent tasks y el ▾ de
      Run): `AGENT_MODEL_CHOICES` en `src/lib/agentRun.ts`. Solo Claude Code tiene lista (Codex y
      Gemini CLI van vacíos a propósito: cualquier nombre se escribe a mano). Las entradas `latest`
      (`opus`, `sonnet`, `haiku`) son alias que Claude Code resuelve al más nuevo y **no** se tocan; las

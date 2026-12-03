@@ -805,7 +805,7 @@ const api = {
     ipcRenderer.on('agent-tasks:changed', listener)
     return () => ipcRenderer.removeListener('agent-tasks:changed', listener)
   },
-  // The `agentTasks` settings changed (Settings → AI, from any window).
+  // The `agentTasks` settings changed (Settings → Agent tasks, from any window).
   onAgentTasksSettingsChanged: (cb: (settings: AgentTaskSettings) => void) => {
     const listener = (_: unknown, settings: AgentTaskSettings) => cb(settings)
     ipcRenderer.on('agent-tasks:settings-changed', listener)

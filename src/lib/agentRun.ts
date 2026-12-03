@@ -57,7 +57,7 @@ export function agentNamedKey(settings: LaunchSettings): AgentNamedKey | null {
   return key === 'custom' || key === 'customUrl' ? null : key
 }
 
-// The "Run with" selector of Settings → AI: one flat value per choice.
+// The "Run with" selector of Settings → Agent tasks: one flat value per choice.
 
 export type AgentRunChoice = `terminal:${AgentRunPreset}` | Exclude<AgentLaunchMode, 'terminal'>
 
@@ -102,7 +102,7 @@ export function agentRunChoicesAvailable(
 /**
  * A custom command or link chosen with nothing written for it yet: 'command' /
  * 'url' (Run would fail — main refuses an empty template), null otherwise. The
- * template itself is only written in Settings → AI.
+ * template itself is only written in Settings → Agent tasks.
  */
 export function agentRunTemplateMissing(settings: Pick<AgentTaskSettings, 'launch' | 'agent' | 'agentCommand' | 'agentUrl'>): 'command' | 'url' | null {
   if (settings.launch === 'custom-url') return settings.agentUrl.trim() ? null : 'url'
@@ -113,7 +113,7 @@ export function agentRunTemplateMissing(settings: Pick<AgentTaskSettings, 'launc
 // The model ─ which one each agent starts with (agentTasks.models).
 
 /**
- * The agent whose model the "Model" rows set (Settings → AI and the ▾ of Run):
+ * The agent whose model the "Model" rows set (Settings → Agent tasks and the ▾ of Run):
  * a terminal preset that takes one, null for a desktop app, a custom command
  * and OpenCode (`noteflow run --model` refuses them).
  */
@@ -135,7 +135,7 @@ export interface AgentModelChoice {
 }
 
 /**
- * The models offered for each agent (the "Model" rows: Settings → AI and the ▾
+ * The models offered for each agent (the "Model" rows: Settings → Agent tasks and the ▾
  * of Run); the field takes any other name. Only what the agent's own CLI
  * documents. Claude Code (`claude --model`, code.claude.com/docs/en/model-config):
  * the aliases first, then the full ids of the current versions.
@@ -194,7 +194,7 @@ export function agentModelInput(text: string): string | null {
 // The effort ─ how hard Claude Code thinks (agentTasks.efforts).
 
 /**
- * The agent whose effort the "Effort" rows set (Settings → AI and the ▾ of
+ * The agent whose effort the "Effort" rows set (Settings → Agent tasks and the ▾ of
  * Run): Claude Code in a terminal, null for anything else (`noteflow run
  * --effort` refuses it).
  */

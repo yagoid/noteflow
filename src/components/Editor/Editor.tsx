@@ -130,7 +130,7 @@ interface EditorProps {
   /** Sending tasks to an agent from this editor (the pill over a text selection,
    *  AgentSelectionButton.tsx, and the queue bar): only the main note editor opts in, for a
    *  note an agent's CLI can read (not encrypted) — and it still takes the feature's switch
-   *  (Settings → AI → Agent tasks). Never in a linked note's plain Markdown. */
+   *  (Settings → Agent tasks). Never in a linked note's plain Markdown. */
   agentSend?: boolean
   /** Where the agent-task queue bar of this section is drawn (AgentQueueBar.tsx): the slot
    *  NoteEditor leaves right of the note title. */

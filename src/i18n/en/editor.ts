@@ -298,7 +298,7 @@ export const editor = {
   agentTask: {
     // Hover-only icon of a task nobody has handed over yet.
     queue: 'Hand to an agent',
-    // The hint card of that icon (TaskHint): the title names the agent of Settings → AI →
+    // The hint card of that icon (TaskHint): the title names the agent of Settings → Agent tasks →
     // Run with ({agent} = one of run.agents; `queue` above for a custom command or link),
     // then one sentence — with Run ({run} = run.label) or, where Run is not offered, without.
     queueTo: 'Hand to {agent}',
@@ -445,7 +445,7 @@ export const editor = {
       sentTextOnly: 'Sent as text: those tasks are done or in progress',
       // Added to an error when the launch failed after this click had already queued the tasks.
       tasksStayQueued: 'The tasks stay queued',
-      // What "Run" launches (Settings → AI → Run with).
+      // What "Run" launches (Settings → Agent tasks → Run with).
       agents: {
         claude: 'Claude Code',
         codex: 'Codex',
@@ -467,25 +467,25 @@ export const editor = {
       removeFolder: 'Remove',
       // The ▾ half of the bar's Run button: what Run opens, the project folder and Copy prompt.
       more: 'Run options',
-      // In the same popover, first: what Run opens (the setting of Settings → AI → Agent tasks →
+      // In the same popover, first: what Run opens (the setting of Settings → Agent tasks →
       // Run with, changed from here too). Its choices use the names of that setting.
       runWith: 'Run with',
-      runWithHint: 'What Run opens: an agent in a terminal or a desktop app. The same setting as in Settings → AI → Agent tasks',
+      runWithHint: 'What Run opens: an agent in a terminal or a desktop app. The same setting as in Settings → Agent tasks',
       // A custom command / link chosen with nothing written for it: it is only written in Settings.
-      runWithNoCommand: 'Write the command in Settings → AI',
-      runWithNoUrl: 'Write the link in Settings → AI',
+      runWithNoCommand: 'Write the command in Settings → Agent tasks',
+      runWithNoUrl: 'Write the link in Settings → Agent tasks',
       // With 2+ queued tasks, in the same popover: how the agent does them (the setting of
-      // Settings → AI → Agent tasks → Several tasks, changed from here too).
+      // Settings → Agent tasks → Several tasks, changed from here too).
       batch: 'Several tasks',
-      batchHint: 'How the agent does the queued tasks. The same setting as in Settings → AI → Agent tasks',
+      batchHint: 'How the agent does the queued tasks. The same setting as in Settings → Agent tasks',
       batchSequential: 'One after another',
       batchSequentialHint: 'In its session, one task after another',
       batchParallel: 'In parallel',
       batchParallelHint: 'One subagent per task, all at the same time. An agent that cannot launch subagents does them one after another',
       // Run in a terminal with Claude Code, Codex or Gemini CLI, in the same popover: the model it starts
-      // with (the setting of Settings → AI → Agent tasks → Model, changed from here too). {agent} = its name.
+      // with (the setting of Settings → Agent tasks → Model, changed from here too). {agent} = its name.
       model: 'Model',
-      modelHint: 'The model {agent} starts with. The same setting as in Settings → AI → Agent tasks',
+      modelHint: 'The model {agent} starts with. The same setting as in Settings → Agent tasks',
       modelPlaceholder: "Agent's default",
       // The quick choice that empties the field: the agent picks its own model.
       modelDefault: 'Default',
@@ -498,9 +498,9 @@ export const editor = {
       modelFixed: 'Fixed versions',
       modelFixedHint: 'This exact version, also when newer ones come out',
       // Run in a terminal with Claude Code: how hard it thinks (its --effort; the setting of
-      // Settings → AI → Agent tasks → Effort, changed from here too). {agent} = its name.
+      // Settings → Agent tasks → Effort, changed from here too). {agent} = its name.
       effort: 'Effort',
-      effortHint: 'How hard {agent} thinks before it acts: more is slower and uses more of your plan. The same setting as in Settings → AI → Agent tasks',
+      effortHint: 'How hard {agent} thinks before it acts: more is slower and uses more of your plan. The same setting as in Settings → Agent tasks',
       // No effort chosen: the agent's own.
       effortDefault: 'Default',
       // Lowest first: the levels of Claude Code's --effort (low, medium, high, xhigh, max).
@@ -514,9 +514,9 @@ export const editor = {
       // Why a run did not start, by code ({agent} = the agent that was looked for).
       errors: {
         agentNotFound: '{agent} was not found on this computer',
-        agentInvalid: 'The agent command in Settings → AI is not valid',
-        agentMissing: 'The agent command is missing. Write it in Settings → AI',
-        urlMissing: 'The custom link is missing. Write it in Settings → AI',
+        agentInvalid: 'The agent command in Settings → Agent tasks is not valid',
+        agentMissing: 'The agent command is missing. Write it in Settings → Agent tasks',
+        urlMissing: 'The custom link is missing. Write it in Settings → Agent tasks',
         noQueuedTasks: 'There are no queued tasks to run',
         taskNotFound: 'The task is not saved yet. Try again in a moment',
         fileUnreadable: 'Could not pass the text to the agent',
@@ -527,15 +527,15 @@ export const editor = {
         notAvailable: 'Not available in the Microsoft Store version. Use Copy prompt',
         cliMissing: 'The noteflow CLI is missing from this installation',
         // Windows: the terminal runs the CLI with the computer's own Node.js.
-        nodeNotFound: 'Run in a terminal needs Node.js 18 or later installed on this computer. Use Copy prompt, or choose a desktop app in Settings → AI',
+        nodeNotFound: 'Run in a terminal needs Node.js 18 or later installed on this computer. Use Copy prompt, or choose a desktop app in Settings → Agent tasks',
         unsafePath: 'A path has characters a terminal script cannot carry. Use Copy prompt',
-        invalidUrl: 'The custom link in Settings → AI cannot be opened',
+        invalidUrl: 'The custom link in Settings → Agent tasks cannot be opened',
         openFailed: 'Could not open {agent}. Is it installed?',
         failed: 'Could not run the agent',
       },
     },
 
-    // "Run on another computer": ask a paired computer (Settings → AI → Agent tasks) to run the
+    // "Run on another computer": ask a paired computer (Settings → Agent tasks) to run the
     // tasks there; it starts when that computer syncs. {host} = its name.
     remote: {
       runOn: 'Run on {host}',
@@ -569,7 +569,7 @@ export const editor = {
       errors: {
         invalid_request: 'Could not ask for it',
         disabled: 'Agent tasks cannot run from this note',
-        not_paired: 'That computer is no longer paired. Add it again in Settings → AI',
+        not_paired: 'That computer is no longer paired. Add it again in Settings → Agent tasks',
         own_computer: 'That is this computer: use Run instead',
         task_not_found: 'The task is not saved yet. Try again',
         not_queued: 'The task is not queued',
@@ -671,7 +671,7 @@ export const editor = {
       phReport: 'report.md',
       phReason: 'reason',
       // {open} / {close} = the two marker lines around the quoted text.
-      // Several tasks in parallel (Settings → AI → Agent tasks → Several tasks): one subagent per
+      // Several tasks in parallel (Settings → Agent tasks → Several tasks): one subagent per
       // task, each starting its own; {count} / {ids} as in `intro`.
       introParallel: 'Do these {count} NoteFlow tasks at the same time, one subagent per task: {ids}',
       startParallel: 'Launch one subagent per task, all at once. Each one starts its task with:',

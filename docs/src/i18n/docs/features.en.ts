@@ -300,7 +300,7 @@ export const featuresEn = {
     steps: [
       {
         tag: '01 · turn on',
-        path: ['Settings', 'AI', 'Agent tasks'],
+        path: ['Settings', 'Agent tasks'],
         desc: 'Off by default. Then a robot icon shows when you hover a task: one click queues it, another takes it back.',
       },
       {

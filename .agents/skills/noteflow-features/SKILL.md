@@ -290,9 +290,8 @@ Iconos del TitleBar:
   **AI** (sección **Assistant** con el proveedor del LLM y sección **Your notes and AI**: **Local AI**
   —toggle de embeddings; activada, "N notes" y botón "Reindex" con progreso—, **Profile** —"Redo
   questionnaire" → abre el cerebro en la pestaña Profile y cierra Ajustes—, **CLI skill** —toggle:
-  copia la skill del CLI a `~/.claude/skills` y `~/.agents/skills`, y a Windsurf si está instalado— y
-  **Agent tasks** —toggle, apagado por defecto; ver "Tareas con agentes"),
-  **Account** (cuenta NoteFlow) — grupo **Services** —; **Data** (export/import + carpeta
+  copia la skill del CLI a `~/.claude/skills` y `~/.agents/skills`, y a Windsurf si está instalado—),
+  **Account** (cuenta NoteFlow) — grupo **Services** —; **Agent tasks** (interruptor, apagado por defecto, y sus opciones; ver "Tareas con agentes"), **Data** (export/import + carpeta
   de notas), **Startup** (autostart + stickies), **Templates** (plantillas de nota) — grupo **Your
   notes** —; y **Tutorial** (el tour "What's new", ver abajo), **Keyboard shortcuts** y **About**
   (versión + updates + **Send feedback** + enlaces: repo de GitHub y **Latest release notes**, que abre
@@ -1131,7 +1130,7 @@ Los items de lista de tareas (`- [ ]`) tienen soporte extendido:
 ### Tareas con agentes (encargar una tarea a un agente de IA)
 Una tarea de una checklist se puede **encargar a un agente de IA externo** (Claude Code, Codex… con el
 CLI `noteflow`, en esta máquina o en otra con sync) y seguir desde la nota cómo va. **Apagado por
-defecto**: se activa en **Ajustes → AI → "Your notes and AI" → Agent tasks** y no necesita que el
+defecto**: se activa en **Ajustes → Agent tasks** (la primera del grupo *Your notes*, encima de *Data*) y no necesita que el
 asistente de la app esté configurado. Apagado, y sin tareas encargadas en las notas, la app no cambia.
 - **El estado de cada tarea se ve en uno de dos sitios:**
   - **En la propia casilla**, los dos que se entienden sin palabras: **en curso** (el borde de la caja
@@ -1146,7 +1145,7 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
     17 px que aparece con la **franja de la fila** (igual que el de la fecha, ver «Tareas con deadline»),
     siempre **azul (cian)**, más intenso al apuntarlo o con el foco del teclado (clic → la tarea queda
     **Queued**, en cola, sin menú intermedio). Su **tarjeta de ayuda** dice *Hand to Claude Code* (el
-    agente de Ajustes → AI → Agent tasks → Run with; *Hand to an agent* con un comando o enlace propio)
+    agente de Ajustes → Agent tasks → Run with; *Hand to an agent* con un comando o enlace propio)
     y «It goes into the queue. Start it with ▶ Run next to the title, or copy the prompt.»; donde Run no
     está disponible (sin Node en Windows con un agente de terminal, versión de Microsoft Store) solo
     habla de copiar el prompt desde la barra junto al título. El resto de
@@ -1286,7 +1285,7 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   (k3f9a)*): así la app de IA titula la sesión con algo reconocible.
 - **Run: lanzar el agente desde la app.** Junto a cada *Copy prompt* (barra de cola, píldora de selección,
   informe) está **Run**, la acción principal; envía exactamente lo mismo que copiaría.
-  - **Con qué** se elige en Ajustes → AI → Agent tasks → **Run with**: en una **terminal** (Claude Code —
+  - **Con qué** se elige en Ajustes → Agent tasks → **Run with**: en una **terminal** (Claude Code —
     por defecto—, Codex CLI, Gemini CLI, OpenCode o un *Custom command* con `{prompt}` / `{promptFile}`) o
     en una **app de escritorio** (Claude Desktop, Codex app, OpenCode app —2.4 o posterior— o un *Custom link* con `{prompt}` / `{folder}`).
     Cada opción se entiende sin su grupo (el desplegable cerrado no lo enseña): «Codex CLI» / «Codex app».
@@ -1335,7 +1334,7 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
     La ventana se queda abierta para leer el resumen. Antes de abrirla la app comprueba que se puede: si
     el agente no está instalado, o no hay tareas en cola, lo dice sin abrir nada.
     **En Windows hace falta Node.js 18 o posterior instalado** (la terminal ejecuta el CLI con él): sin
-    Node, Run no aparece con un agente de terminal y Ajustes → AI lo explica bajo *Run with* (instalar
+    Node, Run no aparece con un agente de terminal y Ajustes → Agent tasks lo explica bajo *Run with* (instalar
     Node y reiniciar NoteFlow, elegir una app de escritorio o usar *Copy prompt*).
   - **App de escritorio**: se abre la app en esa carpeta con el prompt **ya escrito**; hay que pulsar
     Enter allí. Si el prompt es demasiado largo para un enlace, se copia al portapapeles y el aviso dice
@@ -1349,7 +1348,7 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
 - **Run en otro equipo** (2026-12-02): pedir desde un dispositivo que **otro PC con NoteFlow abierto** ejecute
   tareas, sin nadie delante de ese PC (detalle técnico: `patterns.md` § "Tareas con agentes: ejecutar desde
   otro dispositivo").
-  - **En el PC que ejecuta** (Ajustes → AI → Agent tasks, solo donde Run en terminal es posible): *Run
+  - **En el PC que ejecuta** (Ajustes → Agent tasks, solo donde Run en terminal es posible): *Run
     requests from other devices* (apagado por defecto). Encendido: el nombre del equipo, *Permissions* —
     *Edits only* (Claude pregunta lo demás en la app de Claude; los otros agentes no pueden ejecutar
     comandos) o *Everything* (los agentes ejecutan comandos sin preguntar)—, *Paired devices* con *Remove* y
@@ -1835,7 +1834,7 @@ cualquier nota. Es **aditivo** — la lista de siempre sigue siendo el modo prin
 
 ### Vista de agentes (modo «Agents» del cerebro)
 
-Solo con **Agent tasks** activado (Ajustes → AI). Entonces la vista cerebro tiene dos modos: **Agents**
+Solo con **Agent tasks** activado (Ajustes → Agent tasks). Entonces la vista cerebro tiene dos modos: **Agents**
 (se abre en él la primera vez) y el cerebro de siempre. Se cambia con **«View only the brain»** (en la
 cabecera de la vista de agentes) y con el botón **«Agents»** (arriba a la derecha, junto a *Local AI*); el
 modo se recuerda en este equipo. Es para gestionar las tareas con agentes **sin ir a la nota**: todo lo que

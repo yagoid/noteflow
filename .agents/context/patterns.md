@@ -1900,18 +1900,27 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
 > Q1 · Recuento, R1 · Ficha): ver skill `noteflow-features` § «Diseñar UI nueva». No lo uses como
 > modelo. La lógica (estados, acciones, mecánica del menú) sigue valiendo.
 
-- **Opt-in total.** `agentTasks.enabled` (Ajustes → IA → "Your notes and AI" → **Agent tasks**, apagado por
-  defecto, independiente de que la IA de la app esté configurada). Con él encendido aparecen debajo sus
-  opciones: **When finished** (`onFinish`: *Check it off* / *Leave for review*, por defecto *Leave for review* —
-  lo lee el CLI), **Several
-  tasks** (`batchMode`: *One after another* / *In parallel*, por defecto *In parallel* — § "Tareas con agentes: enviar"), **Git commit** (`commit`: *Leave
-  uncommitted* / *Commit*, por defecto *Leave uncommitted* — lo lee el CLI: § CLI "Tareas para agentes",
-  briefing), **Discard
-  reports** (`discardAfterDays`, campo numérico; `0` = *never*) y las de **Run with** + **Model** + **Effort** (§ "Tareas
-  con agentes: ejecutar"). Se leen como parte del mismo ajuste: interruptor + opciones son **un solo hijo** de la lista
-  (el `divide-y` no las separa) y las opciones cuelgan de él (`AgentSubRows` en `AiPanel.tsx`): sangradas a la
-  columna de la descripción, sobre una guía `border-l` fina, sin divisorias, más compactas y con etiqueta
-  `font-medium` en una columna de 100px (variante `nested` de `NotesRow`/`AgentTemplateRow`). **Apagado y sin marcadores en las notas, la
+- **Opt-in total.** `agentTasks.enabled` (Ajustes → **Agent tasks**, entrada propia del grupo *Your notes*
+  de la barra de Ajustes (encima de *Data*), icono `Bot`; apagado por defecto, local de cada dispositivo,
+  independiente de que la IA de la app esté configurada). Hasta 2026-12-02 colgaba de Ajustes → IA → "Your
+  notes and AI"; se sacó a su panel (`Settings/AgentsPanel.tsx`, textos en `settings.agents` de i18n).
+  **El panel:** arriba, qué es la función (una frase) + «Each device has its own switch» y el interruptor.
+  **Apagado** solo enseña eso y una línea con lo que trae al activarlo (el robot junto a cada tarea, el botón
+  *Run* y la vista *Agents* del cerebro). **Encendido**, las opciones en tres grupos con `SectionTitle`
+  (separados por los filetes de `.settings-rows`, sin cajas; filas de `Settings/agentRows.tsx`: etiqueta +
+  descripción a la izquierda, control a la derecha alineado arriba, que baja bajo el texto en ancho estrecho):
+  - **How tasks run:** **Run with** (+ los avisos de Microsoft Store / sin Node.js —color de aviso, impiden
+    *Run*— y de OpenCode), *Command* / *Link* propios si se eligen, **Model** y **Effort** (§ "Tareas con
+    agentes: ejecutar") y **Several tasks** (`batchMode`: *One after another* / *In parallel*, por defecto
+    *In parallel* — § "Tareas con agentes: enviar").
+  - **When an agent finishes:** **Task** (`onFinish`: *Leave for review* / *Check it off*, por defecto
+    *Leave for review* — lo lee el CLI; en el ▾ de Run se llama *When finished*), **Git commit** (`commit`:
+    *Leave uncommitted* / *Commit*, por defecto *Leave uncommitted* — lo lee el CLI: § CLI "Tareas para
+    agentes", briefing) y **Discard reports** (`discardAfterDays`, campo numérico; `0` = *never*).
+  - **Other computers** (§ "Tareas con agentes: ejecutar desde otro dispositivo"): *Run requests from other
+    devices* (sus opciones cuelgan de su interruptor con un filete lateral fino) y *Computers you can run on*
+    (`AgentRemoteRows.tsx`).
+  **Apagado y sin marcadores en las notas, la
   app no cambia en nada**: lo único que hace es leer el ajuste una vez por ventana (`ensureLoaded`).
   **Apagado pero con una tarea que trae marcador** (llegó por sync): el estado se pinta igual (casilla o
   chip) — nunca el texto crudo `🤖…` — y abre el informe; lo que no aparece es el icono de "apuntar" en las tareas sin
@@ -1947,7 +1956,7 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
     reutilizando `.task-meta-trigger`): sin marcador = icono `Bot` de 17 px solo en la franja de su fila
     (con la función activada, editable y sin marcar; ver "Editor: menú de tarea"), siempre en
     **`--cyan`** (opacidad .8 en reposo, 1 al apuntarlo o con foco de teclado); en la lista (`hint`) se explica con la
-    tarjeta `TaskHint`: *Hand to {agent}* con el agente de Ajustes → AI → Run with (`agentNamedKey` en
+    tarjeta `TaskHint`: *Hand to {agent}* con el agente de Ajustes → Agent tasks → Run with (`agentNamedKey` en
     `lib/agentRun.ts`, null para comando o enlace propios → *Hand to an agent*) y una frase que menciona
     ▶ Run solo si `useAgentRunVisible` (la misma regla que la barra de cola) lo ofrece; si no, solo copiar
     el prompt. La tarjeta se monta al mostrarse: ninguna tarea se suscribe a esos ajustes en reposo
@@ -2556,7 +2565,7 @@ del agente no puede leerlas), ni en ventanas sticky (`Editor` lo recibe con las 
     del proyecto** (elegir / cambiar / quitar, ruta cortada por el medio)— y *Copy prompt*. Ya no hay
     botón de carpeta suelto.
   - **Ejecutar con** (`AgentRunWithRow`): con algo en cola y *Run* visible, la **primera** fila del popover
-    (el del ▾ y el de la píldora) cambia la app/agente que abre *Run* — el ajuste de Ajustes → IA → *Run
+    (el del ▾ y el de la píldora) cambia la app/agente que abre *Run* — el ajuste de Ajustes → Agent tasks → *Run
     with* (`launch` + `agent`, `agentRunChoicePatch` → `setSettings`). Un `<select>` nativo con los mismos
     dos `<optgroup>` (*Terminal* / *Desktop app*) y los mismos nombres que Ajustes
     (`settings.ai.agentRunChoices`), con aspecto propio: pozo tenue como el campo del modelo, chevron
@@ -2571,15 +2580,15 @@ del agente no puede leerlas), ni en ventanas sticky (`Editor` lo recibe con las 
     según la elección, y el popover se **recoloca al cambiar de tamaño** (`ResizeObserver`; mantiene el
     lado en que abrió, alineado a la derecha del ancla — `followTaskMenu`). Con *Custom command* / *Custom
     link* sin plantilla escrita (`agentRunTemplateMissing`), una línea naranja debajo dice que se escribe
-    en Ajustes → IA (la plantilla no se edita aquí; *Run* fallaría con el error de siempre).
+    en Ajustes → Agent tasks (la plantilla no se edita aquí; *Run* fallaría con el error de siempre).
   - **Varias tareas** (`AgentBatchRow`): con **2+ en cola**, el popover (el del ▾ y el de la píldora) lleva
-    una fila para cambiar `agentTasks.batchMode` ahí mismo — el mismo ajuste que Ajustes → IA → Agent tasks
+    una fila para cambiar `agentTasks.batchMode` ahí mismo — el mismo ajuste que Ajustes → Agent tasks
     → *Several tasks*, escrito con `setSettings`. Diseño propio: rótulo discreto (*Several tasks*) y debajo
     dos opciones en una pista (`role="radiogroup"`, flechas para cambiar; la elegida «levantada» al color
     de la superficie del popover con un filete; la explicación de cada una en su tooltip). Con 0-1 en cola
     no aparece: no cambiaría nada. Decide el prompt que copia la barra y lo que manda *Run*.
   - **Modelo** (`AgentModelRow`): con algo en cola y *Run* por terminal con Claude Code, Codex o Gemini CLI,
-    el mismo popover lleva el modelo con el que arranca ese agente — el ajuste de Ajustes → IA → *Model*
+    el mismo popover lleva el modelo con el que arranca ese agente — el ajuste de Ajustes → Agent tasks → *Model*
     (`agentTasks.models[agente]`). Diseño propio, no el de la pista de *Several tasks*: rótulo discreto
     *Model · <agente>*, un campo que se lee como texto (pozo tenue, borde de acento solo al escribir,
     placeholder *Agent's default*; se guarda al salir / Enter) y, si el agente documenta modelos
@@ -2593,7 +2602,7 @@ del agente no puede leerlas), ni en ventanas sticky (`Editor` lo recibe con las 
     en el campo sin marcar ninguna palabra. Un nombre inválido se queda en el campo con aviso naranja y
     no se escribe. Va entre *Several tasks* y la carpeta (cómo · con qué · dónde).
   - **Esfuerzo** (`AgentEffortRow`): justo debajo del modelo —mismo grupo, sin filete entre ellos— y solo
-    con Claude Code en terminal, cuánto piensa (`agentTasks.efforts.claude`, el ajuste de Ajustes → IA →
+    con Claude Code en terminal, cuánto piensa (`agentTasks.efforts.claude`, el ajuste de Ajustes → Agent tasks →
     *Effort*). Los niveles son ordinales, así que se dibujan como **una escala**: la palabra *Default*
     (como la del modelo) y cinco barras que suben, rellenas en color de texto hasta el nivel elegido (sin
     color: nada aquí pide atención). El nombre del nivel va al final de la línea del rótulo (*Effort ·
@@ -2612,7 +2621,7 @@ del agente no puede leerlas), ni en ventanas sticky (`Editor` lo recibe con las 
   (`AgentHandOverGlyph`, tick discontinuo con chispa, en `--accent`; su tooltip, *Send to an agent*) que
   al pasar el ratón o con el foco dentro se despliega hacia la derecha con **Copy prompt** y **▶ Send to
   <agente>** (*Run*, sin menú intermedio; sección "ejecutar"; `<agente>` = el nombre del agente de
-  Ajustes → IA, `agentRunAgentName`, clave `selection.sendTo` con `tf()`). Se coloca con su ancho
+  Ajustes → Agent tasks, `agentRunAgentName`, clave `selection.sendTo` con `tf()`). Se coloca con su ancho
   **desplegado** (`agentSelectionPillPosition` recibe el ancho de las acciones ocultas), así abrirse nunca
   la saca de la nota. El aviso tras copiar / ejecutar sale dentro de la gota, como antes.
   - **Cuándo aparece:** selección de **texto** no vacía (`TextSelection` o "seleccionar todo") con algo
@@ -2698,8 +2707,8 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
 `runAgentTasks`, `agentRunFeedback`, `useAgentRunVisible`) y `agentTasksStore` (`runTerminal`,
 `folders`). IPC y claves de `settings.json`: `architecture.md`.
 
-- **Qué lanza** (Ajustes → IA → Agent tasks → **Run with**, un `<select>` con dos grupos; `AgentRunRows`
-  en `Settings/AiPanel.tsx`): *Terminal* — Claude Code, Codex, Gemini CLI, OpenCode, *Custom command*
+- **Qué lanza** (Ajustes → Agent tasks → **Run with**, un `<select>` con dos grupos; `RunRows`
+  en `Settings/AgentsPanel.tsx`): *Terminal* — Claude Code, Codex, Gemini CLI, OpenCode, *Custom command*
   (campo con `{prompt}` / `{promptFile}`) — o *Desktop app* — Claude Desktop, Codex, OpenCode, *Custom link*
   (campo con `{prompt}` / `{folder}`). Se guarda en `agentTasks`: `launch` (`terminal` |
   `claude-desktop` | `codex-app` | `opencode-app` | `custom-url`), `agent` (`claude` | `codex` | `gemini` | `opencode` |
@@ -2716,7 +2725,7 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
     antes de abrir) y el campo avisa si no se puede abrir.
 - **Modelo con el que arranca el agente** (2026-11-21; `agentTasks.models: { claude?, codex?, gemini? }`,
   uno **por agente** porque los nombres no son intercambiables; ausente = el predeterminado del propio
-  agente). Fila **Model** bajo *Run with* (`AgentModelRow` en `AiPanel.tsx`): campo de texto con
+  agente). Fila **Model** bajo *Run with* (`ModelRow` en `Settings/AgentsPanel.tsx`): campo de texto con
   sugerencias (`<datalist>` con `value` = id y `label` legible) de **`AGENT_MODEL_CHOICES`** en
   `src/lib/agentRun.ts` — el único sitio de la lista, con un aviso de revisarla cuando salgan modelos
   nuevos (y un paso del checklist de release que lo recuerda: `release.md`, paso 0). Para Claude Code, en este orden: los alias `opus` / `sonnet` / `haiku` (*Opus (latest)*…:
@@ -2745,7 +2754,7 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
     (`claude (opus)`: el alias nombra lo que resolvió aquel día, no se «traduce»).
 - **Esfuerzo de Claude Code** (2026-11-21; `agentTasks.efforts: { claude? }`, por agente como `models`
   por si mañana otro agente lo admite; ausente = el predeterminado del agente). Fila **Effort** bajo
-  *Model* (`AgentEffortRow` en `AiPanel.tsx`): un `<select>` (*Default* + los cinco niveles), escrito al
+  *Model* (`EffortRow` en `Settings/AgentsPanel.tsx`): un `<select>` (*Default* + los cinco niveles), escrito al
   cambiar. **Solo con Claude Code en terminal** (`agentEffortPreset` / `agentRunEffort`): es el único
   agente con un flag comprobado (`claude --help`: «`--effort <level>` Effort level for the current
   session (low, medium, high, xhigh, max)»); Codex, Gemini CLI y OpenCode no (de Codex no se usa nada sin
@@ -2790,7 +2799,7 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
     la aprobación y el arranque del CLI, no se cuela. Para eso el comando personalizado viaja **siempre**
     como valor de `--agent` (nunca `--agent custom`, que haría al CLI releer el fichero).
   - Un comando o enlace personalizado **vacío** no es «no válido» sino que **falta**: `agent_missing` /
-    `url_missing` (*The agent command is missing. Write it in Settings → AI*), antes de cualquier diálogo.
+    `url_missing` (*The agent command is missing. Write it in Settings → Agent tasks*), antes de cualquier diálogo.
   - Main **se niega a lanzar con la función apagada o para una nota cifrada** (`disabled`; la nota se
     mira en disco con `isNoteDirEncrypted`). La puerta ya no está solo en el renderer.
   - **Límite:** la aprobación protege de un renderer comprometido, no de otro proceso del usuario que
@@ -3195,7 +3204,7 @@ another computer» (`task request`, `devices`, `run --unattended`).
   ante un permiso «ask» (por eso solo se admite con `all`), todo macOS y Linux, una ronda real de punta a punta
   con la app (lo probado es la ronda como función contra un dir temporal con el lanzamiento simulado:
   `tests/cli/agentRemote.test.ts`), y el encaje visual de la UI en todos los temas.
-- **UI (app).** Ajustes → IA → Agent tasks, bajo *Run with*:
+- **UI (app).** Ajustes → Agent tasks, grupo *Other computers* (con la función encendida):
   - **Run requests from other devices** (solo con Run en terminal posible en esta build): interruptor; con él
     encendido, *This computer's name*, *Permissions* (*Edits only* — «Claude asks the rest in the Claude app;
     other agents can't run commands» / *Everything* — «Agents run commands without asking»; la descripción de
@@ -3257,7 +3266,7 @@ crearlas, editarlas, encolarlas, ordenarlas, ejecutarlas, leer su informe y conf
 **No guarda nada propio**: lee y escribe las mismas líneas de checklist con marcador `🤖<id>:<estado>` y los
 mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), con las mismas reglas.
 
-- **Solo con las tareas con agentes activadas** (Ajustes → IA). Apagadas, no existe nada: ni el
+- **Solo con las tareas con agentes activadas** (Ajustes → Agent tasks). Apagadas, no existe nada: ni el
   conmutador, ni la vista, ni el borde del botón *brain*.
 - **Dos modos de la vista cerebro: Agentes y Cerebro** (`brainSettingsStore.viewMode`, `localStorage
   'noteflow:brain-view-mode'`, por equipo; la primera vez, Agentes). En Agentes la cabecera de la vista
@@ -4963,7 +4972,7 @@ diapositivas que este dispositivo no ha visto. Piezas:
 - **Preguntas en la diapositiva** (`ask` en `WhatsNewSlide` → `AskSwitch.tsx`): una diapositiva puede
   preguntar ahí mismo si activar su feature, con un **interruptor grande** bajo el texto. Hoy solo
   `agent-tasks` (`ask: 'agentTasks'`): «Do you use coding agents like Claude Code or Codex?» + el
-  interruptor, que es **el mismo ajuste local** que Ajustes → IA → Agent tasks
+  interruptor, que es **el mismo ajuste local** que Ajustes → Agent tasks
   (`agentTasksStore.settings.enabled` vía `setSettings`; carga con `ensureLoaded`). Muestra el estado
   real (también al volver a verla) y sirve para apagarlo; la etiqueta cambia «Turn on agent tasks» →
   «Agent tasks are on» y la línea de debajo dice dónde cambiarlo / dónde buscar el robot (copy en
@@ -6791,7 +6800,7 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
   `settings.json`, o el locale del sistema con `system`) — lo que lee el usuario. Si el cwd de `start` es un
   **repo git con al menos un commit** (lo que ve `agentGitStart`: el `gitStartHead` del claim o, al
   reimprimir dentro de un `noteflow run`, el del `start` actual o el del bloque), añade una regla más según
-  `agentTasks.commit` (Ajustes → IA → Agent tasks → *Git commit*): `true` → commitear antes de cerrar, solo
+  `agentTasks.commit` (Ajustes → Agent tasks → *Git commit*): `true` → commitear antes de cerrar, solo
   sus ficheros y con un mensaje que diga qué hace; ausente/`false` → **no** commitear y dejar los cambios
   para que los revise el usuario. Fuera de un repo (o en uno sin commits) no se dice nada. No hay flag:
   se lee de los ajustes en cada `start` (el prompt de la app y el de `run` ya mandan ejecutar `start`, así
@@ -7115,7 +7124,7 @@ diálogo final; eso, `task request` y `devices`: § "Tareas con agentes: ejecuta
     compara): **sin** aviso de «ya empezada» ni encargo. Con `--prompt-file`: el fichero + el bloque de
     arranque (sin reglas). El texto del dry-run dice `in parallel, one subagent per task` y el arranque
     `Launching … on N tasks (…), in parallel…`.
-- **`--model <nombre>`** (v2.20.0; la app lo pasa desde Ajustes → IA → *Model*, solo en terminal con un
+- **`--model <nombre>`** (v2.20.0; la app lo pasa desde Ajustes → Agent tasks → *Model*, solo en terminal con un
   preset que lo admite): el modelo con el que arranca el agente, con o sin tareas. `withRunModel` mete el
   flag del preset y el modelo **justo detrás del comando, como dos argumentos propios** (nunca dentro de
   una línea; por un `.cmd` pasan por `winCmdArg` como cualquier otro): `claude --model opus "<prompt>"`,
@@ -7133,7 +7142,7 @@ diálogo final; eso, `task request` y `devices`: § "Tareas con agentes: ejecuta
     borra con `agent` y `run`. Es una clave opcional de la cabecera, fuera de `AGENT_META_KEYS` como `run`
     (`note-format.md`). El CLI **no** lee `agentTasks.models` de `settings.json`: es de la app, como
     `batchMode`.
-- **`--effort <nivel>`** (v2.23.0; la app lo pasa desde Ajustes → IA → *Effort*, solo en terminal con
+- **`--effort <nivel>`** (v2.23.0; la app lo pasa desde Ajustes → Agent tasks → *Effort*, solo en terminal con
   Claude Code): cuánto piensa Claude Code, con o sin tareas. Lista cerrada `AGENT_EFFORT_LEVELS` =
   `low, medium, high, xhigh, max` (la misma que la app; recortado, sin mayúsculas): cualquier otra cosa es
   error de uso. `withRunEffort` mete `AGENT_RUN_EFFORT_FLAGS[agente]` y el nivel como dos argumentos
@@ -7410,7 +7419,7 @@ diálogo final; eso, `task request` y `devices`: § "Tareas con agentes: ejecuta
 - **Código de salida:** el del hijo (128 + nº de señal si murió por una; 1 si no se pudo lanzar o por
   cualquier error previo).
 - **Ajustes** (`settings.json` → `agentTasks`, locales): `agent` y `agentCommand`, ver `note-format.md`.
-  La app los escribe desde Ajustes → IA → **Run with** (§ "Tareas con agentes: ejecutar").
+  La app los escribe desde Ajustes → Agent tasks → **Run with** (§ "Tareas con agentes: ejecutar").
 - **El agente no hereda `ELECTRON_RUN_AS_NODE`** (v2.18.1, `agentChildEnv`): cuando la app lanza este
   CLI lo hace con su propio binario de Electron y esa variable; un agente que la heredara arrancaría como
   Node a secas todo programa Electron que lance (un `npm run dev` de este mismo repo, un editor).

@@ -3181,7 +3181,7 @@ electron_1.ipcMain.handle('agent-tasks:new-id', (_event, alsoTaken) => agentTask
 // `approved` (what "Run" may launch, and where) are NOT writable from here.
 // settings.json `agentTasks` — local to this machine, never synced; the CLI
 // reads `onFinish` and `staleMinutes` from the same object. A change is told to
-// every window ('agent-tasks:settings-changed'): the switch of Settings → AI
+// every window ('agent-tasks:settings-changed'): the switch of Settings → Agent tasks
 // applies at once to the open editors, sticky notes included.
 electron_1.ipcMain.handle('agent-tasks:get-settings', () => agentTaskSettings());
 electron_1.ipcMain.handle('agent-tasks:set-settings', (_event, patch) => {
@@ -3232,7 +3232,7 @@ electron_1.ipcMain.handle('agent-run:pick-folder', (event, noteId) => agentRunIo
 electron_1.ipcMain.handle('agent-run:clear-folder', (_event, noteId) => {
     agentRunIo.clearFolder(agentRunHost, noteId);
 });
-// Settings → AI: may this custom link template be opened? (The same check 'agent-run:open-app' makes.)
+// Settings → Agent tasks: may this custom link template be opened? (The same check 'agent-run:open-app' makes.)
 electron_1.ipcMain.handle('agent-run:check-url', (_event, template) => typeof template === 'string' && agentRun.agentUrlTemplateScheme(template) !== null);
 // Before a task is queued or moved: can a run start for this note? Asks for the folder and for
 // the approval of a custom command / link (native dialogs) and checks the agent is installed.

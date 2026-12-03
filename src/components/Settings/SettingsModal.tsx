@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
+  Bot,
   Database,
   Globe,
   GraduationCap,
@@ -24,6 +25,7 @@ import { EditorPanel } from './EditorPanel'
 import { StartupPanel } from './StartupPanel'
 import { SyncPanel } from './SyncPanel'
 import { DataPanel } from './DataPanel'
+import { AgentsPanel } from './AgentsPanel'
 import { ShortcutsPanel } from './ShortcutsPanel'
 import { AboutPanel } from './AboutPanel'
 import { AiPanel } from './AiPanel'
@@ -40,6 +42,7 @@ export type SettingsSection =
   | 'editor'
   | 'templates'
   | 'data'
+  | 'agents'
   | 'startup'
   | 'shortcuts'
   | 'tutorial'
@@ -93,6 +96,7 @@ const NAV: NavGroup[] = [
   {
     id: 'notes',
     entries: [
+      { id: 'agents', icon: Bot },
       { id: 'data', icon: Database },
       { id: 'startup', icon: Monitor },
       { id: 'templates', icon: LayoutTemplate },
@@ -247,6 +251,7 @@ export function SettingsModal({ initialSection = 'general', initialIntent, onClo
               {section === 'editor' && <EditorPanel />}
               {section === 'templates' && <TemplatesPanel onClose={onClose} />}
               {section === 'data' && <DataPanel onOpenExportImport={onOpenExportImport} />}
+              {section === 'agents' && <AgentsPanel />}
               {section === 'startup' && <StartupPanel />}
               {section === 'shortcuts' && <ShortcutsPanel />}
               {section === 'tutorial' && <TutorialPanel />}

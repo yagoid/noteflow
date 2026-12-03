@@ -332,7 +332,7 @@ export function agentRunAgentName(t: Messages): string {
 }
 
 /**
- * The name of the agent a task is handed to, as chosen in Settings → AI → Agent tasks → Run with
+ * The name of the agent a task is handed to, as chosen in Settings → Agent tasks → Run with
  * ("Claude Code", "Claude Desktop"…); null for a custom command or link, and while `active` is false
  * (then nothing is read: a task that shows no hint does not follow the setting).
  */
@@ -521,7 +521,7 @@ export async function copyAgentPromptFor(
 export type AgentRemoteOutcome = { ok: true; host: string } | { ok: false; code: AgentRemoteRequestCode }
 
 /**
- * The computers this one can ask to run tasks (Settings → AI → Agent tasks → Computers you can
+ * The computers this one can ask to run tasks (Settings → Agent tasks → Computers you can
  * run on), loaded on first use; [] while the feature is off (then nothing is read).
  */
 export function useAgentRemoteHosts(): AgentRemoteHostView[] {

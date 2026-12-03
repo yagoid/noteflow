@@ -185,10 +185,10 @@ describe('the queue bar', () => {
   it.each([
     ['agent_not_found', { agent: 'claude' }, 'Claude Code was not found on this computer'],
     ['agent_not_found', { agent: 'aider' }, 'aider was not found on this computer'],
-    ['agent_invalid', {}, 'The agent command in Settings → AI is not valid'],
-    ['agent_missing', {}, 'The agent command is missing. Write it in Settings → AI'],
+    ['agent_invalid', {}, 'The agent command in Settings → Agent tasks is not valid'],
+    ['agent_missing', {}, 'The agent command is missing. Write it in Settings → Agent tasks'],
     ['no_terminal', {}, 'Could not open a terminal. Use Copy prompt instead'],
-    ['node_not_found', {}, 'Run in a terminal needs Node.js 18 or later installed on this computer. Use Copy prompt, or choose a desktop app in Settings → AI'],
+    ['node_not_found', {}, 'Run in a terminal needs Node.js 18 or later installed on this computer. Use Copy prompt, or choose a desktop app in Settings → Agent tasks'],
     ['task_not_found', {}, 'The task is not saved yet. Try again in a moment'],
     ['something_new', {}, 'Could not run the agent'],
   ])('a run that does not start says why (%s) and leaves "Copy prompt" at hand', async (code, extra, text) => {
@@ -496,7 +496,7 @@ describe('the queue bar', () => {
     }
   })
 
-  it('the ▾ of Run: first, what Run opens — the setting of Settings → AI, changed from here; only what keeps Run offered', async () => {
+  it('the ▾ of Run: first, what Run opens — the setting of Settings → Agent tasks, changed from here; only what keeps Run offered', async () => {
     const patches: unknown[] = []
     ;(window as unknown as { noteflow: Record<string, unknown> }).noteflow.agentTasksSetSettings = async (patch: Partial<AgentTaskSettings>) => {
       patches.push(patch)
@@ -537,10 +537,10 @@ describe('the queue bar', () => {
     // A custom link with none written yet: where to write it.
     await choose('custom-url')
     expect(patches[1]).toEqual({ launch: 'custom-url' })
-    expect(row().querySelector('.agent-runwith-warning')?.textContent).toBe('Write the link in Settings → AI')
+    expect(row().querySelector('.agent-runwith-warning')?.textContent).toBe('Write the link in Settings → Agent tasks')
     await choose('terminal:custom')
     expect(patches[2]).toEqual({ launch: 'terminal', agent: 'custom' })
-    expect(row().querySelector('.agent-runwith-warning')?.textContent).toBe('Write the command in Settings → AI')
+    expect(row().querySelector('.agent-runwith-warning')?.textContent).toBe('Write the command in Settings → Agent tasks')
     act(() => settings({ agentCommand: 'my-agent {prompt}' }))
     expect(row().querySelector('.agent-runwith-warning')).toBeNull()
     // No terminal can be run here (Windows without Node.js): only the desktop apps are offered.
@@ -636,7 +636,7 @@ describe('the pill over a selection', () => {
     ['the agent is not installed', { ok: false, code: 'agent_not_found', agent: 'codex' }, 'Codex was not found on this computer'],
     ['a network folder', { ok: false, code: 'unc_folder' }, 'A terminal cannot work in a network folder (\\\\server\\share). Choose a local folder or a mapped drive'],
     ['the feature is off in main', { ok: false, code: 'disabled' }, 'Agent tasks are off, or this note is encrypted'],
-    ['Windows without Node.js to run the CLI in the terminal', { ok: false, code: 'node_not_found' }, 'Run in a terminal needs Node.js 18 or later installed on this computer. Use Copy prompt, or choose a desktop app in Settings → AI'],
+    ['Windows without Node.js to run the CLI in the terminal', { ok: false, code: 'node_not_found' }, 'Run in a terminal needs Node.js 18 or later installed on this computer. Use Copy prompt, or choose a desktop app in Settings → Agent tasks'],
   ] as const)('validate → queue: when the preflight stops the run (%s) NO task is queued or moved, and it says why', async (_name, answer, text) => {
     preflight = async () => answer as AgentPreflightResult
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)

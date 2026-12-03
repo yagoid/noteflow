@@ -1,7 +1,7 @@
 ---
 name: noteflow-cli
 description: Guía del CLI de NoteFlow para agentes de IA. Úsala cuando necesites leer, crear, editar u organizar las notas del usuario (secciones, grupos, carpetas) desde la terminal, sincronizarlas con GitHub o NoteFlow Cloud, o integrar NoteFlow en scripts y flujos automatizados.
-version: 2.29.0
+version: 2.29.1
 ---
 
 # NoteFlow CLI — guía para agentes
@@ -285,7 +285,7 @@ informe en el fichero reservado `agent.md` de la carpeta de la nota.
    terminal), y no hace falta nada más. Las reglas te dicen además **en qué idioma** escribir el
    informe, las líneas de progreso y las preguntas (el de la app del usuario: hazle caso aunque el
    encargo esté en inglés) y, si la carpeta desde la que lo ejecutas es un **repositorio git**, si debes
-   **hacer commit** de tus cambios al terminar o dejarlos sin commitear (Ajustes → IA → Tareas con
+   **hacer commit** de tus cambios al terminar o dejarlos sin commitear (Ajustes → Tareas con
    agentes → Commit en git).
 3. Mientras trabajas, **`noteflow task report <id> "<qué estás haciendo>" --percent <0-100>`** cada
    vez que cambies de paso: es la señal de que sigues vivo (sin ella la tarea acaba apareciendo «sin
@@ -340,7 +340,7 @@ texto, no hay nada que seguir y no te hace falta ningún comando `task`.
 
 Con `--model <nombre>`, el envoltorio lanza el agente con ese modelo: Claude Code, Codex y Gemini CLI lo
 reciben como su propio `--model`; OpenCode y un comando propio no lo admiten. La app lo pasa desde
-Ajustes → IA → Tareas con agentes → *Model*. Con `--effort <nivel>` (`low`, `medium`, `high`, `xhigh`,
+Ajustes → Tareas con agentes → *Model*. Con `--effort <nivel>` (`low`, `medium`, `high`, `xhigh`,
 `max`; solo Claude Code), lo mismo para su esfuerzo (*Effort*). Las tareas de ese run guardan el modelo
 y el esfuerzo en su bloque (`model`, `effort`), también las que empiezas tú con `task start` dentro del
 run.
@@ -382,7 +382,7 @@ IA → Tareas con agentes → *Run requests from other devices*). Desde aquí, *
 ### Varias tareas en paralelo, con subagentes
 
 Con varias tareas, el usuario puede pedir que se hagan **a la vez, un subagente por tarea** (en la app:
-Ajustes → IA → Tareas con agentes → *Varias tareas*; en la terminal, `noteflow run … --parallel`). Lo
+Ajustes → Tareas con agentes → *Varias tareas*; en la terminal, `noteflow run … --parallel`). Lo
 notarás en el prompt: dice «un subagente por tarea» y el comando de arranque lleva `<id>` en vez de la
 lista de ids (en ese caso, con `run --parallel`, no hay aviso de «ya empezada» ni encargo en el prompt).
 Entonces:

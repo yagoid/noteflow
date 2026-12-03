@@ -134,12 +134,12 @@ export const whatsNew = {
   },
 
   // The "agent-tasks" slide asks right there whether to turn the feature on (a big
-  // switch under its text; the same local setting as Settings → AI → Agent tasks).
+  // switch under its text; the same local setting as Settings → Agent tasks).
   agentTasksAsk: {
     question: 'Do you use coding agents like Claude Code or Codex?',
     off: 'Turn on agent tasks',
     on: 'Agent tasks are on',
-    hintOff: 'Only on this device. You can change it later in Settings → AI.',
+    hintOff: 'Only on this device. You can change it later in Settings → Agent tasks.',
     hintOn: 'Look for the robot next to any task of a checklist.',
   },
 

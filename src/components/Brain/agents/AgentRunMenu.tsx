@@ -19,7 +19,7 @@ import { useAgentRunVisible } from '../../Editor/useAgentTask'
 
 // The ▾ of the column's Run (SPEC § 5 and § 8): first what to run — only the
 // focused project, or every project with something queued — then how the
-// agents work. The settings are the ones of Settings → AI → Agent tasks and of
+// agents work. The settings are the ones of Settings → Agent tasks and of
 // the editor's Run ▾, the same rows (Editor/AgentRunSettingsRows.tsx) on the
 // same surface as that ▾ (`.agent-queue-pop`): only where they are shown
 // changes. "When finished", "Git" and "Reports" join them here.
@@ -43,7 +43,7 @@ export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQ
 }) {
   const t = useT()
   const s = t.brain.agents
-  const a = t.settings.ai
+  const a = t.settings.agents
   const runVisible = useAgentRunVisible()
   const modelAgent = useAgentTasksStore((st) => agentModelPreset(st.settings))
   const effortAgent = useAgentTasksStore((st) => agentEffortPreset(st.settings))
@@ -99,21 +99,21 @@ export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQ
       {runVisible && effortAgent && <AgentEffortRow key={`effort-${effortAgent}`} agent={effortAgent} />}
       <AgentBatchRow />
       <AgentChoiceRow<AgentTaskSettings['onFinish']>
-        label={a.agentOnFinish}
-        hint={a.agentOnFinishHint}
+        label={a.onFinish}
+        hint={a.onFinishHint}
         options={[
-          { value: 'review', label: a.agentOnFinishReview },
-          { value: 'check', label: a.agentOnFinishCheck },
+          { value: 'review', label: a.onFinishReview },
+          { value: 'check', label: a.onFinishCheck },
         ]}
         value={onFinish}
         onChange={(value) => { void setSettings({ onFinish: value }).catch(failed('what happens when a task is finished')) }}
       />
       <AgentChoiceRow<'no' | 'yes'>
-        label={a.agentCommit}
-        hint={a.agentCommitHint}
+        label={a.commit}
+        hint={a.commitHint}
         options={[
-          { value: 'no', label: a.agentCommitNo },
-          { value: 'yes', label: a.agentCommitYes },
+          { value: 'no', label: a.commitNo },
+          { value: 'yes', label: a.commitYes },
         ]}
         value={commit ? 'yes' : 'no'}
         onChange={(value) => { void setSettings({ commit: value === 'yes' }).catch(failed('the git commit setting')) }}

@@ -66,7 +66,7 @@ import './agentTasks.css'
 // their words) are that button too, and the list replaces its content.
 //
 // The menu of the ▾ half of the Run button (and the pill's popover) holds what
-// Run uses, each row the same setting as in Settings → AI, changed from here
+// Run uses, each row the same setting as in Settings → Agent tasks, changed from here
 // too. First WHAT Run opens — an agent in a terminal or a desktop app ("Run
 // with"; only the choices that keep Run offered on this computer). With 2+
 // queued tasks, how the agent does them — one after another or in parallel

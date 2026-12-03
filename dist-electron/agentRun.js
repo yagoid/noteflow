@@ -24,7 +24,7 @@
 //   - The PRESETS are fixed here and in the CLI (claude, codex, gemini,
 //     opencode; claude://, codex://, opencode://).
 //   - A CUSTOM command or link is text of settings.json, and the page CAN write
-//     that text (Settings → AI is a page). So it is only ever launched after
+//     that text (Settings → Agent tasks is a page). So it is only ever launched after
 //     the user approved THAT EXACT TEXT in a native dialog (main's, not the
 //     page's): the approval is the sha256 of kind + text, kept in
 //     `agentTasks.approved`, a key no IPC of the page can write. Changing the

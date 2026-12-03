@@ -56,7 +56,7 @@ interface BrainSettingsState {
   setPrefer3D: (v: boolean) => void
   dismissLowEndPrompt: () => void
   markLocalAiPromptSeen: () => void
-  // With agent tasks on (Settings → AI), what the brain view opens on: the agents view or the
+  // With agent tasks on (Settings → Agent tasks), what the brain view opens on: the agents view or the
   // brain alone. Remembered on this machine. Without the feature the brain is always the brain.
   viewMode: BrainViewMode
   setViewMode: (mode: BrainViewMode) => void

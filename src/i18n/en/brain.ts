@@ -42,7 +42,7 @@ export const brain = {
   use3d: 'Use 3D',
 
   // The agents view over the brain (components/Brain/agents/), only with agent tasks on
-  // (Settings → AI): the projects (notes with agent tasks or a project folder), their
+  // (Settings → Agent tasks): the projects (notes with agent tasks or a project folder), their
   // sections and tasks, and Run. The brain view has two modes: Agents and Brain.
   agents: {
     title: 'Agents',

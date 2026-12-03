@@ -14,6 +14,7 @@ export const settings = {
     startup: 'Startup',
     sync: 'Sync',
     data: 'Data',
+    agents: 'Agent tasks',
     ai: 'AI',
     account: 'Account',
     shortcuts: 'Keyboard shortcuts',
@@ -448,6 +449,130 @@ export const settings = {
     openNotesFolder: 'Open notes folder',
   },
 
+  // Settings → Agent tasks: checklist tasks handed to external AI agents (local, per-device
+  // switch, off by default; independent of the app's own AI). The options only show while it is on.
+  agents: {
+    intro: 'Hand checklist tasks to AI coding agents such as Claude Code or Codex, and follow their status and reports next to each task.',
+    scope: 'Each device has its own switch.',
+    enable: 'Enable agent tasks',
+    disable: 'Disable agent tasks',
+    // Shown under the switch while it is off: what turning it on brings.
+    whatTurnsOn: 'Turning it on adds a robot next to each checklist task to hand it to an agent, a Run button that starts the agent, and the Agents view in the brain.',
+    // Titles of the groups of options.
+    groupRun: 'How tasks run',
+    groupFinish: 'When an agent finishes',
+    groupRemote: 'Other computers',
+    groupRemoteHint: 'Run tasks on another computer of yours, or let your other devices run them on this one.',
+    // "When an agent finishes" → what happens to the task (the same setting as `onFinish`).
+    onFinishTask: 'Task',
+    onFinishTaskHint: 'Checked off right away, or left for you to review.',
+    onFinish: 'When finished',
+    onFinishHint: 'What happens to a task when an agent completes it.',
+    onFinishCheck: 'Check it off',
+    onFinishReview: 'Leave for review',
+    // How an agent does several tasks sent together (also in the ▾ menu of Run in the queue bar).
+    batch: 'Several tasks',
+    batchHint: 'How an agent does several tasks sent together: one after another in its session, or all at the same time with one subagent per task.',
+    batchSequential: 'One after another',
+    batchParallel: 'In parallel',
+    // Whether the agent commits its changes when it works in a git repository (the CLI's briefing says so).
+    commit: 'Git commit',
+    commitHint: 'When the agent works in a git repository: commit its changes when it finishes, or leave them uncommitted for you to review.',
+    commitNo: 'Leave uncommitted',
+    commitYes: 'Commit',
+    discard: 'Discard reports',
+    discardHint: 'Days after which the report of a finished task is deleted. 0 keeps them forever.',
+    discardDays: 'days',
+    discardNever: 'never',
+    // "Run with": what the Run button next to the tasks launches.
+    runWith: 'Run with',
+    runWithHint: 'What the Run button next to your tasks opens: an agent in a terminal, in the project folder of the note, or a desktop app.',
+    runGroupTerminal: 'Terminal',
+    runGroupApp: 'Desktop app',
+    // Each label must stand on its own: the closed <select> shows it without its group.
+    runChoices: {
+      'terminal:claude': 'Claude Code',
+      'terminal:codex': 'Codex CLI',
+      'terminal:gemini': 'Gemini CLI',
+      'terminal:opencode': 'OpenCode',
+      'terminal:custom': 'Custom command',
+      'claude-desktop': 'Claude Desktop',
+      'codex-app': 'Codex app',
+      'opencode-app': 'OpenCode app',
+      'custom-url': 'Custom link',
+    },
+    // The model the chosen terminal agent starts with (one per agent; also in the ▾ menu of Run).
+    // {agent} = the agent's name (Claude Code, Codex, Gemini CLI).
+    model: 'Model',
+    modelHint: 'The model {agent} starts with when you press Run. Leave it empty for the agent\'s own default.',
+    modelPlaceholder: "Agent's default",
+    modelInvalid: 'A model name starts with a letter or digit and has no spaces: letters, digits and . _ - : / @ [ ]',
+    // Claude Code only: how hard it thinks (its --effort). {agent} = Claude Code.
+    effort: 'Effort',
+    effortHint: 'How hard {agent} thinks before it acts when you press Run. More is slower and uses more of your plan.',
+    runCommand: 'Command',
+    // The words in braces are literal placeholders the user types.
+    runCommandHint: 'The command to run in the terminal. Write {prompt} where the prompt goes, or {promptFile} for a file that contains it.',
+    runCommandPlaceholder: 'my-agent {prompt}',
+    runUrl: 'Link',
+    runUrlHint: 'The link that opens your app. Write {prompt} and {folder} where the prompt and the project folder go.',
+    runUrlPlaceholder: 'myagent://new?prompt={prompt}&folder={folder}',
+    // Privacy: shown under the link field.
+    runUrlPrivacy: 'With a web link (http or https) the text of the prompt, which is content of your notes, travels in the address to that server.',
+    // The first Run with a custom command or link asks for confirmation in a system dialog.
+    runApprovalNote: 'The first time you run it, NoteFlow shows it to you and asks you to confirm; it asks again whenever you change it.',
+    runUrlInvalid: 'This link cannot be opened. It must start like myagent:// and cannot be a file, script or system link.',
+    // Microsoft Store build with a terminal agent chosen.
+    runStore: 'The Microsoft Store version cannot open a terminal with the noteflow CLI. Choose a desktop app, or use Copy prompt.',
+    // Windows without Node.js 18+ and a terminal agent chosen: Run is not offered.
+    runNoNode: 'Running an agent in a terminal needs Node.js 18 or later installed on this computer. Install it and restart NoteFlow, choose a desktop app, or use Copy prompt.',
+    // The OpenCode desktop app chosen: older versions open without reading the link.
+    runOpenCodeApp: 'Needs OpenCode 2.4 or later. It may ask you to confirm the project folder before opening it.',
+    // "Run on another computer", this computer as the HOST: your other devices ask it to run
+    // tasks and it opens them in a terminal, with nobody at the keyboard.
+    remote: 'Run requests from other devices',
+    remoteHint: 'Run the tasks your other devices ask this computer to run, in a terminal here.',
+    remoteEnable: 'Run requests from other devices',
+    remoteDisable: 'Stop running requests from other devices',
+    remoteName: "This computer's name",
+    remoteNameHint: 'How your other devices see this computer.',
+    remotePermissions: 'Permissions',
+    remoteEdits: 'Edits only',
+    remoteEditsHint: "Claude asks the rest in the Claude app; other agents can't run commands",
+    remoteAll: 'Everything',
+    remoteAllHint: 'Agents run commands without asking',
+    remotePaired: 'Paired devices',
+    remotePairedNone: 'No device paired yet.',
+    remotePairedOn: 'paired {date}',
+    remoteRemove: 'Remove',
+    remoteRemoveHint: "{device} won't be able to ask this computer to run tasks",
+    remotePair: 'Pair a device',
+    remoteNote: 'Only notes with a project folder on this computer run. With Claude Code the session appears in the Claude app (Remote Control). Leave this computer on, with NoteFlow open.',
+    // The pairing dialog.
+    remotePairLabel: 'Device',
+    remotePairLabelHint: 'A name to tell it apart in the list of paired devices.',
+    remotePairLabelDefault: 'Phone',
+    remotePairCreate: 'Create pairing code',
+    remotePairScan: 'Scan this code with the device, or paste the text in it. In the noteflow CLI: noteflow devices pair <code>',
+    remotePairOnce: 'This code is shown only once. If you lose it, pair the device again.',
+    remotePairCode: 'Pairing code',
+    remotePairCopy: 'Copy',
+    remotePairCopied: 'Copied',
+    remotePairDone: 'Done',
+    remotePairFailed: 'Could not create the code.',
+    // This computer as a REQUESTER: the computers it can ask to run tasks.
+    remoteHosts: 'Computers you can run on',
+    remoteHostsHint: 'Ask them to run tasks with "Run on …", next to Run.',
+    remoteHostsNone: 'None yet.',
+    remoteHostRemoveHint: 'This computer will no longer ask {host} to run tasks',
+    remoteAddHost: 'Add a computer',
+    remoteAddHostHint: 'Paste the pairing code of that computer (on it: Settings → Agent tasks → Pair a device).',
+    remoteAddHostPlaceholder: 'nfrun1.…',
+    remoteAddHostAdd: 'Add',
+    remoteAddHostInvalid: 'That is not a pairing code. Copy it whole from the other computer.',
+    remoteAddHostOwn: "That is this computer's own code: on this computer, use Run.",
+  },
+
   ai: {
     // Settings → AI, section under the assistant: what the AI does with your notes.
     notesTitle: 'Your notes and AI',
@@ -479,118 +604,6 @@ export const settings = {
     stopExposingSkill: 'Stop exposing the CLI skill',
     // Microsoft Store build: no CLI, so no skill — shown instead of the toggle.
     exposeSkillStore: "The Microsoft Store version of NoteFlow doesn't include the noteflow CLI, so it can't expose its skill to AI agents. To use it, install NoteFlow from GitHub.",
-    // Agent tasks: checklist tasks handed to external AI agents (off by default;
-    // independent of the app's own AI). The rows under it only show while it is on.
-    agentTasks: 'Agent tasks',
-    agentTasksHint:
-      'Hand checklist tasks to AI agents such as Claude Code or Codex through the noteflow CLI, and follow their status and reports next to each task. It does not need the assistant above.',
-    enableAgentTasks: 'Enable agent tasks',
-    disableAgentTasks: 'Disable agent tasks',
-    agentOnFinish: 'When finished',
-    agentOnFinishHint: 'What happens to a task when an agent completes it.',
-    agentOnFinishCheck: 'Check it off',
-    agentOnFinishReview: 'Leave for review',
-    // How an agent does several tasks sent together (also in the ▾ menu of Run in the queue bar).
-    agentBatch: 'Several tasks',
-    agentBatchHint: 'How an agent does several tasks sent together: one after another in its session, or all at the same time with one subagent per task.',
-    agentBatchSequential: 'One after another',
-    agentBatchParallel: 'In parallel',
-    // Whether the agent commits its changes when it works in a git repository (the CLI's briefing says so).
-    agentCommit: 'Git commit',
-    agentCommitHint: 'When the agent works in a git repository: commit its changes when it finishes, or leave them uncommitted for you to review.',
-    agentCommitNo: 'Leave uncommitted',
-    agentCommitYes: 'Commit',
-    agentDiscard: 'Discard reports',
-    agentDiscardHint: 'Days after which the report of a finished task is deleted. 0 keeps them forever.',
-    agentDiscardDays: 'days',
-    agentDiscardNever: 'never',
-    // "Run with": what the Run button next to the tasks launches.
-    agentRunWith: 'Run with',
-    agentRunWithHint: 'What the Run button next to your tasks opens: an agent in a terminal, in the project folder of the note, or a desktop app.',
-    agentRunGroupTerminal: 'Terminal',
-    agentRunGroupApp: 'Desktop app',
-    // Each label must stand on its own: the closed <select> shows it without its group.
-    agentRunChoices: {
-      'terminal:claude': 'Claude Code',
-      'terminal:codex': 'Codex CLI',
-      'terminal:gemini': 'Gemini CLI',
-      'terminal:opencode': 'OpenCode',
-      'terminal:custom': 'Custom command',
-      'claude-desktop': 'Claude Desktop',
-      'codex-app': 'Codex app',
-      'opencode-app': 'OpenCode app',
-      'custom-url': 'Custom link',
-    },
-    // The model the chosen terminal agent starts with (one per agent; also in the ▾ menu of Run).
-    // {agent} = the agent's name (Claude Code, Codex, Gemini CLI).
-    agentModel: 'Model',
-    agentModelHint: 'The model {agent} starts with when you press Run. Leave it empty for the agent\'s own default.',
-    agentModelPlaceholder: "Agent's default",
-    agentModelInvalid: 'A model name starts with a letter or digit and has no spaces: letters, digits and . _ - : / @ [ ]',
-    // Claude Code only: how hard it thinks (its --effort). {agent} = Claude Code.
-    agentEffort: 'Effort',
-    agentEffortHint: 'How hard {agent} thinks before it acts when you press Run. More is slower and uses more of your plan.',
-    agentRunCommand: 'Command',
-    // The words in braces are literal placeholders the user types.
-    agentRunCommandHint: 'The command to run in the terminal. Write {prompt} where the prompt goes, or {promptFile} for a file that contains it.',
-    agentRunCommandPlaceholder: 'my-agent {prompt}',
-    agentRunUrl: 'Link',
-    agentRunUrlHint: 'The link that opens your app. Write {prompt} and {folder} where the prompt and the project folder go.',
-    agentRunUrlPlaceholder: 'myagent://new?prompt={prompt}&folder={folder}',
-    // Privacy: shown under the link field.
-    agentRunUrlPrivacy: 'With a web link (http or https) the text of the prompt, which is content of your notes, travels in the address to that server.',
-    // The first Run with a custom command or link asks for confirmation in a system dialog.
-    agentRunApprovalNote: 'The first time you run it, NoteFlow shows it to you and asks you to confirm; it asks again whenever you change it.',
-    agentRunUrlInvalid: 'This link cannot be opened. It must start like myagent:// and cannot be a file, script or system link.',
-    // Microsoft Store build with a terminal agent chosen.
-    agentRunStore: 'The Microsoft Store version cannot open a terminal with the noteflow CLI. Choose a desktop app, or use Copy prompt.',
-    // Windows without Node.js 18+ and a terminal agent chosen: Run is not offered.
-    agentRunNoNode: 'Running an agent in a terminal needs Node.js 18 or later installed on this computer. Install it and restart NoteFlow, choose a desktop app, or use Copy prompt.',
-    // The OpenCode desktop app chosen: older versions open without reading the link.
-    agentRunOpenCodeApp: 'Needs OpenCode 2.4 or later. It may ask you to confirm the project folder before opening it.',
-    // "Run on another computer", this computer as the HOST: your other devices ask it to run
-    // tasks and it opens them in a terminal, with nobody at the keyboard.
-    agentRemote: 'Run requests from other devices',
-    agentRemoteHint: 'Run the tasks your other devices ask this computer to run, in a terminal here.',
-    agentRemoteEnable: 'Run requests from other devices',
-    agentRemoteDisable: 'Stop running requests from other devices',
-    agentRemoteName: "This computer's name",
-    agentRemoteNameHint: 'How your other devices see this computer.',
-    agentRemotePermissions: 'Permissions',
-    agentRemoteEdits: 'Edits only',
-    agentRemoteEditsHint: "Claude asks the rest in the Claude app; other agents can't run commands",
-    agentRemoteAll: 'Everything',
-    agentRemoteAllHint: 'Agents run commands without asking',
-    agentRemotePaired: 'Paired devices',
-    agentRemotePairedNone: 'No device paired yet.',
-    agentRemotePairedOn: 'paired {date}',
-    agentRemoteRemove: 'Remove',
-    agentRemoteRemoveHint: "{device} won't be able to ask this computer to run tasks",
-    agentRemotePair: 'Pair a device',
-    agentRemoteNote: 'Only notes with a project folder on this computer run. With Claude Code the session appears in the Claude app (Remote Control). Leave this computer on, with NoteFlow open.',
-    // The pairing dialog.
-    agentRemotePairLabel: 'Device',
-    agentRemotePairLabelHint: 'A name to tell it apart in the list of paired devices.',
-    agentRemotePairLabelDefault: 'Phone',
-    agentRemotePairCreate: 'Create pairing code',
-    agentRemotePairScan: 'Scan this code with the device, or paste the text in it. In the noteflow CLI: noteflow devices pair <code>',
-    agentRemotePairOnce: 'This code is shown only once. If you lose it, pair the device again.',
-    agentRemotePairCode: 'Pairing code',
-    agentRemotePairCopy: 'Copy',
-    agentRemotePairCopied: 'Copied',
-    agentRemotePairDone: 'Done',
-    agentRemotePairFailed: 'Could not create the code.',
-    // This computer as a REQUESTER: the computers it can ask to run tasks.
-    agentRemoteHosts: 'Computers you can run on',
-    agentRemoteHostsHint: 'Ask them to run tasks with "Run on …", next to Run.',
-    agentRemoteHostsNone: 'None yet.',
-    agentRemoteHostRemoveHint: 'This computer will no longer ask {host} to run tasks',
-    agentRemoteAddHost: 'Add a computer',
-    agentRemoteAddHostHint: 'Paste the pairing code of that computer (on it: Settings → AI → Agent tasks → Pair a device).',
-    agentRemoteAddHostPlaceholder: 'nfrun1.…',
-    agentRemoteAddHostAdd: 'Add',
-    agentRemoteAddHostInvalid: 'That is not a pairing code. Copy it whole from the other computer.',
-    agentRemoteAddHostOwn: "That is this computer's own code: on this computer, use Run.",
   },
 
   account: {

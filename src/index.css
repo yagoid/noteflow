@@ -5316,7 +5316,7 @@ html[data-color-scheme="light"] .cv-menu { box-shadow: 0 0 0 1px rgb(var(--borde
 
 /* ── Title bar: the brain button while an agent works (TitleBar → useRunningAgentTaskCount) ──
    A stroke of --cyan runs round the button's border, discreet over a faint fixed ring; with
-   reduced motion, just a fixed cyan border. Only with agent tasks on (Settings → AI). */
+   reduced motion, just a fixed cyan border. Only with agent tasks on (Settings → Agent tasks). */
 @property --titlebar-brain-angle {
   syntax: '<angle>';
   inherits: false;

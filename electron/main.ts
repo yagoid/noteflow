@@ -3286,7 +3286,7 @@ ipcMain.handle('agent-tasks:new-id', (_event, alsoTaken?: unknown): string =>
 // `approved` (what "Run" may launch, and where) are NOT writable from here.
 // settings.json `agentTasks` — local to this machine, never synced; the CLI
 // reads `onFinish` and `staleMinutes` from the same object. A change is told to
-// every window ('agent-tasks:settings-changed'): the switch of Settings → AI
+// every window ('agent-tasks:settings-changed'): the switch of Settings → Agent tasks
 // applies at once to the open editors, sticky notes included.
 ipcMain.handle('agent-tasks:get-settings', () => agentTaskSettings())
 
@@ -3342,7 +3342,7 @@ ipcMain.handle('agent-run:clear-folder', (_event, noteId: unknown) => {
   agentRunIo.clearFolder(agentRunHost, noteId)
 })
 
-// Settings → AI: may this custom link template be opened? (The same check 'agent-run:open-app' makes.)
+// Settings → Agent tasks: may this custom link template be opened? (The same check 'agent-run:open-app' makes.)
 ipcMain.handle('agent-run:check-url', (_event, template: unknown) =>
   typeof template === 'string' && agentRun.agentUrlTemplateScheme(template) !== null)
 

@@ -91,7 +91,7 @@ describe('the "Run with" selector', () => {
       const settings = sanitizeAgentTaskSettings({ launch: 'codex-app', agent: 'gemini', ...patch })
       expect(agentRunChoice(settings)).toBe(choice)
       for (const lang of ['en', 'es'] as const) {
-        expect(getMessages(lang).settings.ai.agentRunChoices[choice], `${lang} ${choice}`).toBeTruthy()
+        expect(getMessages(lang).settings.agents.runChoices[choice], `${lang} ${choice}`).toBeTruthy()
         expect(getMessages(lang).editor.agentTask.run.agents[agentRunAgentKey(settings)], `${lang} ${choice}`).toBeTruthy()
       }
     }
@@ -250,7 +250,7 @@ describe('agentRunErrorKey', () => {
       // No Node.js: says what is needed and offers the same way out as "no terminal".
       expect(run.errors.nodeNotFound).toContain('Node.js 18')
       expect(run.errors.nodeNotFound).toContain(getMessages(lang).editor.agentTask.copyPrompt)
-      expect(getMessages(lang).settings.ai.agentRunNoNode).toContain('Node.js 18')
+      expect(getMessages(lang).settings.agents.runNoNode).toContain('Node.js 18')
     }
     expect(getMessages('es').editor.agentTask.run.errors.nodeNotFound).toMatch(/^Ejecutar en una terminal necesita Node\.js 18 o posterior instalado en este equipo/)
     expect(getMessages('es').editor.agentTask.run.errors.agentNotFound).toBe('No se encuentra {agent} en este equipo')

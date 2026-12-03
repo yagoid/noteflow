@@ -147,11 +147,11 @@ const en: Messages = {
     chooseAgentFolder: 'Choose the project folder for this note',
     agentApproveCommand: 'Run this command with your tasks?',
     agentApproveCommandDetail:
-      'NoteFlow will run this command in a terminal, in the project folder of the note, and hand it your tasks. Only continue if you wrote this command yourself in Settings → AI. You will be asked again if it changes.',
+      'NoteFlow will run this command in a terminal, in the project folder of the note, and hand it your tasks. Only continue if you wrote this command yourself in Settings → Agent tasks. You will be asked again if it changes.',
     agentApproveCommandConfirm: 'Run this command with your tasks',
     agentApproveUrl: 'Open this link with your tasks?',
     agentApproveUrlDetail:
-      'NoteFlow will open this link with the prompt (your tasks and the text you selected) and the project folder of the note filled in. Only continue if you wrote this link yourself in Settings → AI. You will be asked again if it changes.',
+      'NoteFlow will open this link with the prompt (your tasks and the text you selected) and the project folder of the note filled in. Only continue if you wrote this link yourself in Settings → Agent tasks. You will be asked again if it changes.',
     agentApproveUrlWeb: 'This is a web link: the text of the prompt — content of your notes — travels in the address to that server.',
     agentApproveUrlConfirm: 'Open this link with your tasks',
     agentApproveCancel: 'Cancel',
@@ -230,11 +230,11 @@ const es: Messages = {
     chooseAgentFolder: 'Elige la carpeta del proyecto de esta nota',
     agentApproveCommand: '¿Ejecutar este comando con tus tareas?',
     agentApproveCommandDetail:
-      'NoteFlow ejecutará este comando en una terminal, en la carpeta del proyecto de la nota, y le pasará tus tareas. Continúa solo si este comando lo escribiste tú en Ajustes → IA. Se te volverá a preguntar si cambia.',
+      'NoteFlow ejecutará este comando en una terminal, en la carpeta del proyecto de la nota, y le pasará tus tareas. Continúa solo si este comando lo escribiste tú en Ajustes → Tareas con agentes. Se te volverá a preguntar si cambia.',
     agentApproveCommandConfirm: 'Ejecutar este comando con tus tareas',
     agentApproveUrl: '¿Abrir este enlace con tus tareas?',
     agentApproveUrlDetail:
-      'NoteFlow abrirá este enlace con el prompt (tus tareas y el texto que hayas seleccionado) y la carpeta del proyecto de la nota ya rellenados. Continúa solo si este enlace lo escribiste tú en Ajustes → IA. Se te volverá a preguntar si cambia.',
+      'NoteFlow abrirá este enlace con el prompt (tus tareas y el texto que hayas seleccionado) y la carpeta del proyecto de la nota ya rellenados. Continúa solo si este enlace lo escribiste tú en Ajustes → Tareas con agentes. Se te volverá a preguntar si cambia.',
     agentApproveUrlWeb: 'Es un enlace web: el texto del prompt —contenido de tus notas— viaja en la dirección hasta ese servidor.',
     agentApproveUrlConfirm: 'Abrir este enlace con tus tareas',
     agentApproveCancel: 'Cancelar',

@@ -15,7 +15,7 @@ import { agentDisplayStateNow } from '../../Editor/useAgentTask'
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
-/** Has the user turned agent tasks on (Settings → AI)? Loads the setting once per window. */
+/** Has the user turned agent tasks on (Settings → Agent tasks)? Loads the setting once per window. */
 export function useAgentTasksOn(): boolean {
   const ensureLoaded = useAgentTasksStore((s) => s.ensureLoaded)
   useEffect(() => { void ensureLoaded() }, [ensureLoaded])

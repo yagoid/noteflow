@@ -20,10 +20,10 @@ export interface AgentPromptInput {
   taskTexts?: Readonly<Record<string, string>> | null
   /** Text of the note that is not a task: extra context with tasks, THE prompt without them. */
   contextText?: string | null
-  /** What `task finish` does (Settings → AI → Agent tasks → When finished). */
+  /** What `task finish` does (Settings → Agent tasks → When an agent finishes). */
   onFinish: 'check' | 'review'
   /**
-   * How SEVERAL tasks are done (Settings → AI → Agent tasks → Several tasks):
+   * How SEVERAL tasks are done (Settings → Agent tasks → Several tasks):
    * 'sequential' (the default) — one after another, one `task start <ids>`;
    * 'parallel' — one subagent per task, each starting its own. With one task
    * (or none) the prompt is the same either way.

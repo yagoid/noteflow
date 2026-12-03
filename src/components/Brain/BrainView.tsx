@@ -77,7 +77,7 @@ export function BrainView({ onClose }: { onClose: () => void }) {
   const activeSources = useAiChatStore((s) => s.activeSources)
   const streaming = useAiChatStore((s) => s.streaming)
 
-  // Agent tasks on (Settings → AI): the brain view has two modes, Agents (the agents view over
+  // Agent tasks on (Settings → Agent tasks): the brain view has two modes, Agents (the agents view over
   // the brain) and Brain (as always), remembered on this machine. Off, it is only the brain.
   const agentTasksOn = useAgentTasksOn()
   const viewMode = useBrainSettingsStore((s) => s.viewMode)

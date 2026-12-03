@@ -26,7 +26,7 @@ import './agentTasks.css'
 
 // The settings rows of "Run" (agentTasks.css styles them): what Run opens, how
 // several tasks are done, the model and the effort the agent starts with, the
-// note's project folder — each the same setting as in Settings → AI, changed
+// note's project folder — each the same setting as in Settings → Agent tasks, changed
 // from here too. The ▾ of the queue bar's Run (AgentQueueBar.tsx) shows them,
 // and so does the Run ▾ of the agents view of the brain (components/Brain/agents/),
 // which adds "When finished", "Git" and "Reports" (AgentChoiceRow, AgentDiscardRow).
@@ -75,7 +75,7 @@ export function AgentFolderRow({ noteId }: { noteId: string }) {
 
 /**
  * First of the settings rows: what "Run" opens. It is the setting of Settings
- * → AI → Agent tasks → Run with (launch + agent), changed from here too — a
+ * → Agent tasks → Run with (launch + agent), changed from here too — a
  * native select with its two groups and its names. It only offers what keeps
  * Run offered on this computer (agentRunChoicesAvailable: no terminal in the
  * Microsoft Store build or on Windows without Node.js), so a change does not
@@ -88,7 +88,7 @@ export function AgentFolderRow({ noteId }: { noteId: string }) {
 export function AgentRunWithRow() {
   const t = useT()
   const s = t.editor.agentTask.run
-  const a = t.settings.ai
+  const a = t.settings.agents
   const launch = useAgentTasksStore((st) => st.settings.launch)
   const agent = useAgentTasksStore((st) => st.settings.agent)
   const missing = useAgentTasksStore((st) => agentRunTemplateMissing(st.settings))
@@ -114,12 +114,12 @@ export function AgentRunWithRow() {
         onChange={(e) => choose(e.target.value)}
       >
         {choices.terminal.length > 0 && (
-          <optgroup label={a.agentRunGroupTerminal}>
-            {choices.terminal.map((c) => <option key={c} value={c}>{a.agentRunChoices[c]}</option>)}
+          <optgroup label={a.runGroupTerminal}>
+            {choices.terminal.map((c) => <option key={c} value={c}>{a.runChoices[c]}</option>)}
           </optgroup>
         )}
-        <optgroup label={a.agentRunGroupApp}>
-          {choices.app.map((c) => <option key={c} value={c}>{a.agentRunChoices[c]}</option>)}
+        <optgroup label={a.runGroupApp}>
+          {choices.app.map((c) => <option key={c} value={c}>{a.runChoices[c]}</option>)}
         </optgroup>
       </select>
       {missing && (
@@ -141,7 +141,7 @@ export interface AgentChoiceOption<V extends string> {
 /**
  * A setting with two (or a few) options, as a quiet label over a track whose
  * chosen option is lifted: "Several tasks" here and, in the agents view of the
- * brain, "When finished" and "Git" too — the same settings as Settings → AI.
+ * brain, "When finished" and "Git" too — the same settings as Settings → Agent tasks.
  * Radios; the arrows move between them (and choose).
  */
 export function AgentChoiceRow<V extends string>({ label, hint, options, value, onChange }: {
@@ -188,7 +188,7 @@ export function AgentChoiceRow<V extends string>({ label, hint, options, value, 
 /**
  * With 2+ queued tasks: how the agent does them — one after another in its
  * session, or one subagent per task at the same time. It is the setting of
- * Settings → AI → Agent tasks → Several tasks (agentTasks.batchMode), changed
+ * Settings → Agent tasks → Several tasks (agentTasks.batchMode), changed
  * from here too: it decides the prompt that is copied and what Run sends.
  */
 export function AgentBatchRow() {
@@ -214,7 +214,7 @@ export function AgentBatchRow() {
 
 /**
  * Run in a terminal with an agent that takes a model: which one it starts with.
- * It is the setting of Settings → AI → Agent tasks → Model (agentTasks.models,
+ * It is the setting of Settings → Agent tasks → Model (agentTasks.models,
  * this agent's), changed from here too. A field — any name the agent knows —
  * written on blur / Enter — and when the menu closes with it typed (a press on
  * Run, Escape: useAgentModelDraft); under it, the agent's documented models
@@ -302,7 +302,7 @@ const EFFORT_OPTIONS: readonly (AgentEffort | null)[] = [null, ...AGENT_EFFORT_L
 
 /**
  * Run in a terminal with Claude Code: how hard it thinks (its `--effort`). It
- * is the setting of Settings → AI → Agent tasks → Effort (agentTasks.efforts),
+ * is the setting of Settings → Agent tasks → Effort (agentTasks.efforts),
  * changed from here too — written on the click, nothing to type. The levels
  * are ordinal, so they read as a scale: "Default", then five bars that rise,
  * filled up to the chosen one; the level's name is said on the line above
@@ -381,12 +381,12 @@ export function AgentEffortRow({ agent }: { agent: AgentEffortPreset }) {
 
 /**
  * How many days the reports of finished tasks are kept (agentTasks.discardAfterDays;
- * 0 = never): the setting of Settings → AI → Agent tasks → Discard reports, changed
+ * 0 = never): the setting of Settings → Agent tasks → Discard reports, changed
  * from here too. A number field written on blur / Enter.
  */
 export function AgentDiscardRow() {
   const t = useT()
-  const a = t.settings.ai
+  const a = t.settings.agents
   const days = useAgentTasksStore((st) => st.settings.discardAfterDays)
   const setSettings = useAgentTasksStore((st) => st.setSettings)
   const [draft, setDraft] = useState<string | null>(null)
@@ -402,7 +402,7 @@ export function AgentDiscardRow() {
   const shown = draft ?? String(days)
   return (
     <div className="agent-batch agent-discard">
-      <label className="agent-batch-label" htmlFor={inputId} title={a.agentDiscardHint}>{a.agentDiscard}</label>
+      <label className="agent-batch-label" htmlFor={inputId} title={a.discardHint}>{a.discard}</label>
       <span className="agent-discard-field">
         <input
           id={inputId}
@@ -417,7 +417,7 @@ export function AgentDiscardRow() {
           onBlur={commit}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
         />
-        <span className="agent-discard-unit">{shown.trim() === '0' ? a.agentDiscardNever : a.agentDiscardDays}</span>
+        <span className="agent-discard-unit">{shown.trim() === '0' ? a.discardNever : a.discardDays}</span>
       </span>
     </div>
   )

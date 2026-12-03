@@ -423,7 +423,8 @@ Capa de **LLM** sobre el índice, independiente del flag de embeddings. **Dos in
     la pestaña Profile y cierra Ajustes), **Autocomplete** (toggle "Beta" del autocompletado del
     editor; ver § "Autocompletado con IA en el editor") y **CLI skill** (toggle; en la build de la
     Store, el texto explicativo sin toggle). Local AI, Profile y CLI skill antes vivían en Ajustes →
-    General.
+    General. Las tareas con agentes ya no están aquí: tienen su panel, Ajustes → Agent tasks
+    (`patterns.md` § "Tareas con agentes: interfaz").
 - **RAG (`ai:chat` en main):** embebe la pregunta vía `aiIndex.search` (híbrido) → expande vecinos
   con `aiIndex.graph` → lee secciones de disco (`noteFormat.parseNoteDir`) → monta system prompt con
   contexto → stream. Emite `ai:chat-sources` (notas usadas) antes de los deltas. **Privacidad:** solo
