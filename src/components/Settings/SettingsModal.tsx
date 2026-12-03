@@ -251,7 +251,7 @@ export function SettingsModal({ initialSection = 'general', initialIntent, onClo
               {section === 'editor' && <EditorPanel />}
               {section === 'templates' && <TemplatesPanel onClose={onClose} />}
               {section === 'data' && <DataPanel onOpenExportImport={onOpenExportImport} />}
-              {section === 'agents' && <AgentsPanel />}
+              {section === 'agents' && <AgentsPanel onClose={onClose} />}
               {section === 'startup' && <StartupPanel />}
               {section === 'shortcuts' && <ShortcutsPanel />}
               {section === 'tutorial' && <TutorialPanel />}

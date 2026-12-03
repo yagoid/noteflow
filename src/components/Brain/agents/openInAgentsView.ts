@@ -59,3 +59,17 @@ export function openInAgentsView({ noteId, taskKey = null }: AgentsViewTarget): 
   if (useBrainSettingsStore.getState().viewMode !== 'agents') useBrainSettingsStore.getState().setViewMode('agents')
   useNotesStore.getState().setBrainView(true)
 }
+
+/**
+ * Opens the brain view in its Agents mode on whatever project it shows (no
+ * note asked for): Settings → Agent tasks' "Open agents view". Its menus start
+ * closed, as with openInAgentsView. Only from the MAIN window.
+ */
+export function openAgentsView(): void {
+  if (getWindowRole() !== 'main') return
+  const view = useAgentsViewStore.getState()
+  view.setListOpen(false)
+  view.setRunMenuOpen(false)
+  if (useBrainSettingsStore.getState().viewMode !== 'agents') useBrainSettingsStore.getState().setViewMode('agents')
+  useNotesStore.getState().setBrainView(true)
+}

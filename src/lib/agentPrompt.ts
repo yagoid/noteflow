@@ -20,7 +20,7 @@ export interface AgentPromptInput {
   taskTexts?: Readonly<Record<string, string>> | null
   /** Text of the note that is not a task: extra context with tasks, THE prompt without them. */
   contextText?: string | null
-  /** What `task finish` does (Settings → Agent tasks → When an agent finishes). */
+  /** What `task finish` does (Settings → Agent tasks → When finished). */
   onFinish: 'check' | 'review'
   /**
    * How SEVERAL tasks are done (Settings → Agent tasks → Several tasks):

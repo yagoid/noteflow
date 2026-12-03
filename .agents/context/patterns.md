@@ -1904,22 +1904,46 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
   de la barra de Ajustes (encima de *Data*), icono `Bot`; apagado por defecto, local de cada dispositivo,
   independiente de que la IA de la app esté configurada). Hasta 2026-12-02 colgaba de Ajustes → IA → "Your
   notes and AI"; se sacó a su panel (`Settings/AgentsPanel.tsx`, textos en `settings.agents` de i18n).
-  **El panel:** arriba, qué es la función (una frase) + «Each device has its own switch» y el interruptor.
-  **Apagado** solo enseña eso y una línea con lo que trae al activarlo (el robot junto a cada tarea, el botón
-  *Run* y la vista *Agents* del cerebro). **Encendido**, las opciones en tres grupos con `SectionTitle`
-  (separados por los filetes de `.settings-rows`, sin cajas; filas de `Settings/agentRows.tsx`: etiqueta +
-  descripción a la izquierda, control a la derecha alineado arriba, que baja bajo el texto en ancho estrecho):
-  - **How tasks run:** **Run with** (+ los avisos de Microsoft Store / sin Node.js —color de aviso, impiden
-    *Run*— y de OpenCode), *Command* / *Link* propios si se eligen, **Model** y **Effort** (§ "Tareas con
-    agentes: ejecutar") y **Several tasks** (`batchMode`: *One after another* / *In parallel*, por defecto
-    *In parallel* — § "Tareas con agentes: enviar").
-  - **When an agent finishes:** **Task** (`onFinish`: *Leave for review* / *Check it off*, por defecto
-    *Leave for review* — lo lee el CLI; en el ▾ de Run se llama *When finished*), **Git commit** (`commit`:
-    *Leave uncommitted* / *Commit*, por defecto *Leave uncommitted* — lo lee el CLI: § CLI "Tareas para
-    agentes", briefing) y **Discard reports** (`discardAfterDays`, campo numérico; `0` = *never*).
-  - **Other computers** (§ "Tareas con agentes: ejecutar desde otro dispositivo"): *Run requests from other
-    devices* (sus opciones cuelgan de su interruptor con un filete lateral fino) y *Computers you can run on*
-    (`AgentRemoteRows.tsx`).
+  **El panel** sigue el prototipo **«A2 · Circuito + listas»**, elegido el **2026-12-03** (el HTML vive
+  fuera de git, en `docs-ai/prototipos/ajustes-agentes/`): el esquema de Ajustes → Sync —tarjeta de estado con
+  mapa tipo `SyncMap` + listas `SettingsListSection`— pero **sin iconos en las filas** (requisito del usuario).
+  - **Tarjeta de estado** (`AgentsPanel.tsx`): el **interruptor** de la función (`SettingsToggle`, el usuario
+    pidió conservarlo frente a un botón *Turn on*/*Turn off*; por eso no hay pie con *Turn off* como en Sync),
+    el título y un `StatusBadge` — *Ready* (ok), *Run unavailable* (warn: agente de terminal con
+    `runTerminal === false` —Store— o `runNode === false` —Windows sin Node—, la misma condición que las notas
+    `runStore` / `runNoNode` bajo *Run with*), *Off* (neutral) —, una línea de datos (*Run opens <agente> in a
+    terminal* / *…with the prompt written* · *this device only*; el motivo si no está disponible; apagada,
+    `intro`) y, activa y en la ventana principal, **Open agents view** (`PRIMARY_BUTTON`; `openAgentsView()`
+    de `Brain/agents/openInAgentsView.ts`: modo *Agents* + `setBrainView(true)`, y cierra Ajustes).
+  - **El esquema** (`Settings/AgentsMap.tsx`, solo tokens del tema y los tonos de `statusTone.ts`): *Your
+    task* (`AgentStateGlyph` queued) → conector con chip *▶ Run* → nodo del agente (borde acento + anillo;
+    debajo *Terminal*/*App* · modelo con `agentModelShown` si no es el por defecto · esfuerzo en minúsculas) →
+    conector con *in parallel*/*one after another* → *When finished* (glifo review/done; *To review*/*Checked
+    off* · *commit*/*no commit*); debajo, una rama a *Other computers* (*receives from N devices* si es host
+    activo, con *· without asking* en ámbar con *Everything*; *asks <equipos>*; si no, *none* y nodo
+    discontinuo atenuado). Conectores sólidos en acento cuando aplica, discontinuos en gris apagada; el de *Run*
+    discontinuo en ámbar con el motivo corto (*needs Node.js* / *no terminal*) si no está disponible, y con un
+    punto que lo recorre si está listo (`.agents-map-live` en `index.css`, oculto con reduced motion). Los
+    nodos son `<button>` con `aria-label` que llevan a su lista (`scrollIntoView` + `.agents-flash`, sin
+    animación con reduced motion); apagada la función el esquema entero va a `opacity .55`, es un `role="img"`
+    con una frase y sus nodos no son pulsables. Por debajo de 540 px de ancho (ResizeObserver) se apila en
+    vertical. Apagada: bajo la tarjeta, `whatTurnsOn` + `scope`, y nada más.
+  - **Listas** (activa): `SettingsRow` sin `icon` (en `ui.tsx` el icono es opcional; sin él no se reserva su
+    caja ni la sangría de `children`, y la acción baja bajo el texto en ancho estrecho). Cada fila: título,
+    una descripción que **dice lo que hace el valor elegido** y el control a la derecha; notas y avisos
+    (`AgentNote` de `agentRows.tsx`) dentro de la fila.
+    - **Run** (summary: el agente): **Run with** (+ los avisos de Microsoft Store / sin Node.js —color de
+      aviso, impiden *Run*—, el de OpenCode y, si se eligen, los campos *Command* / *Link* propios con sus
+      notas de privacidad y confirmación), **Model** y **Effort** (§ "Tareas con agentes: ejecutar") y
+      **Several tasks** (`batchMode`: *One after another* / *In parallel*, por defecto *In parallel* —
+      § "Tareas con agentes: enviar").
+    - **When finished:** **The task** (`onFinish`: *Leave for review* / *Check it off*, por defecto *Leave
+      for review* — lo lee el CLI; en el ▾ de Run se llama *When finished*), **Git commit** (`commit`: *Leave
+      uncommitted* / *Commit*, por defecto *Leave uncommitted* — lo lee el CLI: § CLI "Tareas para agentes",
+      briefing) y **Reports** (`discardAfterDays`, campo numérico; `0` = *never*).
+    - **Other computers** (§ "Tareas con agentes: ejecutar desde otro dispositivo"): *Requests from other
+      devices* y, encendido, sus opciones como filas de la misma lista; luego *Computers you can run on*
+      (`AgentRemoteRows.tsx`).
   **Apagado y sin marcadores en las notas, la
   app no cambia en nada**: lo único que hace es leer el ajuste una vez por ventana (`ensureLoaded`).
   **Apagado pero con una tarea que trae marcador** (llegó por sync): el estado se pinta igual (casilla o
@@ -3278,12 +3302,12 @@ another computer» (`task request`, `devices`, `run --unattended`).
   con la app (lo probado es la ronda como función contra un dir temporal con el lanzamiento simulado:
   `tests/cli/agentRemote.test.ts`), y el encaje visual de la UI en todos los temas.
 - **UI (app).** Ajustes → Agent tasks, grupo *Other computers* (con la función encendida):
-  - **Run requests from other devices** (solo con Run en terminal posible en esta build): interruptor; con él
-    encendido, *This computer's name*, *Permissions* (*Edits only* — «Claude asks the rest in the Claude app;
+  - **Requests from other devices** (solo con Run en terminal posible en esta build): interruptor (con la
+    etiqueta *On* encendido; su descripción dice entonces que solo se ejecutan notas con carpeta aquí y que hay
+    que dejar NoteFlow abierto); con él encendido, filas propias en la misma lista: *This computer's name*, *Agent*, *Permissions* (*Edits only* — «Claude asks the rest in the Claude app;
     other agents can't run commands» / *Everything* — «Agents run commands without asking»; la descripción de
-    la fila es la de la opción elegida), *Paired devices* (lista con *Remove* y el botón *Pair a device*) y
-    una nota (solo notas con carpeta aquí; con Claude Code la sesión sale en la app de Claude; el PC encendido
-    con NoteFlow abierto). *Pair a device* abre un modal: primero la etiqueta (por defecto *Phone*), luego el
+    la fila es la de la opción elegida, en ámbar con *Everything*) y *Paired devices* (la lista con *Remove* en
+    su descripción y el botón *Pair a device*). *Pair a device* abre un modal: primero la etiqueta (por defecto *Phone*), luego el
     **QR** (`qrcode` 1.5.4, devDependency exacta: lo empaqueta Vite; dibujado como un `<path>` SVG negro sobre
     blanco con zona de silencio, a propósito fuera de los colores del tema para que se escanee), el código
     con *Copy* y el aviso de que solo se ve una vez. Antes de crearlo, main pide confirmación en su ventana (si se

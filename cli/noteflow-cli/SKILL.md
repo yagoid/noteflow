@@ -1,7 +1,7 @@
 ---
 name: noteflow-cli
 description: Guía del CLI de NoteFlow para agentes de IA. Úsala cuando necesites leer, crear, editar u organizar las notas del usuario (secciones, grupos, carpetas) desde la terminal, sincronizarlas con GitHub o NoteFlow Cloud, o integrar NoteFlow en scripts y flujos automatizados.
-version: 2.29.1
+version: 2.29.2
 ---
 
 # NoteFlow CLI — guía para agentes
@@ -361,7 +361,7 @@ incluye su encargo. Entonces:
 ### Ejecutar en otro equipo (sin nadie delante)
 
 Un equipo con NoteFlow abierto puede ejecutar las tareas que le piden otros dispositivos (en él: Ajustes →
-IA → Tareas con agentes → *Run requests from other devices*). Desde aquí, **solo si el usuario lo pide**:
+Tareas con agentes → *Otros equipos* → *Requests from other devices*). Desde aquí, **solo si el usuario lo pide**:
 
 - `noteflow devices pair <código>` guarda el código `nfrun1.…` que da ese equipo (*Pair a device*).
   `noteflow devices` lista los emparejados; `noteflow devices remove "<equipo>"` olvida uno.

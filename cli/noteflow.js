@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict'
-// v2.29.1 — human-readable version marker (keep in sync with CLI_VERSION below)
+// v2.29.2 — human-readable version marker (keep in sync with CLI_VERSION below)
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -14,7 +14,7 @@ const readline = require('node:readline')
 
 // ⚠️ keep in sync with the "// v" header comment above (informational marker;
 // self-update compares full file contents, not this version).
-const CLI_VERSION = '2.29.1'
+const CLI_VERSION = '2.29.2'
 
 const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR'
 const DEFAULT_REPO = 'noteflow-notes'
@@ -18792,7 +18792,7 @@ async function cmdTask(positional, opts) {
 // ── Run on another computer (noteflow task request · noteflow devices) ───────
 // A computer with NoteFlow open can be a HOST: it runs `noteflow run
 // --unattended` for tasks another device asks for (the app: Settings →
-// Agent tasks → Run requests from other devices). This CLI is a REQUESTER:
+// Agent tasks → Requests from other devices). This CLI is a REQUESTER:
 //   - `devices pair <code>` keeps the host's pairing code in settings.json →
 //     remoteHosts: [{ hostId, name, pairId, secret, pairedAt }] (the desktop
 //     app's "Add a computer" writes the same key);
@@ -18977,7 +18977,7 @@ function findRemoteHost(hosts, query) {
     exit(1)
   }
   err(`No paired computer called "${q}"${hosts.length ? ` (paired: ${hosts.map(h => `"${h.name}"`).join(', ')})` : ''}. Pair it first: noteflow devices pair <code>`
-    + ' — the code is in NoteFlow on that computer: Settings → Agent tasks → Run requests from other devices → Pair a device')
+    + ' — the code is in NoteFlow on that computer: Settings → Agent tasks → Requests from other devices → Pair a device')
   exit(1)
 }
 
@@ -22569,7 +22569,7 @@ function cmdHelp(topic) {
 
   The computers this one may ask to run agent tasks ("Run on another
   computer"). A computer with NoteFlow open can run tasks other devices ask
-  for: on it, Settings → Agent tasks → Run requests from other devices →
+  for: on it, Settings → Agent tasks → Requests from other devices →
   switch it on and "Pair a device". That gives a code, shown once:
       nfrun1.<host id>.<pair id>.<secret>.<name>
   'devices pair <code>' keeps it here (settings.json → remoteHosts, the same

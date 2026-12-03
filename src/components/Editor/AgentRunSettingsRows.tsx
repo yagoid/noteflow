@@ -381,7 +381,7 @@ export function AgentEffortRow({ agent }: { agent: AgentEffortPreset }) {
 
 /**
  * How many days the reports of finished tasks are kept (agentTasks.discardAfterDays;
- * 0 = never): the setting of Settings → Agent tasks → Discard reports, changed
+ * 0 = never): the setting of Settings → Agent tasks → Reports, changed
  * from here too. A number field written on blur / Enter.
  */
 export function AgentDiscardRow() {

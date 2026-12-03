@@ -75,7 +75,9 @@ export function SettingsListSection({ title, summary, children }: { title: strin
 }
 
 interface SettingsRowProps {
-  icon: ReactNode
+  /** The row's icon box. Without one the row is text only (Settings → Agent tasks): nothing is
+   *  reserved for it, and in a narrow panel the actions drop under the text. */
+  icon?: ReactNode
   title: ReactNode
   /** Optional badge right after the title. */
   badge?: ReactNode
@@ -86,26 +88,29 @@ interface SettingsRowProps {
   children?: ReactNode
 }
 
-/** One row of a SettingsListSection: icon box, title (+ badge), description and actions. */
+/** One row of a SettingsListSection: icon box (optional), title (+ badge), description and actions. */
 export function SettingsRow({ icon, title, badge, description, action, children }: SettingsRowProps) {
+  const plain = icon === undefined
   return (
     <div className="px-3.5 py-3">
-      <div className="flex items-center gap-3">
-        <div className="w-7 h-7 rounded-lg bg-surface-2 text-text/80 flex items-center justify-center flex-shrink-0">
-          {icon}
-        </div>
-        <div className="flex-1 min-w-0">
+      <div className={`flex items-center ${plain ? 'flex-wrap gap-x-3 gap-y-2' : 'gap-3'}`}>
+        {!plain && (
+          <div className="w-7 h-7 rounded-lg bg-surface-2 text-text/80 flex items-center justify-center flex-shrink-0">
+            {icon}
+          </div>
+        )}
+        <div className={`flex-1 ${plain ? 'min-w-[200px]' : 'min-w-0'}`}>
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-xs font-mono font-semibold text-text truncate">{title}</span>
             {badge}
           </div>
           {description && (
-            <div className="text-[11px] font-mono text-text-muted leading-normal">{description}</div>
+            <div className={`text-[11px] font-mono text-text-muted leading-normal${plain ? ' mt-0.5' : ''}`}>{description}</div>
           )}
         </div>
         {action && <div className="flex items-center gap-2 flex-shrink-0">{action}</div>}
       </div>
-      {children && <div className="mt-3 pl-10 space-y-3">{children}</div>}
+      {children && <div className={plain ? 'mt-2 space-y-1.5' : 'mt-3 pl-10 space-y-3'}>{children}</div>}
     </div>
   )
 }

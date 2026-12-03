@@ -137,6 +137,38 @@ button {
   background: rgb(var(--border));
 }
 
+/* Settings → Agent tasks (AgentsMap.tsx, AgentsPanel.tsx): the dot that runs along
+   the diagram's Run connector while Run is ready, and the brief tint of the list a
+   node of the diagram jumps to. Both off with reduced motion. */
+.agents-map-live {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgb(var(--accent));
+  animation: agents-map-live 2.4s linear infinite;
+  pointer-events: none;
+}
+@keyframes agents-map-live {
+  0% { left: 0; opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { left: calc(100% - 5px); opacity: 0; }
+}
+.agents-flash {
+  animation: agents-flash 1.1s ease;
+}
+@keyframes agents-flash {
+  0% { background-color: rgb(var(--accent) / 0.16); }
+  100% { background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agents-map-live { display: none; }
+  .agents-flash { animation: none; }
+}
+
 /* Filled Settings buttons (.settings-btn: settingsButtonClass and the inline primary
    ones). On dark themes surface-2/3 sit only a few levels above the panel background,
    so the button barely reads as pressable. Lift it with a tint of the ink colour

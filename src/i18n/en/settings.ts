@@ -456,23 +456,64 @@ export const settings = {
     scope: 'Each device has its own switch.',
     enable: 'Enable agent tasks',
     disable: 'Disable agent tasks',
-    // Shown under the switch while it is off: what turning it on brings.
+    // Shown under the status card while it is off: what turning it on brings (followed by `scope`).
     whatTurnsOn: 'Turning it on adds a robot next to each checklist task to hand it to an agent, a Run button that starts the agent, and the Agents view in the brain.',
-    // Titles of the groups of options.
-    groupRun: 'How tasks run',
-    groupFinish: 'When an agent finishes',
+    // The status card on top: its badge, one line of facts and its main action.
+    badgeReady: 'Ready',
+    badgeUnavailable: 'Run unavailable',
+    badgeOff: 'Off',
+    // {agent} = what Run opens (Claude Code, Codex app…).
+    factsTerminal: 'Run opens {agent} in a terminal',
+    factsApp: 'Run opens {agent} with the prompt written',
+    // Why Run can't be used on this computer with what is chosen (short: the card's line).
+    factsNoNode: 'Needs Node.js 18 or later to open agents in a terminal',
+    factsStore: 'The Microsoft Store version cannot open a terminal',
+    thisDeviceOnly: 'this device only',
+    openView: 'Open agents view',
+    // The diagram of the status card: your task → Run → the agent → when finished, and other computers.
+    map: {
+      // Accessible name of the diagram. {agent} = what Run opens; {finish} = one of toReview / checkedOff, in lower case.
+      summary: 'Your queued task runs with {agent}; when finished it is {finish}.',
+      task: 'Your task',
+      taskSub: 'queued, in the note',
+      // Short reasons on the Run connector when Run can't be used here.
+      needsNode: 'needs Node.js',
+      noTerminal: 'no terminal',
+      terminal: 'Terminal',
+      app: 'App',
+      parallel: 'in parallel',
+      sequential: 'one after another',
+      toReview: 'To review',
+      checkedOff: 'Checked off',
+      commit: 'commit',
+      noCommit: 'no commit',
+      receives: { one: 'receives from {count} device', other: 'receives from {count} devices' },
+      // {hosts} = the names of the computers this one can ask, comma-separated.
+      asks: 'asks {hosts}',
+      none: 'none',
+      withoutAsking: 'without asking',
+      // Accessible names of the nodes (buttons that go to their list). {detail} = the node's subtitle.
+      taskAria: 'Your task, queued in the note. Go to Run',
+      providerAria: 'Run opens {agent}, {detail}. Go to Run',
+      finishAria: 'When finished: {detail}. Go to When finished',
+      remoteAria: 'Other computers: {detail}. Go to Other computers',
+    },
+    // Titles of the lists of options.
+    groupRun: 'Run',
+    groupFinish: 'When finished',
     groupRemote: 'Other computers',
-    groupRemoteHint: 'Run tasks on another computer of yours, or let your other devices run them on this one.',
-    // "When an agent finishes" → what happens to the task (the same setting as `onFinish`).
-    onFinishTask: 'Task',
-    onFinishTaskHint: 'Checked off right away, or left for you to review.',
+    // "When finished" → what happens to the task (the same setting as `onFinish`). The descriptions say what the chosen value does.
+    onFinishTask: 'The task',
+    onFinishReviewDesc: 'Stays for you to review and check off.',
+    onFinishCheckDesc: 'Checked off as soon as it finishes.',
     onFinish: 'When finished',
     onFinishHint: 'What happens to a task when an agent completes it.',
     onFinishCheck: 'Check it off',
     onFinishReview: 'Leave for review',
     // How an agent does several tasks sent together (also in the ▾ menu of Run in the queue bar).
     batch: 'Several tasks',
-    batchHint: 'How an agent does several tasks sent together: one after another in its session, or all at the same time with one subagent per task.',
+    batchParallelDesc: 'At the same time, one subagent per task.',
+    batchSequentialDesc: 'One after another, in its session.',
     batchSequential: 'One after another',
     batchParallel: 'In parallel',
     // Whether the agent commits its changes when it works in a git repository (the CLI's briefing says so).
@@ -480,13 +521,24 @@ export const settings = {
     commitHint: 'Commit its changes when it finishes, or not.',
     commitNo: 'Leave uncommitted',
     commitYes: 'Commit',
+    commitYesDesc: 'Commits its changes when it finishes.',
+    commitNoDesc: 'Leaves its changes uncommitted for you to review.',
     discard: 'Discard reports',
     discardHint: 'Days after which the report of a finished task is deleted. 0 keeps them forever.',
     discardDays: 'days',
     discardNever: 'never',
+    // The row of the days: its description says what the stored value does.
+    reports: 'Reports',
+    reportsDesc: {
+      one: 'Deleted {count} day after the task finishes. 0 keeps them forever.',
+      other: 'Deleted {count} days after the task finishes. 0 keeps them forever.',
+    },
+    reportsNever: 'Kept forever. Set a number of days to delete them after the task finishes.',
     // "Run with": what the Run button next to the tasks launches.
     runWith: 'Run with',
-    runWithHint: 'What the Run button next to your tasks opens: an agent in a terminal, in the project folder of the note, or a desktop app.',
+    // The description of Run with, by the kind of choice.
+    runWithTerminal: 'An agent in a terminal, in the project folder of the note.',
+    runWithApp: 'The app opens on the project folder with the prompt written: press Enter there.',
     runGroupTerminal: 'Terminal',
     runGroupApp: 'Desktop app',
     // Each label must stand on its own: the closed <select> shows it without its group.
@@ -504,12 +556,16 @@ export const settings = {
     // The model the chosen terminal agent starts with (one per agent; also in the ▾ menu of Run).
     // {agent} = the agent's name (Claude Code, Codex, Gemini CLI).
     model: 'Model',
-    modelHint: 'The model {agent} starts with when you press Run. Leave it empty for the agent\'s own default.',
+    // {agent} = the agent's name; {model} = the model stored.
+    modelDefault: '{agent} starts with its own default model.',
+    modelChosen: '{agent} starts with {model}.',
     modelPlaceholder: "Agent's default",
     modelInvalid: 'A model name starts with a letter or digit and has no spaces: letters, digits and . _ - : / @ [ ]',
     // Claude Code only: how hard it thinks (its --effort). {agent} = Claude Code.
     effort: 'Effort',
-    effortHint: 'How hard {agent} thinks before it acts when you press Run. More is slower and uses more of your plan.',
+    // {agent} = Claude Code; {level} = one of editor.agentTask.run.effortLevels.
+    effortDefault: "{agent}'s own default. More effort is slower and uses more of your plan.",
+    effortChosen: '{level}: more effort is slower and uses more of your plan.',
     runCommand: 'Command',
     // The words in braces are literal placeholders the user types.
     runCommandHint: 'The command to run in the terminal. Write {prompt} where the prompt goes, or {promptFile} for a file that contains it.',
@@ -530,8 +586,11 @@ export const settings = {
     runOpenCodeApp: 'Needs OpenCode 2.4 or later. It may ask you to confirm the project folder before opening it.',
     // "Run on another computer", this computer as the HOST: your other devices ask it to run
     // tasks and it opens them in a terminal, with nobody at the keyboard.
-    remote: 'Run requests from other devices',
-    remoteHint: 'Run the tasks your other devices ask this computer to run, in a terminal here.',
+    remote: 'Requests from other devices',
+    // The description of that row: off / on.
+    remoteHint: 'Runs here, in a terminal, the tasks your other devices ask for.',
+    remoteDescOn: 'Your paired devices can ask this computer to run tasks of notes with a project folder here. Keep NoteFlow open.',
+    remoteOn: 'On',
     remoteEnable: 'Run requests from other devices',
     // "Same as Run with" while Run with is a desktop app: its agent's CLI runs instead. {agent} = Claude Code, Codex CLI…
     remoteRunsWithApp: 'Runs them with {agent} in a terminal: a desktop app needs someone at the keyboard.',
@@ -558,7 +617,6 @@ export const settings = {
     remoteRemove: 'Remove',
     remoteRemoveHint: "{device} won't be able to ask this computer to run tasks",
     remotePair: 'Pair a device',
-    remoteNote: 'Only for notes with a project folder on this computer. Keep it on, with NoteFlow open.',
     // The pairing dialog.
     remotePairLabel: 'Device',
     remotePairLabelHint: 'A name to tell it apart in the list of paired devices.',
@@ -574,7 +632,7 @@ export const settings = {
     // This computer as a REQUESTER: the computers it can ask to run tasks.
     remoteHosts: 'Computers you can run on',
     remoteHostsHint: 'Ask them to run tasks with "Run on …", next to Run.',
-    remoteHostsNone: 'None yet.',
+    remoteHostsNone: 'None. Add one with its pairing code.',
     remoteHostRemoveHint: 'This computer will no longer ask {host} to run tasks',
     remoteAddHost: 'Add a computer',
     remoteAddHostHint: 'Paste the pairing code of that computer (on it: Settings → Agent tasks → Pair a device).',

@@ -1132,6 +1132,28 @@ Una tarea de una checklist se puede **encargar a un agente de IA externo** (Clau
 CLI `noteflow`, en esta máquina o en otra con sync) y seguir desde la nota cómo va. **Apagado por
 defecto**: se activa en **Ajustes → Agent tasks** (la primera del grupo *Your notes*, encima de *Data*) y no necesita que el
 asistente de la app esté configurado. Apagado, y sin tareas encargadas en las notas, la app no cambia.
+- **El panel de Ajustes → Agent tasks** (2026-12-03, prototipo «A2 · Circuito + listas»; mismo esquema que
+  Ajustes → Sync):
+  - **Tarjeta de estado** arriba: el **interruptor** de la función, el título y una etiqueta — *Ready* (verde:
+    activa y *Run* se puede usar), *Run unavailable* (ámbar: agente de terminal en la versión de Microsoft
+    Store o en Windows sin Node.js) u *Off* —, una línea gris (*Run opens Claude Code in a terminal · this
+    device only*, «…with the prompt written» con una app; el motivo si *Run* no está disponible; apagada,
+    qué hace la función) y, activa, **Open agents view** (abre el cerebro en modo *Agents* y cierra Ajustes).
+    Dentro, un **esquema**: *Your task* (en cola, en la nota) —▶ *Run*→ el agente (resaltado; debajo
+    *Terminal*/*App* · el modelo si no es el por defecto · el esfuerzo) —*in parallel* / *one after
+    another*→ *When finished* (*To review*/*Checked off* · *commit*/*no commit*, con el glifo de para
+    revisar o hecha), y una rama discontinua a *Other computers* (*receives from N devices*, con *· without
+    asking* en ámbar con *Everything*; *asks <equipos>*; o *none*, atenuado). El conector de *Run* lleva un
+    punto que lo recorre cuando está listo; si *Run* no está disponible se pinta discontinuo en ámbar con el
+    motivo corto (*⚠ needs Node.js*). **Cada nodo es un botón** que lleva a su lista con un destello breve.
+    En ancho estrecho el esquema se apila. Apagada la función, todo el esquema sale atenuado y sirve de
+    explicación; debajo, una línea con lo que trae activarla y «Each device has its own switch». Sin listas.
+  - **Activa, tres listas con borde y sin iconos** (*Run* —a su derecha, el agente—, *When finished*,
+    *Other computers*): cada fila con su título, **una línea gris que dice lo que hace el valor elegido**
+    (cambia con la elección) y el control a la derecha; las notas y avisos van debajo, dentro de la fila.
+    *Run*: *Run with* (con los avisos y, si se eligen, los campos del comando o enlace propios), *Model*,
+    *Effort* y *Several tasks*. *When finished*: *The task*, *Git commit* y *Reports* (días; 0 = *never*).
+    *Other computers*: ver «Run en otro equipo», abajo. Sin pie: se apaga con el interruptor de la tarjeta.
 - **El estado de cada tarea se ve en uno de dos sitios:**
   - **En la propia casilla**, los dos que se entienden sin palabras: **en curso** (el borde de la caja
     "corre", en cian) y **hecha** con la casilla marcada (tick con una chispa en la esquina). Un clic en
@@ -1215,12 +1237,12 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   NoteFlow siga abierto). Rehacer (`Ctrl+Y`) vuelve a quitar la tarea de los agentes; su informe, ya sin
   tarea en la nota, se borra como el de cualquier tarea borrada (a los 7 días).
 - Las **tarjetas kanban** muestran el estado igual: en su casilla (en curso / hecha) o como etiqueta.
-- Opciones (bajo el interruptor, solo con la función activada): **When finished** — que el agente marque
+- Opciones (en las listas del panel, solo con la función activada; ver «El panel» arriba): **When finished** — que el agente marque
   la tarea al terminar (*Check it off*) o la deje **para revisar** (*Leave for review*, por defecto) —, **Several
   tasks** — cómo hace un agente varias tareas enviadas juntas: **una detrás de otra** en su sesión o
   **en paralelo** (por defecto), lanzando un subagente por tarea a la vez (tareas que tocan los mismos ficheros
   o dependen entre sí van al mismo subagente; un agente sin subagentes las hace en serie; las preguntas de
-  los subagentes te llegan por el agente principal) — y **Discard reports** — días tras los que se borra el
+  los subagentes te llegan por el agente principal) — y **Reports** — días tras los que se borra el
   informe de una tarea terminada (`0` = nunca; 30 por defecto). *Several tasks* solo cambia algo con 2 o
   más tareas: afecta al prompt copiado y a *Run*. **Git commit** — si el agente trabaja en una carpeta que
   es un repositorio git, si debe **hacer commit** de sus cambios al terminar (*Commit*) o dejarlos sin
@@ -1348,8 +1370,9 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
 - **Run en otro equipo** (2026-12-02): pedir desde un dispositivo que **otro PC con NoteFlow abierto** ejecute
   tareas, sin nadie delante de ese PC (detalle técnico: `patterns.md` § "Tareas con agentes: ejecutar desde
   otro dispositivo").
-  - **En el PC que ejecuta** (Ajustes → Agent tasks, solo donde Run en terminal es posible): *Run
-    requests from other devices* (apagado por defecto). Encendido: el nombre del equipo, **Agent** (con qué
+  - **En el PC que ejecuta** (Ajustes → Agent tasks, lista *Other computers*, solo donde Run en terminal es
+    posible): *Requests from other devices* (apagado por defecto; encendido lleva la etiqueta *On*). Encendido,
+    filas propias en la misma lista: el nombre del equipo, **Agent** (con qué
     agente se ejecutan, ver abajo), *Permissions* —
     *Everything* (por defecto en un equipo nuevo: los agentes ejecutan comandos sin preguntar) o *Edits
     only* (Claude pregunta lo demás en la app de Claude; los otros agentes no pueden ejecutar comandos)—, *Paired devices* con *Remove* y
