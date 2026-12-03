@@ -1,7 +1,7 @@
 /* ── The agents view over the brain (components/Brain/agents/) ─────────────────
    The design of the prototype v7 ("Actual revisada"; SPEC §§ 2–5): the brain
    whole behind, the header top left, the work area from 35 % of the width
-   (further left, down to 22 %, so the tasks keep ~560 px): the ganglia (218 px)
+   (further left, down to 22 %, so the tasks keep ~560 px): the ganglia (250 px)
    and, 44 px further, the column of tasks with its header. Panels of glass over
    the brain; the cards a touch lighter. Every colour from the theme's vars; the
    group's colour of a project in `--gc` (its channels). With a task's detail
@@ -23,11 +23,11 @@
   --av-shadow: 0.4;
   --av-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --av-mono: 'JetBrains Mono', ui-monospace, monospace;
-  --av-wl: clamp(22%, calc(100% - 850px), 35%);
+  --av-wl: clamp(22%, calc(100% - 882px), 35%);
   /* The three columns with a detail open: ganglia, tasks (the arc's slack included), detail; and the gap. */
   /* The detail gets the most (its report reads there); the three still fit, with gaps of 22 px,
      down to the narrow layout's 820 px (168 + 236 + 346 + 4 × 22 − 18 = 820). */
-  --av-gw: clamp(168px, 15cqw, 210px);
+  --av-gw: clamp(168px, 19cqw, 242px);
   --av-cw: clamp(236px, 25cqw, 350px);
   --av-dw: clamp(346px, 40cqw, 620px);
   --av-g: max(22px, calc((100cqw - var(--av-gw) - var(--av-cw) - var(--av-dw) + 18px) / 4));
@@ -161,7 +161,7 @@ html[data-color-scheme="light"] .agents-view {
   z-index: 1;
   inset: 0 0 0 var(--av-wl);
   display: grid;
-  grid-template-columns: 218px minmax(0, 1fr);
+  grid-template-columns: 250px minmax(0, 1fr);
   gap: 44px;
   padding-right: 20px;
   pointer-events: none;

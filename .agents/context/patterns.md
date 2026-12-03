@@ -3698,8 +3698,8 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   sin sinapsis de sección: solo las del cerebro a los ganglios.
 - **Vacío**: con la opción activada y ningún proyecto, un panel explica qué es un proyecto y ofrece
   «+ Project» (nota nueva o existente).
-- **Anchos de las tres columnas con ficha** (`agentsView.css`, unidades del contenedor de la vista): ganglios
-  `clamp(168px, 15cqw, 210px)`, tareas `clamp(236px, 25cqw, 350px)`, ficha `clamp(346px, 40cqw, 620px)` (la
+- **Anchos de las columnas** (`agentsView.css`, unidades del contenedor de la vista): los ganglios ocupan 250 px sin ficha. Con la ficha abierta, ganglios
+  `clamp(168px, 19cqw, 242px)`, tareas `clamp(236px, 25cqw, 350px)`, ficha `clamp(346px, 40cqw, 620px)` (la
   ficha se lleva lo más: el informe se lee ahí) y cuatro huecos iguales `max(22px, (100cqw − las tres +
   18px) / 4)`. Los mínimos suman 750 px: con huecos de 22 px caben justo en los 820 px del umbral del
   estrecho.
