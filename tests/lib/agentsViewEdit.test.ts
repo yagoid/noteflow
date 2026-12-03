@@ -11,6 +11,9 @@ import {
   agentDescriptionLines,
   agentInsertTask,
   agentMoveTaskWithin,
+  agentSortCheckedTask,
+  agentSortOnCheck,
+  agentTaskCheckedAt,
   agentTaskBlock,
   agentTaskDescription,
   agentTaskTitleText,
@@ -199,5 +202,85 @@ describe('moving a task into another section', () => {
 
   it('a target that is not a task takes nothing', () => {
     expect(agentInsertTask('Text\n- [ ] Y', agentCutTask('- [ ] Go', 0)!, { before: 0 })).toBeNull()
+  })
+})
+
+describe('"move checked items to the bottom" (a box ticked / unticked from the view)', () => {
+  it('a checked task goes after its last sibling, with its brief and subtasks', () => {
+    const content = md('- [x] A 🤖aaa11:done', 'brief of A', '  - [x] A child', '- [ ] B', '- [x] C', '', 'after the list')
+    expect(agentSortCheckedTask(content, 0)).toEqual({
+      content: md('- [ ] B', '- [x] C', '- [x] A 🤖aaa11:done', 'brief of A', '  - [x] A child', '', 'after the list'),
+      index: 2,
+    })
+  })
+
+  it('a checked subtask goes to the end of its own sub-list, not of the parent list', () => {
+    const content = md('- [ ] Parent', '  - [x] one 🤖one11:done', '  - [ ] two', '- [ ] Other')
+    expect(agentSortCheckedTask(content, 1)).toEqual({
+      content: md('- [ ] Parent', '  - [ ] two', '  - [x] one 🤖one11:done', '- [ ] Other'),
+      index: 2,
+    })
+  })
+
+  it('the list ends at a blank line or a line of another kind', () => {
+    const content = md('- [x] A', '- [ ] B', '', '- [ ] C')
+    expect(agentSortCheckedTask(content, 0)?.content).toBe(md('- [ ] B', '- [x] A', '', '- [ ] C'))
+    const mixed = md('- [x] A', '- [ ] B', '- a bullet', '- [ ] C')
+    expect(agentSortCheckedTask(mixed, 0)?.content).toBe(md('- [ ] B', '- [x] A', '- a bullet', '- [ ] C'))
+  })
+
+  it('an unchecked task goes right before the first checked sibling', () => {
+    const content = md('- [ ] A', '- [x] B', '- [ ] C 🤖ccc11:review', '- [x] D')
+    expect(agentSortCheckedTask(content, 2)).toEqual({
+      content: md('- [ ] A', '- [ ] C 🤖ccc11:review', '- [x] B', '- [x] D'),
+      index: 1,
+    })
+  })
+
+  it('nothing when it is already in place, alone, or a kanban card', () => {
+    expect(agentSortCheckedTask(md('- [ ] A', '- [x] B'), 1)).toBeNull()
+    expect(agentSortCheckedTask(md('- [x] A'), 0)).toBeNull()
+    expect(agentSortCheckedTask(md('- [ ] A', '- [ ] B', '- [ ] C'), 1)).toBeNull()
+    expect(agentSortCheckedTask(md('- [ ] A', '- [ ] B', '- [x] C'), 1)).toBeNull()
+    const board = md('<!-- kanban -->', '- Todo', '  - [x] Card', '  - [ ] Other card', '<!-- /kanban -->')
+    expect(agentSortCheckedTask(board, 2)).toBeNull()
+  })
+
+  it('one walk down the section: a long list before the task does not slow it down', () => {
+    const before = Array.from({ length: 2000 }, (_, i) => `- [x] t${i}`)
+    const content = md(...before, '', '- [x] me', '- [ ] other')
+    const started = performance.now()
+    expect(agentSortCheckedTask(content, 2001)?.content).toBe(md(...before, '', '- [ ] other', '- [x] me'))
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
+  it('keeps CRLF line endings', () => {
+    const content = '- [x] A\r\n- [ ] B\r\n'
+    expect(agentSortCheckedTask(content, 0)?.content).toBe('- [ ] B\r\n- [x] A\r\n')
+  })
+})
+
+describe('the box state, and sorting only when the box changed', () => {
+  it('reads the box of a task, a BOM on the first line aside; null when it is not a task', () => {
+    const bom = '﻿- [x] A\n- [ ] B'
+    expect(agentTaskCheckedAt(bom, 0)).toBe(true)
+    expect(agentTaskCheckedAt(bom, 1)).toBe(false)
+    expect(agentTaskCheckedAt('- [X] A', 0)).toBe(true)
+    expect(agentTaskCheckedAt('text', 0)).toBeNull()
+  })
+
+  it('a task whose box gets ticked moves; one already ticked stays (a BOM does not make it look changed)', () => {
+    const was = md('- [ ] A', '- [ ] B')
+    const now = md('- [x] A', '- [ ] B')
+    expect(agentSortOnCheck(was, now, 0, true)?.content).toBe(md('- [ ] B', '- [x] A'))
+    expect(agentSortOnCheck(now, now, 0, true)).toBeNull()
+    const bom = '﻿- [x] A\n- [ ] B'
+    expect(agentSortOnCheck(bom, bom, 0, true)).toBeNull()
+  })
+
+  it('a task whose box gets unticked goes back above the checked ones', () => {
+    const was = md('- [x] A', '- [x] B', '- [x] C')
+    const now = md('- [x] A', '- [x] B', '- [ ] C')
+    expect(agentSortOnCheck(was, now, 2, false)?.content).toBe(md('- [ ] C', '- [x] A', '- [x] B'))
   })
 })

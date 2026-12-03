@@ -1733,6 +1733,16 @@ y viajan con él.
   padre baja con sus hijos). Desmarcar → justo encima de la **primera hermana marcada** (final del
   bloque de pendientes); sin marcadas, se queda (`sortedIndexOnToggle`). El ajuste se lee al hacer
   click (`getState()`), no se suscribe cada tarea.
+  - **También desde la vista de agentes** (2026-12-03): *Mark as done* y *Reopen* de la tarjeta/ficha
+    (`markAgentViewTaskDone` / `reopenAgentViewTask` → `writeTask(…, sort)` en `agentsViewActions.ts`)
+    aplican la misma regla sobre el markdown, en la misma escritura que la casilla, con el ajuste leído
+    en ese momento y solo si la casilla cambia (una `done` ya marcada no se mueve, como en el editor).
+    Sin editor no hay `toggleTask`: el equivalente en texto es `agentSortCheckedTask`
+    (`lib/agentsViewEdit.ts`, con tests), que reusa `agentTaskBlock` + `agentMoveTaskWithin`. Hermanas =
+    tareas a la misma sangría encadenadas bloque tras bloque; una línea en blanco o de otro tipo corta la
+    lista (en el editor una sola línea en blanco entre tareas de nivel superior puede seguir siendo la
+    misma lista: ahí la vista se queda corta, nunca mueve de más). Las tarjetas de kanban no se tocan.
+    *Back to the queue* / *Queue* no mueven (en el editor tampoco).
   - **Animación FLIP solo visual (`taskToggle.ts`):** antes del dispatch se miden los `top` de los
     `<li>` hermanos; tras él se releen **por índice** desde `view.nodeDOM` (ProseMirror puede recrear
     el NodeView movido o reutilizar el de un hermano para él: casar por elemento fallaría) con el mapa
@@ -3537,6 +3547,15 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
     `not_queued` sin preguntar a main). Al acabar, la ▾ se cierra y la nota de la columna (`av-runnote`) dice
     el resultado con los textos del editor (`agentRemoteFeedback`: *Requested on <equipo>* o el error); con
     éxito, onda en la nota. *All projects* no tiene versión remota (una petición es de una nota).
+  - **El último equipo se recuerda por proyecto** (2026-12-03, petición del usuario):
+    `agentRemoteStore.lastHost` (noteId → hostId, en `localStorage` `noteflow:agents-last-run-host`: es de
+    este equipo, como los emparejamientos). Una petición con éxito desde la columna lo guarda; un *Run* aquí
+    que arranca (`terminal`/`app`, desde *Only <proyecto>* de la ▾) lo borra; *All projects* no lo toca.
+    Mientras apunte a un equipo **aún emparejado**, el botón principal de la cabecera es *Run N* con icono
+    `Monitor` y pide la cola a ese equipo (también sin Run posible aquí), y la línea bajo el nombre
+    (`.av-folder.is-remote`, en lugar de la carpeta) dice *Runs on <equipo>* (`brain.agents.runsOn`);
+    pulsarla vuelve a *ejecutar aquí* (borra el recuerdo) y reaparece la carpeta. Un equipo desemparejado se
+    ignora sin borrar la entrada.
   - **Ficha** (`AgentTaskDetail`): un icono `Monitor` en el pie, junto a copiar el prompt, si hay equipos y
     la tarea se puede encargar (`agentCanSend`, como el informe del editor; las notas de la vista nunca son
     cifradas ni vinculadas). Con **un** equipo lo pide directamente (tooltip *Run on <equipo>. <runOnHint>*);
@@ -3568,7 +3587,10 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   necesita, morada para revisar, roja **cortada al 70 % con anillo** si falló —naranja si se
   interrumpió—, gris quieta sin señal —no está en curso—, verde tenue hecha), sección → «+ task» (punteada gris;
   ámbar discontinua mientras se escribe) y tarjeta elegida → ficha (gris). Con ficha abierta bajan de
-  intensidad; las de las tareas no elegidas, al 45 %; al pasar por una sección, las ajenas al 25 %. Una
+  intensidad; las de las tareas no elegidas, al 45 %; al pasar por una sección, las ajenas al 25 %. (Las
+  **tarjetas** no elegidas, con `.av-fan.has-sel`, solo bajan al 78 % —al 50 % se leían mal, 2026-12-03—
+  y vuelven al 100 % al pasar el puntero; la elegida se distingue por su borde ámbar con brillo; las de
+  una sección ajena a la señalada, al 30 %.) Una
   línea nueva **crece desde la sección** (0,5 s; 45 ms entre una y otra al cambiar de proyecto). **En 2D
   no hay líneas del cerebro** (no hay handle): solo las de sección → tarea.
   - **Un solo bucle `requestAnimationFrame`** que también escribe el **arco** de las tarjetas: radio
@@ -3605,8 +3627,10 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   ficha se lleva lo más: el informe se lee ahí) y cuatro huecos iguales `max(22px, (100cqw − las tres +
   18px) / 4)`. Los mínimos suman 750 px: con huecos de 22 px caben justo en los 820 px del umbral del
   estrecho.
-- **Hechas visibles por defecto** (`agentsViewStore.showDone` arranca en `true`, por sesión); el
-  interruptor «N done» de la cabecera las oculta.
+- **Hechas ocultas por defecto, y la elección se recuerda** (2026-12-03, petición del usuario: cada
+  arranque volvía a mostrarlas). `agentsViewStore.showDone` se lee al cargar de `localStorage`
+  (`noteflow:agents-show-done`, `'1'`/`'0'`, por equipo; sin clave → ocultas) y `setShowDone` la escribe;
+  el interruptor «N done» de la cabecera y el «N done» de una sección la cambian.
 - **Ganglios plegados con borde** fino (`inset 0 0 0 1px`, `--av-hair` + 0,06; más al pasar) para que se
   lean como pulsables, también en la tira del estrecho; el enfocado lleva su aro del color del grupo.
 - **Estructura**: `components/Brain/agents/` (`AgentsView` raíz; `AgentsHeader`, `AgentGanglia`, `AgentNewProject`,

@@ -8,9 +8,9 @@ export const brain = {
   dragResize: 'Drag to resize',
   showAiPanel: 'Show AI panel',
 
-  localAi: 'Local AI',
-  localAiEnabled: 'Local AI enabled',
-  localAiDisabled: 'Local AI disabled',
+  localAi: 'Relate notes',
+  localAiEnabled: 'Local AI on: relating your notes by content',
+  localAiDisabled: 'Local AI off: turn it on to relate your notes by content',
   indexingInProgress: 'Indexing in progress…',
   reindexStale: 'Notes changed — reindex to update results',
   reindexAll: 'Reindex all notes',
@@ -85,6 +85,9 @@ export const brain = {
     copyOnly: { one: 'Copy the prompt of the queued task of {project}, to paste it in your agent', other: 'Copy the prompt of the {count} queued tasks of {project}, to paste it in your agent' },
     // "Run on {host}" rows of the ▾ (editor.agentTask.remote.runOn), one per paired computer: their tooltip.
     runOnHint: { one: 'Asks {host} to run the queued task of {project}, in a terminal there. It starts when {host} syncs', other: 'Asks {host} to run the {count} queued tasks of {project}, in a terminal there. It starts when {host} syncs' },
+    // Under the project's name, instead of its folder, while it was last run on a paired computer: Run asks it again.
+    runsOn: 'Runs on {host}',
+    runsOnHint: 'Run asks {host} again, as last time. Click to run this project on this computer',
     // The state of a task in words, right of its card.
     states: {
       open: 'Not handed over',

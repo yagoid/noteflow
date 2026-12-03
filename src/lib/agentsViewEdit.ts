@@ -54,12 +54,17 @@ const blank = (line: string | undefined): boolean => !line || !line.trim()
  * under it — its subtasks and anything indented deeper, with their own
  * continuation lines (a blank line inside it only when more of it follows).
  * Inside a kanban board only the lines no deeper than the card continue it (a
- * deeper one hangs under it), as agentTaskLines reads them.
+ * deeper one hangs under it), as agentTaskLines reads them. `board`: whether
+ * the task is in one, when the caller knows it already (it is read otherwise:
+ * a walk up the section).
  */
-export function agentTaskBlock(lines: readonly string[], index: number): { descEnd: number; end: number } {
+export function agentTaskBlock(
+  lines: readonly string[],
+  index: number,
+  board: boolean = agentInKanbanBoard([...lines], index),
+): { descEnd: number; end: number } {
   const first = lines[index] ?? ''
   const own = widthOf(first)
-  const board = agentInKanbanBoard([...lines], index)
   let descEnd = index + 1
   while (descEnd < lines.length) {
     const next = lines[descEnd]
@@ -324,4 +329,78 @@ export function agentMoveTaskWithin(content: string, index: number, target: Agen
   const placed = insertAt(doc.lines, place, block, leadOf(block[0]))
   const next = writeLines(doc)
   return next === content ? null : { content: next, index: placed }
+}
+
+// ── "Move checked items to the bottom" ──────────────────────────────────────
+
+const checkedLine = (line: string): boolean => /^[ \t]*[-*+] \[[xX]\]/.test(line)
+
+/**
+ * Whether the box of task `index` of `content` is ticked (a BOM on the first
+ * line does not count); null when line `index` is not a task.
+ */
+export function agentTaskCheckedAt(content: string, index: number): boolean | null {
+  const line = readLines(content).lines[index] ?? ''
+  return TASK_LINE_RE.test(line) ? checkedLine(line) : null
+}
+
+/**
+ * The first lines of the siblings of task `index` — the tasks of its own list,
+ * at its depth (under the same parent: a shallower line ends the list), one
+ * right after the block of the other (agentTaskBlock): a blank line, a line of
+ * another kind or a shallower one ends the list. The task is not a kanban card
+ * (the caller checks it): neither is any of them, a board's markers end a list.
+ * One walk down the section: a list that does not hold the task is skipped whole.
+ */
+function agentTaskSiblings(lines: readonly string[], index: number): number[] {
+  const own = widthOf(lines[index] ?? '')
+  const sibling = (i: number) => TASK_LINE_RE.test(lines[i] ?? '') && widthOf(lines[i]) === own
+  for (let start = 0; start <= index;) {
+    if (!sibling(start)) {
+      start++
+      continue
+    }
+    const chain: number[] = []
+    let at = start
+    while (at < lines.length && sibling(at)) {
+      chain.push(at)
+      at = agentTaskBlock(lines, at, false).end
+    }
+    if (chain.includes(index)) return chain
+    // Nothing in [start, at) starts a list of that depth (it is this list's tasks and what hangs under them).
+    start = at
+  }
+  return []
+}
+
+/**
+ * Task `index` (just checked / unchecked, as `content` already says) moved in
+ * its list as the editor's "Move checked items to the bottom" moves it
+ * (lib/listItemMove.ts → sortedIndexOnToggle), with what hangs under it:
+ * checked → after its last sibling; unchecked → right before its first checked
+ * sibling (none: it stays). Null when it does not move, or for a kanban card
+ * (its board moves it).
+ */
+export function agentSortCheckedTask(content: string, index: number): AgentTaskPlaced | null {
+  const { lines } = readLines(content)
+  if (!TASK_LINE_RE.test(lines[index] ?? '') || agentInKanbanBoard(lines, index)) return null
+  const others = agentTaskSiblings(lines, index).filter((i) => i !== index)
+  if (others.length === 0) return null
+  if (checkedLine(lines[index])) {
+    const last = others[others.length - 1]
+    return last < index ? null : agentMoveTaskWithin(content, index, { after: last })
+  }
+  const firstChecked = others.find((i) => checkedLine(lines[i]))
+  return firstChecked === undefined ? null : agentMoveTaskWithin(content, index, { before: firstChecked })
+}
+
+/**
+ * The view's edit of task `index` from `before` to `after` (its box set to
+ * `checked`), then sorted as the editor sorts it (agentSortCheckedTask) — only
+ * when the box changed: a done task already ticked stays where it is, as with
+ * the editor's "Mark as done". Null when it does not move.
+ */
+export function agentSortOnCheck(before: string, after: string, index: number, checked: boolean): AgentTaskPlaced | null {
+  const was = agentTaskCheckedAt(before, index)
+  return was === null || was === checked ? null : agentSortCheckedTask(after, index)
 }

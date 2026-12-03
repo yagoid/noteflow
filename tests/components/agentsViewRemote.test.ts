@@ -247,3 +247,23 @@ describe('the task detail: "Run on <computer>" and the request\'s state', () => 
     expect(say?.querySelector('p')?.textContent).toBe('The agent is not installed there')
   })
 })
+
+describe('the computer a project was last run on', () => {
+  const KEY = 'noteflow:agents-last-run-host'
+  afterEach(() => {
+    useAgentRemoteStore.setState({ lastHost: {} })
+    localStorage.removeItem(KEY)
+  })
+
+  it('is remembered per project on this machine, and forgotten when it runs here', () => {
+    const { setLastHost } = useAgentRemoteStore.getState()
+    setLastHost('n1', OFFICE.hostId)
+    setLastHost('n2', LAPTOP.hostId)
+    expect(useAgentRemoteStore.getState().lastHost).toEqual({ n1: OFFICE.hostId, n2: LAPTOP.hostId })
+    expect(JSON.parse(localStorage.getItem(KEY) ?? '{}')).toEqual({ n1: OFFICE.hostId, n2: LAPTOP.hostId })
+
+    setLastHost('n1', null)
+    expect(useAgentRemoteStore.getState().lastHost).toEqual({ n2: LAPTOP.hostId })
+    expect(JSON.parse(localStorage.getItem(KEY) ?? '{}')).toEqual({ n2: LAPTOP.hostId })
+  })
+})

@@ -13,6 +13,7 @@ import {
   agentCutTask,
   agentInsertTask,
   agentMoveTaskWithin,
+  agentSortOnCheck,
   withAgentTaskDescription,
   withAgentTaskTitle,
   type AgentTaskPlaced,
@@ -20,6 +21,7 @@ import {
 } from '../../../lib/agentsViewEdit'
 import type { AgentRunOutcome } from '../../../lib/agentRun'
 import { useAgentTasksStore } from '../../../stores/agentTasksStore'
+import { useEditorSettingsStore } from '../../../stores/editorSettingsStore'
 import type { AgentViewTaskRef } from '../../../stores/agentsViewStore'
 import { useNotesStore } from '../../../stores/notesStore'
 import { newAgentTaskIdInWindow, prepareAgentRunFor, requestAgentTasksFor, runAgentTasksFor, type AgentRemoteOutcome } from '../../Editor/useAgentTask'
@@ -53,17 +55,31 @@ function keyAt(spot: Spot): AgentViewTaskRef | null {
 
 /**
  * Rewrites the first line of `task` (lib/agentsView.ts → editAgentViewTask) on
- * the latest content of its section. Where the task's line is, null when the
- * task is no longer there (nothing is written).
+ * the latest content of its section. `sort`: when the edit ticks or unticks its
+ * box, the task also moves in its list as the editor's checkbox moves it with
+ * Settings → Editor → "Move checked items to the bottom" on (agentSortOnCheck,
+ * in the same write; the setting is read now, as the editor reads it at click
+ * time). Where the task's line is, null when the task is no longer there
+ * (nothing is written).
  */
-async function writeTask(task: AgentViewTask, edit: { id: string; state: string | null; checked?: boolean }): Promise<Spot | null> {
+async function writeTask(
+  task: AgentViewTask,
+  edit: { id: string; state: string | null; checked?: boolean },
+  sort = false,
+): Promise<Spot | null> {
+  const sorting = sort && edit.checked !== undefined && useEditorSettingsStore.getState().moveCheckedToBottom
   let spot: Spot | null = null
   await useNotesStore.getState().mutateSections(task.noteId, (sections) => {
     const at = sections.findIndex((s) => s.id === task.sectionId)
     if (at < 0) return null
-    const content = editAgentViewTask(sections[at].content, task, edit)
+    const before = sections[at].content
+    let content = editAgentViewTask(before, task, edit)
     if (content === null) return null
-    spot = { noteId: task.noteId, sectionId: task.sectionId, index: locateAgentViewTask(sections[at].content, task) }
+    let index = locateAgentViewTask(before, task)
+    // Only a box that changes moves the task (a done task already ticked stays: the editor's "Mark as done" too).
+    const placed = sorting ? agentSortOnCheck(before, content, index, edit.checked as boolean) : null
+    if (placed) ({ content, index } = placed)
+    spot = { noteId: task.noteId, sectionId: task.sectionId, index }
     const next = sections.slice()
     next[at] = { ...sections[at], content }
     return next
@@ -113,19 +129,23 @@ export async function requeueAgentViewTask(task: AgentViewTask): Promise<boolean
 
 /**
  * Marks a task done — state and box — and its report follows (the report's
- * "Mark as done"). The line stays where it is: the view keeps the order of the
- * note, so "checked to the bottom" does not move it from here.
+ * "Mark as done"). With "Move checked items to the bottom" on, it also goes to
+ * the end of its list, as the editor's "Mark as done" moves it (writeTask).
  */
 export async function markAgentViewTaskDone(task: AgentViewTask): Promise<boolean> {
   if (!task.id) return false
-  const ok = !!await writeTask(task, { id: task.id, state: 'done', checked: true })
+  const ok = !!await writeTask(task, { id: task.id, state: 'done', checked: true }, true)
   if (ok) void useAgentTasksStore.getState().reconcileTask(task.noteId, task.id).catch(report('update the agent report'))
   return ok
 }
 
-/** "Reopen" a done task: its box unticked, its marker (and its report) as they are — the report's "Reopen". */
+/**
+ * "Reopen" a done task: its box unticked, its marker (and its report) as they
+ * are — the report's "Reopen". With "Move checked items to the bottom" on, it
+ * goes back above the checked tasks of its list, as the editor's "Reopen".
+ */
 export async function reopenAgentViewTask(task: AgentViewTask): Promise<boolean> {
-  return !!await writeTask(task, { id: task.id ?? '', state: task.lineState, checked: false })
+  return !!await writeTask(task, { id: task.id ?? '', state: task.lineState, checked: false }, true)
 }
 
 /**

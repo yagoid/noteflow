@@ -3,8 +3,24 @@
 // and as a REQUESTER (the computers it may ask: remoteHosts, without their
 // secrets). Loaded on demand, kept fresh with 'agent-remote:changed'. The
 // pairing code of a new device is returned by `pair` once and never kept.
+// Also, per project (note), the computer its queue was last asked of from the
+// agents view (`lastHost`, remembered on this machine in localStorage): the
+// column's Run asks it again by default, until the project is run here.
 import { create } from 'zustand'
 import type { AgentRemoteAgent, AgentRemoteHostView, AgentRemoteInfo, AgentRemoteRequestCode } from '../types'
+
+// noteId → hostId of the computer the project was last run on; absent: run here last (or never).
+const LAST_HOST_KEY = 'noteflow:agents-last-run-host'
+
+function readLastHost(): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(LAST_HOST_KEY) ?? '{}')
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    return Object.fromEntries(Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'))
+  } catch {
+    return {}
+  }
+}
 
 interface AgentRemoteState {
   loaded: boolean
@@ -20,6 +36,10 @@ interface AgentRemoteState {
   addHost: (code: string) => Promise<'invalid_code' | 'own_computer' | null>
   removeHost: (hostId: string) => Promise<void>
   request: (noteId: string, ids: readonly string[], hostId: string) => Promise<{ ok: true; host: string } | { ok: false; code: AgentRemoteRequestCode }>
+  /** noteId → the computer (hostId) its project was last run on from the agents view; absent: here. */
+  lastHost: Record<string, string>
+  /** Remembers where project `noteId` was last run: a paired computer, or null for this one. */
+  setLastHost: (noteId: string, hostId: string | null) => void
 }
 
 let loading: Promise<void> | null = null
@@ -29,6 +49,7 @@ export const useAgentRemoteStore = create<AgentRemoteState>((set, get) => ({
   loaded: false,
   info: null,
   hosts: [],
+  lastHost: readLastHost(),
 
   ensureLoaded: () => {
     if (!listening) {
@@ -83,6 +104,16 @@ export const useAgentRemoteStore = create<AgentRemoteState>((set, get) => ({
   },
 
   request: (noteId, ids, hostId) => window.noteflow.agentRemoteRequest({ noteId, ids: [...ids], hostId }),
+
+  setLastHost: (noteId, hostId) => {
+    const now = get().lastHost
+    if ((now[noteId] ?? null) === hostId) return
+    const next = { ...now }
+    if (hostId) next[noteId] = hostId
+    else delete next[noteId]
+    set({ lastHost: next })
+    try { localStorage.setItem(LAST_HOST_KEY, JSON.stringify(next)) } catch { /* no storage: kept for this session only */ }
+  },
 }))
 
 /** hostId → name of every host this computer knows: its own and the paired ones (for the reports). */

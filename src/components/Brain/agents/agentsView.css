@@ -494,6 +494,8 @@ html[data-color-scheme="light"] .agents-view {
 .agents-view .av-folder.is-missing,
 .agents-view .av-folder.is-gone { color: rgb(var(--accent-3)); }
 .av-folder.is-gone span { text-decoration: line-through; text-decoration-color: rgb(var(--accent-3) / 0.6); }
+/* Last run on a paired computer: the place is that computer (its icon in the project's colour). */
+.av-folder.is-remote svg { color: rgb(var(--gc)); }
 /* "▶ Run N ▾": the app's primary button, split. */
 .av-split { display: flex; flex: none; }
 .agents-view .av-prim {
@@ -869,10 +871,18 @@ html[data-color-scheme="light"] .agents-view {
 .agents-view.has-detail .av-card,
 .agents-view.has-detail .av-addf { width: min(332px, calc(100% - 64px)); }
 .agents-view.has-detail .av-stl { opacity: 0; }
-/* …and the tasks not chosen step back, the chosen one whole with its amber border. */
+/* …and the tasks not chosen step back a little — still easy to read; the amber border and glow
+   tell the chosen one — and come back whole under the pointer. A section of the ganglion pointed
+   at still dims the others' (is-dim). */
 .av-fan.has-sel .av-card:not(.is-sel),
 .av-fan.has-sel .av-addt,
-.av-fan.has-sel .av-more { opacity: 0.5; }
+.av-fan.has-sel .av-more { opacity: 0.78; }
+.av-fan.has-sel .av-card:not(.is-sel):not(.is-dim):hover,
+.av-fan.has-sel .av-addt:not(.is-dim):hover,
+.av-fan.has-sel .av-more:not(.is-dim):hover { opacity: 1; }
+.av-fan.has-sel .av-card.is-dim:not(.is-sel),
+.av-fan.has-sel .av-addt.is-dim,
+.av-fan.has-sel .av-more.is-dim { opacity: 0.3; }
 
 /* ── Reordering (SPEC § 5): the handle, the copy that follows the pointer, the line where it lands. */
 .av-grip {

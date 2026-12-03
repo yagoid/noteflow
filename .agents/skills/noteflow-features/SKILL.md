@@ -287,7 +287,7 @@ Iconos del TitleBar:
   Ranking: más días primero, luego la tocada más recientemente. Colores solo de tokens del tema;
   `ActivitySummary.tsx` + `src/lib/activitySummary.ts`), **Appearance** (tema/fuente/acento/colores del editor/escala/secciones del sidebar/vista cerebro),
   **Editor** (fuente/tamaño/ancho/índice/tareas marcadas al final/qué abre el clic en una nota) — grupo **Preferences** —; **Sync** (NoteFlow Cloud + GitHub),
-  **AI** (sección **Assistant** con el proveedor del LLM y sección **Your notes and AI**: **Local AI**
+  **AI** (sección **Assistant (AI chat)** con el proveedor del LLM y sección **Your notes and AI**: **Local AI**
   —toggle de embeddings; activada, "N notes" y botón "Reindex" con progreso—, **Profile** —"Redo
   questionnaire" → abre el cerebro en la pestaña Profile y cierra Ajustes—, **CLI skill** —toggle:
   copia la skill del CLI a `~/.claude/skills` y `~/.agents/skills`, y a Windsurf si está instalado—),
@@ -1817,7 +1817,8 @@ al pie del editor. **100% local y offline** — nada sale de la máquina; el ín
 derivado reconstruible desde los `.md`.
 
 - **Activación:** flag `settings.ai.enabled` (default **off**). La **UI definitiva de activación
-  está en la vista cerebro** (ver abajo): con la IA off el cerebro muestra solo la estructura y un
+  está en la vista cerebro** (ver abajo), botón **«Relate notes»** arriba a la derecha (su tooltip
+  dice si la IA local está on/off): con la IA off el cerebro muestra solo la estructura y un
   CTA "Activar IA local"; al activar descarga un modelo pequeño (~una vez) e indexa con barra de
   progreso. También hay un toggle **"Local AI"** en Settings → AI ("Your notes and AI").
 - **Panel Related:** al cambiar de sección/nota, el panel actualiza las relacionadas; click en un
@@ -1875,7 +1876,7 @@ cualquier nota. Es **aditivo** — la lista de siempre sigue siendo el modo prin
 
 Solo con **Agent tasks** activado (Ajustes → Agent tasks). Entonces la vista cerebro tiene dos modos: **Agents**
 (se abre en él la primera vez) y el cerebro de siempre. Se cambia con **«View only the brain»** (en la
-cabecera de la vista de agentes) y con el botón **«Agents»** (arriba a la derecha, junto a *Local AI*); el
+cabecera de la vista de agentes) y con el botón **«Agents»** (arriba a la derecha, junto a *Relate notes*, el interruptor de la IA local); el
 modo se recuerda en este equipo. Es para gestionar las tareas con agentes **sin ir a la nota**: todo lo que
 se hace aquí se escribe en las mismas líneas de la nota (y lo ve el editor).
 
@@ -1923,7 +1924,10 @@ se hace aquí se escribe en las mismas líneas de la nota (y lo ve el editor).
     aviso pide comprobarla.
   - **Run en otro equipo** (con equipos emparejados en Ajustes → Agent tasks): la ▾ de *Run* del proyecto
     tiene una fila **Run on <equipo>** por equipo, con el número de tareas en cola del proyecto (las pide
-    todas, en el orden de *Run*; la nota bajo la cabecera dice *Requested on <equipo>* o por qué no). En
+    todas, en el orden de *Run*; la nota bajo la cabecera dice *Requested on <equipo>* o por qué no). El
+    proyecto **recuerda ese equipo** (en este PC): bajo su nombre, en vez de la carpeta, pone *Runs on
+    <equipo>* y el *Run* de la cabecera (con icono de pantalla) se lo vuelve a pedir; pulsar esa línea, o
+    ejecutar con *Only <proyecto>* de la ▾, lo devuelve a este equipo. En
     la ficha, un icono de pantalla en el pie lo pide para esa tarea (con un solo equipo, directamente; con
     varios, el pie pregunta en cuál); si no estaba en cola, antes vuelve a la cola. Pedida, la tarjeta dice
     bajo el título *Requested on <equipo> · <hora>*; si ese equipo no pudo, lo dice en rojo con el motivo,
@@ -1936,7 +1940,8 @@ se hace aquí se escribe en las mismas líneas de la nota (y lo ve el editor).
     Una tarea **sin señal** (el agente lleva rato sin decir nada) **no cuenta como en curso**: no sale aquí,
     no enciende su nota en el cerebro ni suma en el botón *brain*; se ve aparte (anillo punteado gris) y su
     ficha explica que puede haberse parado y ofrece volver a la cola.
-- **Las hechas se ven por defecto**; el interruptor «N done» de la cabecera las oculta.
+- **Las hechas están ocultas por defecto**; el interruptor «N done» de la cabecera las muestra u oculta, y
+  la elección se recuerda entre reinicios (en este equipo).
 - **Las líneas (sinapsis):** unen cada nota del cerebro con su ganglio, el centro del cerebro con los
   proyectos donde trabaja un agente, y cada sección con sus tareas; la línea dice el estado (punteada sin
   encargar, discontinua en cola, cian con impulsos en curso, gris quieta sin señal, ámbar que late si te
@@ -2034,7 +2039,7 @@ La mitad izquierda de la vista cerebro. Su UI sigue el idioma de la app (EN/ES).
   quedan en una sección final de baja relevancia y la IA tiene **prohibido sacarlos a colación** en
   conversaciones que no vienen a cuento (te recomienda directo, sin "como te gusta tal película…").
   La app nunca procesa los documentos: se los pasa directamente al modelo.
-- **⚙ Settings (proveedor):** sección **Assistant** con un resumen a la derecha del título: "Answers
+- **⚙ Settings (proveedor):** sección **Assistant (AI chat)** con un resumen a la derecha del título: "Answers
   with <modelo>" solo si el proveedor activo **ha respondido** (una prueba "Test" correcta o una respuesta
   del chat; la app nunca gasta tu clave en una comprobación propia); configurado (clave + modelo) pero sin
   respuesta todavía, **"<modelo> · not tested yet"**; sin configurar (p. ej. recién instalada: Anthropic

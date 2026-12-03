@@ -6,9 +6,9 @@ export const brain: Messages['brain'] = {
   dragResize: 'Arrastra para redimensionar',
   showAiPanel: 'Mostrar el panel de IA',
 
-  localAi: 'IA local',
-  localAiEnabled: 'IA local activada',
-  localAiDisabled: 'IA local desactivada',
+  localAi: 'Relacionar notas',
+  localAiEnabled: 'IA local activada: relacionando tus notas por contenido',
+  localAiDisabled: 'IA local desactivada: actívala para relacionar tus notas por contenido',
   indexingInProgress: 'Indexación en curso…',
   reindexStale: 'Las notas cambiaron — reindexa para actualizar los resultados',
   reindexAll: 'Reindexar todas las notas',
@@ -65,6 +65,8 @@ export const brain: Messages['brain'] = {
     runAll: 'Todos los proyectos',
     copyOnly: { one: 'Copia el prompt de la tarea en cola de {project}, para pegarlo en tu agente', other: 'Copia el prompt de las {count} tareas en cola de {project}, para pegarlo en tu agente' },
     runOnHint: { one: 'Pide a {host} que ejecute la tarea en cola de {project}, en una terminal de allí. Empieza cuando {host} sincronice', other: 'Pide a {host} que ejecute las {count} tareas en cola de {project}, en una terminal de allí. Empieza cuando {host} sincronice' },
+    runsOn: 'Se ejecuta en {host}',
+    runsOnHint: 'Run vuelve a pedírselo a {host}, como la última vez. Pulsa para ejecutar este proyecto en este equipo',
     states: {
       open: 'Sin encargar',
       queued: 'En cola',

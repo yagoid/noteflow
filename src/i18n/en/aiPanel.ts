@@ -169,7 +169,7 @@ export const aiPanel = {
     // Settings → AI "Assistant" section (also the brain panel's settings tab): one bordered
     // list with four sources (NoteFlow AI, API key, subscription, local model). The picked row
     // unfolds into a label + control form; the source in use carries the "In use" pill.
-    assistantTitle: 'Assistant',
+    assistantTitle: 'Assistant (AI chat)',
     // Summary on the right of the section title: the model that answers, or not set up.
     summaryReady: 'Answers with {model}',
     // Set up (key + model) but it has not answered yet: no Test passed, no chat reply (lib/llmVerified.ts).

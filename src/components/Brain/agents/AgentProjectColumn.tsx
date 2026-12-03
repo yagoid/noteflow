@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Copy, FolderOpen, Play } from 'lucide-react'
+import { ChevronDown, Copy, FolderOpen, Monitor, Play } from 'lucide-react'
 import { useT } from '../../../i18n/useT'
 import { plural, tf } from '../../../i18n/format'
 import { abbreviatePathMiddle, type AgentRunOutcome } from '../../../lib/agentRun'
 import { agentQueuedIds, type AgentViewProject, type AgentViewSection, type AgentViewTask } from '../../../lib/agentsView'
 import { useAgentTasksStore } from '../../../stores/agentTasksStore'
+import { useAgentRemoteStore } from '../../../stores/agentRemoteStore'
 import { useAgentsViewStore, type AgentViewSectionRef } from '../../../stores/agentsViewStore'
 import { AgentTaskBoxGlyph } from '../../Editor/AgentGlyphs'
-import { agentRemoteFeedback, agentRunFeedback, copyAgentPromptFor, useAgentRunVisible } from '../../Editor/useAgentTask'
+import { agentRemoteFeedback, agentRunFeedback, copyAgentPromptFor, useAgentRemoteHosts, useAgentRunVisible } from '../../Editor/useAgentTask'
 import { projectColorStyle, useProjectColor } from './projectColor'
 import { AgentRunMenu } from './AgentRunMenu'
 import { AgentTaskCard } from './AgentTaskCard'
@@ -24,7 +25,11 @@ import { useFlip } from './useFlip'
 // Run works in, local to this machine: chosen with Run's own folder dialog),
 // and the split "▶ Run N ▾" — only this project's queue; the ▾ runs every
 // project's, asks a paired computer to run this one's ("Run on <computer>")
-// and holds the settings (AgentRunMenu). Then one group per section
+// and holds the settings (AgentRunMenu). A project last run on a paired
+// computer keeps it (agentRemoteStore.lastHost, on this machine): its Run asks
+// that computer again, and the line under the name says which one instead of
+// the folder — a click there, or "Only <project>" of the ▾, runs it here
+// again. Then one group per section
 // that has tasks, in the order of the note (they never move when their state
 // changes), each with its "N done" while the done ones are hidden and its
 // "+ task in <section>" — the in-place field of a new task, which stays open to
@@ -59,6 +64,11 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
   const folderState = useAgentTasksStore((st) => st.folders[project.noteId])
   const pickFolder = useAgentTasksStore((st) => st.pickFolder)
   const runVisible = useAgentRunVisible()
+  const hosts = useAgentRemoteHosts()
+  const lastHostId = useAgentRemoteStore((st) => st.lastHost[project.noteId])
+  const setLastHost = useAgentRemoteStore((st) => st.setLastHost)
+  // The paired computer Run asks by default (the one of the last run), null: Run runs here.
+  const remoteHost = (lastHostId && hosts.find((h) => h.hostId === lastHostId)) || null
   const showDone = useAgentsViewStore((st) => st.showDone)
   const setShowDone = useAgentsViewStore((st) => st.setShowDone)
   const hoverSectionId = useAgentsViewStore((st) => st.hoverSectionId)
@@ -169,14 +179,22 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
     setNotice(null)
     try {
       const outcome = await requestAgentProject(project, hostId)
-      if (outcome.ok) scene.current?.fireWave(project.noteId)
+      if (outcome.ok) {
+        scene.current?.fireWave(project.noteId)
+        setLastHost(project.noteId, hostId)
+      }
       setNotice(agentRemoteFeedback(t, outcome))
       setRunMenuOpen(false)
     } finally {
       setRequesting(null)
     }
   }
-  const runProject = () => run(async () => started(await runAgentProject(project), project.noteId))
+  const runProject = () => run(async () => {
+    const outcome = started(await runAgentProject(project), project.noteId)
+    // Run here: the next Run of the column runs here too.
+    if (outcome.kind === 'terminal' || outcome.kind === 'app') setLastHost(project.noteId, null)
+    return outcome
+  })
   const runAll = () => run(async () => {
     const last = await runAgentProjects(projects)
     return last ? started(last.outcome, last.noteId) : { kind: 'error', code: 'no_queued_tasks' }
@@ -204,18 +222,42 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
         <div className="av-fh">
           <div className="av-fh-t">
             <h3 className="av-fh-name"><span className="av-tab" aria-hidden />{name}</h3>
-            <button
-              type="button"
-              className={`av-folder${folder ? '' : ' is-missing'}${folderGone ? ' is-gone' : ''}`}
-              title={folderTitle}
-              onClick={() => { void pickFolder(project.noteId).catch((err) => console.error('Failed to choose the project folder:', err)) }}
-            >
-              <FolderOpen size={12} aria-hidden />
-              <span>{folder ? abbreviatePathMiddle(folder, 48) : s.chooseFolder}</span>
-            </button>
+            {remoteHost ? (
+              <button
+                type="button"
+                className="av-folder is-remote"
+                title={tf(s.runsOnHint, { host: remoteHost.name })}
+                aria-label={tf(s.runsOnHint, { host: remoteHost.name })}
+                onClick={() => setLastHost(project.noteId, null)}
+              >
+                <Monitor size={12} aria-hidden />
+                <span>{tf(s.runsOn, { host: remoteHost.name })}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={`av-folder${folder ? '' : ' is-missing'}${folderGone ? ' is-gone' : ''}`}
+                title={folderTitle}
+                onClick={() => { void pickFolder(project.noteId).catch((err) => console.error('Failed to choose the project folder:', err)) }}
+              >
+                <FolderOpen size={12} aria-hidden />
+                <span>{folder ? abbreviatePathMiddle(folder, 48) : s.chooseFolder}</span>
+              </button>
+            )}
           </div>
           <div className="av-split">
-            {runVisible ? (
+            {remoteHost ? (
+              <button
+                type="button"
+                className="av-prim"
+                disabled={running || requesting !== null || queued.length === 0}
+                title={queued.length > 0 ? plural(s.runOnHint, queued.length, { project: name, host: remoteHost.name }) : s.runNothing}
+                onClick={() => { void requestOn(remoteHost.hostId) }}
+              >
+                <Monitor size={12} aria-hidden />
+                {requesting ? t.editor.agentTask.remote.requesting : `${t.editor.agentTask.run.label} ${queued.length}`}
+              </button>
+            ) : runVisible ? (
               <button
                 type="button"
                 className="av-prim"

@@ -3,7 +3,19 @@ import { create } from 'zustand'
 // The agents view of the brain (components/Brain/agents/): its UI state, for the
 // session. What it shows comes from the notes (lib/agentsView.ts) and the agent
 // reports (agentTasksStore); whether the brain view opens on it is a setting of
-// brainSettingsStore (viewMode).
+// brainSettingsStore (viewMode). Only showDone outlives the session: it is
+// remembered on this machine (localStorage).
+
+// Whether the done tasks are shown: '1' shown, '0' hidden. Absent until the user toggles: hidden.
+const SHOW_DONE_KEY = 'noteflow:agents-show-done'
+
+function readShowDone(): boolean {
+  try {
+    return localStorage.getItem(SHOW_DONE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 /** A task of the view: its note and its key (lib/agentsView.ts → AgentViewTask.key). */
 export interface AgentViewTaskRef {
@@ -32,7 +44,7 @@ interface AgentsViewState {
   editTitleKey: string | null
   /** The title being typed in the detail: its card shows it at once (written when the field is left). */
   titleDraft: (AgentViewTaskRef & { text: string }) | null
-  /** Show the done tasks (the header's toggle and the "N done" of a section). Shown by default. */
+  /** Show the done tasks (the header's toggle and the "N done" of a section). Hidden by default; the choice is remembered on this machine. */
   showDone: boolean
   /** The section of the focused ganglion under the pointer: the tasks of the others step back. */
   hoverSectionId: string | null
@@ -81,7 +93,7 @@ export const useAgentsViewStore = create<AgentsViewState>((set) => ({
   selected: null,
   editTitleKey: null,
   titleDraft: null,
-  showDone: true,
+  showDone: readShowDone(),
   hoverSectionId: null,
   listOpen: false,
   runMenuOpen: false,
@@ -103,7 +115,10 @@ export const useAgentsViewStore = create<AgentsViewState>((set) => ({
   selectTask: (ref, opts) => set({ selected: ref, editTitleKey: ref && opts?.editTitle ? ref.key : null }),
   clearEditTitle: () => set({ editTitleKey: null }),
   setTitleDraft: (draft) => set({ titleDraft: draft }),
-  setShowDone: (show) => set({ showDone: show }),
+  setShowDone: (show) => {
+    try { localStorage.setItem(SHOW_DONE_KEY, show ? '1' : '0') } catch { /* no storage: kept for this session only */ }
+    set({ showDone: show })
+  },
   setHoverSection: (sectionId) => set((s) => (s.hoverSectionId === sectionId ? s : { hoverSectionId: sectionId })),
   setListOpen: (open) => set({ listOpen: open, ...(open ? { runMenuOpen: false } : {}) }),
   setRunMenuOpen: (open) => set({ runMenuOpen: open, ...(open ? { listOpen: false } : {}) }),

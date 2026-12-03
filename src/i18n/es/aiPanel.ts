@@ -145,7 +145,7 @@ export const aiPanel: Messages['aiPanel'] = {
   },
 
   provider: {
-    assistantTitle: 'Asistente',
+    assistantTitle: 'Asistente (chat con IA)',
     summaryReady: 'Responde con {model}',
     summaryUntested: '{model} · sin probar',
     summaryNotSetUp: 'Sin configurar',
