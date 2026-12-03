@@ -32,7 +32,7 @@ type PromptText = Record<string, string | { one: string; other: string }>
 type RunPromptInput = {
   lang: string; ids: string[]; noteTitle?: string; sectionName?: string; briefing: string
   fileText?: string; contextText?: string; randomByte?: () => number; parallel?: boolean; onFinish?: string
-  texts?: Record<string, string>
+  texts?: Record<string, string>; commit?: boolean
 }
 
 const AGENT_MD = cli.AGENT_MD as string
@@ -65,7 +65,7 @@ describe('the prompt of noteflow run', () => {
     const mine = AGENT_RUN_PROMPT_TEXT[lang]
     const shared = ['intro', 'taskTitled', 'source', 'startRecover', 'rulesLabel', 'ruleReport', 'ruleAsk', 'ruleFinish', 'ruleFail', 'ruleNoEdit',
       'phProgress', 'phQuestion', 'phReport', 'phReason', 'contextLabel',
-      'introParallel', 'startParallel', 'startParallelHint', 'parallelGroup', 'parallelFallback', 'parallelRelay', 'rulesParallelLabel', 'ruleOwnTask', 'ruleAskParallel']
+      'introParallel', 'startParallel', 'startParallelHint', 'parallelGroup', 'parallelFallback', 'parallelRelay', 'parallelCommit', 'rulesParallelLabel', 'ruleOwnTask', 'ruleAskParallel']
     for (const key of shared) expect(mine[key], `${lang}.${key}`).toEqual(app[key])
   })
 
@@ -118,6 +118,14 @@ describe('the prompt of noteflow run', () => {
     expect(mine).not.toContain('TASK k3f9a')
     // One task: --parallel changes nothing.
     expect(buildRunPrompt({ ...input, lang, ids: ['k3f9a'], briefing: BRIEFING, parallel: true, onFinish })).toBe(buildRunPrompt({ ...input, lang, ids: ['k3f9a'], briefing: BRIEFING }))
+    // Git commit on: the same as the app's too — the subagents start with --parallel, the main agent commits.
+    const appCommit = buildAgentPrompt({ ...input, taskIds: ids, onFinish, lang, batchMode: 'parallel', commit: true, contextText, randomByte: spelling('q7w8e9') })
+    const mineCommit = buildRunPrompt({ ...input, lang, ids, briefing: BRIEFING, parallel: true, onFinish, commit: true, contextText, randomByte: spelling('q7w8e9') })
+    expect(mineCommit).toBe(appCommit)
+    expect(mineCommit).toContain(`noteflow task start <id> --on-finish ${onFinish} --parallel`)
+    expect(lines(mineCommit)).toContain(AGENT_RUN_PROMPT_TEXT[lang].parallelCommit as string)
+    // …and nothing of it one after another (the briefing says it there).
+    expect(buildRunPrompt({ ...input, lang, ids, briefing: BRIEFING, commit: true })).toBe(buildRunPrompt({ ...input, lang, ids, briefing: BRIEFING }))
   })
 
   it('--parallel + --prompt-file: the file as it is, then how to start the subagents (no rules: the file brings its own)', () => {
@@ -562,8 +570,11 @@ describe('noteflow run (real runs, isolated, a fake agent)', SPAWN_TIMEOUT, () =
       const none = run(['run', '--prompt-file', promptFile, '--agent', FAKE, '--parallel', '--dry-run'])
       expect(none.status).toBe(1)
       expect(none.stderr).toContain('--parallel needs tasks')
-      // `task start` does not take it.
-      expect(run(['task', 'start', a, '--parallel']).stderr).toContain("Flag --parallel is not supported by 'task start'")
+      // `task start` takes it with one id only (each subagent starts its own task).
+      const several = run(['task', 'start', a, b, '--parallel'])
+      expect(several.status).toBe(1)
+      expect(several.stderr).toContain('--parallel takes one task id')
+      expect([read('st.md'), read(AGENT_MD), read('note.md')]).toEqual(before)
     })
 
     it('--model: each preset gets its own flag and the model before the prompt — two arguments of their own; no model = the run of before', () => {
@@ -753,6 +764,52 @@ describe('noteflow run (real runs, isolated, a fake agent)', SPAWN_TIMEOUT, () =
     expect(taskLines()[2]).toBe(`- [x] Write the docs ${ROBOT}${b}:done`)
     expect(taskLines()[4]).toBe(`- [x] Ship it ${ROBOT}${c}:done`)
     expect(r.stdout).toContain('noteflow run — 3 tasks:')
+  })
+
+  describe('git commit on (agentTasks.commit)', () => {
+    const NO_COMMIT = 'This folder is a git repository: do not commit — the main agent commits when all the tasks are done. Leave your changes uncommitted and list the files you changed in your report.'
+    const COMMIT = 'This folder is a git repository: before you finish, commit your changes'
+    /** The work dir as a git repo with one commit, and commit on → false when there is no git here. */
+    const gitWorkDir = () => {
+      const git = (args: string[]) => spawnSync('git', args, { cwd: workDir, encoding: 'utf-8' })
+      if (git(['init', '-q', '-b', 'work']).status !== 0) return false
+      fs.writeFileSync(path.join(workDir, 'a.txt'), 'a')
+      git(['add', '.'])
+      expect(git(['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'a']).status).toBe(0)
+      setSettings({ language: 'en', agentTasks: { onFinish: 'check', commit: true } })
+      return true
+    }
+
+    it('--parallel: every subagent\'s start — the first one\'s reprint too, no flag needed inside the run — says NOT to commit; the main agent is told to', () => {
+      if (!gitWorkDir()) return // no git here: nothing to check
+      const a = queue('login')
+      const b = queue('docs')
+      ok(['run', a, b, '--agent', FAKE, '--parallel'], { env: { FAKE_AGENT_DO: 'subagents' } })
+      const rec = record()
+      // The fake subagents run `task start <id> --on-finish check`, without --parallel: the run's claim says it.
+      const starts = rec.calls.filter((c) => c.cmd.startsWith('start '))
+      expect(starts.map((c) => [c.cmd, c.status])).toEqual([[`start ${a}`, 0], [`start ${b}`, 0]])
+      for (const call of starts) {
+        expect(call.stdout, call.cmd).toContain(NO_COMMIT)
+        expect(call.stdout, call.cmd).not.toContain(COMMIT)
+      }
+      expect(rec.argv[0]).toContain('    noteflow task start <id> --on-finish check --parallel')
+      expect(lines(rec.argv[0])).toContain(AGENT_RUN_PROMPT_TEXT.en.parallelCommit as string)
+    })
+
+    it('one after another: the run\'s agent commits each task itself (its batch says it is not a parallel one)', () => {
+      if (!gitWorkDir()) return
+      const a = queue('login')
+      const b = queue('docs')
+      ok(['run', a, b, '--agent', FAKE], { env: { FAKE_AGENT_DO: 'finish-all' } })
+      const rec = record()
+      const start = rec.calls.find((c) => c.cmd === `start ${b}`)!
+      expect(start.status).toBe(0)
+      expect(start.stdout).toContain(COMMIT)
+      expect(start.stdout).not.toContain(NO_COMMIT)
+      expect(rec.argv[0]).toContain(COMMIT) // the first task's briefing, in the prompt
+      expect(rec.argv[0]).not.toContain(AGENT_RUN_PROMPT_TEXT.en.parallelCommit as string)
+    })
   })
 
   it('--model, for real: the agent gets it before the prompt; every task of the run records it — the ones the agent starts itself too', () => {

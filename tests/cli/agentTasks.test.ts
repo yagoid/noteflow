@@ -1148,12 +1148,28 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     expect(inRepo).toContain(COMMIT)
     expect(inRepo).not.toContain(NO_COMMIT)
     ok(['task', 'fail', a, 'later'], { cwd: repo })
+    // One task of a parallel batch (`--parallel`, the start command of the parallel prompt): the main agent commits.
+    const PARALLEL = 'This folder is a git repository: do not commit — the main agent commits when all the tasks are done. Leave your changes uncommitted and list the files you changed in your report.'
+    const inParallel = ok(['task', 'start', a, '--parallel'], { cwd: repo }).stdout
+    expect(inParallel).toContain(PARALLEL)
+    expect(inParallel).not.toContain(COMMIT)
+    ok(['task', 'fail', a, 'later'], { cwd: repo })
+    // …and one id only: in parallel each subagent starts its own task.
+    const b = queue('docs')
+    const several = run(['task', 'start', a, b, '--parallel'], { cwd: repo })
+    expect(several.status).toBe(1)
+    expect(several.stderr).toContain('--parallel takes one task id')
     // The default (no `commit`, English): leave them uncommitted.
     setSettings({ onFinish: 'check' })
     const byDefault = ok(['task', 'start', a], { cwd: repo }).stdout
     expect(byDefault).toContain(NO_COMMIT)
     expect(byDefault).not.toContain(COMMIT)
     expect(byDefault).toMatch(/- Write the report, the progress lines and the questions in (English|Spanish)/)
+    ok(['task', 'fail', a, 'later'], { cwd: repo })
+    // Commit off, in parallel too: the same "leave them for the user".
+    const offParallel = ok(['task', 'start', a, '--parallel'], { cwd: repo }).stdout
+    expect(offParallel).toContain(NO_COMMIT)
+    expect(offParallel).not.toContain(PARALLEL)
   })
 
   it('help: its own topic and an entry in the general help', () => {

@@ -517,6 +517,7 @@ export const editor = {
       parallelGroup: 'Si dos tareas tocan los mismos ficheros, o una depende de la otra, dáselas al mismo subagente, una detrás de otra.',
       parallelFallback: 'Si no puedes lanzar subagentes, haz tú las tareas una detrás de otra, empezando cada una con ese comando.',
       parallelRelay: 'Los subagentes no hablan conmigo: cuando uno tenga una pregunta para mí, hazmela aquí, espera mi respuesta y pásasela. Cuando acaben todos, dame un resumen.',
+      parallelCommit: 'Los subagentes no commitean. Cuando acaben todos (y tras las revisiones que hagas), si esta carpeta es un repositorio git, commitea solo los ficheros de estas tareas, no otros cambios que haya en el árbol de trabajo: un commit por tarea si sus ficheros se pueden separar, uno solo si no, cada uno con un mensaje que diga qué hace el cambio.',
       rulesParallelLabel: 'Reglas (pásaselas a cada subagente, con su id):',
       ruleOwnTask: 'Haz solo las tareas que te han dado, aunque un comando te sugiera otra.',
       ruleAskParallel: 'Si necesitas algo del usuario, ejecuta este comando y luego pásale la pregunta al agente principal y espera su respuesta: {command}',

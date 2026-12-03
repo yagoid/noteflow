@@ -2412,6 +2412,20 @@ del agente no puede leerlas), ni en ventanas sticky (`Editor` lo recibe con las 
     report/finish/fail/no editar y el contexto con delimitadores aleatorios, igual. **Con una tarea (o
     ninguna) el prompt es idéntico en los dos modos** (hay test). El CLI dice lo mismo en `run --parallel`
     (§ CLI "`noteflow run`").
+    **Commit en paralelo** (2026-12-03, CLI 2.30.0; parámetro `commit` de `buildAgentPrompt` =
+    `agentTasks.commit`, que `agentPromptForNote` lee del store): con *Git commit* activo, cada subagente
+    commiteando por su cuenta en el **mismo árbol** era malo (varios tocan los mismos ficheros —i18n,
+    docs— y un commit se llevaba hunks a medias de otro; commits simultáneos chocan en `index.lock`; las
+    correcciones tras revisar acababan en commits aparte). Así que, **solo con el commit activo**, el
+    comando de arranque pasa a `noteflow task start <id> --on-finish … --parallel` (el encargo de ese
+    `start` le dice al subagente que **no** commitee y que liste en su informe los ficheros que cambió,
+    § CLI "Briefing") y tras `parallelRelay` va una línea más para el principal, `parallelCommit`: cuando
+    acaben todos (y tras sus revisiones), si la carpeta es un repo git, commitear **solo los ficheros de
+    esas tareas** —no cambios ajenos del árbol—, un commit por tarea si se pueden separar o uno común si
+    no. Con el commit desactivado el prompt no cambia (ni flag ni línea: hay test); con una tarea, o en
+    serie, tampoco (allí el encargo le dice al propio agente que commitee). **Límite:** un CLI anterior a
+    2.30.0 rechaza `task start --parallel` (`Flag --parallel is not supported`, no escribe nada); el agente
+    tendría que repetirlo sin el flag y ese subagente commitearía por su cuenta.
   - **Contexto adicional** (texto seleccionado que no es tarea): al final, verbatim, entre dos líneas
     marcador con **sufijo aleatorio por prompt** — `<noteflow-context-7f3k9q>` … `</noteflow-context-7f3k9q>`
     (`agentContextDelimiters`, 6 `[a-z0-9]`) — que la línea anterior nombra y declara "material de
@@ -6838,7 +6852,7 @@ un agente externo; el estado va en un marcador de su línea (`🤖<id>:<estado>`
 reservado `agent.md` de la carpeta de la nota. **Formato** (marcador, bloques, claves, huérfanos, qué
 hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comandos y las decisiones.
 - **Comandos** (`cmdTask`): `list`, `queue <nota> <sección> --match`, `next <nota> [sección] [--any]
-  [--no-pull]`, `start <id>… [--on-finish check|review] [--agent n] [--force] [--no-pull]`, `report`, `ask`,
+  [--no-pull]`, `start <id>… [--on-finish check|review] [--agent n] [--force] [--no-pull] [--parallel]`, `report`, `ask`,
   `finish (--file | --stdin | --summary)`, `fail`, `show`, `dismiss`. `--json` en
   `list`/`show`/`next`/`queue`. Flags nuevos: `--match`, `--state`, `--on-finish`, `--agent`, `--summary`,
   `--percent` (valor) y `--any`. Lanzar un agente sobre las tareas es otro comando, `noteflow run` (más abajo).
@@ -6972,9 +6986,31 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
   reimprimir dentro de un `noteflow run`, el del `start` actual o el del bloque), añade una regla más según
   `agentTasks.commit` (Ajustes → Agent tasks → *Git commit*): `true` → commitear antes de cerrar, solo
   sus ficheros y con un mensaje que diga qué hace; ausente/`false` → **no** commitear y dejar los cambios
-  para que los revise el usuario. Fuera de un repo (o en uno sin commits) no se dice nada. No hay flag:
-  se lee de los ajustes en cada `start` (el prompt de la app y el de `run` ya mandan ejecutar `start`, así
-  que la regla llega en los dos caminos, también a cada subagente en paralelo).
+  para que los revise el usuario. Fuera de un repo (o en uno sin commits) no se dice nada. Se lee de los
+  ajustes en cada `start` (el prompt de la app y el de `run` ya mandan ejecutar `start`, así que la regla
+  llega en los dos caminos, también a cada subagente en paralelo). **Excepción, una tarea de una tanda en
+  paralelo** (CLI 2.30.0): con `commit: true` la regla dice *do not commit — the main agent commits when
+  all the tasks are done. Leave your changes uncommitted and list the files you changed in your report*
+  (con `commit` desactivado, la de siempre). El encargo va siempre en inglés, así que esta regla no tiene
+  espejo ES; la línea del principal (`parallelCommit`) sí, en el prompt. `claimAgentTasks` decide que es
+  «en paralelo» (`parallel`, calculado **antes** de que el claim reescriba `batch`) por cualquiera de:
+  - **`task start <id> --parallel`** (flag nuevo, un solo id; con varios → exit 1 sin tocar nada): lo
+    lleva el comando de arranque del prompt en paralelo de la app y de `run --parallel` cuando el commit
+    está activo. Es la única señal fiable en el camino del **prompt copiado**: ahí no hay run, ni
+    variables de entorno, ni nada en el bloque que diga que la tarea va en una tanda paralela. Como
+    `opts.parallel` llega a `claimAgentTasks`, además **borra siempre** el `batch` del bloque (útil: una
+    tarea re-encolada con el `batch` de una tanda secuencial vieja ya no dirá `Next:`).
+  - **Dentro de un `noteflow run`** sin el flag: `task start` de **un** id cuyo token de run (`NOTEFLOW_RUN_ID`)
+    es válido, con **2+ ids** en `NOTEFLOW_RUN_TASKS`, el id entre ellos y **sin** ese id en el `batch` de
+    su bloque → paralelo. Funciona porque el claim de `run --parallel` **borra** `batch` de todas sus
+    tareas y el de un run secuencial lo **graba** siempre en todas (con 2+ ids). Cubre también la
+    reimpresión de la primera (rama `ownRun`). No aplica al claim del propio envoltorio (`opts.run`: allí
+    manda su `opts.parallel`).
+  No se graba nada nuevo en `agent.md` (ni clave ni formato): todo sale del flag o de lo que el run ya
+  dejaba. Tests: `tests/cli/agentTasks.test.ts` (briefing con `--parallel`, con y sin commit; varios ids →
+  error) y `tests/cli/agentRun.test.ts` (run `--parallel` real en un repo git: los dos `start` de los
+  subagentes —sin flag— dicen no commitear; un run en serie, que sí; paridad del prompt con la app con
+  `commit`).
 - **Hechos git** (`agentGitStart`/`agentGitEnd`, `git` por `execFileSync`, sin fallar si no hay git;
   desde v2.18.1 se calculan **antes** de tomar el lock de la nota — ver "Lock entre procesos"): rama y
   HEAD al empezar; al terminar, commits (`rev-list --count`) y ficheros (`diff --name-only`) entre el HEAD
@@ -7289,11 +7325,13 @@ diálogo final; eso, `task request` y `devices`: § "Tareas con agentes: ejecuta
     abierta se pregunta / queda `interrupted` como cualquier otra (test).
   - **El prompt** (`buildRunPrompt` con `parallel` y el `onFinish` del claim → `buildParallelRunPrompt`)
     es **línea a línea el de la app en paralelo** (claves `introParallel`, `startParallel`,
-    `startParallelHint`, `parallelGroup`, `parallelFallback`, `parallelRelay`, `rulesParallelLabel`,
-    `ruleOwnTask`, `ruleAskParallel` en `AGENT_RUN_PROMPT_TEXT`, mismo texto que la app; el test lo
+    `startParallelHint`, `parallelGroup`, `parallelFallback`, `parallelRelay`, `parallelCommit`,
+    `rulesParallelLabel`, `ruleOwnTask`, `ruleAskParallel` en `AGENT_RUN_PROMPT_TEXT`, mismo texto que la app; el test lo
     compara): **sin** aviso de «ya empezada» ni encargo. Con `--prompt-file`: el fichero + el bloque de
     arranque (sin reglas). El texto del dry-run dice `in parallel, one subagent per task` y el arranque
-    `Launching … on N tasks (…), in parallel…`.
+    `Launching … on N tasks (…), in parallel…`. Con `agentTasks.commit` activo (`commit: settings.commit`
+    → `buildRunPrompt`), el comando de arranque lleva `--parallel` y el bloque de arranque acaba con
+    `parallelCommit`, igual que la app (§ "Tareas con agentes: enviar" → *Commit en paralelo*).
 - **`--model <nombre>`** (v2.20.0; la app lo pasa desde Ajustes → Agent tasks → *Model*, solo en terminal con un
   preset que lo admite): el modelo con el que arranca el agente, con o sin tareas. `withRunModel` mete el
   flag del preset y el modelo **justo detrás del comando, como dos argumentos propios** (nunca dentro de
@@ -7382,7 +7420,7 @@ diálogo final; eso, `task request` y `devices`: § "Tareas con agentes: ejecuta
   «what you did, how, how it ended up, what is left and how to verify it», lo que decía la de la app); (b) **`--prompt-file`**: ese texto tal cual (solo se normaliza CRLF y se recorta el
   final), seguido del mismo aviso + encargo. (Con `--parallel`, otra forma: arriba.) **Paridad con la app:** las claves que la app también tiene
   (`intro`, `taskTitled`, `source`, `startRecover`, `rulesLabel`, `ruleReport`, `ruleAsk`, `ruleFinish`, `ruleFail`,
-  `ruleNoEdit`, los cuatro `ph*`, `contextLabel` y las nueve del modo paralelo) llevan **el mismo texto** que `src/i18n/{en,es}/editor.ts` →
+  `ruleNoEdit`, los cuatro `ph*`, `contextLabel` y las diez del modo paralelo) llevan **el mismo texto** que `src/i18n/{en,es}/editor.ts` →
   `agentTask.prompt`; `tests/cli/agentRun.test.ts` falla si divergen (compara las cadenas y, línea a línea,
   el prompt de `buildAgentPrompt` con el del CLI: las dos primeras líneas, la recuperación y el final con
   el contexto; el bloque de reglas de la app no tiene espejo aquí). Al tocar una, toca las dos. **La

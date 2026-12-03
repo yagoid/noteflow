@@ -1,7 +1,7 @@
 ---
 name: noteflow-cli
 description: Guía del CLI de NoteFlow para agentes de IA. Úsala cuando necesites leer, crear, editar u organizar las notas del usuario (secciones, grupos, carpetas) desde la terminal, sincronizarlas con GitHub o NoteFlow Cloud, o integrar NoteFlow en scripts y flujos automatizados.
-version: 2.29.2
+version: 2.30.0
 ---
 
 # NoteFlow CLI — guía para agentes
@@ -205,8 +205,9 @@ en `list`, `get`, `read`, `path`, `sections`, `new`, `add`, `set`, `delete`, `hi
   [--any] [--no-pull] [--json]` — la siguiente en cola, sin empezarla (`--any`: si no hay, la primera
   sin marcar de las más externas: la subtarea de una tarea abierta va en el encargo de esa tarea).
 - `noteflow task start <id> [<id>…] [--on-finish check|review] [--agent nombre] [--force]
-  [--no-pull]` — la reclama e imprime el encargo y las reglas. Con sync, `start` y `next` **hacen
-  el pull ellos solos** antes de buscar la tarea.
+  [--no-pull] [--parallel]` — la reclama e imprime el encargo y las reglas. Con sync, `start` y `next` **hacen
+  el pull ellos solos** antes de buscar la tarea. `--parallel` (un id): la tarea va en una tanda en
+  paralelo, un subagente por tarea (ver [Varias tareas en paralelo](#varias-tareas-en-paralelo-con-subagentes)).
 - `noteflow task report <id> "<texto>" [--percent <0-100>]` · `noteflow task ask <id> "<pregunta>"` · `noteflow task
   finish <id> (--file f | --stdin | --summary "<texto>")` · `noteflow task fail <id> "<motivo>"`.
 - `noteflow task show <id> [--json]` — metadatos (con los tokens gastados, `usage`), ficheros cambiados e informe · `noteflow task dismiss <id>` — quita el
@@ -286,7 +287,8 @@ informe en el fichero reservado `agent.md` de la carpeta de la nota.
    informe, las líneas de progreso y las preguntas (el de la app del usuario: hazle caso aunque el
    encargo esté en inglés) y, si la carpeta desde la que lo ejecutas es un **repositorio git**, si debes
    **hacer commit** de tus cambios al terminar o dejarlos sin commitear (Ajustes → Tareas con
-   agentes → Commit en git).
+   agentes → Commit en git; un subagente de una tanda en paralelo nunca commitea: ver
+   [Varias tareas en paralelo](#varias-tareas-en-paralelo-con-subagentes)).
 3. Mientras trabajas, **`noteflow task report <id> "<qué estás haciendo>" --percent <0-100>`** cada
    vez que cambies de paso: es la señal de que sigues vivo (sin ella la tarea acaba apareciendo «sin
    señal»). `--percent` es tu estimación de cuánto llevas de la tarea entera (entero 0–100; `40` o
@@ -389,13 +391,23 @@ Entonces:
 
 - Lanza a la vez **un subagente por tarea**. Cada uno empieza **la suya** con `noteflow task start <id>
   --on-finish …` (**un solo id**: así no forma tanda y su `finish` / `fail` dice `Queue complete`) y sigue
-  las reglas con su id. Pásale a cada subagente las reglas del prompt.
+  las reglas con su id. Pásale a cada subagente las reglas del prompt. Copia el comando de arranque tal
+  cual: con el commit en git activo (Ajustes → Tareas con agentes → Commit en git) lleva además
+  **`--parallel`**, que hace que el encargo le diga al subagente que **no commitee** (comparten el mismo
+  árbol de trabajo y a menudo los mismos ficheros) y que liste en su informe los ficheros que cambió.
+  Dentro de un `noteflow run --parallel`, `task start <id>` lo sabe aunque falte el flag.
 - Si dos tareas tocan los mismos ficheros o una depende de otra, dáselas **al mismo subagente**, una
   detrás de otra (cada una con su `task start <id>`).
 - Si no puedes lanzar subagentes, hazlas tú **una detrás de otra**, cada una con su `task start <id>`.
 - **Los subagentes no hablan con el usuario:** para preguntar, el subagente ejecuta `noteflow task ask
   <id> "…"` y te devuelve la pregunta; tú se la haces al usuario y le pasas la respuesta.
 - Cada subagente hace **solo su tarea**, aunque un comando le sugiera otra.
+- **Commit, solo tú y al final** (cuando el prompt lo pide, con el commit en git activo): cuando acaben
+  todos —y después de las revisiones que hagas—, si la carpeta es un repositorio git, commitea **solo los
+  ficheros de esas tareas** (no otros cambios que haya en el árbol, que pueden ser de otros): un commit
+  por tarea si sus ficheros se pueden separar, o uno para todas si no. Con el commit desactivado no
+  commitea nadie. Con una sola tarea, o varias una detrás de otra, el encargo de `task start` le dice al
+  propio agente que commitee al terminar cada una.
 - Al acabar todos, haz un resumen. Con `noteflow run --parallel`, todas las tareas siguen con la señal
   del envoltorio y la primera ya está empezada (su `task start` solo vuelve a imprimir el encargo).
 

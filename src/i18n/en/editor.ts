@@ -679,6 +679,8 @@ export const editor = {
       parallelGroup: 'If two tasks touch the same files, or one depends on the other, give them to the same subagent, one after the other.',
       parallelFallback: 'If you cannot launch subagents, do the tasks yourself, one after another, starting each one with that command.',
       parallelRelay: 'Subagents do not talk to me: when one has a question for me, ask me here, wait for my answer and pass it on. When they have all finished, give me a summary.',
+      /** Only with Settings → Agent tasks → Git commit on: the subagents start with `--parallel` and do not commit. */
+      parallelCommit: 'The subagents do not commit. When they have all finished (and after any review you do), if this folder is a git repository, commit only the files of these tasks, not other changes in the working tree: one commit per task if their files can be kept apart, a single one if not, each with a message that says what the change does.',
       rulesParallelLabel: 'Rules (pass them to each subagent, with its id):',
       ruleOwnTask: 'Do only the tasks you were given, even if a command suggests another one.',
       ruleAskParallel: 'If you need something from the user, run this command, then give the question to the main agent and wait for its answer: {command}',

@@ -259,7 +259,7 @@ export function dismissAgentReport(editor: Editor, id: string): void {
 /**
  * The prompt that hands `taskIds` (in order) — and / or `contextText` — to an
  * agent, for the note and section this editor shows, in the app's language
- * and with the "when finished" and "several tasks" of the settings
+ * and with the "when finished", "several tasks" and "git commit" of the settings
  * (lib/agentPrompt.ts).
  */
 export function agentPromptFor(editor: Editor, taskIds: readonly string[], contextText?: string | null): string {
@@ -297,6 +297,7 @@ export function agentPromptForNote(
     contextText,
     onFinish: useAgentTasksStore.getState().settings.onFinish,
     batchMode: useAgentTasksStore.getState().settings.batchMode,
+    commit: useAgentTasksStore.getState().settings.commit,
     lang,
     randomByte: () => crypto.getRandomValues(new Uint8Array(1))[0],
   })

@@ -290,6 +290,24 @@ describe('buildAgentPrompt — several tasks in parallel (one subagent per task)
     expect(text.endsWith('these commands do it.')).toBe(true)
   })
 
+  it('git commit on: the subagents start with --parallel (they do not commit) and the main agent commits at the end; off, nothing changes', () => {
+    const taskIds = ['aaaa1', 'bbbb2']
+    const off = lines(prompt({ taskIds, batchMode: 'parallel' }))
+    expect(lines(prompt({ taskIds, batchMode: 'parallel', commit: false }))).toEqual(off)
+    const on = lines(prompt({ taskIds, batchMode: 'parallel', commit: true }))
+    expect(on[4]).toBe('    noteflow task start <id> --on-finish check --parallel')
+    const relay = on.findIndex((l) => l.startsWith('Subagents do not talk to me'))
+    expect(on[relay + 1]).toBe('The subagents do not commit. When they have all finished (and after any review you do), if this folder is a git repository, commit only the files of these tasks, not other changes in the working tree: one commit per task if their files can be kept apart, a single one if not, each with a message that says what the change does.')
+    // Only those two lines differ.
+    expect(on.filter((l, i) => i !== 4 && i !== relay + 1)).toEqual(off.filter((_, i) => i !== 4))
+    const es = lines(prompt({ lang: 'es', taskIds, batchMode: 'parallel', commit: true, onFinish: 'review' }))
+    expect(es[4]).toBe('    noteflow task start <id> --on-finish review --parallel')
+    expect(es).toContain('Los subagentes no commitean. Cuando acaben todos (y tras las revisiones que hagas), si esta carpeta es un repositorio git, commitea solo los ficheros de estas tareas, no otros cambios que haya en el árbol de trabajo: un commit por tarea si sus ficheros se pueden separar, uno solo si no, cada uno con un mensaje que diga qué hace el cambio.')
+    // One task, or one after another: the briefing of `task start` says it — the prompt is the same.
+    expect(prompt({ commit: true, batchMode: 'parallel' })).toBe(prompt())
+    expect(prompt({ taskIds, commit: true })).toBe(prompt({ taskIds }))
+  })
+
   it('one task (or none) is the same prompt in either mode', () => {
     for (const lang of ['en', 'es'] as const) {
       expect(prompt({ lang, batchMode: 'parallel' })).toBe(prompt({ lang }))

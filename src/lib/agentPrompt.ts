@@ -29,6 +29,14 @@ export interface AgentPromptInput {
    * (or none) the prompt is the same either way.
    */
   batchMode?: 'sequential' | 'parallel'
+  /**
+   * Settings → Agent tasks → Git commit (agentTasks.commit). Only the
+   * 'parallel' prompt uses it: each subagent starts with `--parallel` (its
+   * briefing then says not to commit: several subagents share one working
+   * tree) and the main agent commits the tasks' files once they are all done.
+   * Elsewhere the briefing of `task start` says it.
+   */
+  commit?: boolean
   lang: Lang
   /**
    * An integer 0…255 per call: the randomness of the context block's marker
@@ -123,7 +131,8 @@ function quotedText(text: string | null | undefined): string {
  *     `task start <id>` (one id: no batch, so no subagent is told to start
  *     another's task), the questions relayed by the main agent, and the rules
  *     for each subagent (agentParallelLines; the CLI's `run --parallel` says
- *     the same).
+ *     the same). With `commit` on, the subagents do not commit — the main
+ *     agent does, at the end.
  *   - Without tasks: `contextText` and a line saying where it comes from — no
  *     rules, no commands: nothing is tracked.
  * '' when there is neither a task nor a text.
@@ -145,7 +154,7 @@ export function buildAgentPrompt(input: AgentPromptInput): string {
   // One task: its id is written into every command. Several: `<id>` stands for the current one.
   const id = ids.length === 1 ? ids[0] : '<id>'
   const onFinish = input.onFinish === 'check' ? 'check' : 'review'
-  const lines = input.batchMode === 'parallel' && ids.length > 1 ? agentParallelLines(p, ids, names, onFinish, input.taskTexts) : [
+  const lines = input.batchMode === 'parallel' && ids.length > 1 ? agentParallelLines(p, ids, names, onFinish, input.taskTexts, input.commit === true) : [
     plural(p.intro, ids.length, { ids: agentPromptTaskList(ids, input.taskTexts, p.taskTitled) }),
     tf(p.source, names),
     '',
@@ -170,25 +179,32 @@ export function buildAgentPrompt(input: AgentPromptInput): string {
 
 type PromptMessages = ReturnType<typeof getMessages>['editor']['agentTask']['prompt']
 
-/** Several tasks, one subagent per task: everything but the quoted context. */
+/**
+ * Several tasks, one subagent per task: everything but the quoted context.
+ * `commit` (agentTasks.commit): the start command takes `--parallel` and the
+ * main agent is told to commit at the end (`parallelCommit`); without it the
+ * prompt is what it always was.
+ */
 function agentParallelLines(
   p: PromptMessages,
   ids: readonly string[],
   names: { note: string; section: string },
   onFinish: 'check' | 'review',
   texts: AgentPromptInput['taskTexts'],
+  commit: boolean,
 ): string[] {
   return [
     tf(p.introParallel, { count: ids.length, ids: agentPromptTaskList(ids, texts, p.taskTitled) }),
     tf(p.source, names),
     '',
     p.startParallel,
-    `    noteflow task start <id> --on-finish ${onFinish}`,
+    `    noteflow task start <id> --on-finish ${onFinish}${commit ? ' --parallel' : ''}`,
     p.startParallelHint,
     tf(p.startRecover, { command: 'noteflow pull' }),
     p.parallelGroup,
     p.parallelFallback,
     p.parallelRelay,
+    ...(commit ? [p.parallelCommit] : []),
     '',
     p.rulesParallelLabel,
     `- ${p.ruleOwnTask}`,

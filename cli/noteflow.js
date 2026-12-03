@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict'
-// v2.29.2 — human-readable version marker (keep in sync with CLI_VERSION below)
+// v2.30.0 — human-readable version marker (keep in sync with CLI_VERSION below)
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -14,7 +14,7 @@ const readline = require('node:readline')
 
 // ⚠️ keep in sync with the "// v" header comment above (informational marker;
 // self-update compares full file contents, not this version).
-const CLI_VERSION = '2.29.2'
+const CLI_VERSION = '2.30.0'
 
 const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR'
 const DEFAULT_REPO = 'noteflow-notes'
@@ -18198,7 +18198,10 @@ const AGENT_LANGUAGE_NAMES = { en: 'English', es: 'Spanish' }
  * progress lines, the questions — in the app's language (`opts.lang`, from
  * uiLanguage). `opts.inGitRepo` (the cwd is in a git repo with a commit, as
  * agentGitStart sees it): one more rule, commit the changes or leave them
- * uncommitted, per `opts.commit` (settings.json agentTasks.commit).
+ * uncommitted, per `opts.commit` (settings.json agentTasks.commit) — but a
+ * task of a parallel batch (`opts.parallel`, see claimAgentTasks) never
+ * commits: several subagents share one working tree (and often the same
+ * files), so the main agent commits once they are all done.
  */
 function agentBriefing(t, children, rest, onFinish, opts = {}) {
   const id = t.id
@@ -18226,9 +18229,11 @@ function agentBriefing(t, children, rest, onFinish, opts = {}) {
     `- Write the report, the progress lines and the questions in ${AGENT_LANGUAGE_NAMES[opts.lang === 'es' ? 'es' : 'en']}: it is the language of the user's NoteFlow.`,
   )
   if (opts.inGitRepo) {
-    lines.push(opts.commit
-      ? '- This folder is a git repository: before you finish, commit your changes — only the files you changed, with a message that says what the change does.'
-      : '- This folder is a git repository: do not commit. Leave your changes uncommitted for the user to review.')
+    lines.push(!opts.commit
+      ? '- This folder is a git repository: do not commit. Leave your changes uncommitted for the user to review.'
+      : opts.parallel
+        ? '- This folder is a git repository: do not commit — the main agent commits when all the tasks are done. Leave your changes uncommitted and list the files you changed in your report.'
+        : '- This folder is a git repository: before you finish, commit your changes — only the files you changed, with a message that says what the change does.')
   }
   lines.push(
     "- After finish / fail, do what its 'Next:' line says; 'Queue complete' means you are done.",
@@ -18276,8 +18281,13 @@ function agentRunSession() {
 }
 
 // noteflow task start <id> [<id>…] [--on-finish check|review] [--agent <name>] [--force] [--no-pull]
+// noteflow task start <id> --parallel   one task of several done at the same time, one subagent per task
 async function cmdTaskStart(ids, opts) {
   requireOnFinishFlag(opts)
+  if (opts.parallel && new Set(ids).size > 1) {
+    err('--parallel takes one task id: in parallel, each subagent starts its own task (noteflow task start <id> --parallel) — nothing was changed')
+    exit(1)
+  }
   await agentPullFirst(opts)
   const gitStart = agentGitStart(process.cwd()) // before the lock: git is slow
   const stamp = claimStamp()
@@ -18328,9 +18338,14 @@ async function cmdTaskStart(ids, opts) {
  * others queued, all of them one batch, with who runs it (machine, cwd, git
  * facts, agent). Everything is judged before anything changes; exits 1 like
  * `task start` does. Returns { ids, tasks, first, block, onFinish, briefing }.
- * `opts.parallel` (`run --parallel`, 2+ ids): NO batch is recorded — and an old
+ * `opts.parallel` (`run --parallel`, 2+ ids; or `task start <id> --parallel`,
+ * the start command of a parallel prompt): NO batch is recorded — and an old
  * one is cleared — so no `finish` of one subagent says "Next:" with the task of
- * another; each subagent starts its own task (`task start <id>`).
+ * another; each subagent starts its own task (`task start <id>`). A task of a
+ * parallel batch gets the briefing that tells its subagent not to commit
+ * (agentBriefing): said by that flag or — a lone `task start` inside a
+ * `noteflow run` of 2+ tasks — by the run's claim itself: a parallel run
+ * records no batch, a sequential one always does.
  * `opts.gitStart`: the git facts of the cwd (agentGitStart), which a caller
  * holding the note's lock works out BEFORE taking it — git never runs under a lock.
  * `opts.stamp` (claimStamp): when and which claim it is — the same when the command
@@ -18385,13 +18400,18 @@ function claimAgentTasks(ctx, ids, opts) {
     const batch = String((block && block.meta.batch) || '').split(',').filter(Boolean)
     return batch.filter(id => id !== first.id && ctx.tasks.some(x => x.id === id && x.state === 'queued' && !x.checked))
   }
+  // One task of a parallel batch (its subagent does not commit: the main agent does). Read before
+  // the claim below rewrites `batch`: a sequential run left this task in its batch, a parallel one did not.
+  const runBatch = String((first.block && first.block.meta.batch) || '').split(',')
+  const parallel = Boolean(opts.parallel) || (!opts.run && ids.length === 1 && Boolean(session.token) &&
+    session.ids.length > 1 && session.ids.includes(first.id) && !runBatch.includes(first.id))
   if (first.ownRun) {
     // Already started by the wrapper: the briefing again and NOTHING else —
     // startedAt, the git start, the progress (and its percent), the agent stay as they are.
     const onFinish = first.block.meta.onFinish === 'review' ? 'review' : first.block.meta.onFinish === 'check' ? 'check' : settings.onFinish
     const children = agentTaskChildren(first.sec.content, first.task.index)
     const inGitRepo = Boolean((opts.gitStart || first.block.meta).gitStartHead)
-    const briefing = agentBriefing(first, children, batchRest(first.block), onFinish, { lang: uiLanguage(), commit: settings.commit, inGitRepo })
+    const briefing = agentBriefing(first, children, batchRest(first.block), onFinish, { lang: uiLanguage(), commit: settings.commit, inGitRepo, parallel })
     return { ids, tasks, first, block: first.block, onFinish, reprinted: true, briefing }
   }
   const nowIso = new Date(now).toISOString()
@@ -18434,7 +18454,7 @@ function claimAgentTasks(ctx, ids, opts) {
   const desktopSession = session.token ? '' : agentDesktopSession(process.env)
   if (desktopSession) block.meta.desktopSession = desktopSession
   const children = agentTaskChildren(first.sec.content, first.task.index)
-  const briefing = agentBriefing(first, children, batchRest(block), block.meta.onFinish, { lang: uiLanguage(), commit: settings.commit, inGitRepo: Boolean(block.meta.gitStartHead) })
+  const briefing = agentBriefing(first, children, batchRest(block), block.meta.onFinish, { lang: uiLanguage(), commit: settings.commit, inGitRepo: Boolean(block.meta.gitStartHead), parallel })
   return { ids, tasks, first, block, onFinish: block.meta.onFinish, briefing }
 }
 
@@ -18752,7 +18772,7 @@ async function cmdTask(positional, opts) {
       await cmdTaskNext(a, b, opts)
       break
     case 'start':
-      if (!a) { err('Usage: noteflow task start <id> [<id>…] [--on-finish check|review] [--agent <name>] [--force] [--no-pull]'); exit(1) }
+      if (!a) { err('Usage: noteflow task start <id> [<id>…] [--on-finish check|review] [--agent <name>] [--force] [--no-pull] [--parallel]'); exit(1) }
       await cmdTaskStart([a, ...more], opts)
       break
     case 'report':
@@ -19262,6 +19282,7 @@ const AGENT_RUN_PROMPT_TEXT = {
     parallelGroup: 'If two tasks touch the same files, or one depends on the other, give them to the same subagent, one after the other.',
     parallelFallback: 'If you cannot launch subagents, do the tasks yourself, one after another, starting each one with that command.',
     parallelRelay: 'Subagents do not talk to me: when one has a question for me, ask me here, wait for my answer and pass it on. When they have all finished, give me a summary.',
+    parallelCommit: 'The subagents do not commit. When they have all finished (and after any review you do), if this folder is a git repository, commit only the files of these tasks, not other changes in the working tree: one commit per task if their files can be kept apart, a single one if not, each with a message that says what the change does.',
     rulesParallelLabel: 'Rules (pass them to each subagent, with its id):',
     ruleOwnTask: 'Do only the tasks you were given, even if a command suggests another one.',
     ruleAskParallel: 'If you need something from the user, run this command, then give the question to the main agent and wait for its answer: {command}',
@@ -19299,6 +19320,7 @@ const AGENT_RUN_PROMPT_TEXT = {
     parallelGroup: 'Si dos tareas tocan los mismos ficheros, o una depende de la otra, dáselas al mismo subagente, una detrás de otra.',
     parallelFallback: 'Si no puedes lanzar subagentes, haz tú las tareas una detrás de otra, empezando cada una con ese comando.',
     parallelRelay: 'Los subagentes no hablan conmigo: cuando uno tenga una pregunta para mí, hazmela aquí, espera mi respuesta y pásasela. Cuando acaben todos, dame un resumen.',
+    parallelCommit: 'Los subagentes no commitean. Cuando acaben todos (y tras las revisiones que hagas), si esta carpeta es un repositorio git, commitea solo los ficheros de estas tareas, no otros cambios que haya en el árbol de trabajo: un commit por tarea si sus ficheros se pueden separar, uno solo si no, cada uno con un mensaje que diga qué hace el cambio.',
     rulesParallelLabel: 'Reglas (pásaselas a cada subagente, con su id):',
     ruleOwnTask: 'Haz solo las tareas que te han dado, aunque un comando te sugiera otra.',
     ruleAskParallel: 'Si necesitas algo del usuario, ejecuta este comando y luego pásale la pregunta al agente principal y espera su respuesta: {command}',
@@ -19409,7 +19431,9 @@ function dashSafePrompt(prompt, lang) {
  *     `task start <id>` — the first one's reprints its briefing, the others
  *     carry this run's token. No notice and no briefing here. With `fileText`:
  *     that text, then the start block of those lines (no rules: the file
- *     brings its own).
+ *     brings its own). `commit` (agentTasks.commit): the start command takes
+ *     `--parallel` (its briefing then says not to commit) and the main agent
+ *     is told to commit the tasks' files once they are all done.
  */
 function buildRunPrompt(input) {
   const p = AGENT_RUN_PROMPT_TEXT[input.lang === 'es' ? 'es' : 'en']
@@ -19462,14 +19486,17 @@ function buildParallelRunPrompt(p, input) {
   const ids = input.ids
   const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim()
   const onFinish = input.onFinish === 'check' ? 'check' : 'review'
+  // agentTasks.commit on: the subagents' `task start --parallel` tells them not to commit, the main agent commits at the end.
+  const commit = Boolean(input.commit)
   const start = [
     p.startParallel,
-    `    noteflow task start <id> --on-finish ${onFinish}`,
+    `    noteflow task start <id> --on-finish ${onFinish}${commit ? ' --parallel' : ''}`,
     p.startParallelHint,
     fillTemplate(p.startRecover, { command: 'noteflow pull' }),
     p.parallelGroup,
     p.parallelFallback,
     p.parallelRelay,
+    ...(commit ? [p.parallelCommit] : []),
   ]
   const alone = unattendedPromptLines(p, input)
   if (input.fileText !== undefined && input.fileText !== null) {
@@ -20329,7 +20356,7 @@ async function cmdRun(positional, opts) {
     }
     built = buildRunPrompt({
       lang, ids: claim.ids, noteTitle: claim.first.note.title, sectionName: claim.first.sec.name, briefing: claim.briefing, fileText, contextText,
-      parallel, onFinish: claim.onFinish, texts: Object.fromEntries(claim.tasks.map(t => [t.id, t.task.text])),
+      parallel, onFinish: claim.onFinish, commit: settings.commit, texts: Object.fromEntries(claim.tasks.map(t => [t.id, t.task.text])),
       unattended: unattended ? (agent.name === 'claude' ? 'remote' : 'alone') : null,
     })
   } else {
@@ -22452,9 +22479,12 @@ function cmdHelp(topic) {
                              that touch the same files, or depend on each
                              other, in the same subagent; no subagents → one
                              after another); the subagents' questions go
-                             through the main agent. The app's "In parallel"
-                             prompt, line for line. With one task it is
-                             ignored; without tasks it is an error.
+                             through the main agent. With agentTasks.commit
+                             on, the subagents do not commit ('task start
+                             <id> --parallel') and the main agent commits the
+                             tasks' files once they are all done. The app's
+                             "In parallel" prompt, line for line. With one
+                             task it is ignored; without tasks it is an error.
     --prompt-file, no tasks  The text of the file and nothing else. Nothing is
                              tracked: no claim, no "alive" signal, no questions
                              at the end. Exit code: the agent's.
@@ -22604,7 +22634,7 @@ function cmdHelp(topic) {
   noteflow task list    [--title <note>] [--section <s>] [--state <state>] [--json]
   noteflow task queue   <note> <section> --match "<part of the task text>" [--json]
   noteflow task next    <note> [<section>] [--any] [--no-pull] [--json]
-  noteflow task start   <id> [<id>…] [--on-finish check|review] [--agent <name>] [--force] [--no-pull]
+  noteflow task start   <id> [<id>…] [--on-finish check|review] [--agent <name>] [--force] [--no-pull] [--parallel]
   noteflow task report  <id> "<what you are doing>" [--percent <0-100>]
   noteflow task ask     <id> "<question>"
   noteflow task finish  <id> (--file <path> | --stdin | --summary "<text>")
@@ -22647,6 +22677,13 @@ function cmdHelp(topic) {
              there, and if it is not there as this claim (no network, or another
              machine started it at the same time) the command fails with "Not
              started: …", the task is taken back and nobody should work on it.
+             In a git repo the briefing also says whether to commit
+             (agentTasks.commit of settings.json; default: do not commit).
+             --parallel (one id): the task is one of several done at the
+             same time, one subagent per task — no batch is recorded and,
+             with commit on, its subagent is told NOT to commit (the main
+             agent commits once they are all done). Inside a 'noteflow run
+             --parallel' a lone 'task start <id>' knows it without the flag.
     report   One line of progress (overwrites the previous one); the signal
              that the agent is alive. Brings a waiting task back to running.
              --percent <0-100>: your estimate of how much of the whole task
@@ -22972,7 +23009,7 @@ const COMMAND_FLAGS = {
   // Agent tasks. --title on the id commands only picks the note when two notes
   // carry the same task id (a conflict copy).
   'task list': ['--title', '--section', '--state', '--json'], 'task queue': ['--match', '--json'],
-  'task next': ['--any', '--no-pull', '--json'], 'task start': ['--on-finish', '--agent', '--force', '--no-pull', '--title'],
+  'task next': ['--any', '--no-pull', '--json'], 'task start': ['--on-finish', '--agent', '--force', '--no-pull', '--parallel', '--title'],
   'task report': ['--percent', '--title'], 'task ask': ['--title'], 'task fail': ['--title'],
   'task finish': ['--file', '--stdin', '--summary', '--title'],
   'task show': ['--json', '--title'], 'task dismiss': ['--title'],

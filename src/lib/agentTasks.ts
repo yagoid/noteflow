@@ -603,6 +603,8 @@ export interface AgentTaskSettings {
    * Whether the agent commits its changes when the folder it works in is a git
    * repository: `task start` tells it to commit them (true) or to leave them
    * uncommitted (false, the default). Outside a repository nothing is said.
+   * In a parallel batch (`task start --parallel`, or `run --parallel`) the
+   * subagents are told not to commit: the main agent commits at the end.
    * Only an explicit `true` in the file reads as true.
    */
   commit: boolean

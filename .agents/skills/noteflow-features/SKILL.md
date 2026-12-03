@@ -1247,6 +1247,9 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   más tareas: afecta al prompt copiado y a *Run*. **Git commit** — si el agente trabaja en una carpeta que
   es un repositorio git, si debe **hacer commit** de sus cambios al terminar (*Commit*) o dejarlos sin
   commitear para que los revises (*Leave uncommitted*, por defecto); fuera de git no se le dice nada.
+  Con *Commit* y varias tareas **en paralelo**, los subagentes no commitean (comparten la carpeta y a
+  menudo los mismos ficheros): commitea el agente principal al acabar todos, solo los ficheros de esas
+  tareas, un commit por tarea si se pueden separar o uno común si no.
   Además, el agente escribe su informe, su progreso y sus preguntas **en el idioma de la app**, aunque
   las instrucciones del CLI vayan en inglés.
 - Si una tarea llega **ya encargada** desde otro dispositivo y aquí la función está apagada, su estado se
