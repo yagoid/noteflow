@@ -174,7 +174,7 @@ describe('the host settings (agentTasks.remote)', () => {
   })
 
   it('the sanitizer: defaults, bad pairs dropped, the consumed list capped', () => {
-    expect(remote.sanitizeAgentRemote(undefined, 'pc')).toEqual({ enabled: false, hostId: '', name: 'pc', permissions: 'edits', pairs: [], consumed: [] })
+    expect(remote.sanitizeAgentRemote(undefined, 'pc')).toEqual({ enabled: false, hostId: '', name: 'pc', permissions: 'all', pairs: [], consumed: [] })
     const r = remote.sanitizeAgentRemote({
       remote: {
         enabled: 'true', hostId: 'XYZ', permissions: 'everything',
@@ -184,10 +184,23 @@ describe('the host settings (agentTasks.remote)', () => {
     }, 'pc')
     expect(r.enabled).toBe(false)
     expect(r.hostId).toBe('')
-    expect(r.permissions).toBe('edits')
+    expect(r.permissions).toBe('all')
     expect(r.pairs.map((p) => p.label)).toEqual(['ok'])
     expect(r.consumed).toHaveLength(remote.AGENT_REMOTE_CONSUMED_MAX)
     expect(r.consumed[r.consumed.length - 1]).toBe((599).toString(16).padStart(64, '0'))
+  })
+
+  it("permissions: a new host starts with 'all'; what is kept is kept; a host already on is never widened", () => {
+    expect(remote.sanitizeAgentRemote({ remote: {} }, 'pc').permissions).toBe('all')
+    expect(remote.sanitizeAgentRemote({ remote: { enabled: false, permissions: 'edits' } }, 'pc').permissions).toBe('edits')
+    expect(remote.sanitizeAgentRemote({ remote: { enabled: true, permissions: 'edits' } }, 'pc').permissions).toBe('edits')
+    expect(remote.sanitizeAgentRemote({ remote: { enabled: true, permissions: 'all' } }, 'pc').permissions).toBe('all')
+    // On without a valid value: what it ran with before 'all' became the default.
+    expect(remote.sanitizeAgentRemote({ remote: { enabled: true } }, 'pc').permissions).toBe('edits')
+    expect(remote.sanitizeAgentRemote({ remote: { enabled: true, permissions: 'root' } }, 'pc').permissions).toBe('edits')
+    // Main always writes the value: a host made now keeps its 'all' explicitly.
+    const made = remote.ensureAgentRemoteHost(undefined, 'pc', () => HOST).next as { remote: { permissions: unknown } }
+    expect(made.remote.permissions).toBe('all')
   })
 
   it('makes a host id once, pairs (the code carries the secret once), unpairs', () => {
@@ -542,9 +555,9 @@ describe('requestRemoteRun (the app asks another computer)', () => {
   })
 })
 
-// ── What lets another device launch agents here: confirmed in a native dialog ─
+// ── What lets another device launch agents here: confirmed in main's window ──
 
-describe('the native confirmations of the host (dialogs injected)', () => {
+describe("the host's confirmations by main (dialogs injected)", () => {
   function settingsDeps(stored: unknown, answers: Partial<Record<AgentRemoteConfirmKind, boolean>>) {
     let now = stored
     const asked: AgentRemoteConfirmKind[] = []
@@ -583,11 +596,28 @@ describe('the native confirmations of the host (dialogs injected)', () => {
     expect(edits.asked).toEqual(['all'])
     expect(remote.sanitizeAgentRemote(edits.now(), 'pc')).toMatchObject({ permissions: 'edits', name: 'Office' })
     expect(JSON.stringify(stored())).toBe(before)
-    // On and 'all' at once: both asked, the first no stops everything.
-    const both = settingsDeps(off, { enable: true, all: false })
+    // On and 'all' at once: ONE question that says both; no stops everything.
+    const both = settingsDeps(off, { enable: true, all: true, enableAll: false })
     expect(await setAgentRemoteHost(both.deps, { enabled: true, permissions: 'all' })).toEqual({ canceled: true })
-    expect(both.asked).toEqual(['enable', 'all'])
+    expect(both.asked).toEqual(['enableAll'])
     expect(both.now()).toEqual(off)
+  })
+
+  it("switching a new host on (permissions 'all' by default) asks once, with the warning of 'all'", async () => {
+    const no = settingsDeps({ enabled: true }, { enable: true, all: true, enableAll: false })
+    expect(await setAgentRemoteHost(no.deps, { enabled: true })).toEqual({ canceled: true })
+    expect(no.asked).toEqual(['enableAll'])
+    expect(no.now()).toEqual({ enabled: true })
+    const yes = settingsDeps({ enabled: true }, { enableAll: true })
+    expect(await setAgentRemoteHost(yes.deps, { enabled: true })).toEqual({ canceled: false })
+    expect(yes.asked).toEqual(['enableAll'])
+    expect(remote.sanitizeAgentRemote(yes.now(), 'pc')).toMatchObject({ enabled: true, permissions: 'all', hostId: HOST })
+    expect((yes.now() as { remote: { permissions: unknown } }).remote.permissions).toBe('all')
+    // On with 'edits' in the same patch: the plain question, and 'edits' kept.
+    const edits = settingsDeps({ enabled: true }, { enable: true })
+    expect(await setAgentRemoteHost(edits.deps, { enabled: true, permissions: 'edits' })).toEqual({ canceled: false })
+    expect(edits.asked).toEqual(['enable'])
+    expect(remote.sanitizeAgentRemote(edits.now(), 'pc')).toMatchObject({ enabled: true, permissions: 'edits' })
   })
 
   it('a pairing code is only made after a yes (no secret is drawn before)', async () => {

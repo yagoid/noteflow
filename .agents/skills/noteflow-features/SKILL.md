@@ -1350,14 +1350,18 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   otro dispositivo").
   - **En el PC que ejecuta** (Ajustes → Agent tasks, solo donde Run en terminal es posible): *Run
     requests from other devices* (apagado por defecto). Encendido: el nombre del equipo, *Permissions* —
-    *Edits only* (Claude pregunta lo demás en la app de Claude; los otros agentes no pueden ejecutar
-    comandos) o *Everything* (los agentes ejecutan comandos sin preguntar)—, *Paired devices* con *Remove* y
+    *Everything* (por defecto en un equipo nuevo: los agentes ejecutan comandos sin preguntar) o *Edits
+    only* (Claude pregunta lo demás en la app de Claude; los otros agentes no pueden ejecutar comandos)—, *Paired devices* con *Remove* y
     **Pair a device**: un modal pide la etiqueta del dispositivo (por defecto *Phone*) y enseña **una sola
     vez** un QR y el código `nfrun1.…` con *Copy*; al cerrarlo no hay forma de volver a verlo (se empareja
     otro). Solo se ejecutan las notas que tienen **carpeta de proyecto en ese PC**; con Claude Code la
     sesión aparece en la **app de Claude** (Remote Control) y desde ahí se le contesta. El PC tiene que estar
     encendido, con NoteFlow abierto. Activar el interruptor, elegir *Everything* y crear un emparejamiento
-    piden antes confirmación en un **diálogo del sistema** (Cancelar por defecto); con el código a la vista,
+    piden antes confirmación en una **ventanita propia de la app** (no del sistema ni dentro de Ajustes:
+    la abre el proceso principal, modal, con los colores del tema; título, el detalle en gris y dos botones
+    —*Cancel* neutro y con el foco, la acción en relleno sólido, en amarillo de aviso cuando es dejar que
+    los agentes ejecuten comandos sin preguntar—; `Esc` o cerrarla = cancelar). Activarlo con *Everything*
+    es **una sola** pregunta que avisa también de eso (con un filete amarillo); con el código a la vista,
     el modal solo se cierra con *Done*. Si alguien cambia el texto de la tarea, el título de la nota o el
     nombre de la sección después de pedirla, esa tarea no se ejecuta (queda *Failed* con el motivo).
   - **En el dispositivo que pide**: *Computers you can run on* (en Ajustes, también en la versión de

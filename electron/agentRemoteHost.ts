@@ -262,17 +262,22 @@ export async function requestRemoteRun(deps: AgentRemoteRequestDeps, raw: unknow
   }
 }
 
-// ── What lets other devices launch agents here: confirmed natively ───────────
+// ── What lets other devices launch agents here: confirmed by main ────────────
 //
 // The page can ask for these (Settings is a page) but cannot make them happen
 // alone: switching the host on, letting agents run commands without asking
 // ('all') and creating a pairing code (before any secret is made) each need the
-// user's answer in a NATIVE dialog of main (`confirm`: Cancel is the default
-// button and Escape) — like the approval of a custom command. Cancel changes
-// nothing. A page that could do them alone could pair this computer with itself
-// and run an agent here with nobody's say.
+// user's answer in a window of MAIN, outside the page (`confirm`: main's
+// confirmInAppWindow, confirmWindow.ts — its own sandboxed window, whose answer
+// main only takes from that window; Cancel has the focus, Escape cancels). Cancel
+// changes nothing. A page that could do them alone could pair this computer with
+// itself and run an agent here with nobody's say.
+//
+// A new host starts with 'all' (agentRemote.sanitizeAgentRemote), so switching it
+// on with 'all' asks ONE question that says both things ('enableAll'): switching
+// on never skips the warning of 'all'.
 
-export type AgentRemoteConfirmKind = 'enable' | 'all' | 'pair'
+export type AgentRemoteConfirmKind = 'enable' | 'enableAll' | 'all' | 'pair'
 
 export interface AgentRemoteSettingsDeps {
   hostname: string
@@ -280,16 +285,24 @@ export interface AgentRemoteSettingsDeps {
   updateAgentTasks(change: (stored: unknown) => Record<string, unknown>): void
   /** 10 hex for a new host id. */
   newHostId(): string
-  /** The native "are you sure?" → the user's answer. */
+  /** Main's "are you sure?" → the user's answer. */
   confirm(kind: AgentRemoteConfirmKind): Promise<boolean>
 }
 
-/** 'agent-remote:set': `enabled` / `name` / `permissions`; switching on and choosing 'all' ask first. */
+/**
+ * 'agent-remote:set': `enabled` / `name` / `permissions`; switching on and choosing
+ * 'all' ask first — once: switching on with 'all' (already kept, or in the same patch)
+ * is one 'enableAll' question.
+ */
 export async function setAgentRemoteHost(deps: AgentRemoteSettingsDeps, patch: unknown): Promise<{ canceled: boolean }> {
   const p = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch as Record<string, unknown> : {}
   const now = agentRemote.sanitizeAgentRemote(deps.readAgentTasks(), deps.hostname)
-  if (p.enabled === true && !now.enabled && !(await deps.confirm('enable'))) return { canceled: true }
-  if (p.permissions === 'all' && now.permissions !== 'all' && !(await deps.confirm('all'))) return { canceled: true }
+  const permissions = p.permissions === 'edits' || p.permissions === 'all' ? p.permissions : now.permissions
+  if (p.enabled === true && !now.enabled) {
+    if (!(await deps.confirm(permissions === 'all' ? 'enableAll' : 'enable'))) return { canceled: true }
+  } else if (permissions === 'all' && now.permissions !== 'all' && !(await deps.confirm('all'))) {
+    return { canceled: true }
+  }
   deps.updateAgentTasks((stored) => agentRemote.patchAgentRemote(agentRemote.ensureAgentRemoteHost(stored, deps.hostname, deps.newHostId).next, p, deps.hostname))
   return { canceled: false }
 }

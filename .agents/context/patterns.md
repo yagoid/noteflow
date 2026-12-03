@@ -3065,7 +3065,10 @@ another computer» (`task request`, `devices`, `run --unattended`).
 
 - **Identidades (todo local, nunca sincronizado).** El anfitrión guarda `settings.json` →
   `agentTasks.remote`: `enabled`, `hostId` (10 hex, se crea una vez, al activarlo o emparejar), `name` (por
-  defecto `os.hostname()`, una línea, ≤ 40), `permissions` (`edits` por defecto | `all`), `pairs` (un par
+  defecto `os.hostname()`, una línea, ≤ 40), `permissions` (`edits` | `all`; **`all` para un anfitrión nuevo** desde 2026-12-03 —
+  `agentRemotePermissionsOf`—: lo guardado se respeta —main siempre escribe el valor, así que quien se quedó
+  con `edits` cuando ese era el valor por defecto lo conserva— y un anfitrión **ya encendido** sin valor
+  válido (solo a mano) sigue en `edits`: nunca se amplía en silencio), `pairs` (un par
   **por dispositivo**, para poder revocar uno: `{id: 8 hex, label, secret: 64 hex, createdAt}`) y
   `consumed` (firmas ya ejecutadas, FIFO de 500). El solicitante guarda `settings.json` → `remoteHosts`:
   `[{hostId, name, pairId, secret, pairedAt}]` — **la misma clave** la escriben `noteflow devices pair` y el
@@ -3132,13 +3135,55 @@ another computer» (`task request`, `devices`, `run --unattended`).
   (la carpeta de una nota se reconstruye sin él: `noteUtils.ts`). Test: `tests/electron/agentRemote.test.ts`
   (la función, y que esos caminos de `main.ts` la usan). Límite: una sección cuyo id fuera exactamente
   `agent` (`agent.md`) ya no se podría guardar; los ids de la app son nanoid y no lo son.
-- **Lo que deja a otro dispositivo lanzar agentes aquí se confirma en un diálogo NATIVO de main**
-  (`dialog.showMessageBox`, *Cancelar* por defecto y con `Esc`, como la aprobación de un comando propio):
-  **activar el anfitrión**, **elegir `all`** y **crear un emparejamiento** (antes de generar el secreto). La
-  página puede pedirlo (Ajustes es una página) pero no hacerlo sola: sin esto, una página comprometida podía
-  activar el anfitrión con `all`, emparejar, añadir su propio código como solicitante y lanzar un agente aquí
-  sin que nadie lo aprobara. Cancelar no cambia nada (`setAgentRemoteHost`, `pairAgentRemoteDevice` en
-  `agentRemoteHost.ts`, con el diálogo inyectado en los tests).
+- **Lo que deja a otro dispositivo lanzar agentes aquí se confirma en una ventana de main**, fuera de la
+  página (`confirmInAppWindow`, abajo «Confirmaciones en una ventana de main»; hasta 2026-12-03 era un
+  `dialog.showMessageBox`): **activar el anfitrión**, **elegir `all`** y **crear un emparejamiento** (antes
+  de generar el secreto). La página puede pedirlo (Ajustes es una página) pero no hacerlo sola: sin esto,
+  una página comprometida podía activar el anfitrión con `all`, emparejar, añadir su propio código como
+  solicitante y lanzar un agente aquí sin que nadie lo aprobara. Cancelar no cambia nada
+  (`setAgentRemoteHost`, `pairAgentRemoteDevice` en `agentRemoteHost.ts`, con el diálogo inyectado en los
+  tests). Como un anfitrión nuevo arranca en `all`, **activarlo con `all`** (guardado o en el mismo patch)
+  es **una sola** pregunta, `enableAll`: la de activar más un párrafo marcado que avisa de que los agentes
+  ejecutarán comandos sin preguntar (`agentRemoteEnableAllNote`) y tono de aviso; activar nunca se salta el
+  aviso de `all`. Con `edits` es la de activar a secas; pasar a `all` con el anfitrión ya encendido, la de
+  `all`.
+- **Confirmaciones en una ventana de main** (`electron/confirmWindow.ts`, 2026-12-03). El «¿seguro?» con
+  diseño propio para lo que la página **no** debe poder confirmar sola (por eso no es un modal React: la
+  página lo dibujaría y lo pulsaría). Mecanismo reutilizable `confirmInAppWindow(parent, {title, detail[],
+  note?, confirm, cancel, tone: 'default'|'warn', lang?})` → `true` solo si se pulsó confirmar. Hoy solo lo
+  usan estos tres avisos (la aprobación del comando/enlace propio de Run sigue en `dialog.showMessageBox`,
+  `agentRunIo.ts`).
+  - **Ventana:** `BrowserWindow` hija **modal** de la que pidió (en macOS sale como hoja), sin marco, sin
+    redimensionar ni barra de tareas, 420 px de ancho y **alto el del contenido** (lo mide su preload y main
+    hace `setContentSize`, 120–640), centrada algo por encima del medio del padre y dentro de su pantalla.
+    `sandbox: true`, `contextIsolation: true`, sin Node ni DevTools; navegación y `window.open` denegados.
+  - **Página:** un `data:text/html` generado en main (`confirmWindowLook.confirmWindowHtml`, nada que
+    empaquetar: vale igual en dev y empaquetado), **sin ningún script** (CSP `default-src 'none';
+    style-src 'unsafe-inline'`) y con los textos escapados. Su preload (`confirmPreload.ts`) no expone nada:
+    desde su mundo aislado engancha los dos botones, da el foco a *Cancel* y manda el alto.
+  - **La respuesta solo vale de ESA ventana** (`event.sender.id` = su webContents y `event.senderFrame` =
+    su marco principal; canales `confirm-window:ready` / `confirm-window:answer`, que el preload de la app
+    no expone), y un «sí» solo pasados 300 ms desde que se ve (un clic dirigido a la página de detrás no
+    cae en él): uno antes no se toma; main contesta `confirm-window:not-armed` y el preload vuelve a
+    activar los botones (si no, la ventana modal se quedaba bloqueada con ellos desactivados). *Cancel* tiene el
+    foco (Enter = cancelar); `Esc` (lo coge main con `before-input-event`), cerrarla, o que el padre se
+    oculte o cierre = cancelar. **Una a la vez:** pedir otra con una abierta la enfoca y responde que no.
+  - **Colores:** los del tema de la ventana que pidió (lee sus CSS vars `--bg-1`, `--border`, `--text`,
+    `--text-muted` y `data-color-scheme` con `executeJavaScript`, 500 ms como mucho) y
+    `sanitizeConfirmLook` los comprueba: tripletes válidos, texto ≥ 4.5:1 y gris ≥ 3:1 sobre el fondo y
+    esquema acorde con el fondo; si no, NoteFlow Dark/Light según `nativeTheme` (así una página no puede
+    dejar el aviso ilegible). Fuente del sistema (la del tema va empaquetada con el renderer).
+  - **Diseño:** título (14,5 px, seminegrita; con `warn`, un triángulo pequeño en amarillo delante), el
+    detalle en `--text-muted`, la nota opcional en `--text` tras un filete amarillo de 2 px, y abajo a la
+    derecha *Cancel* (contorno neutro) y la acción en relleno sólido: color del texto en tono normal,
+    amarillo de aviso (yellow-500 en oscuro / yellow-700 en claro, como los tonos de estado) en `warn`.
+    Anillo de foco neutro (no el acento: *Cancel* tiene el foco al abrir y no debe parecer la acción).
+    Aparece con un fundido corto, apagado con `prefers-reduced-motion`.
+  - Tests: `tests/electron/confirmWindowLook.test.ts` (colores, escape, sin script, que la respuesta se
+    compara con el sender). Probado de verdad en Windows con un driver de Electron (capturas en claro y
+    oscuro, EN/ES; la respuesta de la página de detrás se ignora; Enter con el foco inicial y `Esc`
+    cancelan; Tab + Enter confirma; cerrar cancela; un clic en confirmar antes de 300 ms no confirma y deja
+    los botones activos, y el siguiente sí). **Sin probar:** macOS (hoja) y Linux.
 - **El anfitrión** (`runRemoteRound`, single-flight en main: `checkRemoteRunRequests`). Mira **solo con
   `remote.enabled`** y en una build con Run en terminal (no Microsoft Store): con el anfitrión apagado **no
   escribe nada** (el solicitante sigue viendo «pedida»). Se llama tras cada `broadcastPullResult` (GitHub y
@@ -3213,14 +3258,15 @@ another computer» (`task request`, `devices`, `run --unattended`).
     con NoteFlow abierto). *Pair a device* abre un modal: primero la etiqueta (por defecto *Phone*), luego el
     **QR** (`qrcode` 1.5.4, devDependency exacta: lo empaqueta Vite; dibujado como un `<path>` SVG negro sobre
     blanco con zona de silencio, a propósito fuera de los colores del tema para que se escanee), el código
-    con *Copy* y el aviso de que solo se ve una vez. Antes de crearlo, main pide confirmación nativa (si se
+    con *Copy* y el aviso de que solo se ve una vez. Antes de crearlo, main pide confirmación en su ventana (si se
     cancela, el modal sigue en el primer paso). Con el código a la vista **solo se cierra con *Done* o la ×**
     (ni con clic fuera ni con `Esc`): cerrarlo lo olvida (`AgentRemoteRows.tsx`). **El `Esc` lo coge el propio
     modal en `window`, fase de captura**, mientras está abierto, y no lo deja pasar: si no, con el foco en
     `<body>` (tras un clic fuera) llegaba al `Esc` de Ajustes, que cerraba Ajustes y el modal con el código
     (encontrado probándolo a mano). Un clic en el fondo además no le quita el foco. Test:
     `tests/components/agentRemotePair.test.ts`. Activar el interruptor y
-    elegir *Everything* también pasan por el diálogo nativo.
+    elegir *Everything* también pasan por la ventana de confirmación de main. *Permissions* arranca en
+    *Everything* en un equipo nuevo.
   - **Computers you can run on** (con la función activa, **también en Microsoft Store**: pedir no lanza nada
     aquí): lista de `remoteHosts` con *Remove* y *Add a computer* (campo para pegar el código; main lo valida).
   - **Run on <equipo>**: en el menú del informe de una tarea (una fila propia sobre el pie, un botón por equipo

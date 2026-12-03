@@ -9,7 +9,8 @@
 //
 // The model:
 //   - The host keeps, in settings.json (local, NEVER synced) → agentTasks.remote:
-//     { enabled, hostId (10 hex, made once), name, permissions: 'edits' | 'all',
+//     { enabled, hostId (10 hex, made once), name, permissions: 'edits' | 'all'
+//       ('all' for a new host: agentRemotePermissionsOf),
 //       pairs: [{ id (8 hex), label, secret (64 hex), createdAt }], consumed: [sig…] }.
 //     `pairs`, `hostId` and `consumed` are written by main alone: no IPC of the
 //     page can write them (patchAgentTaskSettings never copies `remote`), and
@@ -108,6 +109,19 @@ function agentRemoteName(value) {
 function isoOrEmpty(value) {
     return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : '';
 }
+/**
+ * The permissions of a kept host: what is kept, when it is one; else 'all' — what a NEW
+ * host starts with (switching it on asks with the warning of 'all': 'enableAll' in
+ * agentRemoteHost.ts) — except for a host that is already ON without a valid value, which
+ * stays 'edits' (what it ran with before 'all' became the default: never widened silently).
+ * Every host written by main keeps its value explicitly (withRemote writes them all), so
+ * the hosts kept with 'edits' when that was the default keep it.
+ */
+function agentRemotePermissionsOf(r) {
+    if (r.permissions === 'all' || r.permissions === 'edits')
+        return r.permissions;
+    return r.enabled === true ? 'edits' : 'all';
+}
 /** settings.json → agentTasks (`storedAgentTasks`) → its `remote`, read tolerantly. `hostname`: the default name. */
 function sanitizeAgentRemote(storedAgentTasks, hostname) {
     const r = plainObject(plainObject(storedAgentTasks).remote);
@@ -127,7 +141,7 @@ function sanitizeAgentRemote(storedAgentTasks, hostname) {
         enabled: r.enabled === true,
         hostId: typeof r.hostId === 'string' && exports.AGENT_REMOTE_HOST_ID_RE.test(r.hostId) ? r.hostId : '',
         name: agentRemoteName(r.name) || agentRemoteName(hostname) || 'NoteFlow',
-        permissions: r.permissions === 'all' ? 'all' : 'edits',
+        permissions: agentRemotePermissionsOf(r),
         pairs: pairs.slice(-exports.AGENT_REMOTE_PAIRS_MAX),
         consumed: consumed.slice(-exports.AGENT_REMOTE_CONSUMED_MAX),
     };

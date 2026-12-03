@@ -269,14 +269,22 @@ async function requestRemoteRun(deps, raw) {
         return { ok: false, code: err instanceof Error && /being written by another process/.test(err.message) ? 'busy' : 'failed' };
     }
 }
-/** 'agent-remote:set': `enabled` / `name` / `permissions`; switching on and choosing 'all' ask first. */
+/**
+ * 'agent-remote:set': `enabled` / `name` / `permissions`; switching on and choosing
+ * 'all' ask first — once: switching on with 'all' (already kept, or in the same patch)
+ * is one 'enableAll' question.
+ */
 async function setAgentRemoteHost(deps, patch) {
     const p = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};
     const now = agentRemote.sanitizeAgentRemote(deps.readAgentTasks(), deps.hostname);
-    if (p.enabled === true && !now.enabled && !(await deps.confirm('enable')))
+    const permissions = p.permissions === 'edits' || p.permissions === 'all' ? p.permissions : now.permissions;
+    if (p.enabled === true && !now.enabled) {
+        if (!(await deps.confirm(permissions === 'all' ? 'enableAll' : 'enable')))
+            return { canceled: true };
+    }
+    else if (permissions === 'all' && now.permissions !== 'all' && !(await deps.confirm('all'))) {
         return { canceled: true };
-    if (p.permissions === 'all' && now.permissions !== 'all' && !(await deps.confirm('all')))
-        return { canceled: true };
+    }
     deps.updateAgentTasks((stored) => agentRemote.patchAgentRemote(agentRemote.ensureAgentRemoteHost(stored, deps.hostname, deps.newHostId).next, p, deps.hostname));
     return { canceled: false };
 }

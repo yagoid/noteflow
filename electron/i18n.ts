@@ -56,9 +56,12 @@ export interface DialogMessages {
   agentApproveUrlConfirm: string
   agentApproveCancel: string
   // "Run on another computer" (agentRemote.ts): what lets another device launch agents on this
-  // computer with nobody at the keyboard is confirmed here, natively (Cancel is the default).
+  // computer with nobody at the keyboard is confirmed in main's own window (confirmWindow.ts;
+  // Cancel has the focus). `agentRemoteEnableAllNote`: added when switching on with 'all' (the
+  // default of a new host), so switching on says what 'all' means too.
   agentRemoteEnable: string
   agentRemoteEnableDetail: string
+  agentRemoteEnableAllNote: string
   agentRemoteEnableConfirm: string
   agentRemoteAll: string
   agentRemoteAllDetail: string
@@ -158,6 +161,8 @@ const en: Messages = {
     agentRemoteEnable: 'Let your other devices run agents on this computer?',
     agentRemoteEnableDetail:
       'Devices you pair with this computer will be able to start an AI agent here, in a terminal, on the tasks they ask for — with nobody at the keyboard. Only notes with a project folder on this computer run. Only continue if you switched this on yourself.',
+    agentRemoteEnableAllNote:
+      'Permissions are set to Everything: agents will run commands in the project folder without asking anyone first. You can change it to Edits only right after.',
     agentRemoteEnableConfirm: 'Allow requests from other devices',
     agentRemoteAll: 'Let agents run commands without asking?',
     agentRemoteAllDetail:
@@ -241,6 +246,8 @@ const es: Messages = {
     agentRemoteEnable: '¿Permitir que tus otros dispositivos ejecuten agentes en este equipo?',
     agentRemoteEnableDetail:
       'Los dispositivos que emparejes con este equipo podrán arrancar aquí un agente de IA, en una terminal, con las tareas que pidan, sin nadie delante. Solo se ejecutan las notas con carpeta de proyecto en este equipo. Continúa solo si lo has activado tú.',
+    agentRemoteEnableAllNote:
+      'Los permisos están en Todo: los agentes ejecutarán comandos en la carpeta del proyecto sin preguntar antes a nadie. Puedes cambiarlo a Solo ediciones justo después.',
     agentRemoteEnableConfirm: 'Permitir peticiones de otros dispositivos',
     agentRemoteAll: '¿Dejar que los agentes ejecuten comandos sin preguntar?',
     agentRemoteAllDetail:

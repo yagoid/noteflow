@@ -96,6 +96,7 @@ const navigationGuard_1 = require("./navigationGuard");
 const drawingText_1 = require("./drawingText");
 const activityLog_1 = require("./activityLog");
 const i18n_1 = require("./i18n");
+const confirmWindow_1 = require("./confirmWindow");
 const settingsFile_1 = require("./settingsFile");
 const whatsNewSeen_1 = require("./whatsNewSeen");
 const stickyBounds_1 = require("./stickyBounds");
@@ -3362,20 +3363,28 @@ function startRemoteRunLoop() {
 }
 electron_1.ipcMain.handle('agent-remote:get', () => agentRemoteViewNow());
 /**
- * The native "are you sure?" of what lets other devices launch agents here
- * (agentRemoteHost.AgentRemoteConfirmKind): the page cannot draw, press or skip
- * it. Cancel is the default button, and Escape.
+ * Main's "are you sure?" of what lets other devices launch agents here
+ * (agentRemoteHost.AgentRemoteConfirmKind), in the app's own confirmation window
+ * (confirmWindow.ts): a window of main, outside the page — the page cannot draw,
+ * press or skip it. Cancel has the focus; Escape and closing it cancel.
  */
 async function confirmAgentRemote(parent, kind) {
     const t = mainMessages().dialogs;
-    const [message, detail, confirm] = kind === 'enable'
-        ? [t.agentRemoteEnable, t.agentRemoteEnableDetail, t.agentRemoteEnableConfirm]
+    const common = { cancel: t.agentApproveCancel, lang: currentTrayLang() };
+    const content = kind === 'enable' || kind === 'enableAll'
+        ? {
+            ...common,
+            title: t.agentRemoteEnable,
+            detail: [t.agentRemoteEnableDetail],
+            // Switching on with 'all' says it too: one question, never the warning of 'all' skipped.
+            ...(kind === 'enableAll' ? { note: t.agentRemoteEnableAllNote } : {}),
+            confirm: t.agentRemoteEnableConfirm,
+            tone: kind === 'enableAll' ? 'warn' : 'default',
+        }
         : kind === 'all'
-            ? [t.agentRemoteAll, t.agentRemoteAllDetail, t.agentRemoteAllConfirm]
-            : [t.agentRemotePair, t.agentRemotePairDetail, t.agentRemotePairConfirm];
-    const options = { type: 'warning', message, detail, buttons: [t.agentApproveCancel, confirm], defaultId: 0, cancelId: 0, noLink: true };
-    const result = parent ? await electron_1.dialog.showMessageBox(parent, options) : await electron_1.dialog.showMessageBox(options);
-    return result.response === 1;
+            ? { ...common, title: t.agentRemoteAll, detail: [t.agentRemoteAllDetail], confirm: t.agentRemoteAllConfirm, tone: 'warn' }
+            : { ...common, title: t.agentRemotePair, detail: [t.agentRemotePairDetail], confirm: t.agentRemotePairConfirm, tone: 'default' };
+    return (0, confirmWindow_1.confirmInAppWindow)(parent, content);
 }
 function agentRemoteSettingsDeps(parent) {
     return {
@@ -3386,7 +3395,7 @@ function agentRemoteSettingsDeps(parent) {
         confirm: (kind) => confirmAgentRemote(parent, kind),
     };
 }
-// Switching the host on and choosing 'all' ask natively first (canceled: nothing changed).
+// Switching the host on and choosing 'all' ask in main's window first (canceled: nothing changed).
 electron_1.ipcMain.handle('agent-remote:set', async (event, patch) => {
     const wasActive = remoteHostActive();
     const { canceled } = await agentRemoteHost.setAgentRemoteHost(agentRemoteSettingsDeps(agentRunParent(event)), patch);
@@ -3399,7 +3408,7 @@ electron_1.ipcMain.handle('agent-remote:set', async (event, patch) => {
     }
     return agentRemoteViewNow();
 });
-// A new pair, asked natively first (before any secret is made): its code (with the secret) is
+// A new pair, asked in main's window first (before any secret is made): its code (with the secret) is
 // answered ONCE — it is never readable again.
 electron_1.ipcMain.handle('agent-remote:pair', async (event, label) => {
     const res = await agentRemoteHost.pairAgentRemoteDevice(agentRemoteSettingsDeps(agentRunParent(event)), label, {

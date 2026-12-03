@@ -246,7 +246,7 @@ function qrPath(text: string): { size: number; d: string } {
  * "Pair a device": a name for it (default "Phone"), then its pairing code — as a QR to scan
  * and as text to copy. Shown ONCE: closing the dialog forgets it (main never gives it again;
  * pairing again makes a new one). Before the code is shown, Escape or a press outside close it;
- * once it is shown, only Done (or the ×). Main asks for a native confirmation before it makes the code.
+ * once it is shown, only Done (or the ×). Main asks for confirmation in its own window before it makes the code.
  *
  * Escape is taken on the WINDOW, in the capture phase, while the dialog is open: wherever the
  * focus is — on <body> after a press outside — it never reaches Settings' own Escape (which

@@ -967,7 +967,7 @@ declare global {
       // agent.md and main launches `noteflow run --unattended`. REQUESTER: remoteHosts.
       agentRemoteGet: () => Promise<AgentRemoteInfo>
       agentRemoteSet: (patch: { enabled?: boolean; name?: string; permissions?: 'edits' | 'all' }) => Promise<AgentRemoteInfo>
-      /** A new pair for a device, after main's native confirmation: its code (with the secret) is
+      /** A new pair for a device, after main's confirmation (its own window): its code (with the secret) is
        *  answered once and never again; `canceled` = the user said no there (nothing changed). */
       agentRemotePair: (label: string) => Promise<{ code: string } | { canceled: true }>
       agentRemoteUnpair: (pairId: string) => Promise<void>

@@ -359,6 +359,7 @@ describe('run on another computer (real CLI runs, isolated)', SPAWN_TIMEOUT, () 
     fs.mkdirSync(projectDir)
     let hostSettings: unknown = remote.ensureAgentRemoteHost({ enabled: true, agent: 'claude', onFinish: 'check', folders: { abc12345: projectDir } }, 'office', () => HOST).next
     const pair = remote.addAgentRemotePair(hostSettings, { label: 'Laptop', pairId: PAIR, secret: SECRET, nowIso: new Date().toISOString(), hostname: 'office' })
+    // A new host: its permissions start at 'all'.
     hostSettings = remote.patchAgentRemote(pair.next, { enabled: true, name: 'Office' }, 'office')
     // The requester (this CLI).
     ok(['devices', 'pair', pair.code])
@@ -392,14 +393,14 @@ describe('run on another computer (real CLI runs, isolated)', SPAWN_TIMEOUT, () 
     expect(res.rejected).toEqual([])
     expect(launched).toEqual([{
       folder: projectDir,
-      args: ['run', a, b, '--unattended', '--permissions', 'edits', ...ex(a, b), '--on-finish', 'check', '--parallel', '--agent', 'claude'],
+      args: ['run', a, b, '--unattended', '--permissions', 'all', ...ex(a, b), '--on-finish', 'check', '--parallel', '--agent', 'claude'],
     }])
     // The request is gone from agent.md, the tasks are as they were (queued), note.md and the section untouched.
     for (const x of blocks()) for (const key of [...remote.AGENT_REQUEST_KEYS, ...remote.AGENT_REJECT_KEYS]) expect(x.meta[key]).toBeUndefined()
     expect(read('st.md')).toBe(before)
     // The run it would launch is one the CLI takes (dry run with those very arguments).
     const d = JSON.parse(ok([...launched[0].args, '--dry-run', '--json'], presetBin()).stdout)
-    expect(d).toMatchObject({ unattended: true, permissions: 'edits', ids: [a, b], parallel: true, onFinish: 'check' })
+    expect(d).toMatchObject({ unattended: true, permissions: 'all', ids: [a, b], parallel: true, onFinish: 'check' })
     // Run again (a sync that brought the request back): a replay, refused, never run twice.
     fs.writeFileSync(file('agent.md'), requested)
     const again = await runRemoteRound(deps)
