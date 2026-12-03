@@ -1660,7 +1660,16 @@ después, el fichero: salía duplicada. Ambos preguntan ahora a `imagePasteOf` (
   alguna se verá fuera de su app (`http(s)`, `data:`).
 - `both` (texto y luego imagen): el HTML no trae imagen que se vea (captura de pantalla, PowerPoint…).
 
-`Ctrl+C` sobre una imagen del editor solo pone HTML. Al **soltar** no se duplica: ProseMirror deja seleccionada la imagen
+**Copiar una imagen del editor** (`Ctrl+C`/`Ctrl+X`, o «Copiar» del menú, con la selección en una sola imagen y nada
+más: `lib/imageCopy.ts`, puro, con tests en `tests/lib/imageCopy.test.ts`): ProseMirror solo pone HTML y texto, que
+WhatsApp, Word o Paint no pegan como imagen. `components/Editor/ImageCopy.ts` deja que ProseMirror copie y, desde su
+`handleDOMEvents`, vuelve a escribir el mismo HTML y texto **más el PNG** (canvas del `<img>` ya cargado) con la API
+asíncrona `navigator.clipboard.write`. Va por la misma vía renderer → portapapeles que la escritura del evento `copy` y
+después de ella, así que la sustituye sin carrera (un IPC a `clipboard.write` del main sí podría llegar antes y ser
+pisado). El HTML conserva `data-pm-slice`: pegar en NoteFlow sigue tomando el nodo (ancho y alt), no el PNG. Si la
+imagen no se puede leer (sin cargar, o de otro origen —una nota vinculada (`nflinked:`) o una web— que contamina el
+canvas) queda solo la copia de ProseMirror; el «Copiar imagen» del menú contextual (`webContents.copyImageAt`) sí copia
+esas. Al **soltar** no se duplica: ProseMirror deja seleccionada la imagen
 soltada y la del fichero la sustituye. El modo texto nunca pega el HTML.
 
 Tests: `tests/lib/tableKeymap.test.ts` y `tests/lib/tableClipboard.test.ts` (TipTap real cableado como

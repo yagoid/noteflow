@@ -24,6 +24,7 @@ import { ActiveTableCell } from './ActiveTableCell'
 import { TableColumnResize } from './TableColumnResize'
 import { TableKeymap } from './TableKeymap'
 import { TableClipboard, handleEditorPaste } from './tableClipboard'
+import { ImageCopy } from './ImageCopy'
 import { editorClipboardTextOptions } from '../../lib/sectionClipboard'
 import { TaskProgress } from './TaskProgress'
 import { TaskRowHover } from './TaskRowHover'
@@ -269,6 +270,8 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       TableKeymap,
       // Copied cells as TSV text; pasted tables normalized for markdown (tableClipboard.ts).
       TableClipboard,
+      // A copied / cut image also goes to the clipboard as a picture, for other apps (ImageCopy.ts).
+      ImageCopy,
       // AI autocomplete as ghost text (Tab accepts): inert unless switched on in Settings → AI.
       AiGhostText.configure({
         isAllowed: () => aiAutocompleteRef.current,

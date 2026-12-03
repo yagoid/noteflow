@@ -1561,6 +1561,9 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
 - Drag & drop o paste desde el portapapeles.
 - Redimensionables arrastrando los bordes.
 - Se guardan como base64 inline en el `.md`.
+- **Copiar para otra app:** con una imagen seleccionada (clic en ella), `Ctrl+C`/`Ctrl+X` la copia también
+  como imagen, así que se pega en WhatsApp, Word, Paint…; pegada en NoteFlow sigue siendo el mismo nodo (con
+  su ancho). En notas vinculadas o con imágenes de una web, usar clic derecho → «Copy image».
 
 ### Bloques de código
 - Aspecto limpio: borde fino uniforme, mismo fondo que el editor y poco relleno alrededor del código.
