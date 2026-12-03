@@ -91,8 +91,10 @@ async function runRemoteRound(deps) {
     if (!remote.enabled || !remote.hostId || !deps.terminalAvailable)
         return result;
     const settings = (0, agentTasks_1.sanitizeAgentTaskSettings)(stored);
-    const agentSupported = agentTasks_1.AGENT_RUN_PRESET_NAMES.includes(settings.agent)
-        && agentRemote.agentUnattendedSupported(settings.agent, remote.permissions);
+    // The agent of "Run with" — a desktop app → its agent's CLI (nobody would press the app's button);
+    // a custom link → none. Its --agent, model and effort come from the same choice (agentRemoteRunArgs),
+    // and so does the dry run of `prepare` (it runs those very arguments).
+    const agentSupported = agentRemote.agentRemoteRunner(settings, remote.permissions).supported;
     const nowMs = deps.now();
     for (const dir of deps.agentNoteDirs()) {
         const text = deps.readAgentText(dir);

@@ -533,6 +533,13 @@ export const settings = {
     remote: 'Run requests from other devices',
     remoteHint: 'Run the tasks your other devices ask this computer to run, in a terminal here.',
     remoteEnable: 'Run requests from other devices',
+    // What requests run with here, from "Run with" (a desktop app → its agent's CLI). {agent} = Claude Code, Codex CLI…
+    remoteRunsWith: 'Runs them with {agent} in a terminal.',
+    remoteRunsWithApp: 'Runs them with {agent} in a terminal: a desktop app needs someone at the keyboard.',
+    // "Run with" holds something that cannot run with nobody at the keyboard: requests are refused.
+    remoteCannotRunUrl: "Requests won't run: a custom link needs someone at the keyboard. Choose an agent in Run with.",
+    remoteCannotRunCommand: "Requests won't run: a custom command may wait for an answer nobody gives. Choose another agent in Run with.",
+    remoteCannotRunEdits: "Requests won't run: with Edits only, OpenCode may wait for an answer nobody gives. Choose Everything, or another agent in Run with.",
     remoteDisable: 'Stop running requests from other devices',
     remoteName: "This computer's name",
     remoteNameHint: 'How your other devices see this computer.',

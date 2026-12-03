@@ -1356,7 +1356,12 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
     vez** un QR y el código `nfrun1.…` con *Copy*; al cerrarlo no hay forma de volver a verlo (se empareja
     otro). Solo se ejecutan las notas que tienen **carpeta de proyecto en ese PC**; con Claude Code la
     sesión aparece en la **app de Claude** (Remote Control) y desde ahí se le contesta. El PC tiene que estar
-    encendido, con NoteFlow abierto. Activar el interruptor, elegir *Everything* y crear un emparejamiento
+    encendido, con NoteFlow abierto. Encendido, una línea bajo el interruptor dice **con qué agente** se
+    ejecutan: el de *Run with*, siempre en una terminal — con una app de escritorio elegida, el CLI de su
+    agente (Claude Desktop → Claude Code, la app de Codex → Codex CLI, la de OpenCode → OpenCode), porque
+    una app necesita a alguien delante (*Runs them with OpenCode in a terminal: a desktop app needs someone
+    at the keyboard*); en amarillo, si no se ejecutarán y por qué (enlace propio, comando propio, u OpenCode
+    con *Edits only*). Activar el interruptor, elegir *Everything* y crear un emparejamiento
     piden antes confirmación en una **ventanita propia de la app** (no del sistema ni dentro de Ajustes:
     la abre el proceso principal, modal, con los colores del tema; título, el detalle en gris y dos botones
     —*Cancel* neutro y con el foco, la acción en relleno sólido, en amarillo de aviso cuando es dejar que

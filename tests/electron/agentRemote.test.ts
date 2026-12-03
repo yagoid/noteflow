@@ -146,7 +146,10 @@ const stored = () => ({
 describe('the host settings (agentTasks.remote)', () => {
   it('the page reads no secret and no consumed list', () => {
     const view = remote.agentRemoteView(stored(), 'host-x')
-    expect(view).toEqual({ enabled: true, hostId: HOST, name: 'Office', permissions: 'all', pairs: [{ id: PAIR, label: 'Phone', createdAt: RUN_AT }] })
+    expect(view).toEqual({
+      enabled: true, hostId: HOST, name: 'Office', permissions: 'all', pairs: [{ id: PAIR, label: 'Phone', createdAt: RUN_AT }],
+      runner: { agent: 'claude', fromApp: false, supported: true, issue: null },
+    })
     expect(JSON.stringify(view)).not.toContain(SECRET)
     // The agent-tasks settings the page reads carry nothing of it.
     expect(JSON.stringify(sanitizeAgentTaskSettings(stored()))).not.toContain(SECRET)
@@ -391,6 +394,30 @@ describe('the unattended agents and the run a host launches', () => {
     expect(remote.agentUnattendedSupported('custom', 'all')).toBe(false)
   })
 
+  it('the agent a host runs with: "Run with", a desktop app → its agent\'s CLI, a custom link → none', () => {
+    const of = (launch: string, agent = 'gemini') => remote.agentRemoteAgentOf(sanitizeAgentTaskSettings({ launch, agent }))
+    expect(of('terminal')).toBe('gemini')
+    expect(of('terminal', 'opencode')).toBe('opencode')
+    expect(of('terminal', 'my-agent {prompt}')).toBe('custom')
+    // The terminal agent kept (unseen) while an app is chosen never decides.
+    expect(of('claude-desktop')).toBe('claude')
+    expect(of('codex-app')).toBe('codex')
+    expect(of('opencode-app')).toBe('opencode')
+    expect(of('custom-url')).toBeNull()
+  })
+
+  it('what the host runs with, and why it cannot', () => {
+    const runner = (stored: Record<string, unknown>, permissions: 'edits' | 'all') => remote.agentRemoteRunner(sanitizeAgentTaskSettings(stored), permissions)
+    expect(runner({ launch: 'terminal', agent: 'codex' }, 'edits')).toEqual({ agent: 'codex', fromApp: false, supported: true, issue: null })
+    expect(runner({ launch: 'opencode-app', agent: 'codex' }, 'all')).toEqual({ agent: 'opencode', fromApp: true, supported: true, issue: null })
+    expect(runner({ launch: 'opencode-app', agent: 'codex' }, 'edits')).toEqual({ agent: 'opencode', fromApp: true, supported: false, issue: 'needs_all' })
+    expect(runner({ launch: 'claude-desktop', agent: 'my-agent {prompt}' }, 'edits')).toEqual({ agent: 'claude', fromApp: true, supported: true, issue: null })
+    expect(runner({ launch: 'terminal', agent: 'my-agent {prompt}' }, 'all')).toEqual({ agent: 'custom', fromApp: false, supported: false, issue: 'custom_command' })
+    expect(runner({ launch: 'custom-url', agent: 'claude', agentUrl: 'x://{prompt}' }, 'all')).toEqual({ agent: null, fromApp: true, supported: false, issue: 'custom_url' })
+    // The page reads the same (agent-remote:get).
+    expect(remote.agentRemoteView({ ...stored(), launch: 'opencode-app' }, 'pc').runner).toEqual({ agent: 'opencode', fromApp: true, supported: true, issue: null })
+  })
+
   it('the arguments of `noteflow run`', () => {
     const settings = sanitizeAgentTaskSettings({ enabled: true, agent: 'claude', onFinish: 'check', models: { claude: 'opus' }, efforts: { claude: 'high' }, launch: 'claude-desktop' })
     const digests = { aaaaa: 'a'.repeat(64), bbbbb: 'b'.repeat(64) }
@@ -403,6 +430,12 @@ describe('the unattended agents and the run a host launches', () => {
       'run', 'aaaaa', 'bbbbb', '--unattended', '--permissions', 'all', '--expect', `aaaaa=${'a'.repeat(64)}`, '--expect', `bbbbb=${'b'.repeat(64)}`,
       '--on-finish', 'review', '--agent', 'gemini',
     ])
+    // A desktop app chosen: its agent's CLI, with the model / effort kept for THAT agent — never the terminal agent kept unseen.
+    const app = sanitizeAgentTaskSettings({ agent: 'claude', launch: 'codex-app', models: { claude: 'opus', codex: 'gpt-5-codex' }, efforts: { claude: 'high' } })
+    expect(remote.agentRemoteRunArgs({ ids: ['aaaaa'], digests, settings: app, permissions: 'all' }).slice(-5)).toEqual(['review', '--model', 'gpt-5-codex', '--agent', 'codex'])
+    const oc = sanitizeAgentTaskSettings({ agent: 'codex', launch: 'opencode-app', models: { codex: 'gpt-5-codex' } })
+    expect(remote.agentRemoteRunArgs({ ids: ['aaaaa'], digests, settings: oc, permissions: 'all' }).slice(-4)).toEqual(['--on-finish', 'review', '--agent', 'opencode'])
+    expect(() => remote.agentRemoteRunArgs({ ids: ['aaaaa'], digests, settings: sanitizeAgentTaskSettings({ launch: 'custom-url' }), permissions: 'all' })).toThrow()
   })
 })
 
@@ -490,6 +523,27 @@ describe('runRemoteRound', () => {
     expect(h.agent('d')[0].meta.runOn).toBe(HOST)
     const store = memoryHost({ stored: stored(), notes: { d: { id: 'abc12345', content, agent: requested(['ccccc']) } } })
     expect(await runRemoteRound({ ...store.deps, terminalAvailable: false })).toEqual({ launched: [], rejected: [] })
+  })
+
+  it('a desktop app chosen runs ITS agent in a terminal, not the terminal agent kept unseen', async () => {
+    // The real case: the OpenCode app chosen, `agent` still codex from an earlier choice.
+    const h = memoryHost({ stored: { ...stored(), launch: 'opencode-app', agent: 'codex' }, notes: { d: { id: 'abc12345', content, agent: requested(['aaaaa']) } } })
+    const res = await runRemoteRound(h.deps)
+    expect(res.rejected).toEqual([])
+    expect(h.launched).toHaveLength(1)
+    expect(h.launched[0].slice(-2)).toEqual(['--agent', 'opencode'])
+    expect(h.launched[0]).not.toContain('codex')
+    const claude = memoryHost({ stored: { ...stored(), launch: 'claude-desktop', agent: 'gemini' }, notes: { d: { id: 'abc12345', content, agent: requested(['aaaaa']) } } })
+    await runRemoteRound(claude.deps)
+    expect(claude.launched[0].slice(-2)).toEqual(['--agent', 'claude'])
+  })
+
+  it('a custom link, or the OpenCode app with "Edits only", is unattended_unsupported — whatever the terminal agent kept', async () => {
+    const url = memoryHost({ stored: { ...stored(), launch: 'custom-url', agentUrl: 'x://{prompt}', agent: 'claude' }, notes: { d: { id: 'abc12345', content, agent: requested(['aaaaa']) } } })
+    expect((await runRemoteRound(url.deps)).rejected.map((r) => r.code)).toEqual(['unattended_unsupported'])
+    expect(url.launched).toEqual([])
+    const oc = memoryHost({ stored: { ...stored(), launch: 'opencode-app', agent: 'claude', remote: { ...stored().remote, permissions: 'edits' } }, notes: { d: { id: 'abc12345', content, agent: requested(['aaaaa']) } } })
+    expect((await runRemoteRound(oc.deps)).rejected.map((r) => r.code)).toEqual(['unattended_unsupported'])
   })
 
   it('a custom agent, or OpenCode with "Edits only", is unattended_unsupported', async () => {

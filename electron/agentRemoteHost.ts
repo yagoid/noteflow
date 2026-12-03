@@ -13,7 +13,7 @@
 
 import * as agentRemote from './agentRemote'
 import { agentFolderOf } from './agentRun'
-import { AGENT_RUN_PRESET_NAMES, agentTaskLines as agentTaskLinesOf, parseAgentDoc, sanitizeAgentTaskSettings, type AgentBlock, type AgentTaskSettings } from './agentTasks'
+import { agentTaskLines as agentTaskLinesOf, parseAgentDoc, sanitizeAgentTaskSettings, type AgentBlock, type AgentTaskSettings } from './agentTasks'
 
 /** What preparing a launch found out: go (and `start` it), or why not. */
 export type AgentRemotePrepared =
@@ -89,8 +89,10 @@ export async function runRemoteRound(deps: AgentRemoteHostDeps): Promise<AgentRe
   const remote = agentRemote.sanitizeAgentRemote(stored, deps.hostname)
   if (!remote.enabled || !remote.hostId || !deps.terminalAvailable) return result
   const settings: AgentTaskSettings = sanitizeAgentTaskSettings(stored)
-  const agentSupported = (AGENT_RUN_PRESET_NAMES as readonly string[]).includes(settings.agent)
-    && agentRemote.agentUnattendedSupported(settings.agent, remote.permissions)
+  // The agent of "Run with" — a desktop app → its agent's CLI (nobody would press the app's button);
+  // a custom link → none. Its --agent, model and effort come from the same choice (agentRemoteRunArgs),
+  // and so does the dry run of `prepare` (it runs those very arguments).
+  const agentSupported = agentRemote.agentRemoteRunner(settings, remote.permissions).supported
   const nowMs = deps.now()
 
   for (const dir of deps.agentNoteDirs()) {

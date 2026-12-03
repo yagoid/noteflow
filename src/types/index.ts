@@ -1,4 +1,4 @@
-import type { AgentBlock, AgentTaskSettings } from '../lib/agentTasks'
+import type { AgentBlock, AgentRunPreset, AgentTaskSettings } from '../lib/agentTasks'
 
 export type { AgentBlock, AgentTaskSettings }
 
@@ -38,6 +38,15 @@ export interface AgentRemoteInfo {
   name: string
   permissions: 'edits' | 'all'
   pairs: Array<{ id: string; label: string; createdAt: string }>
+  /** What remote requests run with here (agentRemoteRunner): the agent of "Run with" — a desktop
+   *  app → its agent's CLI in a terminal, a custom link → null — and whether it can run with nobody
+   *  at the keyboard with `permissions` (`issue`: why not). Mirror of AgentRemoteRunner. */
+  runner: {
+    agent: AgentRunPreset | null
+    fromApp: boolean
+    supported: boolean
+    issue: 'custom_url' | 'custom_command' | 'needs_all' | null
+  }
   hosts: Record<string, string>
 }
 /** A computer this one may ask to run tasks (settings.json → remoteHosts, without its secret). */

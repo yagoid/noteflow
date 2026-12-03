@@ -3195,9 +3195,23 @@ another computer» (`task request`, `devices`, `run --unattended`).
   en el futuro, o `runAt` ilegible) · `replayed` (en `consumed`) · `disabled` (la función de tareas está
   apagada aquí aunque el anfitrión siga activado) · `not_queued` (la línea no está `queued` o está marcada) ·
   `no_folder` (sin carpeta en `agentTasks.folders` o ya no existe; **no se abre ningún diálogo**) ·
-  `unattended_unsupported` (el agente de los ajustes no tiene modo desatendido con esos permisos, o es un
-  comando propio). Luego, por nota: `node_not_found`, `agent_not_found` o `launch_failed` según
-  `prepareUnattended` (Node, script, y un dry-run de **ese mismo run** con los ids).
+  `unattended_unsupported` (el agente que usaría el anfitrión — ver abajo — no tiene modo desatendido con esos
+  permisos, es un comando propio o *Run with* es un enlace propio). Luego, por nota: `node_not_found`,
+  `agent_not_found` o `launch_failed` según `prepareUnattended` (Node, script, y un dry-run de **ese mismo
+  run** con los ids: comprueba que está instalado el agente de `--agent`, el mismo que se lanzará).
+  - **Con qué agente** (`agentRemoteAgentOf` / `agentRemoteRunner`, la única fuente: la usan la ronda, los
+    argumentos y la vista de Ajustes). Sale de **«Run with»** (`agentTasks.launch`): `terminal` → el agente de
+    terminal elegido (`agentTasks.agent`); una **app de escritorio nunca se abre** para una petición (nadie
+    pulsaría su botón), así que se usa el CLI de **su** agente en una terminal — `claude-desktop` → `claude`,
+    `codex-app` → `codex`, `opencode-app` → `opencode`; `custom-url` → ninguno (`unattended_unsupported`).
+    **Nunca `agentTasks.agent` a secas:** con una app elegida guarda, sin verse, el último agente de terminal
+    (bug real: con la app de OpenCode elegida, una petición desde el móvil lanzó `codex exec`). Luego
+    `agentUnattendedSupported(agente, permisos)`: un comando propio nunca, OpenCode solo con `all`. Ajustes →
+    Tareas con agentes lo enseña bajo el interruptor del anfitrión (encendido): «Runs them with OpenCode in a
+    terminal» (+ «a desktop app needs someone at the keyboard» si *Run with* es una app) o, en amarillo, por
+    qué no se ejecutarán (enlace propio, comando propio, OpenCode con *Edits only*). Viene de main
+    (`agent-remote:get` → `runner`); main manda `agent-remote:changed` también al cambiar los ajustes de
+    tareas (`agent-tasks:set-settings`), así la línea sigue a *Run with*.
   - **Orden de llegada:** `agent.md` y la sección que re-encoló la tarea son ficheros distintos y un sync puede
     traer antes el primero. Con un `runAt` de **menos de 10 min** (`AGENT_REQUEST_ARRIVAL_GRACE_MS`),
     `not_queued` y `bad_signature` **no se escriben**: la petición espera a la ronda siguiente. Pasado ese
@@ -3212,9 +3226,9 @@ another computer» (`task request`, `devices`, `run --unattended`).
     siguiente ronda) y se abre la terminal (la misma `openTerminal`/script lanzador que Run). Si no abre →
     `launch_failed`.
   - Argumentos (`agentRemoteRunArgs`): `run <ids> --unattended --permissions <p> --expect <id>=<digest>…
-    --on-finish <ajuste> [--parallel] [--model m] [--effort e] --agent <preset>` — `--parallel` con 2+ y `batchMode: parallel`, y
-    modelo/esfuerzo como Run en terminal (aunque *Run with* sea una app de escritorio: aquí siempre es
-    terminal).
+    --on-finish <ajuste> [--parallel] [--model m] [--effort e] --agent <preset>` — `--parallel` con 2+ y `batchMode: parallel`;
+    `--agent` = `agentRemoteAgentOf`, y modelo/esfuerzo los que los ajustes guardan para **ese** agente, como
+    Run en terminal (aunque *Run with* sea una app de escritorio: aquí siempre es terminal).
   - Escribe solo `agent.md` (con el lock del CLI, `agentTasksFile.writeAgentFile`, que lo sube); **nunca
     `note.md` ni una sección**.
 - **GitHub con anfitrión:** el autosync **sin foco** baja de 5 min a **60 s** (`githubAutoSyncDelayMs(focused,

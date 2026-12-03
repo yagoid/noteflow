@@ -64,6 +64,8 @@ exports.setAgentRequest = setAgentRequest;
 exports.clearAgentRequest = clearAgentRequest;
 exports.signAgentRequest = signAgentRequest;
 exports.agentUnattendedSupported = agentUnattendedSupported;
+exports.agentRemoteAgentOf = agentRemoteAgentOf;
+exports.agentRemoteRunner = agentRemoteRunner;
 exports.agentRemoteRunArgs = agentRemoteRunArgs;
 exports.judgeRemoteRequests = judgeRemoteRequests;
 exports.acceptedInLineOrder = acceptedInLineOrder;
@@ -146,10 +148,14 @@ function sanitizeAgentRemote(storedAgentTasks, hostname) {
         consumed: consumed.slice(-exports.AGENT_REMOTE_CONSUMED_MAX),
     };
 }
-/** The page's view of it (agent-remote:get): ids, labels and dates of the pairs — never a secret. */
+/** The page's view of it (agent-remote:get): ids, labels and dates of the pairs — never a secret — and what requests run with. */
 function agentRemoteView(storedAgentTasks, hostname) {
     const r = sanitizeAgentRemote(storedAgentTasks, hostname);
-    return { enabled: r.enabled, hostId: r.hostId, name: r.name, permissions: r.permissions, pairs: r.pairs.map(({ id, label, createdAt }) => ({ id, label, createdAt })) };
+    return {
+        enabled: r.enabled, hostId: r.hostId, name: r.name, permissions: r.permissions,
+        pairs: r.pairs.map(({ id, label, createdAt }) => ({ id, label, createdAt })),
+        runner: agentRemoteRunner((0, agentTasks_1.sanitizeAgentTaskSettings)(storedAgentTasks), r.permissions),
+    };
 }
 /** The stored `agentTasks` with `remote` replaced by `remote` (every other key kept). */
 function withRemote(storedAgentTasks, remote) {
@@ -430,15 +436,48 @@ function agentUnattendedSupported(agent, permissions) {
     return false;
 }
 /**
+ * The agent a host runs requests with, from "Run with" (settings.json →
+ * agentTasks.launch / agent): a desktop app can never be opened for a run
+ * nobody is at (nobody would press its button), so the host runs THAT app's
+ * agent's CLI in a terminal — Claude Desktop → claude, the Codex app → codex,
+ * the OpenCode app → opencode. 'terminal' → the terminal agent chosen
+ * (`agent`). A custom link → null: there is no CLI behind it. `agent` alone
+ * is NOT the answer: it keeps the last terminal agent chosen, unseen, while an
+ * app is the choice.
+ */
+function agentRemoteAgentOf(settings) {
+    switch (settings.launch) {
+        case 'terminal': return settings.agent;
+        case 'claude-desktop': return 'claude';
+        case 'codex-app': return 'codex';
+        case 'opencode-app': return 'opencode';
+        default: return null;
+    }
+}
+function agentRemoteRunner(settings, permissions) {
+    const agent = agentRemoteAgentOf(settings);
+    const fromApp = settings.launch !== 'terminal';
+    if (agent === null)
+        return { agent, fromApp, supported: false, issue: 'custom_url' };
+    if (agentUnattendedSupported(agent, permissions))
+        return { agent, fromApp, supported: true, issue: null };
+    return { agent, fromApp, supported: false, issue: agent === 'opencode' ? 'needs_all' : 'custom_command' };
+}
+/**
  * The arguments of the unattended `noteflow run` a host launches:
  *   run <ids> --unattended --permissions <p> --expect <id>=<digest>… --on-finish <s> [--parallel] [--model m] [--effort e] --agent <preset>
  * `--expect`: the digest (agentRequestDigest) the host verified for each task —
  * the CLI checks it again, under the note's lock, when it claims the task (and
  * each `task start` of the run does): a task changed since is not run. The
- * model / effort of the settings as "Run" in a terminal would pass them.
+ * agent is agentRemoteAgentOf (a desktop app → its agent's CLI), with the model /
+ * effort the settings keep for THAT agent, as "Run" in a terminal would pass
+ * them. Only called for an agent the host accepted (never a custom link).
  */
 function agentRemoteRunArgs(input) {
-    const s = { ...input.settings, launch: 'terminal' };
+    const agent = agentRemoteAgentOf(input.settings);
+    if (agent === null)
+        throw new Error('A custom link cannot run unattended');
+    const s = { ...input.settings, launch: 'terminal', agent };
     const model = (0, agentTasks_1.agentRunModel)(s);
     const effort = (0, agentTasks_1.agentRunEffort)(s);
     return [

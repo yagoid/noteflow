@@ -3192,6 +3192,8 @@ electron_1.ipcMain.handle('agent-tasks:set-settings', (_event, patch) => {
         settings.agentTasks = plan.next;
         writeSettings(settings);
         electron_1.BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('agent-tasks:settings-changed', plan.settings));
+        // "Run with" decides the agent remote requests run with (agent-remote:get → runner).
+        agentRemoteBroadcast();
     }
     return plan.settings;
 });

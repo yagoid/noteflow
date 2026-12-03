@@ -122,6 +122,8 @@ export interface AgentRemoteView {
   name: string
   permissions: AgentRemotePermissions
   pairs: Array<{ id: string; label: string; createdAt: string }>
+  /** What requests run with here, from "Run with" and `permissions` (agentRemoteRunner). */
+  runner: AgentRemoteRunner
 }
 
 /** settings.json → remoteHosts: the computers this one may ask to run tasks. */
@@ -190,10 +192,14 @@ export function sanitizeAgentRemote(storedAgentTasks: unknown, hostname: string)
   }
 }
 
-/** The page's view of it (agent-remote:get): ids, labels and dates of the pairs — never a secret. */
+/** The page's view of it (agent-remote:get): ids, labels and dates of the pairs — never a secret — and what requests run with. */
 export function agentRemoteView(storedAgentTasks: unknown, hostname: string): AgentRemoteView {
   const r = sanitizeAgentRemote(storedAgentTasks, hostname)
-  return { enabled: r.enabled, hostId: r.hostId, name: r.name, permissions: r.permissions, pairs: r.pairs.map(({ id, label, createdAt }) => ({ id, label, createdAt })) }
+  return {
+    enabled: r.enabled, hostId: r.hostId, name: r.name, permissions: r.permissions,
+    pairs: r.pairs.map(({ id, label, createdAt }) => ({ id, label, createdAt })),
+    runner: agentRemoteRunner(sanitizeAgentTaskSettings(storedAgentTasks), r.permissions),
+  }
 }
 
 /** The stored `agentTasks` with `remote` replaced by `remote` (every other key kept). */
@@ -498,15 +504,64 @@ export function agentUnattendedSupported(agent: AgentRunPreset, permissions: Age
 }
 
 /**
+ * The agent a host runs requests with, from "Run with" (settings.json →
+ * agentTasks.launch / agent): a desktop app can never be opened for a run
+ * nobody is at (nobody would press its button), so the host runs THAT app's
+ * agent's CLI in a terminal — Claude Desktop → claude, the Codex app → codex,
+ * the OpenCode app → opencode. 'terminal' → the terminal agent chosen
+ * (`agent`). A custom link → null: there is no CLI behind it. `agent` alone
+ * is NOT the answer: it keeps the last terminal agent chosen, unseen, while an
+ * app is the choice.
+ */
+export function agentRemoteAgentOf(settings: Pick<AgentTaskSettings, 'launch' | 'agent'>): AgentRunPreset | null {
+  switch (settings.launch) {
+    case 'terminal': return settings.agent
+    case 'claude-desktop': return 'claude'
+    case 'codex-app': return 'codex'
+    case 'opencode-app': return 'opencode'
+    default: return null
+  }
+}
+
+/** Why a host cannot run requests with its "Run with": a custom link, a custom command, or OpenCode without 'all'. */
+export type AgentRemoteRunnerIssue = 'custom_url' | 'custom_command' | 'needs_all'
+
+/**
+ * What a host runs requests with — shown in Settings (agent-remote:get) and the
+ * very thing the host's round decides with: `agent` (agentRemoteAgentOf; null
+ * for a custom link), whether "Run with" is a desktop app (`fromApp`: its agent's
+ * CLI runs instead), and whether that agent can run with nobody at the keyboard
+ * with these permissions (agentUnattendedSupported) — `issue` says why not.
+ */
+export interface AgentRemoteRunner {
+  agent: AgentRunPreset | null
+  fromApp: boolean
+  supported: boolean
+  issue: AgentRemoteRunnerIssue | null
+}
+
+export function agentRemoteRunner(settings: Pick<AgentTaskSettings, 'launch' | 'agent'>, permissions: AgentRemotePermissions): AgentRemoteRunner {
+  const agent = agentRemoteAgentOf(settings)
+  const fromApp = settings.launch !== 'terminal'
+  if (agent === null) return { agent, fromApp, supported: false, issue: 'custom_url' }
+  if (agentUnattendedSupported(agent, permissions)) return { agent, fromApp, supported: true, issue: null }
+  return { agent, fromApp, supported: false, issue: agent === 'opencode' ? 'needs_all' : 'custom_command' }
+}
+
+/**
  * The arguments of the unattended `noteflow run` a host launches:
  *   run <ids> --unattended --permissions <p> --expect <id>=<digest>… --on-finish <s> [--parallel] [--model m] [--effort e] --agent <preset>
  * `--expect`: the digest (agentRequestDigest) the host verified for each task —
  * the CLI checks it again, under the note's lock, when it claims the task (and
  * each `task start` of the run does): a task changed since is not run. The
- * model / effort of the settings as "Run" in a terminal would pass them.
+ * agent is agentRemoteAgentOf (a desktop app → its agent's CLI), with the model /
+ * effort the settings keep for THAT agent, as "Run" in a terminal would pass
+ * them. Only called for an agent the host accepted (never a custom link).
  */
 export function agentRemoteRunArgs(input: { ids: readonly string[]; digests: Readonly<Record<string, string>>; settings: AgentTaskSettings; permissions: AgentRemotePermissions }): string[] {
-  const s = { ...input.settings, launch: 'terminal' as const }
+  const agent = agentRemoteAgentOf(input.settings)
+  if (agent === null) throw new Error('A custom link cannot run unattended')
+  const s = { ...input.settings, launch: 'terminal' as const, agent }
   const model = agentRunModel(s)
   const effort = agentRunEffort(s)
   return [
@@ -542,7 +597,7 @@ export interface AgentRemoteJudgeContext {
   featureOn: boolean
   /** The note has a project folder here and it exists. */
   folderOk(noteId: string): boolean
-  /** agentUnattendedSupported for the agent of the settings and remote.permissions. */
+  /** agentRemoteRunner(settings, remote.permissions).supported: the agent the host would run (a desktop app → its agent's CLI) can run unattended. */
   agentSupported: boolean
   nowMs: number
 }

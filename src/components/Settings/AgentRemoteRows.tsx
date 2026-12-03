@@ -17,7 +17,9 @@ import { SettingsSegmented, SettingsToggle, settingsButtonClass } from './ui'
 //     opens them in a terminal here, with nobody at the keyboard. Only where Run in a terminal
 //     is possible (not the Microsoft Store build). Its options hang from its switch on a thin
 //     rule while it is on. Its pairs' secrets never reach the page: the code of a new pair is
-//     shown once, in PairDeviceDialog, and then it is gone.
+//     shown once, in PairDeviceDialog, and then it is gone. While it is on, a line under its
+//     switch says what requests run with (main's runner: "Run with", a desktop app → its
+//     agent's CLI in a terminal) or, in the warning colour, why they won't run.
 //   - AgentRemoteRequesterRows: the computers this one can ask (settings.json → remoteHosts,
 //     the list the CLI's `devices pair` writes too). Asking launches nothing here: it is shown
 //     wherever the agent-tasks feature is on, the Store build included.
@@ -42,6 +44,14 @@ export function AgentRemoteHostRows() {
 
   if (terminal !== true) return null
   const on = info?.enabled === true
+  // What requests run with (main decides it from "Run with": a desktop app → its agent's CLI).
+  const runner = info?.runner
+  const runsWith = runner?.agent ? a.runChoices[`terminal:${runner.agent}`] : ''
+  const runnerNote = runner?.supported ? tf(runner.fromApp ? a.remoteRunsWithApp : a.remoteRunsWith, { agent: runsWith }) : undefined
+  const runnerWarning = !runner || runner.supported ? undefined
+    : runner.issue === 'custom_url' ? a.remoteCannotRunUrl
+    : runner.issue === 'needs_all' ? a.remoteCannotRunEdits
+    : a.remoteCannotRunCommand
 
   const commitName = () => {
     if (nameDraft === null) return
@@ -55,6 +65,7 @@ export function AgentRemoteHostRows() {
       <AgentSettingRow
         label={a.remote}
         hint={a.remoteHint}
+        warning={on ? runnerWarning : undefined}
         control={
           <SettingsToggle
             on={on}
@@ -63,7 +74,9 @@ export function AgentRemoteHostRows() {
             onToggle={() => void setHost({ enabled: !on })}
           />
         }
-      />
+      >
+        {on && runnerNote && <AgentNote>{runnerNote}</AgentNote>}
+      </AgentSettingRow>
 
       {on && info && (
         // Its options, hanging from the switch above.
