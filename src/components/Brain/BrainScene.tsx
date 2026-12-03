@@ -1508,6 +1508,10 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
         needsRender = true
       }
       syncLoop()
+      // setSize clears the drawing buffer, and ResizeObserver runs after this frame's rAF and
+      // before paint: without a redraw here the cleared canvas is painted, and the brain blinks
+      // off on every frame of a resize (sidebar toggle, window drag). Draw now, in the same frame.
+      if (raf && W > 0 && H > 0) { cancelAnimationFrame(raf); raf = 0; frame() }
     })
     ro.observe(container)
 
