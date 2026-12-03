@@ -8,6 +8,7 @@ import {
   ARC_RADIUS,
   arcEdge,
   arcOffset,
+  arcScale,
   arcSlack,
   cutPath,
   pointAt,
@@ -106,5 +107,18 @@ describe('the arc of the cards', () => {
     expect(arcOffset(0, edge)).toBe(arcSlack(height))
     expect(arcOffset(900, edge)).toBe(0)
     expect(arcOffset(100, edge)).toBeGreaterThan(arcOffset(200, edge))
+  })
+
+  it('flattens to the room right of the cards, so a tall column does not cut them off', () => {
+    // A maximised window: the column ~1300 px tall moves its middle ~150 px; with the detail open
+    // the column leaves ~64 px right of a card.
+    const slack = arcSlack(1300)
+    expect(slack).toBeGreaterThan(64)
+    expect(Math.round(slack * arcScale(slack, 64))).toBe(64)
+    // With room for the whole arc, it stays whole; with none (or a column narrower than the card), flat.
+    expect(arcScale(40, 120)).toBe(1)
+    expect(arcScale(40, 0)).toBe(0)
+    expect(arcScale(40, -20)).toBe(0)
+    expect(arcScale(0, 10)).toBe(1)
   })
 })

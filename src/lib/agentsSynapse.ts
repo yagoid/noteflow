@@ -5,7 +5,8 @@
 // fixed random amount of its own line (up to min(7 px, 3.5 % of the length),
 // none at the ends): an angular polyline in the brain's wireframe language. The
 // cards of the task column follow an arc of radius 1500 px: the ones in the
-// vertical middle of the column sit ~35–43 px further right than the ends.
+// vertical middle of the column sit ~35–43 px further right than the ends
+// (more in a taller column, flattened to the room the column has: arcScale).
 // Drawn by components/Brain/agents/AgentSynapses.tsx. Covered by
 // tests/lib/agentsSynapse.test.ts.
 
@@ -105,4 +106,16 @@ export function arcOffset(fromMiddle: number, edge: number, radius = ARC_RADIUS)
 /** The most the arc moves a card (the middle of a column `height` px tall): the state labels line up past it. */
 export function arcSlack(height: number, radius = ARC_RADIUS): number {
   return Math.round(radius - arcEdge(height, radius))
+}
+
+/**
+ * How much of the arc fits a column (0–1): the arc grows with the column's
+ * height (a tall window moves the middle cards 80–160 px), but a card may move
+ * only as far as its column leaves room right of it (`room` = the column's
+ * inner width − the card's) — beyond, the column would cut the card off. So a
+ * tall column flattens the arc to that room; one with room keeps it whole.
+ */
+export function arcScale(slack: number, room: number): number {
+  if (slack <= 0) return 1
+  return Math.max(0, Math.min(1, room / slack))
 }

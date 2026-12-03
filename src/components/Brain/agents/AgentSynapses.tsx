@@ -3,6 +3,7 @@ import {
   SYN_DIM,
   arcEdge,
   arcOffset,
+  arcScale,
   arcSlack,
   cutPath,
   pointAt,
@@ -38,9 +39,10 @@ import { useAgentsScene } from './sceneContext'
 //
 // The same loop moves each card along the arc (`translate`, and `--dx` on it /
 // `--dxm` on the column, which the dotted lead of the state label reads so the
-// labels line up). The DOM is read only when something changed — a scroll, a
-// resize, a mutation of the view, a transition or animation running (for its
-// length), and once every 30 frames as a safety net —; between those the
+// labels line up) — an arc flattened to the room the column leaves right of
+// its cards (arcScale), so a tall column does not push them out of it. The
+// DOM is read only when something changed — a scroll, a resize, a mutation
+// of the view, a transition or animation running (for its length), and once every 30 frames as a safety net —; between those the
 // rects are the last ones. The brain's nodes are projected every frame (they
 // turn round). Nothing is drawn while nothing moves (reduced motion, a still scene).
 // The loop stops while the window is hidden.
@@ -217,7 +219,13 @@ export function AgentSynapses({ viewRef, info }: { viewRef: RefObject<HTMLDivEle
         const fr = fan.getBoundingClientRect()
         const edge = arcEdge(fr.height)
         const mid = fr.top + fr.height / 2
-        dxm = narrow ? 0 : arcSlack(fr.height)
+        // The arc only as far as the column leaves room right of a card: in a tall window (a
+        // maximised one, with the detail open) the whole arc would push the cards out of the
+        // column, which cuts them off.
+        const slack = arcSlack(fr.height)
+        const cardEl = fan.querySelector<HTMLElement>('.av-card[data-key], .av-addf')
+        const scale = cardEl ? arcScale(slack, fan.clientWidth - (parseFloat(getComputedStyle(fan).paddingLeft) || 0) - cardEl.offsetWidth) : 1
+        dxm = narrow ? 0 : Math.round(slack * scale)
         // The cards and their "+ task" (the ports of the lines), and with them the section names and
         // their "N done", all on the arc.
         for (const el of fan.querySelectorAll<HTMLElement>('.av-card[data-key], .av-addt, .av-addf, .av-gh, .av-more')) {
@@ -228,7 +236,7 @@ export function AgentSynapses({ viewRef, info }: { viewRef: RefObject<HTMLDivEle
           const was = dxOf.get(el) ?? 0
           // The port: the box of a card (16 px down), the middle of a "+ task" (or of a name).
           const py = r.top + (card || field ? 16 : r.height / 2)
-          const dx = narrow ? 0 : arcOffset(py - mid, edge)
+          const dx = narrow ? 0 : Math.round(arcOffset(py - mid, edge) * scale)
           if (dx !== was) writes.push([el, dx])
           if (!port) continue
           const section = card || field ? el.dataset.section : el.closest<HTMLElement>('.av-grp')?.dataset.section

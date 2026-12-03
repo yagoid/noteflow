@@ -3603,9 +3603,15 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   línea nueva **crece desde la sección** (0,5 s; 45 ms entre una y otra al cambiar de proyecto). **En 2D
   no hay líneas del cerebro** (no hay handle): solo las de sección → tarea.
   - **Un solo bucle `requestAnimationFrame`** que también escribe el **arco** de las tarjetas: radio
-    1500 px, las del centro vertical de la columna hasta ~35–43 px más a la derecha (`translate` por
+    1500 px, las del centro vertical de la columna hasta ~35–43 px más a la derecha en una columna de
+    600–720 px de alto (`translate` por
     tarjeta, más los nombres de sección y el «+ task»; `--dx` en cada tarjeta y `--dxm` en la columna, que
-    lee el trazo punteado de la etiqueta de estado para que todas queden en la misma vertical). Las
+    lee el trazo punteado de la etiqueta de estado para que todas queden en la misma vertical). El arco
+    crece con la altura (~150 px con una columna de 1300 px, ventana maximizada) y la columna recorta en
+    horizontal lo que sobresale (`overflow-y: auto`): por eso se **aplana al hueco** que la columna deja a
+    la derecha de una tarjeta (`arcScale(slack, ancho interior − ancho de tarjeta)`, puro en
+    `lib/agentsSynapse.ts`, con tests); sin él, con la ficha abierta (hueco ~64 px) las tarjetas se
+    cortaban a media anchura (2026-12-03). Las
     etiquetas se ocultan con ficha abierta, en estrecho y con la columna < 400 px (container query
     `av-fan`); cuando se ven, las tarjetas ceden hasta 96 px.
   - **El DOM se lee solo cuando algo cambió**: scroll (captura en la vista), `ResizeObserver`,
