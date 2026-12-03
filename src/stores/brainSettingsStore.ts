@@ -6,8 +6,6 @@ const FORCE_2D_KEY = 'noteflow:brain-force-2d'
 // Set once the user has explicitly picked 2D/3D (either via Settings, the low-end
 // prompt, or the legacy force-2D flag). Used to avoid re-nudging on weak machines.
 const CHOSEN_KEY = 'noteflow:brain-3d-chosen'
-// Set once the brain view has auto-opened the Local AI dialog (onboarding nudge shown once).
-const LOCAL_AI_PROMPT_SEEN_KEY = 'noteflow:brain-local-ai-prompt-seen'
 // The mode of the brain view with agent tasks on: 'agents' (the agents view over the brain) or
 // 'brain' (the brain as always). Absent until the user switches: the first time, agents.
 const VIEW_MODE_KEY = 'noteflow:brain-view-mode'
@@ -51,11 +49,8 @@ interface BrainSettingsState {
   lowEnd: boolean
   // Show the one-time "we picked 2D for you" prompt offering to switch to 3D.
   showLowEndPrompt: boolean
-  // Whether the brain view already auto-opened the Local AI dialog once.
-  localAiPromptSeen: boolean
   setPrefer3D: (v: boolean) => void
   dismissLowEndPrompt: () => void
-  markLocalAiPromptSeen: () => void
   // With agent tasks on (Settings → Agent tasks), what the brain view opens on: the agents view or the
   // brain alone. Remembered on this machine. Without the feature the brain is always the brain.
   viewMode: BrainViewMode
@@ -67,7 +62,6 @@ export const useBrainSettingsStore = create<BrainSettingsState>((set) => ({
   prefer3D: chosen ? default3D : lowEnd ? false : default3D,
   lowEnd,
   showLowEndPrompt: lowEnd && !chosen,
-  localAiPromptSeen: localStorage.getItem(LOCAL_AI_PROMPT_SEEN_KEY) === '1',
 
   setPrefer3D: (v) => {
     if (v) localStorage.removeItem(FORCE_2D_KEY)
@@ -83,11 +77,6 @@ export const useBrainSettingsStore = create<BrainSettingsState>((set) => ({
     localStorage.setItem(FORCE_2D_KEY, '1')
     localStorage.setItem(CHOSEN_KEY, '1')
     set({ showLowEndPrompt: false })
-  },
-
-  markLocalAiPromptSeen: () => {
-    localStorage.setItem(LOCAL_AI_PROMPT_SEEN_KEY, '1')
-    set({ localAiPromptSeen: true })
   },
 
   viewMode: readViewMode(),

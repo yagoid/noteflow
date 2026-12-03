@@ -43,8 +43,8 @@
 //     notes-dir watcher. The real CLI never runs. "agent-tasks" composes the app with the same fake
 //     terminal: the app's Run is intercepted in main (no real terminal, no approval dialog) and
 //     opens it, and the `noteflow run` / `noteflow task …` writes the agent makes are SIMULATED the
-//     same way (simulateCliTaskWrite, with the CLI's own agent.md and note.md functions). "brain" dismisses the "Enable local AI" prompt as it
-//     mounts (no embeddings in the temp profile), sets up OpenAI with a fake key ON SCREEN while
+//     same way (simulateCliTaskWrite, with the CLI's own agent.md and note.md functions).
+//     "brain" sets up OpenAI with a fake key ON SCREEN while
 //     main's fetch sends api.openai.com to the local mock, and fakes the chat's retrieved sources so
 //     the notes it "used" light up. "more" is a montage with hard cuts.
 //   Shared machinery (launch, overlay, actor, recorder, ffmpeg helpers) lives in lib/capture-kit.cjs
@@ -186,7 +186,7 @@ const TEXT = {
     },
     ui: {
       openBrain: 'Open brain view', openChat: 'Open AI chat', settings: 'Settings', sync: 'Sync', github: 'GitHub Sync', cloud: 'NoteFlow Cloud',
-      enableAi: 'Enable local AI', cancel: 'Cancel', addCard: 'Add card', done: 'Done', expiry: 'Change when this note is deleted',
+      addCard: 'Add card', done: 'Done', expiry: 'Change when this note is deleted',
       hours8: 'Delete in 8 hours from now', connectGh: 'Connect with GitHub',
       sectionOptions: 'Section options', encrypt: 'Encrypt note', templates: 'Templates', newNote: 'New note', appearance: 'Appearance',
       moreOptions: 'More options', sectionsAsRow: 'As row', newTempNote: 'New temporary note (24h)', addSection: 'Add section (Ctrl+T)',
@@ -263,7 +263,7 @@ const TEXT = {
     },
     ui: {
       openBrain: 'Abrir la vista cerebro', openChat: 'Abrir el chat con IA', settings: 'Ajustes', sync: 'Sincronización', github: 'GitHub Sync', cloud: 'NoteFlow Cloud',
-      enableAi: 'Activar la IA local', cancel: 'Cancelar', addCard: 'Añadir tarjeta', done: 'Hecho', expiry: 'Cambiar cuándo se elimina esta nota',
+      addCard: 'Añadir tarjeta', done: 'Hecho', expiry: 'Cambiar cuándo se elimina esta nota',
       hours8: 'Eliminar dentro de 8 horas', connectGh: 'Conectar con GitHub',
       sectionOptions: 'Opciones de sección', encrypt: 'Cifrar nota', templates: 'Plantillas', newNote: 'Nueva nota', appearance: 'Apariencia',
       moreOptions: 'Más opciones', sectionsAsRow: 'En fila', newTempNote: 'Nueva nota temporal (24h)', addSection: 'Añadir sección (Ctrl+T)',
@@ -357,8 +357,8 @@ const AGENT_TASKS = {
   // The window grows to the whole canvas for it (during the cut): at 900×540 its three columns, the
   // console and the brain overlapped. Same CSS-px scale in the clip as the windowed part.
   view: { w: 1040, h: 650 },
-  // Its look: the done tasks shown (their tick is what step 3 ends on) and no local-AI prompt.
-  viewStorage: { 'noteflow:brain-view-mode': 'agents', 'noteflow:agents-show-done': '1', 'noteflow:brain-local-ai-prompt-seen': '1' },
+  // Show done tasks in the agents view so the tick from step 3 stays visible.
+  viewStorage: { 'noteflow:brain-view-mode': 'agents', 'noteflow:agents-show-done': '1' },
 }
 
 // Takes are played back a bit faster than real time: snappier loops, typing still looks human.
@@ -582,18 +582,6 @@ const CLIPS = {
         const n = notes.find((x) => x.id === id)
         return { noteId: id, sectionId: n.sections[0].id, title: n.title }
       }))
-      // The "Enable local AI" prompt (no embeddings in this throwaway profile) is dismissed
-      // the instant it mounts — the clip shows the brain as it looks once AI is set up.
-      await page.evaluate(([title, cancel]) => {
-        const mo = new MutationObserver(() => {
-          for (const h of document.querySelectorAll('h2')) {
-            if (h.textContent.trim() !== title) continue
-            const btn = [...h.closest('div.rounded-lg').querySelectorAll('button')].find((b) => b.textContent.trim() === cancel)
-            if (btn) btn.click()
-          }
-        })
-        mo.observe(document.body, { childList: true, subtree: true })
-      }, [T.ui.enableAi, T.ui.cancel])
       await a.show(620, 320)
       const rec = await startRecording(page)
       await sleep(250)

@@ -1829,11 +1829,11 @@ secciones más afines de otras notas (y hermanas de la misma nota) en un panel *
 al pie del editor. **100% local y offline** — nada sale de la máquina; el índice es un artefacto
 derivado reconstruible desde los `.md`.
 
-- **Activación:** flag `settings.ai.enabled` (default **off**). La **UI definitiva de activación
-  está en la vista cerebro** (ver abajo), botón **«Relate notes»** arriba a la derecha (su tooltip
-  dice si la IA local está on/off): con la IA off el cerebro muestra solo la estructura y un
-  CTA "Activar IA local"; al activar descarga un modelo pequeño (~una vez) e indexa con barra de
-  progreso. También hay un toggle **"Local AI"** en Settings → AI ("Your notes and AI").
+- **Activación:** la IA local está desactivada por defecto (`settings.ai.enabled`) y el cerebro
+  muestra la estructura de las notas. Desde la primera visita a Cerebro o Tareas con agentes,
+  el botón **«Relacionar notas»** de la cabecera abre el diálogo cuando lo pulsas. Si confirmas
+  la activación, se descarga el modelo y puedes seguir el progreso de la indexación. También
+  puedes activar la IA local desde Ajustes → IA.
 - **Panel Related:** al cambiar de sección/nota, el panel actualiza las relacionadas; click en un
   resultado navega a esa sección. Las notas **cifradas se omiten** (no entran al índice).
 - **Reindexar:** botón "Reindex" en Settings → AI (junto al toggle "Local AI", muestra progreso); el índice también
