@@ -1601,12 +1601,12 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
 ### Dibujo dentro de la nota (Excalidraw)
 - En el editor en **modo markdown**, el botón **Insertar dibujo** de la toolbar (tras el del kanban) o `/draw` (también `/drawing`, `/canvas`, `/dibujo`, `/lienzo`,
   `/excalidraw`, en cualquier idioma) inserta un dibujo y abre el **lienzo** a pantalla completa
-  (Excalidraw: formas, flechas, texto, lápiz; sin imágenes, sin librería online, sin incrustar webs ni
+  (Excalidraw: formas, flechas, texto, lápiz e imágenes; sin librería online, sin incrustar webs ni
   IA). **Hecho** (o `Ctrl+Shift+Enter`) guarda y cierra; **Cancelar** cierra y, si hubo cambios, pregunta
   antes de descartarlos. `Esc` es del lienzo (deseleccionar, salir de una herramienta), no lo cierra. Un
   dibujo nuevo que se cierra vacío desaparece de la nota.
 - En la nota el dibujo se ve como una **tarjeta con su vista previa** (se genera al mostrarse, no se
-  guarda ninguna imagen). Para editarlo: **doble clic**, el botón **Editar** de la tarjeta (aparece al
+  guarda una copia de la vista previa). Para editarlo: **doble clic**, el botón **Editar** de la tarjeta (aparece al
   pasar el ratón o con el bloque seleccionado) o `Ctrl+Enter` con el bloque seleccionado (`Enter`
   con el bloque seleccionado no lo edita: crea una línea nueva debajo). Un clic lo
   **selecciona** (borde de acento): `Backspace`/`Supr` lo borran y `Ctrl+Z` lo devuelve. Escribir o pegar
@@ -1653,8 +1653,10 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   cerrar la ventana con el lienzo abierto la app intenta guardar lo dibujado (mejor esfuerzo, como el
   resto de cambios pendientes: en una nota cifrada puede no llegar a escribirse). Si el guardado falla,
   avisa y ofrece reintentar o copiar el dibujo.
-- **No hay imágenes dentro de un dibujo** (pegar o soltar una imagen en el lienzo no hace nada) ni exportar
-  a PNG/SVG todavía. El CLI y la app móvil lo ven como texto.
+- **Pegar imágenes:** copia una captura u otra imagen, lleva el puntero al lienzo y pulsa `Ctrl+V`
+  (`⌘V` en macOS). Puedes moverla y cambiar su tamaño. **Hecho** guarda la imagen dentro del dibujo
+  y aparece también en la vista previa. La app móvil muestra el dibujo en modo de solo lectura y el CLI
+  muestra su texto. La exportación a PNG/SVG sigue pendiente.
 
 ### Fragmentos (Snippets) — botón del toolbar y menú `/`
 Texto reutilizable que se inserta en el cursor con un clic, con fecha/hora del momento.

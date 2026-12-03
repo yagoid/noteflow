@@ -216,6 +216,7 @@ export const featuresEn = {
           { combos: [['Ctrl', 'E']], desc: 'Inline code' },
           { combos: [['Ctrl', 'Shift', 'B']], desc: 'Code block' },
           { combos: [['Ctrl', 'F']], desc: 'Find in note' },
+          { combos: [['Ctrl', 'V']], desc: 'Paste a clipboard image into an open /draw canvas (⌘V on macOS)' },
           { combos: [['Ctrl', 'M']], desc: 'Text / markdown mode' },
           { combos: [['Ctrl', '+'], ['Ctrl', '−'], ['Ctrl', '0']], desc: 'Font size: bigger / smaller / reset' },
         ],

@@ -215,6 +215,7 @@ export const featuresEs: FeaturesContent = {
           { combos: [['Ctrl', 'E']], desc: 'Código inline' },
           { combos: [['Ctrl', 'Shift', 'B']], desc: 'Bloque de código' },
           { combos: [['Ctrl', 'F']], desc: 'Buscar dentro de la nota' },
+          { combos: [['Ctrl', 'V']], desc: 'Pegar una imagen del portapapeles en el lienzo de /draw (⌘V en macOS)' },
           { combos: [['Ctrl', 'M']], desc: 'Modo texto / markdown' },
           { combos: [['Ctrl', '+'], ['Ctrl', '−'], ['Ctrl', '0']], desc: 'Tamaño de fuente: más / menos / reset' },
         ],

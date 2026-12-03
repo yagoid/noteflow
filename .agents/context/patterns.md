@@ -7780,7 +7780,7 @@ hay que mantener en sync: `skillAgentDestDirs()` de `electron/main.ts`, `skillAg
 Dibujos dentro de la nota: formato en disco (`note-format.md` § "Bloque de dibujo"), vista previa en el
 editor, lienzo de Excalidraw a pantalla completa y `/draw`. Producto/UX en la skill `noteflow-features`.
 La IA: `ai.md` § «Dibujos y la IA». **Pendiente:** miniatura (imagen) en las vistas de solo lectura, exportar
-a PNG/SVG, salida colapsada en el CLI, la web `docs/` y la app móvil.
+a PNG/SVG y salida colapsada en el CLI. La app móvil ya muestra las escenas en modo de solo lectura.
 
 - **Formato + round-trip (`src/lib/drawing/drawingBlock.ts`, puro, sin importar Excalidraw):** bloque
   `<!-- drawing -->` + un fence `mermaid` (fuente) o `excalidraw` (escena, un elemento JSON por línea,
@@ -7961,13 +7961,14 @@ a PNG/SVG, salida colapsada en el CLI, la web `docs/` y la app móvil.
     primera acción del usuario fuese anterior, la referencia tendría las medidas viejas y «Hecho»
     escribiría sin cambios reales. El lienzo se muestra pero no acepta puntero ni teclas hasta cargar las
     fuentes de la escena (`data-drawing-ready`).
-  - **Sin imágenes en v1:** además de `tools.image: false`, se cancela pegar o soltar ficheros sobre el
-    lienzo y se retira cualquier elemento imagen que no estuviera ya en la escena.
+  - **Imágenes del portapapeles:** Excalidraw procesa el pegado y el bloque guarda los datos de las imágenes
+    que siguen en uso. «Hecho» espera a que el elemento nuevo tenga su `fileId`. Se sigue bloqueando soltar
+    ficheros porque Excalidraw puede reemplazar la escena completa desde uno, incluso desde un PNG.
   - **Diálogos de Excalidraw** (Help, confirmación de «Clear canvas», su paleta): se montan en `<body>`,
     fuera del overlay. La trampa de foco los cuenta como parte del lienzo (`.excalidraw-modal-container`)
     y `drawing.css` les da los mismos tokens del tema.
   - **Lo que Excalidraw 0.18 no deja quitar por props** (librería, diálogo Mermaid/IA, diálogos de
-    exportar, herramientas incrustar-web / imagen / marco de IA) se deshace en `onChange` en cuanto aparece
+    exportar, herramientas incrustar-web / marco de IA) se deshace en `onChange` en cuanto aparece
     en su estado (`closeForbiddenUi`), lo abra el menú, un atajo o su paleta de comandos; `drawing.css`
     solo oculta los disparadores. `validateEmbeddable={false}`, `aiEnabled={false}`, y `onLinkOpen`
     encamina los hipervínculos de elementos por `window.noteflow.openUrl`.

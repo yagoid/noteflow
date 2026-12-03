@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Excalidraw, MainMenu } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import './drawing.css'
+import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import { Check, X } from 'lucide-react'
 import { useT } from '../../i18n/useT'
@@ -15,7 +16,7 @@ import { sceneToData } from '../../lib/drawing/drawingScene'
 import { ConfirmModal } from '../ConfirmModal'
 
 // The drawing editor: Excalidraw over the whole window, with the NoteFlow language and
-// theme and a trimmed UI (no scene load/save to file, no image export, no image tool, no
+// theme and a trimmed UI (no scene load/save to file, no image export, no
 // library, no embeds, no AI / Mermaid dialog). Only reached through React.lazy
 // (DrawingOverlayHost), so Excalidraw stays out of the initial bundle.
 //
@@ -34,12 +35,11 @@ const UI_OPTIONS = {
     export: false,
     toggleTheme: false,
   },
-  tools: { image: false },
 } as const
 
 // Dialogs of Excalidraw that have no place here (see closeForbiddenUi).
 const FORBIDDEN_DIALOGS = new Set(['ttd', 'imageExport', 'jsonExport'])
-const FORBIDDEN_TOOLS = new Set(['embeddable', 'image', 'magicframe'])
+const FORBIDDEN_TOOLS = new Set(['embeddable', 'magicframe'])
 
 // Excalidraw's font ids → the families its faces are registered under.
 const FONT_NAMES: Record<number, string> = {
@@ -63,10 +63,12 @@ export default function DrawingOverlay({ session }: { session: DrawingEditSessio
   const [ready, setReady] = useState(false)
   const readyRef = useRef(false)
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
-  /** Images the scene already had: the only ones allowed (v1 has no image tool). */
-  const initialImages = useMemo(() => new Set(session.scene.elements.filter((el) => el.type === 'image').map((el) => el.id)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [])
+  // Excalidraw inserts an image placeholder before it finishes reading the clipboard file.
+  const [readingImage, setReadingImage] = useState(false)
+  const existingPlaceholders = useMemo(() => new Set(session.scene.elements
+    .filter((el) => el.type === 'image' && !el.fileId).map((el) => el.id)), [session.scene])
+  const isReadingImage = useCallback((el: ExcalidrawElement) =>
+    el.type === 'image' && !el.isDeleted && !el.fileId && !existingPlaceholders.has(el.id), [existingPlaceholders])
 
   // Read once: the session describes the initial scene, later renders must not reset it.
   const initialData = useMemo(() => ({
@@ -85,9 +87,11 @@ export default function DrawingOverlay({ session }: { session: DrawingEditSessio
     // Stored app state: the background always; the grid only while it is on.
     const appState: Partial<AppState> = { viewBackgroundColor: state.viewBackgroundColor }
     if (state.gridModeEnabled) Object.assign(appState, { gridModeEnabled: true, gridSize: state.gridSize, gridStep: state.gridStep })
-    const elements = api.getSceneElements()
+    // A window can close during image decoding. Flush the other edits without writing
+    // a placeholder whose binary data has not arrived.
+    const elements = api.getSceneElements().filter((el) => !isReadingImage(el))
     return { lines: serializeSceneBody(sceneToData({ elements, appState, files: api.getFiles() })), empty: elements.length === 0 }
-  }, [])
+  }, [isReadingImage])
 
   const changed = useCallback((): { lines: string[]; empty: boolean } | null => {
     const baseline = baselineRef.current
@@ -125,23 +129,24 @@ export default function DrawingOverlay({ session }: { session: DrawingEditSessio
   }, [api])
 
   const done = useCallback(() => {
+    if (apiRef.current?.getSceneElements().some(isReadingImage)) return
     const result = changed()
     session.finish(result ? { type: 'saved', lines: result.lines, empty: result.empty } : { type: 'unchanged' })
-  }, [changed, session])
+  }, [changed, session, isReadingImage])
 
   const cancel = useCallback(() => {
-    if (changed()) setConfirmDiscard(true)
+    if (readingImage || changed()) setConfirmDiscard(true)
     else session.finish({ type: 'unchanged' })
-  }, [changed, session])
+  }, [changed, session, readingImage])
 
   // The user's first action on the canvas fixes the baseline (capture phase: before
   // Excalidraw handles the event). The header buttons and our own dialog don't count.
   useEffect(() => {
     const mark = (e: Event) => {
-      // Images can't be added in v1 (no image tool): a pasted or dropped file never reaches
-      // the canvas. (closeForbiddenUi removes one that gets in some other way.)
-      if (e.type === 'paste' || e.type === 'drop') {
-        const data = e.type === 'paste' ? (e as ClipboardEvent).clipboardData : (e as DragEvent).dataTransfer
+      // Excalidraw can replace the whole scene from a dropped file (even a PNG).
+      // Clipboard images go through its native paste handler instead.
+      if (e.type === 'drop') {
+        const data = (e as DragEvent).dataTransfer
         if (data && (data.files.length > 0 || Array.from(data.items).some((item) => item.kind === 'file'))) {
           e.preventDefault()
           e.stopPropagation()
@@ -149,9 +154,9 @@ export default function DrawingOverlay({ session }: { session: DrawingEditSessio
         }
       }
       // Not taking input yet (fonts): keys neither (pointer events stop at the cover).
-      if (!readyRef.current && e.type === 'keydown') { e.stopPropagation(); return }
+      if (!readyRef.current && (e.type === 'keydown' || e.type === 'paste')) { e.stopPropagation(); return }
       if (baselineRef.current) return
-      const target = e.target instanceof Element ? e.target : null
+      const target = e.target instanceof Element ? e.target : document.activeElement
       const onCanvas = !!target?.closest('.excalidraw, .excalidraw-modal-container')
       const key = e.type === 'keydown' && !target?.closest('[data-drawing-chrome]')
       if (!onCanvas && !key) return
@@ -203,7 +208,7 @@ export default function DrawingOverlay({ session }: { session: DrawingEditSessio
   // What can't be switched off by a prop in Excalidraw 0.18 is undone as soon as it shows
   // up in its state, whatever opened it (menu, shortcut, its command palette): the library
   // sidebar (online catalogue), the Mermaid / text-to-diagram dialog, the export dialogs,
-  // and the web-embed / image / AI-frame tools. drawing.css only hides their triggers.
+  // and the web-embed / AI-frame tools. drawing.css only hides their triggers.
   const closeForbiddenUi = useCallback((state: AppState) => {
     const api = apiRef.current
     if (!api) return
@@ -212,12 +217,7 @@ export default function DrawingOverlay({ session }: { session: DrawingEditSessio
     if (state.openDialog && FORBIDDEN_DIALOGS.has(state.openDialog.name)) patch.openDialog = null
     if (Object.keys(patch).length > 0) api.updateScene({ appState: patch as never })
     if (FORBIDDEN_TOOLS.has(state.activeTool.type)) api.setActiveTool({ type: 'selection' })
-    // An image that got in (pasted scene data, a route not caught above): out again.
-    const elements = api.getSceneElements()
-    if (elements.some((el) => el.type === 'image' && !initialImages.has(el.id))) {
-      api.updateScene({ elements: elements.filter((el) => el.type !== 'image' || initialImages.has(el.id)) })
-    }
-  }, [initialImages])
+  }, [])
 
   return (
     <div ref={rootRef} className="nf-drawing flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border shadow-2xl">
@@ -233,7 +233,8 @@ export default function DrawingOverlay({ session }: { session: DrawingEditSessio
         <button
           type="button"
           data-drawing-done=""
-          className="flex items-center gap-1 rounded bg-accent px-2 py-1 text-xs font-medium text-surface-0 hover:opacity-90"
+          disabled={readingImage}
+          className="flex items-center gap-1 rounded bg-accent px-2 py-1 text-xs font-medium text-surface-0 hover:opacity-90 disabled:opacity-50"
           title={`${modKey}+Shift+Enter`}
           onClick={done}
         >
@@ -252,7 +253,10 @@ export default function DrawingOverlay({ session }: { session: DrawingEditSessio
           UIOptions={UI_OPTIONS}
           aiEnabled={false}
           validateEmbeddable={false}
-          onChange={(_elements, state) => closeForbiddenUi(state)}
+          onChange={(elements, state) => {
+            setReadingImage(elements.some(isReadingImage))
+            closeForbiddenUi(state)
+          }}
           // Element hyperlinks: never a new Electron window — the same door as the links
           // of a note (main opens https in the system browser, nothing else).
           onLinkOpen={(element, event) => {

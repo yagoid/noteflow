@@ -66,7 +66,7 @@ export function drawingPreview(data: DrawingHtmlData, dark: boolean): Promise<Dr
     registerDrawingFonts()
     const scene = await blockToScene(block)
     const empty = scene.elements.every((el) => el.isDeleted)
-    const asImage = sceneHasImages(scene)
+    const asImage = block.kind === 'mermaid' && sceneHasImages(scene)
     // A Mermaid type drawn as one picture (pie, gantt…) is an SVG image, and Excalidraw's
     // dark export inverts the whole preview without turning SVG images back: its light
     // colours came out almost black. In a dark theme it is drawn by Mermaid's own dark
