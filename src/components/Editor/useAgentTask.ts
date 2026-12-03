@@ -601,14 +601,18 @@ export function agentRemoteChipLabel(t: Messages, remote: AgentRemoteStatus): st
   return tf(remote.kind === 'requested' ? r.chipRequested : r.chipRejected, { host: remote.host })
 }
 
-/** What the chip / box of a task with a request says in full (its tooltip): when it was asked, or why it was refused. */
-export function agentRemoteTitle(t: Messages, remote: AgentRemoteStatus, nowMs: number): string {
+/** A request in one sentence: "Requested on <host> · <when>", or "<host> couldn't run it: <reason>". */
+export function agentRemoteLine(t: Messages, remote: AgentRemoteStatus, nowMs: number): string {
   const r = t.editor.agentTask.remote
   const s = t.editor.agentTask
-  const state = remote.kind === 'rejected'
+  return remote.kind === 'rejected'
     ? tf(r.rejected, { host: remote.host, reason: r.reasons[remote.code] })
     : remote.at !== null
       ? tf(r.requestedAt, { host: remote.host, when: formatDate(remote.at, isSameDay(remote.at, nowMs) ? s.timeFormat : s.dayFormat) })
       : tf(r.requested, { host: remote.host })
-  return tf(s.openReport, { state })
+}
+
+/** What the chip / box of a task with a request says in full (its tooltip): when it was asked, or why it was refused. */
+export function agentRemoteTitle(t: Messages, remote: AgentRemoteStatus, nowMs: number): string {
+  return tf(t.editor.agentTask.openReport, { state: agentRemoteLine(t, remote, nowMs) })
 }

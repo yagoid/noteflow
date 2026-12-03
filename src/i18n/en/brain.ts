@@ -83,6 +83,8 @@ export const brain = {
     runAll: 'All projects',
     // The copy icon at the end of the "Only {project}" row: the same tasks, as a prompt to paste in an agent.
     copyOnly: { one: 'Copy the prompt of the queued task of {project}, to paste it in your agent', other: 'Copy the prompt of the {count} queued tasks of {project}, to paste it in your agent' },
+    // "Run on {host}" rows of the ▾ (editor.agentTask.remote.runOn), one per paired computer: their tooltip.
+    runOnHint: { one: 'Asks {host} to run the queued task of {project}, in a terminal there. It starts when {host} syncs', other: 'Asks {host} to run the {count} queued tasks of {project}, in a terminal there. It starts when {host} syncs' },
     // The state of a task in words, right of its card.
     states: {
       open: 'Not handed over',
@@ -148,6 +150,12 @@ export const brain = {
       runNow: 'Run now',
       working: 'Working · {agent}',
       workingAnyone: 'An agent is working on it',
+      // The foot's "Run on another computer" icon with two or more paired computers (one: editor.agentTask.remote.runOn)…
+      runElsewhere: 'Run on another computer',
+      // …the foot then asks which one…
+      runOnPick: 'Run it on another computer:',
+      // …and, for a task that is not queued, its tooltip adds:
+      requeueFirst: 'Puts it back in the queue first',
     },
 
     // Adding a task: "+ task in <section>" under each section, the + of a section of the ganglion,

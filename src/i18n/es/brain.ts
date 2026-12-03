@@ -64,6 +64,7 @@ export const brain: Messages['brain'] = {
     runOnly: 'Solo {project}',
     runAll: 'Todos los proyectos',
     copyOnly: { one: 'Copia el prompt de la tarea en cola de {project}, para pegarlo en tu agente', other: 'Copia el prompt de las {count} tareas en cola de {project}, para pegarlo en tu agente' },
+    runOnHint: { one: 'Pide a {host} que ejecute la tarea en cola de {project}, en una terminal de allí. Empieza cuando {host} sincronice', other: 'Pide a {host} que ejecute las {count} tareas en cola de {project}, en una terminal de allí. Empieza cuando {host} sincronice' },
     states: {
       open: 'Sin encargar',
       queued: 'En cola',
@@ -116,6 +117,9 @@ export const brain: Messages['brain'] = {
       runNow: 'Ejecutar ahora',
       working: 'Trabajando · {agent}',
       workingAnyone: 'Un agente está trabajando en ella',
+      runElsewhere: 'Ejecutar en otro equipo',
+      runOnPick: 'Ejecutarla en otro equipo:',
+      requeueFirst: 'Antes la devuelve a la cola',
     },
 
     add: {

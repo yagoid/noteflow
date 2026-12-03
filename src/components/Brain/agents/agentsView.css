@@ -571,6 +571,10 @@ html[data-color-scheme="light"] .agents-view {
 .agents-view .av-rr-copy:hover:not(:disabled) { color: rgb(var(--text)); background: rgb(var(--text) / 0.07); }
 .agents-view .av-rr-copy:disabled { opacity: 0.45; cursor: default; }
 .agents-view .av-rr-copy.is-copied { color: rgb(var(--accent-2)); }
+/* "Run on <computer>": the project's queue asked of a paired computer, one row each, a block of its own.
+   First in the menu (no Run here), there is no copy icon to line its count up with. */
+.av-runrows--remote:first-child > .av-rr { margin-right: 0; }
+.av-runrows--remote svg { flex: none; color: rgb(var(--text-muted)); }
 
 /* The tasks: their own scroll, its ends fading; centred in height while they fit. */
 .av-fan {
@@ -786,6 +790,8 @@ html[data-color-scheme="light"] .agents-view {
 }
 .av-cs.av-tone-amber { color: rgb(var(--accent-3)); }
 .av-cs.av-tone-red { color: rgb(var(--red)); }
+/* A request to run it on another computer: the screen's glyph before the words. */
+.av-cs--remote svg { display: inline-block; margin-right: 5px; vertical-align: -1px; }
 /* The actions of its state: icons on the right, some only while pointed at. */
 .av-qas { position: absolute; right: 5px; top: 5px; display: flex; gap: 1px; }
 .agents-view .av-qa {
@@ -1049,6 +1055,8 @@ body.av-is-dragging * { cursor: grabbing !important; user-select: none; }
   color: rgb(var(--text-muted));
 }
 .av-d-hint { margin: 0; font-size: 12px; color: rgb(var(--text-muted)); }
+.av-d-remote { display: flex; align-items: center; gap: 6px; }
+.av-d-remote svg { flex: none; }
 /* What the agent asks, or why it failed: a rule of the state's colour on the left. */
 .av-d-say {
   padding: 2px 0 2px 12px;
@@ -1146,6 +1154,10 @@ body.av-is-dragging * { cursor: grabbing !important; user-select: none; }
   font-size: 12.5px;
 }
 .agents-view .av-d-sec:hover { background: rgb(var(--text) / 0.08); color: rgb(var(--text)); }
+/* The computers the foot offers to run on (two or more paired): their name after the screen's glyph. */
+.agents-view .av-d-host { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.agents-view .av-d-host span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agents-view .av-d-host:disabled { opacity: 0.6; cursor: default; }
 .av-d-confirm { flex: 1 1 100%; margin: 0 0 4px; font-size: 12px; color: rgb(var(--text)); }
 
 /* ── Bottom left: who is working, and the prompt (SPEC § 7) ────────────────── */

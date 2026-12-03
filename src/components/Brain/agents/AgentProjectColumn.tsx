@@ -7,13 +7,13 @@ import { agentQueuedIds, type AgentViewProject, type AgentViewSection, type Agen
 import { useAgentTasksStore } from '../../../stores/agentTasksStore'
 import { useAgentsViewStore, type AgentViewSectionRef } from '../../../stores/agentsViewStore'
 import { AgentTaskBoxGlyph } from '../../Editor/AgentGlyphs'
-import { agentRunFeedback, copyAgentPromptFor, useAgentRunVisible } from '../../Editor/useAgentTask'
+import { agentRemoteFeedback, agentRunFeedback, copyAgentPromptFor, useAgentRunVisible } from '../../Editor/useAgentTask'
 import { projectColorStyle, useProjectColor } from './projectColor'
 import { AgentRunMenu } from './AgentRunMenu'
 import { AgentTaskCard } from './AgentTaskCard'
 import { AgentTaskField } from './AgentTaskField'
 import { useAddAgentTask } from './useAddAgentTask'
-import { moveAgentViewTask, runAgentProject, runAgentProjects, type AgentViewMoveTarget } from './agentsViewActions'
+import { moveAgentViewTask, requestAgentProject, runAgentProject, runAgentProjects, type AgentViewMoveTarget } from './agentsViewActions'
 import { useDismiss } from './useDismiss'
 import { useAgentsScene } from './sceneContext'
 import { useTaskDrag, type TaskDropTarget } from './useTaskDrag'
@@ -23,7 +23,8 @@ import { useFlip } from './useFlip'
 // On top, its name with its tab and, under it, its project folder (the folder
 // Run works in, local to this machine: chosen with Run's own folder dialog),
 // and the split "▶ Run N ▾" — only this project's queue; the ▾ runs every
-// project's and holds the settings (AgentRunMenu). Then one group per section
+// project's, asks a paired computer to run this one's ("Run on <computer>")
+// and holds the settings (AgentRunMenu). Then one group per section
 // that has tasks, in the order of the note (they never move when their state
 // changes), each with its "N done" while the done ones are hidden and its
 // "+ task in <section>" — the in-place field of a new task, which stays open to
@@ -73,6 +74,8 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
 
   const scene = useAgentsScene()
   const [running, setRunning] = useState(false)
+  // The computer being asked to run the project's queue ("Run on …" of the ▾), null when none.
+  const [requesting, setRequesting] = useState<string | null>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const fanRef = useRef<HTMLDivElement>(null)
@@ -144,7 +147,7 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
 
   const showOutcome = (outcome: AgentRunOutcome) => setNotice(agentRunFeedback(t, outcome))
   const run = async (what: () => Promise<AgentRunOutcome | null>) => {
-    if (running) return
+    if (running || requesting) return
     setRunning(true)
     setNotice(null)
     setRunMenuOpen(false)
@@ -158,6 +161,20 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
   const started = (outcome: AgentRunOutcome, noteId: string) => {
     if (outcome.kind === 'terminal' || outcome.kind === 'app') scene.current?.fireWave(noteId)
     return outcome
+  }
+  /** "Run on <computer>" of the ▾: the project's queue asked of that computer; the column's note says how it went. */
+  const requestOn = async (hostId: string) => {
+    if (running || requesting) return
+    setRequesting(hostId)
+    setNotice(null)
+    try {
+      const outcome = await requestAgentProject(project, hostId)
+      if (outcome.ok) scene.current?.fireWave(project.noteId)
+      setNotice(agentRemoteFeedback(t, outcome))
+      setRunMenuOpen(false)
+    } finally {
+      setRequesting(null)
+    }
   }
   const runProject = () => run(async () => started(await runAgentProject(project), project.noteId))
   const runAll = () => run(async () => {
@@ -202,7 +219,7 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
               <button
                 type="button"
                 className="av-prim"
-                disabled={running || queued.length === 0}
+                disabled={running || requesting !== null || queued.length === 0}
                 title={queued.length > 0 ? plural(s.runProjectHint, queued.length, { project: name }) : s.runNothing}
                 onClick={() => { void runProject() }}
               >
@@ -249,6 +266,8 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
             onRunProject={() => { void runProject() }}
             onRunAll={() => { void runAll() }}
             onCopyProject={copyPrompt}
+            requesting={requesting}
+            onRequestProject={(hostId) => { void requestOn(hostId) }}
           />
         )}
       </header>

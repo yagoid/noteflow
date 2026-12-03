@@ -477,7 +477,7 @@ export const settings = {
     batchParallel: 'In parallel',
     // Whether the agent commits its changes when it works in a git repository (the CLI's briefing says so).
     commit: 'Git commit',
-    commitHint: 'When the agent works in a git repository: commit its changes when it finishes, or leave them uncommitted for you to review.',
+    commitHint: 'Commit its changes when it finishes, or not.',
     commitNo: 'Leave uncommitted',
     commitYes: 'Commit',
     discard: 'Discard reports',
@@ -533,16 +533,20 @@ export const settings = {
     remote: 'Run requests from other devices',
     remoteHint: 'Run the tasks your other devices ask this computer to run, in a terminal here.',
     remoteEnable: 'Run requests from other devices',
-    // What requests run with here, from "Run with" (a desktop app → its agent's CLI). {agent} = Claude Code, Codex CLI…
-    remoteRunsWith: 'Runs them with {agent} in a terminal.',
+    // "Same as Run with" while Run with is a desktop app: its agent's CLI runs instead. {agent} = Claude Code, Codex CLI…
     remoteRunsWithApp: 'Runs them with {agent} in a terminal: a desktop app needs someone at the keyboard.',
-    // "Run with" holds something that cannot run with nobody at the keyboard: requests are refused.
-    remoteCannotRunUrl: "Requests won't run: a custom link needs someone at the keyboard. Choose an agent in Run with.",
-    remoteCannotRunCommand: "Requests won't run: a custom command may wait for an answer nobody gives. Choose another agent in Run with.",
-    remoteCannotRunEdits: "Requests won't run: with Edits only, OpenCode may wait for an answer nobody gives. Choose Everything, or another agent in Run with.",
+    // The agent chosen (or "Run with") cannot run with nobody at the keyboard: requests are refused.
+    remoteCannotRunUrl: "Requests won't run: a custom link needs someone at the keyboard. Choose an agent here or in Run with.",
+    remoteCannotRunCommand: "Requests won't run: a custom command may wait for an answer nobody gives. Choose an agent here or in Run with.",
+    remoteCannotRunEdits: "Requests won't run: with Edits only, OpenCode may wait for an answer nobody gives. Choose Everything, or another agent.",
     remoteDisable: 'Stop running requests from other devices',
     remoteName: "This computer's name",
     remoteNameHint: 'How your other devices see this computer.',
+    // The agent requests run with: the one of Run with (default) or a terminal agent.
+    remoteAgent: 'Agent',
+    remoteAgentHint: 'What runs the tasks your other devices ask for.',
+    // {agent} = what Run with runs them with (Claude Code, OpenCode, Custom link…).
+    remoteAgentSame: 'Same as Run with ({agent})',
     remotePermissions: 'Permissions',
     remoteEdits: 'Edits only',
     remoteEditsHint: "Claude asks the rest in the Claude app; other agents can't run commands",
@@ -554,7 +558,7 @@ export const settings = {
     remoteRemove: 'Remove',
     remoteRemoveHint: "{device} won't be able to ask this computer to run tasks",
     remotePair: 'Pair a device',
-    remoteNote: 'Only notes with a project folder on this computer run. With Claude Code the session appears in the Claude app (Remote Control). Leave this computer on, with NoteFlow open.',
+    remoteNote: 'Only for notes with a project folder on this computer. Keep it on, with NoteFlow open.',
     // The pairing dialog.
     remotePairLabel: 'Device',
     remotePairLabelHint: 'A name to tell it apart in the list of paired devices.',

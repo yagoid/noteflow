@@ -3068,7 +3068,10 @@ another computer» (`task request`, `devices`, `run --unattended`).
   defecto `os.hostname()`, una línea, ≤ 40), `permissions` (`edits` | `all`; **`all` para un anfitrión nuevo** desde 2026-12-03 —
   `agentRemotePermissionsOf`—: lo guardado se respeta —main siempre escribe el valor, así que quien se quedó
   con `edits` cuando ese era el valor por defecto lo conserva— y un anfitrión **ya encendido** sin valor
-  válido (solo a mano) sigue en `edits`: nunca se amplía en silencio), `pairs` (un par
+  válido (solo a mano) sigue en `edits`: nunca se amplía en silencio), `agent` (con qué agente se ejecutan
+  las peticiones: `same` —por defecto, y para cualquier valor ausente o inválido: el de *Run with*— |
+  `claude` | `codex` | `gemini` | `opencode`; nunca un comando o enlace propio ni una app; ver «Con qué
+  agente»), `pairs` (un par
   **por dispositivo**, para poder revocar uno: `{id: 8 hex, label, secret: 64 hex, createdAt}`) y
   `consumed` (firmas ya ejecutadas, FIFO de 500). El solicitante guarda `settings.json` → `remoteHosts`:
   `[{hostId, name, pairId, secret, pairedAt}]` — **la misma clave** la escriben `noteflow devices pair` y el
@@ -3196,22 +3199,30 @@ another computer» (`task request`, `devices`, `run --unattended`).
   apagada aquí aunque el anfitrión siga activado) · `not_queued` (la línea no está `queued` o está marcada) ·
   `no_folder` (sin carpeta en `agentTasks.folders` o ya no existe; **no se abre ningún diálogo**) ·
   `unattended_unsupported` (el agente que usaría el anfitrión — ver abajo — no tiene modo desatendido con esos
-  permisos, es un comando propio o *Run with* es un enlace propio). Luego, por nota: `node_not_found`,
+  permisos, o con `same` es un comando propio o *Run with* es un enlace propio). Luego, por nota: `node_not_found`,
   `agent_not_found` o `launch_failed` según `prepareUnattended` (Node, script, y un dry-run de **ese mismo
   run** con los ids: comprueba que está instalado el agente de `--agent`, el mismo que se lanzará).
-  - **Con qué agente** (`agentRemoteAgentOf` / `agentRemoteRunner`, la única fuente: la usan la ronda, los
-    argumentos y la vista de Ajustes). Sale de **«Run with»** (`agentTasks.launch`): `terminal` → el agente de
+  - **Con qué agente** (`agentRemoteAgentOf(settings, remote.agent)` / `agentRemoteRunner(settings, remote)`,
+    la única fuente: la usan la ronda, los argumentos y la vista de Ajustes). Si `agentTasks.remote.agent` es
+    un agente (`claude`/`codex`/`gemini`/`opencode`, elegido en el desplegable **Agent** del anfitrión), ese
+    decide solo, sea cual sea *Run with* (también un enlace o comando propio). Con **`same`** (por defecto)
+    sale de **«Run with»** (`agentTasks.launch`): `terminal` → el agente de
     terminal elegido (`agentTasks.agent`); una **app de escritorio nunca se abre** para una petición (nadie
     pulsaría su botón), así que se usa el CLI de **su** agente en una terminal — `claude-desktop` → `claude`,
     `codex-app` → `codex`, `opencode-app` → `opencode`; `custom-url` → ninguno (`unattended_unsupported`).
     **Nunca `agentTasks.agent` a secas:** con una app elegida guarda, sin verse, el último agente de terminal
     (bug real: con la app de OpenCode elegida, una petición desde el móvil lanzó `codex exec`). Luego
-    `agentUnattendedSupported(agente, permisos)`: un comando propio nunca, OpenCode solo con `all`. Ajustes →
-    Tareas con agentes lo enseña bajo el interruptor del anfitrión (encendido): «Runs them with OpenCode in a
-    terminal» (+ «a desktop app needs someone at the keyboard» si *Run with* es una app) o, en amarillo, por
-    qué no se ejecutarán (enlace propio, comando propio, OpenCode con *Edits only*). Viene de main
-    (`agent-remote:get` → `runner`); main manda `agent-remote:changed` también al cambiar los ajustes de
-    tareas (`agent-tasks:set-settings`), así la línea sigue a *Run with*.
+    `agentUnattendedSupported(agente, permisos)`: un comando propio nunca, OpenCode solo con `all` (también
+    elegido en el desplegable). `runner.fromApp` solo con `same` y una app en *Run with*.
+    Ajustes → Tareas con agentes, con el anfitrión encendido: fila **Agent** (`<select>` entre *This
+    computer's name* y *Permissions*; cambiarlo no pide confirmación: son presets que *Run with* ya puede
+    elegir) con «Same as Run with (<lo que eso ejecuta>)» —`runWith` de la vista: el agente de `same`, o
+    *Custom link*— y los cuatro agentes de terminal desatendidos (etiquetas de `runChoices['terminal:…']`).
+    Bajo ella, en amarillo, por qué no se ejecutarán (enlace propio, comando propio, OpenCode con *Edits
+    only*) o, con `same` y una app en *Run with*, «Runs them with Claude Code in a terminal: a desktop app
+    needs someone at the keyboard». Viene de main (`agent-remote:get` → `agent`, `runner`, `runWith`); main
+    manda `agent-remote:changed` también al cambiar los ajustes de tareas (`agent-tasks:set-settings`), así
+    la fila sigue a *Run with*.
   - **Orden de llegada:** `agent.md` y la sección que re-encoló la tarea son ficheros distintos y un sync puede
     traer antes el primero. Con un `runAt` de **menos de 10 min** (`AGENT_REQUEST_ARRIVAL_GRACE_MS`),
     `not_queued` y `bad_signature` **no se escriben**: la petición espera a la ronda siguiente. Pasado ese
@@ -3227,8 +3238,11 @@ another computer» (`task request`, `devices`, `run --unattended`).
     `launch_failed`.
   - Argumentos (`agentRemoteRunArgs`): `run <ids> --unattended --permissions <p> --expect <id>=<digest>…
     --on-finish <ajuste> [--parallel] [--model m] [--effort e] --agent <preset>` — `--parallel` con 2+ y `batchMode: parallel`;
-    `--agent` = `agentRemoteAgentOf`, y modelo/esfuerzo los que los ajustes guardan para **ese** agente, como
-    Run en terminal (aunque *Run with* sea una app de escritorio: aquí siempre es terminal).
+    `--agent` = `agentRemoteAgentOf`, y modelo/esfuerzo los que los ajustes guardan para **ese** agente
+    (`models`/`efforts` por agente), como Run en terminal (aunque *Run with* sea una app de escritorio: aquí
+    siempre es terminal). Con un agente elegido distinto del de *Run with*, su modelo/esfuerzo son los
+    guardados para él en `models`/`efforts` (solo se editan mientras ese agente está en *Run with*: Ajustes
+    enseña *Model*/*Effort* del de *Run with*); sin valor, el predeterminado del agente.
   - Escribe solo `agent.md` (con el lock del CLI, `agentTasksFile.writeAgentFile`, que lo sube); **nunca
     `note.md` ni una sección**.
 - **GitHub con anfitrión:** el autosync **sin foco** baja de 5 min a **60 s** (`githubAutoSyncDelayMs(focused,
@@ -3304,6 +3318,10 @@ another computer» (`task request`, `devices`, `run --unattended`).
   - **El informe** de una tarea en cola dice *Requested on <equipo> · <hora>* o, en naranja, *<equipo>
     couldn't run it: <motivo>*. Nombres: los de `remoteHosts` y el propio de este equipo (`agent-remote:get`
     → `hosts`); si no, los 6 primeros caracteres del `hostId`. Solo mientras la tarea está `queued`.
+  - **En la vista de agentes del cerebro** (2026-12-03): *Run on <equipo>* en la ▾ de Run del proyecto (su
+    cola) y en el pie de la ficha (una tarea), y el estado de la petición en la tarjeta y en la ficha — detalle
+    en § «la vista de agentes del cerebro» → «Run en otro equipo desde la vista». Mismas funciones que el
+    editor (`requestAgentTasksFor`, `useAgentRemoteMark`, `agentRemoteFeedback`, `agentRemoteLine`).
 - Tests: `tests/electron/agentRemote.test.ts` (firma con valores literales —título y sección incluidos— y
   paridad con el CLI, código de emparejamiento —ida y vuelta, no ASCII, rechazos, el propio equipo—, ajustes
   no parcheables y saneador, cada código de rechazo, la espera de 10 min, ventana de tiempo, replay, orden de
@@ -3482,6 +3500,35 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
     `DeadlineTaskItemView` y `KanbanBoardView`): un icono junto a la ✕ de la cabecera (*View this task in
     the agents view*, `.agent-report-view`: el mismo cuadrado discreto que la ✕, pegados) que cierra el
     informe y abre la ficha de la tarea en la vista.
+- **Run en otro equipo desde la vista** (2026-12-03; petición del usuario: solo existía en el editor). Con
+  equipos emparejados (`useAgentRemoteHosts`; `[]` con la función apagada), sin diálogo propio y también sin
+  Run posible aquí (Microsoft Store): pedir no lanza nada en este equipo. Test:
+  `tests/components/agentsViewRemote.test.ts`.
+  - **▾ de Run del proyecto** (`AgentRunMenu`, prop `onRequestProject`): tras las filas de qué ejecutar, un
+    bloque propio (`.av-runrows--remote`) con una fila `.av-rr` por equipo — icono `Monitor`, *Run on
+    <equipo>* (`editor.agentTask.remote.runOn`) y el recuento de la cola del proyecto; tooltip
+    `brain.agents.runOnHint`. Deshabilitada sin nada en cola, con un Run arrancando o con otra petición en
+    curso (la fila pedida dice *Asking…*). Pide **la cola del proyecto en el orden de Run**
+    (`requestAgentProject` en `agentsViewActions.ts` = `agentQueuedIds` → `requestAgentTasksFor`; sin cola,
+    `not_queued` sin preguntar a main). Al acabar, la ▾ se cierra y la nota de la columna (`av-runnote`) dice
+    el resultado con los textos del editor (`agentRemoteFeedback`: *Requested on <equipo>* o el error); con
+    éxito, onda en la nota. *All projects* no tiene versión remota (una petición es de una nota).
+  - **Ficha** (`AgentTaskDetail`): un icono `Monitor` en el pie, junto a copiar el prompt, si hay equipos y
+    la tarea se puede encargar (`agentCanSend`, como el informe del editor; las notas de la vista nunca son
+    cifradas ni vinculadas). Con **un** equipo lo pide directamente (tooltip *Run on <equipo>. <runOnHint>*);
+    con **dos o más**, el pie pasa a elegir (el mismo cambio de pie que la confirmación de *Discard*:
+    *Run it on another computer:*, *Cancel* y un botón `.av-d-host` por equipo). Una tarea que no está en
+    cola (fallida, sin señal, para revisar, hecha desmarcada, sin encargar) **vuelve antes a la cola**
+    (`ensureQueued`, lo mismo que hace *Copy prompt* de la ficha; el tooltip lo dice: *Puts it back in the
+    queue first*). Pasa por `stillChosen` como toda acción de la ficha; el resultado, en la nota de la columna.
+  - **Estado de la petición** (`useAgentRemoteMark(task.id, task.state)`, solo `queued`): en la **tarjeta**,
+    la línea bajo el título (`.av-cs--remote`, con el icono) dice *Requested on <equipo> · <hora>* o, en rojo,
+    *<equipo> couldn't run it: <motivo>* (`agentRemoteLine`); rechazada, la **casilla se dibuja como la de
+    una fallida** y pulsarla abre la ficha en vez de sacarla de la cola (`agentRemoteBoxOpensReport`, la regla
+    del editor). La etiqueta de estado de la derecha sigue diciendo *Queued* (sigue en cola; no cabría el
+    nombre del equipo). En la **ficha**, en lugar de la línea «In the queue…»: *Requested on <equipo> ·
+    <hora>* (`.av-d-remote`) o, rechazada, el bloque de fallo (`av-d-say` en tono `failed`) con *Didn't run
+    on <equipo>* y el motivo.
 - **API de la escena 3D** (`Brain/brainSceneHandle.ts`, la rellena `BrainScene` en un ref de `BrainView`
   que la vista lee por contexto, `agents/sceneContext.ts`; `null` en 2D o mientras la escena se rehace):
   `element`, `projectNote(id, out)` / `projectCore(out)` (posición en pantalla del último fotograma y si

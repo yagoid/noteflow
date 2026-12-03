@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { Check, Minus, Play, Plus, RotateCcw, SquareTerminal } from 'lucide-react'
+import { Check, Minus, Monitor, Play, Plus, RotateCcw, SquareTerminal } from 'lucide-react'
 import { useT } from '../../../i18n/useT'
 import { tf } from '../../../i18n/format'
 import { agentDesktopSessionHere } from '../../../lib/agentTasks'
@@ -10,7 +10,8 @@ import { useAgentTasksStore } from '../../../stores/agentTasksStore'
 import { useAgentsViewStore, type AgentViewTaskRef } from '../../../stores/agentsViewStore'
 import { AgentTaskBoxGlyph } from '../../Editor/AgentGlyphs'
 import { dueUrgency } from '../../Editor/taskBadge'
-import { useAgentRunVisible } from '../../Editor/useAgentTask'
+import { agentRemoteLine, useAgentRemoteMark, useAgentRunVisible } from '../../Editor/useAgentTask'
+import { agentRemoteBoxOpensReport } from '../../../lib/agentRemote'
 import {
   markAgentViewTaskDone,
   queueAgentViewTask,
@@ -26,7 +27,10 @@ import { VIEW_BOX, VIEW_STATE_WORDS } from './viewStates'
 // selects it in any other state), the title with — right of it — the percent
 // while it runs or the deadline when it is today or overdue; under it, only
 // when there is something to READ: the agent's question, why it failed, what
-// it is doing. The actions of its state as icons on the right, a thin bar
+// it is doing — or, queued, what became of a request to run it on another
+// computer (requested on / couldn't run it there and why, in red; then its box
+// is drawn like a failed one's and opens the task instead of unqueueing it, as
+// the editor's opens its report). The actions of its state as icons on the right, a thin bar
 // while it runs, and its state in words right of the card (outside it).
 // A press on the card opens its detail (column 3), a press again closes it; a
 // double click opens it on its title. Left of the box, while pointed at, the
@@ -95,6 +99,11 @@ export function AgentTaskCard({ task, dim, dragging, enterIndex, onRunOutcome, o
   const flashRef = useRef<HTMLElement>(null)
 
   const { state } = task
+  // A request to run it on another computer, while it waits in the queue: pending, or refused there.
+  const remote = useAgentRemoteMark(task.id, state)
+  const nowMs = useAgentTasksStore((st) => (remote ? st.now : 0))
+  // Refused there: its box is drawn like a failed task's and opens the task (as the editor's opens its report).
+  const refused = agentRemoteBoxOpensReport(remote, task.checked)
 
   // A new state: the box jumps and the card flashes its colour, where it is.
   const shownState = useRef(state)
@@ -127,6 +136,13 @@ export function AgentTaskCard({ task, dim, dragging, enterIndex, onRunOutcome, o
     sub = <span className="av-cs av-tone-red">{line(meta?.failReason)}</span>
   } else if (state === 'running' && line(meta?.progress)) {
     sub = <span className="av-cs">{line(meta?.progress)}</span>
+  } else if (remote) {
+    const said = agentRemoteLine(t, remote, nowMs)
+    sub = (
+      <span className={`av-cs av-cs--remote${refused ? ' av-tone-red' : ''}`} title={said}>
+        <Monitor size={11} aria-hidden />{said}
+      </span>
+    )
   }
 
   const session = state === 'waiting' && task.id ? agentDesktopSessionHere(meta, host) : null
@@ -182,13 +198,14 @@ export function AgentTaskCard({ task, dim, dragging, enterIndex, onRunOutcome, o
     }
   }
 
-  // The box: queues / unqueues; in any other state it selects the task.
-  const boxTitle = state === 'open' ? s.queue : state === 'queued' ? s.unqueue : s.select
+  // The box: queues / unqueues; in any other state — or refused on another computer — it selects the task.
+  const boxTitle = state === 'open' ? s.queue : state === 'queued' && !refused ? s.unqueue : s.select
   const onBox = () => {
     if (state === 'open') void act('queue')
-    else if (state === 'queued') void act('unqueue')
+    else if (state === 'queued' && !refused) void act('unqueue')
     else selectTask({ noteId: task.noteId, key: task.key })
   }
+  const boxTone = refused ? 'failed' : state
 
   const classes = [
     'av-card', `av-s-${state}`,
@@ -226,8 +243,8 @@ export function AgentTaskCard({ task, dim, dragging, enterIndex, onRunOutcome, o
           </svg>
         </span>
       )}
-      <button ref={portRef} type="button" className={`av-port agent-tone--${state}`} title={boxTitle} aria-label={`${words}. ${boxTitle}`} onClick={onBox}>
-        <AgentTaskBoxGlyph kind={VIEW_BOX[state]} size={12} />
+      <button ref={portRef} type="button" className={`av-port agent-tone--${boxTone}`} title={boxTitle} aria-label={`${words}. ${boxTitle}`} onClick={onBox}>
+        <AgentTaskBoxGlyph kind={VIEW_BOX[boxTone]} size={12} />
       </button>
       <button
         type="button"

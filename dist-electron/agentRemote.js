@@ -10,7 +10,8 @@
 // The model:
 //   - The host keeps, in settings.json (local, NEVER synced) → agentTasks.remote:
 //     { enabled, hostId (10 hex, made once), name, permissions: 'edits' | 'all'
-//       ('all' for a new host: agentRemotePermissionsOf),
+//       ('all' for a new host: agentRemotePermissionsOf), agent: 'same' (the agent
+//       of "Run with", the default) | 'claude' | 'codex' | 'gemini' | 'opencode',
 //       pairs: [{ id (8 hex), label, secret (64 hex), createdAt }], consumed: [sig…] }.
 //     `pairs`, `hostId` and `consumed` are written by main alone: no IPC of the
 //     page can write them (patchAgentTaskSettings never copies `remote`), and
@@ -38,7 +39,8 @@
 // in tests/cli/agentRemote.test.ts). Docs: .agents/context/patterns.md
 // "Tareas con agentes: ejecutar desde otro dispositivo", note-format.md (keys).
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.AGENT_REQUEST_ARRIVAL_GRACE_MS = exports.AGENT_REMOTE_REJECT_CODES = exports.AGENT_REJECT_KEYS = exports.AGENT_REQUEST_KEYS = exports.AGENT_REQUEST_MAX_FUTURE_MS = exports.AGENT_REQUEST_MAX_AGE_MS = exports.AGENT_REMOTE_PAIRS_MAX = exports.AGENT_REMOTE_CONSUMED_MAX = exports.AGENT_REMOTE_NAME_MAX = exports.AGENT_REMOTE_SIG_RE = exports.AGENT_REMOTE_SECRET_RE = exports.AGENT_REMOTE_PAIR_ID_RE = exports.AGENT_REMOTE_HOST_ID_RE = exports.AGENT_REQUEST_SIGNING_TAG = exports.AGENT_REMOTE_CODE_PREFIX = void 0;
+exports.AGENT_REQUEST_ARRIVAL_GRACE_MS = exports.AGENT_REMOTE_REJECT_CODES = exports.AGENT_REMOTE_AGENTS = exports.AGENT_REJECT_KEYS = exports.AGENT_REQUEST_KEYS = exports.AGENT_REQUEST_MAX_FUTURE_MS = exports.AGENT_REQUEST_MAX_AGE_MS = exports.AGENT_REMOTE_PAIRS_MAX = exports.AGENT_REMOTE_CONSUMED_MAX = exports.AGENT_REMOTE_NAME_MAX = exports.AGENT_REMOTE_SIG_RE = exports.AGENT_REMOTE_SECRET_RE = exports.AGENT_REMOTE_PAIR_ID_RE = exports.AGENT_REMOTE_HOST_ID_RE = exports.AGENT_REQUEST_SIGNING_TAG = exports.AGENT_REMOTE_CODE_PREFIX = void 0;
+exports.agentRemoteAgentChoice = agentRemoteAgentChoice;
 exports.agentRemoteName = agentRemoteName;
 exports.sanitizeAgentRemote = sanitizeAgentRemote;
 exports.agentRemoteView = agentRemoteView;
@@ -94,6 +96,11 @@ exports.AGENT_REQUEST_MAX_FUTURE_MS = 5 * 60000;
 exports.AGENT_REQUEST_KEYS = ['runOn', 'runVia', 'runAt', 'runSig'];
 /** The keys of a host's refusal: its code, when, and which host (its id). */
 exports.AGENT_REJECT_KEYS = ['runRejected', 'runRejectedAt', 'runRejectedBy'];
+exports.AGENT_REMOTE_AGENTS = ['same', 'claude', 'codex', 'gemini', 'opencode'];
+/** A kept agent choice: one of AGENT_REMOTE_AGENTS, else 'same'. */
+function agentRemoteAgentChoice(value) {
+    return exports.AGENT_REMOTE_AGENTS.find((a) => a === value) ?? 'same';
+}
 exports.AGENT_REMOTE_REJECT_CODES = [
     'bad_signature', 'unknown_device', 'expired', 'replayed', 'not_queued', 'encrypted', 'linked', 'no_folder',
     'unattended_unsupported', 'node_not_found', 'agent_not_found', 'launch_failed', 'disabled',
@@ -144,6 +151,7 @@ function sanitizeAgentRemote(storedAgentTasks, hostname) {
         hostId: typeof r.hostId === 'string' && exports.AGENT_REMOTE_HOST_ID_RE.test(r.hostId) ? r.hostId : '',
         name: agentRemoteName(r.name) || agentRemoteName(hostname) || 'NoteFlow',
         permissions: agentRemotePermissionsOf(r),
+        agent: agentRemoteAgentChoice(r.agent),
         pairs: pairs.slice(-exports.AGENT_REMOTE_PAIRS_MAX),
         consumed: consumed.slice(-exports.AGENT_REMOTE_CONSUMED_MAX),
     };
@@ -151,10 +159,12 @@ function sanitizeAgentRemote(storedAgentTasks, hostname) {
 /** The page's view of it (agent-remote:get): ids, labels and dates of the pairs — never a secret — and what requests run with. */
 function agentRemoteView(storedAgentTasks, hostname) {
     const r = sanitizeAgentRemote(storedAgentTasks, hostname);
+    const settings = (0, agentTasks_1.sanitizeAgentTaskSettings)(storedAgentTasks);
     return {
-        enabled: r.enabled, hostId: r.hostId, name: r.name, permissions: r.permissions,
+        enabled: r.enabled, hostId: r.hostId, name: r.name, permissions: r.permissions, agent: r.agent,
         pairs: r.pairs.map(({ id, label, createdAt }) => ({ id, label, createdAt })),
-        runner: agentRemoteRunner((0, agentTasks_1.sanitizeAgentTaskSettings)(storedAgentTasks), r.permissions),
+        runner: agentRemoteRunner(settings, r),
+        runWith: agentRemoteAgentOf(settings, 'same'),
     };
 }
 /** The stored `agentTasks` with `remote` replaced by `remote` (every other key kept). */
@@ -173,9 +183,10 @@ function ensureAgentRemoteHost(storedAgentTasks, hostname, newHostId) {
     return { next: withRemote(storedAgentTasks, { ...r, hostId }), changed: true };
 }
 /**
- * 'agent-remote:set': only `enabled`, `name` and `permissions` of `patch`
- * (sanitized; an empty name goes back to the computer's). The pairs, the host
- * id and the consumed signatures are never taken from it.
+ * 'agent-remote:set': only `enabled`, `name`, `permissions` and `agent` of `patch`
+ * (sanitized; an empty name goes back to the computer's; an agent out of
+ * AGENT_REMOTE_AGENTS changes nothing). The pairs, the host id and the consumed
+ * signatures are never taken from it.
  */
 function patchAgentRemote(storedAgentTasks, patch, hostname) {
     const p = plainObject(patch);
@@ -187,6 +198,8 @@ function patchAgentRemote(storedAgentTasks, patch, hostname) {
         next.name = agentRemoteName(p.name) || agentRemoteName(hostname) || 'NoteFlow';
     if (p.permissions === 'edits' || p.permissions === 'all')
         next.permissions = p.permissions;
+    if (exports.AGENT_REMOTE_AGENTS.some((a) => a === p.agent))
+        next.agent = agentRemoteAgentChoice(p.agent);
     return withRemote(storedAgentTasks, next);
 }
 /** base64url of `text` (UTF-8), no padding. */
@@ -436,7 +449,8 @@ function agentUnattendedSupported(agent, permissions) {
     return false;
 }
 /**
- * The agent a host runs requests with, from "Run with" (settings.json →
+ * The agent a host runs requests with. Its `choice` (agentTasks.remote.agent)
+ * decides alone unless it is 'same' — then the agent of "Run with" (settings.json →
  * agentTasks.launch / agent): a desktop app can never be opened for a run
  * nobody is at (nobody would press its button), so the host runs THAT app's
  * agent's CLI in a terminal — Claude Desktop → claude, the Codex app → codex,
@@ -445,7 +459,9 @@ function agentUnattendedSupported(agent, permissions) {
  * is NOT the answer: it keeps the last terminal agent chosen, unseen, while an
  * app is the choice.
  */
-function agentRemoteAgentOf(settings) {
+function agentRemoteAgentOf(settings, choice) {
+    if (choice !== 'same')
+        return choice;
     switch (settings.launch) {
         case 'terminal': return settings.agent;
         case 'claude-desktop': return 'claude';
@@ -454,12 +470,12 @@ function agentRemoteAgentOf(settings) {
         default: return null;
     }
 }
-function agentRemoteRunner(settings, permissions) {
-    const agent = agentRemoteAgentOf(settings);
-    const fromApp = settings.launch !== 'terminal';
+function agentRemoteRunner(settings, remote) {
+    const agent = agentRemoteAgentOf(settings, remote.agent);
+    const fromApp = remote.agent === 'same' && settings.launch !== 'terminal';
     if (agent === null)
         return { agent, fromApp, supported: false, issue: 'custom_url' };
-    if (agentUnattendedSupported(agent, permissions))
+    if (agentUnattendedSupported(agent, remote.permissions))
         return { agent, fromApp, supported: true, issue: null };
     return { agent, fromApp, supported: false, issue: agent === 'opencode' ? 'needs_all' : 'custom_command' };
 }
@@ -469,12 +485,13 @@ function agentRemoteRunner(settings, permissions) {
  * `--expect`: the digest (agentRequestDigest) the host verified for each task —
  * the CLI checks it again, under the note's lock, when it claims the task (and
  * each `task start` of the run does): a task changed since is not run. The
- * agent is agentRemoteAgentOf (a desktop app → its agent's CLI), with the model /
- * effort the settings keep for THAT agent, as "Run" in a terminal would pass
- * them. Only called for an agent the host accepted (never a custom link).
+ * agent is agentRemoteAgentOf (the host's choice; with 'same', "Run with" — a
+ * desktop app → its agent's CLI), with the model / effort the settings keep for
+ * THAT agent, as "Run" in a terminal would pass them. Only called for an agent
+ * the host accepted (never a custom link).
  */
 function agentRemoteRunArgs(input) {
-    const agent = agentRemoteAgentOf(input.settings);
+    const agent = agentRemoteAgentOf(input.settings, input.remote.agent);
     if (agent === null)
         throw new Error('A custom link cannot run unattended');
     const s = { ...input.settings, launch: 'terminal', agent };
@@ -482,7 +499,7 @@ function agentRemoteRunArgs(input) {
     const effort = (0, agentTasks_1.agentRunEffort)(s);
     return [
         'run', ...input.ids,
-        '--unattended', '--permissions', input.permissions,
+        '--unattended', '--permissions', input.remote.permissions,
         ...input.ids.flatMap((id) => ['--expect', `${id}=${input.digests[id] ?? ''}`]),
         '--on-finish', s.onFinish,
         ...(s.batchMode === 'parallel' && input.ids.length > 1 ? ['--parallel'] : []),

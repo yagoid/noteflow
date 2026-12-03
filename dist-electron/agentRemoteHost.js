@@ -91,10 +91,10 @@ async function runRemoteRound(deps) {
     if (!remote.enabled || !remote.hostId || !deps.terminalAvailable)
         return result;
     const settings = (0, agentTasks_1.sanitizeAgentTaskSettings)(stored);
-    // The agent of "Run with" — a desktop app → its agent's CLI (nobody would press the app's button);
-    // a custom link → none. Its --agent, model and effort come from the same choice (agentRemoteRunArgs),
-    // and so does the dry run of `prepare` (it runs those very arguments).
-    const agentSupported = agentRemote.agentRemoteRunner(settings, remote.permissions).supported;
+    // The agent chosen for remote runs or, with 'same', that of "Run with" — a desktop app → its agent's
+    // CLI (nobody would press the app's button); a custom link → none. Its --agent, model and effort come
+    // from the same choice (agentRemoteRunArgs), and so does the dry run of `prepare` (it runs those very arguments).
+    const agentSupported = agentRemote.agentRemoteRunner(settings, remote).supported;
     const nowMs = deps.now();
     for (const dir of deps.agentNoteDirs()) {
         const text = deps.readAgentText(dir);
@@ -131,7 +131,7 @@ async function runRemoteRound(deps) {
         // The digest verified for each: the run checks it again when it claims the task (--expect).
         const digests = Object.fromEntries(accepted.map((a) => [a.id, a.digest]));
         const folder = (0, agentRun_1.agentFolderOf)(stored, note.id);
-        const args = agentRemote.agentRemoteRunArgs({ ids, digests, settings, permissions: remote.permissions });
+        const args = agentRemote.agentRemoteRunArgs({ ids, digests, settings, remote });
         const prepared = await deps.prepare({ noteId: note.id, dir, folder, args });
         if (!prepared.ok) {
             await refuse(accepted, prepared.code);
@@ -148,7 +148,7 @@ async function runRemoteRound(deps) {
         let launch = prepared;
         if (goIds.length !== ids.length) {
             // A request changed while this one was judged (it waits for the next round): the run without it.
-            goArgs = agentRemote.agentRemoteRunArgs({ ids: goIds, digests, settings, permissions: remote.permissions });
+            goArgs = agentRemote.agentRemoteRunArgs({ ids: goIds, digests, settings, remote });
             launch = await deps.prepare({ noteId: note.id, dir, folder, args: goArgs });
         }
         const started = launch.ok ? await launch.start() : false;
@@ -272,9 +272,10 @@ async function requestRemoteRun(deps, raw) {
     }
 }
 /**
- * 'agent-remote:set': `enabled` / `name` / `permissions`; switching on and choosing
- * 'all' ask first — once: switching on with 'all' (already kept, or in the same patch)
- * is one 'enableAll' question.
+ * 'agent-remote:set': `enabled` / `name` / `permissions` / `agent`; switching on and
+ * choosing 'all' ask first — once: switching on with 'all' (already kept, or in the same
+ * patch) is one 'enableAll' question. The agent asks nothing: it is one of the terminal
+ * agents "Run with" can choose already (agentRemote.AGENT_REMOTE_AGENTS), never a command or a link.
  */
 async function setAgentRemoteHost(deps, patch) {
     const p = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};

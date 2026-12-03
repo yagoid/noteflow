@@ -22,7 +22,7 @@ import type { AgentRunOutcome } from '../../../lib/agentRun'
 import { useAgentTasksStore } from '../../../stores/agentTasksStore'
 import type { AgentViewTaskRef } from '../../../stores/agentsViewStore'
 import { useNotesStore } from '../../../stores/notesStore'
-import { newAgentTaskIdInWindow, prepareAgentRunFor, runAgentTasksFor } from '../../Editor/useAgentTask'
+import { newAgentTaskIdInWindow, prepareAgentRunFor, requestAgentTasksFor, runAgentTasksFor, type AgentRemoteOutcome } from '../../Editor/useAgentTask'
 
 // What the agents view does to a task, on the note itself: the same lines and
 // the same reports the editor touches, with the same rules — only without an
@@ -143,6 +143,16 @@ export async function runAgentViewTasks(noteId: string, ids: readonly string[]):
 /** Run on a project: its queued tasks, in the order of the note (the order the user gave them). */
 export function runAgentProject(project: AgentViewProject): Promise<AgentRunOutcome> {
   return runAgentViewTasks(project.noteId, agentQueuedIds(project.tasks))
+}
+
+/**
+ * "Run on <computer>" for a project: its queued tasks, in the order Run takes them, asked of
+ * paired computer `hostId` (main signs the request and writes it in agent.md; that computer
+ * runs them when it syncs). Nothing queued: 'not_queued', and main is asked nothing.
+ */
+export function requestAgentProject(project: AgentViewProject, hostId: string): Promise<AgentRemoteOutcome> {
+  const ids = agentQueuedIds(project.tasks)
+  return ids.length > 0 ? requestAgentTasksFor(project.noteId, ids, hostId) : Promise.resolve({ ok: false, code: 'not_queued' })
 }
 
 /**

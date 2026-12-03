@@ -1349,19 +1349,23 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   tareas, sin nadie delante de ese PC (detalle técnico: `patterns.md` § "Tareas con agentes: ejecutar desde
   otro dispositivo").
   - **En el PC que ejecuta** (Ajustes → Agent tasks, solo donde Run en terminal es posible): *Run
-    requests from other devices* (apagado por defecto). Encendido: el nombre del equipo, *Permissions* —
+    requests from other devices* (apagado por defecto). Encendido: el nombre del equipo, **Agent** (con qué
+    agente se ejecutan, ver abajo), *Permissions* —
     *Everything* (por defecto en un equipo nuevo: los agentes ejecutan comandos sin preguntar) o *Edits
     only* (Claude pregunta lo demás en la app de Claude; los otros agentes no pueden ejecutar comandos)—, *Paired devices* con *Remove* y
     **Pair a device**: un modal pide la etiqueta del dispositivo (por defecto *Phone*) y enseña **una sola
     vez** un QR y el código `nfrun1.…` con *Copy*; al cerrarlo no hay forma de volver a verlo (se empareja
     otro). Solo se ejecutan las notas que tienen **carpeta de proyecto en ese PC**; con Claude Code la
     sesión aparece en la **app de Claude** (Remote Control) y desde ahí se le contesta. El PC tiene que estar
-    encendido, con NoteFlow abierto. Encendido, una línea bajo el interruptor dice **con qué agente** se
-    ejecutan: el de *Run with*, siempre en una terminal — con una app de escritorio elegida, el CLI de su
+    encendido, con NoteFlow abierto. **Agent** es un desplegable: *Same as Run with (<agente>)* —por
+    defecto: el de *Run with*, siempre en una terminal; con una app de escritorio elegida, el CLI de su
     agente (Claude Desktop → Claude Code, la app de Codex → Codex CLI, la de OpenCode → OpenCode), porque
-    una app necesita a alguien delante (*Runs them with OpenCode in a terminal: a desktop app needs someone
-    at the keyboard*); en amarillo, si no se ejecutarán y por qué (enlace propio, comando propio, u OpenCode
-    con *Edits only*). Activar el interruptor, elegir *Everything* y crear un emparejamiento
+    una app necesita a alguien delante, y así lo dice una nota bajo la fila (*Runs them with OpenCode in a
+    terminal: a desktop app needs someone at the keyboard*)— o uno de los agentes de terminal que pueden
+    ejecutarse sin nadie delante: Claude Code, Codex CLI, Gemini CLI u OpenCode (nunca un comando o enlace
+    propio ni una app). Sirve para que las peticiones usen otro agente que el botón Run de este PC. Cambiarlo
+    no pide confirmación. Bajo la fila, en amarillo, si no se ejecutarán y por qué (enlace o comando propio
+    en *Run with* con *Same as Run with*, u OpenCode con *Edits only*). Activar el interruptor, elegir *Everything* y crear un emparejamiento
     piden antes confirmación en una **ventanita propia de la app** (no del sistema ni dentro de Ajustes:
     la abre el proceso principal, modal, con los colores del tema; título, el detalle en gris y dos botones
     —*Cancel* neutro y con el foco, la acción en relleno sólido, en amarillo de aviso cuando es dejar que
@@ -1373,7 +1377,8 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
     Microsoft Store) — *Add a computer* pide pegar el código (no admite el de este mismo equipo); *Remove* lo
     olvida. Luego, **Run on
     <equipo>** en el menú del informe de una tarea y en el **▾** de la barra de cola (o el popover de su
-    píldora): deja las tareas en cola y firma la petición; el botón dice *Requested on <equipo>*. Empieza
+    píldora) — y en la **vista de agentes** del cerebro: en la ▾ de *Run* del proyecto y en el pie de la
+    ficha de una tarea (ver «Vista de agentes») —: deja las tareas en cola y firma la petición; el botón dice *Requested on <equipo>*. Empieza
     cuando ese PC sincroniza (con GitHub, como mucho ~1 min; con Cloud, al momento). En el CLI: `noteflow
     devices pair <código>` y `noteflow task request <id> --on "<equipo>"`.
   - **En la línea de la tarea**: pedida, el chip dice *Requested on <equipo>* (tooltip con la hora) en vez de
@@ -1893,6 +1898,14 @@ se hace aquí se escribe en las mismas líneas de la nota (y lo ve el editor).
     trabajado en ella ni en sus subtareas (su informe se queda con la nota). Si la tarea cambió en la nota
     mientras la mirabas (otra ventana o el CLI metió otra con el mismo título), la acción no se hace y un
     aviso pide comprobarla.
+  - **Run en otro equipo** (con equipos emparejados en Ajustes → Agent tasks): la ▾ de *Run* del proyecto
+    tiene una fila **Run on <equipo>** por equipo, con el número de tareas en cola del proyecto (las pide
+    todas, en el orden de *Run*; la nota bajo la cabecera dice *Requested on <equipo>* o por qué no). En
+    la ficha, un icono de pantalla en el pie lo pide para esa tarea (con un solo equipo, directamente; con
+    varios, el pie pregunta en cuál); si no estaba en cola, antes vuelve a la cola. Pedida, la tarjeta dice
+    bajo el título *Requested on <equipo> · <hora>*; si ese equipo no pudo, lo dice en rojo con el motivo,
+    su casilla se dibuja como la de una fallida y pulsarla abre la ficha, que lo explica (*Didn't run on
+    <equipo>* y el motivo). Sigue en cola: se puede volver a pedir o ejecutar aquí.
   - **Las tarjetas de un kanban** salen en su sección como las demás, pero **no se mueven desde aquí**
     (sin asa ni Alt+↑/↓, nada se suelta entre ellas, y en la ficha sección y proyecto están deshabilitados):
     se mueven en su tablero, en la nota.

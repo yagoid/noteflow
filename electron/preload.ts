@@ -8,7 +8,7 @@ import type { CliConnectResult, CliConnectStatus } from './cliConnectLogic'
 import type { CloudVersionTarget, CloudVersionsListResult, CloudVersionGetResult, CloudVersionsSnapshotResult } from './cloudVersionsLogic'
 import type { AgentTaskSettings } from './agentTasks'
 import type { AgentAppResult, AgentPreflightResult, AgentTerminalResult } from './agentRunIo'
-import type { AgentRemoteHostView, AgentRemoteView } from './agentRemote'
+import type { AgentRemoteAgent, AgentRemoteHostView, AgentRemoteView } from './agentRemote'
 import type { AgentRemoteRequestCode } from './agentRemoteHost'
 
 /** 'agent-remote:get': the host's settings (no secret) + names of the known hosts. */
@@ -784,7 +784,7 @@ const api = {
   // Agent tasks → "Run on another computer" (electron/agentRemote.ts). No secret ever reaches the
   // page: the host's pairing code is answered once by 'agent-remote:pair'; a request is signed in main.
   agentRemoteGet: (): Promise<AgentRemoteInfo> => ipcRenderer.invoke('agent-remote:get'),
-  agentRemoteSet: (patch: { enabled?: boolean; name?: string; permissions?: 'edits' | 'all' }): Promise<AgentRemoteInfo> =>
+  agentRemoteSet: (patch: { enabled?: boolean; name?: string; permissions?: 'edits' | 'all'; agent?: AgentRemoteAgent }): Promise<AgentRemoteInfo> =>
     ipcRenderer.invoke('agent-remote:set', patch),
   agentRemotePair: (label: string): Promise<{ code: string } | { canceled: true }> => ipcRenderer.invoke('agent-remote:pair', label),
   agentRemoteUnpair: (pairId: string): Promise<void> => ipcRenderer.invoke('agent-remote:unpair', pairId),

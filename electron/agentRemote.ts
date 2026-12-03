@@ -9,7 +9,8 @@
 // The model:
 //   - The host keeps, in settings.json (local, NEVER synced) → agentTasks.remote:
 //     { enabled, hostId (10 hex, made once), name, permissions: 'edits' | 'all'
-//       ('all' for a new host: agentRemotePermissionsOf),
+//       ('all' for a new host: agentRemotePermissionsOf), agent: 'same' (the agent
+//       of "Run with", the default) | 'claude' | 'codex' | 'gemini' | 'opencode',
 //       pairs: [{ id (8 hex), label, secret (64 hex), createdAt }], consumed: [sig…] }.
 //     `pairs`, `hostId` and `consumed` are written by main alone: no IPC of the
 //     page can write them (patchAgentTaskSettings never copies `remote`), and
@@ -78,6 +79,19 @@ export const AGENT_REJECT_KEYS = ['runRejected', 'runRejectedAt', 'runRejectedBy
 
 export type AgentRemotePermissions = 'edits' | 'all'
 
+/**
+ * The agent remote requests run with (agentTasks.remote.agent): 'same' — the agent of
+ * "Run with" (agentRemoteAgentOf) — or a terminal agent that can run with nobody at the
+ * keyboard. Never a custom command or link, nor a desktop app (its CLI is what runs).
+ */
+export type AgentRemoteAgent = 'same' | 'claude' | 'codex' | 'gemini' | 'opencode'
+export const AGENT_REMOTE_AGENTS: readonly AgentRemoteAgent[] = ['same', 'claude', 'codex', 'gemini', 'opencode']
+
+/** A kept agent choice: one of AGENT_REMOTE_AGENTS, else 'same'. */
+export function agentRemoteAgentChoice(value: unknown): AgentRemoteAgent {
+  return AGENT_REMOTE_AGENTS.find((a) => a === value) ?? 'same'
+}
+
 export type AgentRemoteRejectCode =
   | 'bad_signature'
   | 'unknown_device'
@@ -111,6 +125,8 @@ export interface AgentRemoteSettings {
   hostId: string
   name: string
   permissions: AgentRemotePermissions
+  /** What requests run with: 'same' = the agent of "Run with". */
+  agent: AgentRemoteAgent
   pairs: AgentRemotePair[]
   consumed: string[]
 }
@@ -121,9 +137,12 @@ export interface AgentRemoteView {
   hostId: string
   name: string
   permissions: AgentRemotePermissions
+  agent: AgentRemoteAgent
   pairs: Array<{ id: string; label: string; createdAt: string }>
-  /** What requests run with here, from "Run with" and `permissions` (agentRemoteRunner). */
+  /** What requests run with here, from `agent` ("Run with" for 'same') and `permissions` (agentRemoteRunner). */
   runner: AgentRemoteRunner
+  /** The agent 'same' stands for — that of "Run with" (agentRemoteAgentOf; null for a custom link) —, to name it in the choice. */
+  runWith: AgentRunPreset | null
 }
 
 /** settings.json → remoteHosts: the computers this one may ask to run tasks. */
@@ -187,6 +206,7 @@ export function sanitizeAgentRemote(storedAgentTasks: unknown, hostname: string)
     hostId: typeof r.hostId === 'string' && AGENT_REMOTE_HOST_ID_RE.test(r.hostId) ? r.hostId : '',
     name: agentRemoteName(r.name) || agentRemoteName(hostname) || 'NoteFlow',
     permissions: agentRemotePermissionsOf(r),
+    agent: agentRemoteAgentChoice(r.agent),
     pairs: pairs.slice(-AGENT_REMOTE_PAIRS_MAX),
     consumed: consumed.slice(-AGENT_REMOTE_CONSUMED_MAX),
   }
@@ -195,10 +215,12 @@ export function sanitizeAgentRemote(storedAgentTasks: unknown, hostname: string)
 /** The page's view of it (agent-remote:get): ids, labels and dates of the pairs — never a secret — and what requests run with. */
 export function agentRemoteView(storedAgentTasks: unknown, hostname: string): AgentRemoteView {
   const r = sanitizeAgentRemote(storedAgentTasks, hostname)
+  const settings = sanitizeAgentTaskSettings(storedAgentTasks)
   return {
-    enabled: r.enabled, hostId: r.hostId, name: r.name, permissions: r.permissions,
+    enabled: r.enabled, hostId: r.hostId, name: r.name, permissions: r.permissions, agent: r.agent,
     pairs: r.pairs.map(({ id, label, createdAt }) => ({ id, label, createdAt })),
-    runner: agentRemoteRunner(sanitizeAgentTaskSettings(storedAgentTasks), r.permissions),
+    runner: agentRemoteRunner(settings, r),
+    runWith: agentRemoteAgentOf(settings, 'same'),
   }
 }
 
@@ -218,9 +240,10 @@ export function ensureAgentRemoteHost(storedAgentTasks: unknown, hostname: strin
 }
 
 /**
- * 'agent-remote:set': only `enabled`, `name` and `permissions` of `patch`
- * (sanitized; an empty name goes back to the computer's). The pairs, the host
- * id and the consumed signatures are never taken from it.
+ * 'agent-remote:set': only `enabled`, `name`, `permissions` and `agent` of `patch`
+ * (sanitized; an empty name goes back to the computer's; an agent out of
+ * AGENT_REMOTE_AGENTS changes nothing). The pairs, the host id and the consumed
+ * signatures are never taken from it.
  */
 export function patchAgentRemote(storedAgentTasks: unknown, patch: unknown, hostname: string): Record<string, unknown> {
   const p = plainObject(patch)
@@ -229,6 +252,7 @@ export function patchAgentRemote(storedAgentTasks: unknown, patch: unknown, host
   if (typeof p.enabled === 'boolean') next.enabled = p.enabled
   if (typeof p.name === 'string') next.name = agentRemoteName(p.name) || agentRemoteName(hostname) || 'NoteFlow'
   if (p.permissions === 'edits' || p.permissions === 'all') next.permissions = p.permissions
+  if (AGENT_REMOTE_AGENTS.some((a) => a === p.agent)) next.agent = agentRemoteAgentChoice(p.agent)
   return withRemote(storedAgentTasks, next)
 }
 
@@ -504,7 +528,8 @@ export function agentUnattendedSupported(agent: AgentRunPreset, permissions: Age
 }
 
 /**
- * The agent a host runs requests with, from "Run with" (settings.json →
+ * The agent a host runs requests with. Its `choice` (agentTasks.remote.agent)
+ * decides alone unless it is 'same' — then the agent of "Run with" (settings.json →
  * agentTasks.launch / agent): a desktop app can never be opened for a run
  * nobody is at (nobody would press its button), so the host runs THAT app's
  * agent's CLI in a terminal — Claude Desktop → claude, the Codex app → codex,
@@ -513,7 +538,8 @@ export function agentUnattendedSupported(agent: AgentRunPreset, permissions: Age
  * is NOT the answer: it keeps the last terminal agent chosen, unseen, while an
  * app is the choice.
  */
-export function agentRemoteAgentOf(settings: Pick<AgentTaskSettings, 'launch' | 'agent'>): AgentRunPreset | null {
+export function agentRemoteAgentOf(settings: Pick<AgentTaskSettings, 'launch' | 'agent'>, choice: AgentRemoteAgent): AgentRunPreset | null {
+  if (choice !== 'same') return choice
   switch (settings.launch) {
     case 'terminal': return settings.agent
     case 'claude-desktop': return 'claude'
@@ -523,15 +549,17 @@ export function agentRemoteAgentOf(settings: Pick<AgentTaskSettings, 'launch' | 
   }
 }
 
-/** Why a host cannot run requests with its "Run with": a custom link, a custom command, or OpenCode without 'all'. */
+/** Why a host cannot run requests with its agent: "Run with" a custom link or a custom command (only with 'same'), or OpenCode without 'all'. */
 export type AgentRemoteRunnerIssue = 'custom_url' | 'custom_command' | 'needs_all'
 
 /**
  * What a host runs requests with — shown in Settings (agent-remote:get) and the
- * very thing the host's round decides with: `agent` (agentRemoteAgentOf; null
- * for a custom link), whether "Run with" is a desktop app (`fromApp`: its agent's
- * CLI runs instead), and whether that agent can run with nobody at the keyboard
- * with these permissions (agentUnattendedSupported) — `issue` says why not.
+ * very thing the host's round decides with, from its `remote` agent choice and
+ * permissions: `agent` (agentRemoteAgentOf; null for 'same' with a custom link),
+ * whether it is the agent of a desktop app chosen in "Run with" (`fromApp`: only
+ * with 'same'; that app's agent's CLI runs instead), and whether that agent can
+ * run with nobody at the keyboard with these permissions
+ * (agentUnattendedSupported) — `issue` says why not.
  */
 export interface AgentRemoteRunner {
   agent: AgentRunPreset | null
@@ -540,11 +568,14 @@ export interface AgentRemoteRunner {
   issue: AgentRemoteRunnerIssue | null
 }
 
-export function agentRemoteRunner(settings: Pick<AgentTaskSettings, 'launch' | 'agent'>, permissions: AgentRemotePermissions): AgentRemoteRunner {
-  const agent = agentRemoteAgentOf(settings)
-  const fromApp = settings.launch !== 'terminal'
+export function agentRemoteRunner(
+  settings: Pick<AgentTaskSettings, 'launch' | 'agent'>,
+  remote: Pick<AgentRemoteSettings, 'agent' | 'permissions'>,
+): AgentRemoteRunner {
+  const agent = agentRemoteAgentOf(settings, remote.agent)
+  const fromApp = remote.agent === 'same' && settings.launch !== 'terminal'
   if (agent === null) return { agent, fromApp, supported: false, issue: 'custom_url' }
-  if (agentUnattendedSupported(agent, permissions)) return { agent, fromApp, supported: true, issue: null }
+  if (agentUnattendedSupported(agent, remote.permissions)) return { agent, fromApp, supported: true, issue: null }
   return { agent, fromApp, supported: false, issue: agent === 'opencode' ? 'needs_all' : 'custom_command' }
 }
 
@@ -554,19 +585,25 @@ export function agentRemoteRunner(settings: Pick<AgentTaskSettings, 'launch' | '
  * `--expect`: the digest (agentRequestDigest) the host verified for each task —
  * the CLI checks it again, under the note's lock, when it claims the task (and
  * each `task start` of the run does): a task changed since is not run. The
- * agent is agentRemoteAgentOf (a desktop app → its agent's CLI), with the model /
- * effort the settings keep for THAT agent, as "Run" in a terminal would pass
- * them. Only called for an agent the host accepted (never a custom link).
+ * agent is agentRemoteAgentOf (the host's choice; with 'same', "Run with" — a
+ * desktop app → its agent's CLI), with the model / effort the settings keep for
+ * THAT agent, as "Run" in a terminal would pass them. Only called for an agent
+ * the host accepted (never a custom link).
  */
-export function agentRemoteRunArgs(input: { ids: readonly string[]; digests: Readonly<Record<string, string>>; settings: AgentTaskSettings; permissions: AgentRemotePermissions }): string[] {
-  const agent = agentRemoteAgentOf(input.settings)
+export function agentRemoteRunArgs(input: {
+  ids: readonly string[]
+  digests: Readonly<Record<string, string>>
+  settings: AgentTaskSettings
+  remote: Pick<AgentRemoteSettings, 'agent' | 'permissions'>
+}): string[] {
+  const agent = agentRemoteAgentOf(input.settings, input.remote.agent)
   if (agent === null) throw new Error('A custom link cannot run unattended')
   const s = { ...input.settings, launch: 'terminal' as const, agent }
   const model = agentRunModel(s)
   const effort = agentRunEffort(s)
   return [
     'run', ...input.ids,
-    '--unattended', '--permissions', input.permissions,
+    '--unattended', '--permissions', input.remote.permissions,
     ...input.ids.flatMap((id) => ['--expect', `${id}=${input.digests[id] ?? ''}`]),
     '--on-finish', s.onFinish,
     ...(s.batchMode === 'parallel' && input.ids.length > 1 ? ['--parallel'] : []),
@@ -597,7 +634,7 @@ export interface AgentRemoteJudgeContext {
   featureOn: boolean
   /** The note has a project folder here and it exists. */
   folderOk(noteId: string): boolean
-  /** agentRemoteRunner(settings, remote.permissions).supported: the agent the host would run (a desktop app → its agent's CLI) can run unattended. */
+  /** agentRemoteRunner(settings, remote).supported: the agent the host would run (its choice, or "Run with" — a desktop app → its agent's CLI) can run unattended. */
   agentSupported: boolean
   nowMs: number
 }

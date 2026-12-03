@@ -29,6 +29,9 @@ export type AgentAppResult =
   | { ok: true; app: 'claude-desktop' | 'codex-app' | 'opencode-app' | 'custom-url'; promptCopied: boolean }
   | AgentRunFailure
 
+/** What remote requests run with on a host (agentTasks.remote.agent). Mirror of AgentRemoteAgent in electron/agentRemote.ts. */
+export type AgentRemoteAgent = 'same' | 'claude' | 'codex' | 'gemini' | 'opencode'
+
 /** 'agent-remote:get' — this computer as a HOST of runs other devices ask for (no secret). Mirror of
  *  AgentRemoteView in electron/agentRemote.ts; `hosts`: hostId → name of every host this computer
  *  knows (its own and the paired ones), for the reports. */
@@ -37,16 +40,20 @@ export interface AgentRemoteInfo {
   hostId: string
   name: string
   permissions: 'edits' | 'all'
+  /** The agent remote requests run with: 'same' = that of "Run with". Mirror of AgentRemoteAgent. */
+  agent: AgentRemoteAgent
   pairs: Array<{ id: string; label: string; createdAt: string }>
-  /** What remote requests run with here (agentRemoteRunner): the agent of "Run with" — a desktop
-   *  app → its agent's CLI in a terminal, a custom link → null — and whether it can run with nobody
-   *  at the keyboard with `permissions` (`issue`: why not). Mirror of AgentRemoteRunner. */
+  /** What remote requests run with here (agentRemoteRunner): the agent chosen or, with 'same', that of
+   *  "Run with" — a desktop app → its agent's CLI in a terminal, a custom link → null — and whether it
+   *  can run with nobody at the keyboard with `permissions` (`issue`: why not). Mirror of AgentRemoteRunner. */
   runner: {
     agent: AgentRunPreset | null
     fromApp: boolean
     supported: boolean
     issue: 'custom_url' | 'custom_command' | 'needs_all' | null
   }
+  /** The agent 'same' stands for (that of "Run with"; null for a custom link). */
+  runWith: AgentRunPreset | null
   hosts: Record<string, string>
 }
 /** A computer this one may ask to run tasks (settings.json → remoteHosts, without its secret). */
@@ -975,7 +982,7 @@ declare global {
       // Agent tasks → "Run on another computer". HOST: requests signed by a paired device arrive in
       // agent.md and main launches `noteflow run --unattended`. REQUESTER: remoteHosts.
       agentRemoteGet: () => Promise<AgentRemoteInfo>
-      agentRemoteSet: (patch: { enabled?: boolean; name?: string; permissions?: 'edits' | 'all' }) => Promise<AgentRemoteInfo>
+      agentRemoteSet: (patch: { enabled?: boolean; name?: string; permissions?: 'edits' | 'all'; agent?: AgentRemoteAgent }) => Promise<AgentRemoteInfo>
       /** A new pair for a device, after main's confirmation (its own window): its code (with the secret) is
        *  answered once and never again; `canceled` = the user said no there (nothing changed). */
       agentRemotePair: (label: string) => Promise<{ code: string } | { canceled: true }>

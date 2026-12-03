@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { isSameDay } from 'date-fns'
-import { CalendarDays, Check, ClipboardCopy, CornerDownRight, ExternalLink, ListTree, MessageSquareShare, Pencil, Play, Plus, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
+import { CalendarDays, Check, ClipboardCopy, CornerDownRight, ExternalLink, ListTree, MessageSquareShare, Monitor, Pencil, Play, Plus, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
 import { useT } from '../../../i18n/useT'
 import { plural, tf } from '../../../i18n/format'
 import { formatDate, formatDateStyle } from '../../../i18n/formatDate'
@@ -34,7 +34,18 @@ import { useNotesStore } from '../../../stores/notesStore'
 import { AgentTaskBoxGlyph } from '../../Editor/AgentGlyphs'
 import { AgentChangedFiles } from '../../Editor/AgentChangedFiles'
 import { dueDate, dueUrgency } from '../../Editor/taskBadge'
-import { agentRunAgentName, agentRunFeedback, copyAgentPromptFor, useAgentRunVisible } from '../../Editor/useAgentTask'
+import {
+  agentRemoteFeedback,
+  agentRemoteLine,
+  agentRunAgentName,
+  agentRunFeedback,
+  copyAgentPromptFor,
+  requestAgentTasksFor,
+  useAgentRemoteHosts,
+  useAgentRemoteMark,
+  useAgentRunVisible,
+  type AgentRemoteOutcome,
+} from '../../Editor/useAgentTask'
 import {
   describeAgentViewTask,
   dismissAgentViewTask,
@@ -77,8 +88,11 @@ import '../../Editor/agentTasks.css'
 //   8. to review / done: the agent's report;
 //   9. the files it changed, when `task finish` recorded them (AgentChangedFiles;
 //      after the report, as they can be dozens).
-// The foot: "view it in the note", "copy prompt" and "discard" as icons, and the
-// ONE action the state waits for (none while an agent works).
+// The foot: "view it in the note", "copy prompt", "run on another computer" (with
+// computers paired: one asks it at once, two or more turn the foot into the choice
+// of one) and "discard" as icons, and the ONE action the state waits for (none
+// while an agent works). Queued with a request to another computer, line 5 says
+// what became of it — requested on, or refused there and why.
 // Before an action writes, the task shown is checked to be the one chosen (its
 // pin: agentViewTaskPinHolds): a task without a marker is keyed by its text, so
 // a twin added above it elsewhere would take its key. Then nothing is written,
@@ -146,6 +160,11 @@ function DetailBody({ project, task, projects, onOpenNote }: {
   const color = useProjectColor(project.group)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  // "Run on another computer": the paired computers, the foot turned into the choice of one (2 or more), the one being asked.
+  const remoteHosts = useAgentRemoteHosts()
+  const [picking, setPicking] = useState(false)
+  const [requesting, setRequesting] = useState<string | null>(null)
+  const remote = useAgentRemoteMark(task.id, task.state)
   // The task as it was chosen (remounted per key); taken again after each own write.
   const [pin, setPin] = useState(() => agentViewTaskPin(project.tasks, task))
   const [repin, setRepin] = useState(false)
@@ -249,6 +268,17 @@ function DetailBody({ project, task, projects, onOpenNote }: {
         <p>{line(meta?.failReason) ?? s.detail.noReason}</p>
       </div>
     )
+  } else if (state === 'queued' && remote?.kind === 'rejected') {
+    // Refused on the computer it was asked of: why (it is still queued, here and there).
+    const reason = a.remote.reasons[remote.code]
+    say = (
+      <div className="av-d-say agent-tone--failed">
+        <b>{tf(a.remote.chipRejected, { host: remote.host })}</b>
+        <p>{reason.charAt(0).toLocaleUpperCase() + reason.slice(1)}</p>
+      </div>
+    )
+  } else if (state === 'queued' && remote) {
+    say = <p className="av-d-hint av-d-remote"><Monitor size={12} aria-hidden />{agentRemoteLine(t, remote, now)}</p>
   } else if (state === 'queued') {
     say = <p className="av-d-hint">{runVisible ? tf(s.detail.queuedRun, { agent: agentRunAgentName(t) }) : s.detail.queuedCopy}</p>
   } else if (state === 'open' && !task.id) {
@@ -280,15 +310,38 @@ function DetailBody({ project, task, projects, onOpenNote }: {
 
   // ── The foot: the action the state waits for.
   const sendable = agentCanSend(display, task.checked)
+  /** The task's id once it is queued: put in the queue first when it is not (a new id for one that never had one). Null when that was not written. */
+  const ensureQueued = async (): Promise<string | null> => {
+    if (task.id && display === 'queued') return task.id
+    const id = !task.id ? await queueAgentViewTask(task) : (await requeueAgentViewTask(task)) ? task.id : null
+    if (id && !task.id) follow({ noteId: task.noteId, key: id })
+    return id
+  }
   const copyPrompt = () => act(async () => {
-    let id = task.id
-    if (!id || display !== 'queued') {
-      id = !task.id ? await queueAgentViewTask(task) : (await requeueAgentViewTask(task)) ? task.id : null
-      if (id && !task.id) follow({ noteId: task.noteId, key: id })
-    }
+    const id = await ensureQueued()
     const ok = id ? await copyAgentPromptFor(task.noteId, task.sectionId, [id]) : false
     setNotice({ text: ok ? a.promptCopied : a.copyFailed, tone: ok ? 'ok' : 'warn' })
   })
+  // "Run on <computer>": queued first (as Run and Copy prompt), then the request — main signs it over the saved line.
+  const canRequest = remoteHosts.length > 0 && sendable
+  // The host picker never comes back by itself: once the task stops being sendable, it is closed.
+  useEffect(() => { if (!canRequest) setPicking(false) }, [canRequest])
+  const requestOn = (hostId: string) => act(async () => {
+    setRequesting(hostId)
+    try {
+      const id = await ensureQueued()
+      const outcome: AgentRemoteOutcome = id ? await requestAgentTasksFor(task.noteId, [id], hostId) : { ok: false, code: 'invalid_request' }
+      if (outcome.ok) scene.current?.fireWave(task.noteId)
+      setNotice(agentRemoteFeedback(t, outcome))
+    } finally {
+      setRequesting(null)
+      setPicking(false)
+    }
+  })
+  const remoteTitle = (name: string | null) => {
+    const what = name ? `${tf(a.remote.runOn, { host: name })}. ${tf(a.remote.runOnHint, { host: name })}` : s.detail.runElsewhere
+    return display === 'queued' ? what : `${what}. ${s.detail.requeueFirst}`
+  }
   const queue = () => act(async () => {
     const id = await queueAgentViewTask(task)
     if (!id) return
@@ -439,6 +492,26 @@ function DetailBody({ project, task, projects, onOpenNote }: {
             <button type="button" className="av-d-sec" onClick={() => setConfirming(false)}>{t.common.cancel}</button>
             <button type="button" className="av-d-prim is-danger" disabled={busy} onClick={() => { void discard() }}>{a.dismiss}</button>
           </>
+        ) : picking && canRequest ? (
+          // Two or more computers paired: the foot asks which one (as it asks before a discard).
+          <>
+            <p className="av-d-confirm">{s.detail.runOnPick}</p>
+            <button type="button" className="av-d-sec" onClick={() => setPicking(false)}>{t.common.cancel}</button>
+            <span className="av-d-spacer" />
+            {remoteHosts.map((h) => (
+              <button
+                key={h.hostId}
+                type="button"
+                className="av-d-sec av-d-host"
+                title={remoteTitle(h.name)}
+                disabled={busy}
+                onClick={() => { void requestOn(h.hostId) }}
+              >
+                <Monitor size={13} aria-hidden />
+                <span aria-live="polite">{requesting === h.hostId ? a.remote.requesting : h.name}</span>
+              </button>
+            ))}
+          </>
         ) : (
           <>
             <button type="button" className="av-ib" title={s.detail.viewInNote} aria-label={s.detail.viewInNote} onClick={() => onOpenNote(task.noteId, task.sectionId)}>
@@ -454,6 +527,21 @@ function DetailBody({ project, task, projects, onOpenNote }: {
                 onClick={() => { void copyPrompt() }}
               >
                 <ClipboardCopy size={14} aria-hidden />
+              </button>
+            )}
+            {canRequest && (
+              <button
+                type="button"
+                className="av-ib"
+                title={remoteTitle(remoteHosts.length === 1 ? remoteHosts[0].name : null)}
+                aria-label={remoteHosts.length === 1 ? tf(a.remote.runOn, { host: remoteHosts[0].name }) : s.detail.runElsewhere}
+                disabled={busy}
+                onClick={() => {
+                  if (remoteHosts.length === 1) void requestOn(remoteHosts[0].hostId)
+                  else setPicking(true)
+                }}
+              >
+                <Monitor size={14} aria-hidden />
               </button>
             )}
             {task.id && (

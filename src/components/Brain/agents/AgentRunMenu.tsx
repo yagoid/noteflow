@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react'
-import { Check, Copy, Play } from 'lucide-react'
+import { Check, Copy, Monitor, Play } from 'lucide-react'
 import { useT } from '../../../i18n/useT'
 import { plural, tf } from '../../../i18n/format'
 import { OWN_KEYS_PROPS } from '../../../lib/keyScope'
@@ -15,10 +15,13 @@ import {
   AgentModelRow,
   AgentRunWithRow,
 } from '../../Editor/AgentRunSettingsRows'
-import { useAgentRunVisible } from '../../Editor/useAgentTask'
+import { useAgentRemoteHosts, useAgentRunVisible } from '../../Editor/useAgentTask'
 
 // The ▾ of the column's Run (SPEC § 5 and § 8): first what to run — only the
-// focused project, or every project with something queued — then how the
+// focused project, or every project with something queued; then, with paired
+// computers (Settings → Agent tasks → Computers you can run on), "Run on
+// <computer>" for the focused project's queue, one row each (also where Run
+// itself is not offered: asking launches nothing here) — then how the
 // agents work. The settings are the ones of Settings → Agent tasks and of
 // the editor's Run ▾, the same rows (Editor/AgentRunSettingsRows.tsx) on the
 // same surface as that ▾ (`.agent-queue-pop`): only where they are shown
@@ -29,7 +32,7 @@ import { useAgentRunVisible } from '../../Editor/useAgentTask'
 /** How long the copy icon says "copied" (the editor's Copy prompt says it as long). */
 const COPIED_MS = 1600
 
-export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQueued, running, onRunProject, onRunAll, onCopyProject }: {
+export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQueued, running, onRunProject, onRunAll, onCopyProject, requesting = null, onRequestProject }: {
   menuRef: RefObject<HTMLDivElement | null>
   noteId: string
   projectName: string
@@ -40,11 +43,19 @@ export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQ
   onRunAll: () => void
   /** Copies the prompt of the project's queued tasks; true when it was copied. */
   onCopyProject: () => Promise<boolean>
+  /** The computer being asked right now (its row says so), null when none. */
+  requesting?: string | null
+  /** Asks paired computer `hostId` to run the project's queued tasks. Without it, no "Run on …" rows. */
+  onRequestProject?: (hostId: string) => void
 }) {
   const t = useT()
   const s = t.brain.agents
   const a = t.settings.agents
+  const r = t.editor.agentTask.remote
   const runVisible = useAgentRunVisible()
+  // "Run on another computer": one row per paired computer (also where Run itself is not offered).
+  const hosts = useAgentRemoteHosts()
+  const remoteRows = onRequestProject ? hosts : []
   const modelAgent = useAgentTasksStore((st) => agentModelPreset(st.settings))
   const effortAgent = useAgentTasksStore((st) => agentEffortPreset(st.settings))
   const onFinish = useAgentTasksStore((st) => st.settings.onFinish)
@@ -71,7 +82,7 @@ export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQ
       {runVisible && (
         <div className="av-runrows">
           <div className="av-rr-pair">
-            <button type="button" className="av-rr" disabled={running || projectQueued === 0} onClick={onRunProject}>
+            <button type="button" className="av-rr" disabled={running || requesting !== null || projectQueued === 0} onClick={onRunProject}>
               <Play size={11} aria-hidden />
               <span className="av-rr-name">{tf(s.runOnly, { project: projectName })}</span>
               <em>{projectQueued}</em>
@@ -87,11 +98,29 @@ export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQ
               {copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
             </button>
           </div>
-          <button type="button" className="av-rr" disabled={running || allQueued === 0} onClick={onRunAll}>
+          <button type="button" className="av-rr" disabled={running || requesting !== null || allQueued === 0} onClick={onRunAll}>
             <Play size={11} aria-hidden />
             <span className="av-rr-name">{s.runAll}</span>
             <em>{allQueued}</em>
           </button>
+        </div>
+      )}
+      {remoteRows.length > 0 && (
+        <div className="av-runrows av-runrows--remote">
+          {remoteRows.map((h) => (
+            <button
+              key={h.hostId}
+              type="button"
+              className="av-rr"
+              disabled={running || requesting !== null || projectQueued === 0}
+              title={projectQueued > 0 ? plural(s.runOnHint, projectQueued, { project: projectName, host: h.name }) : s.runNothing}
+              onClick={() => onRequestProject?.(h.hostId)}
+            >
+              <Monitor size={12} aria-hidden />
+              <span className="av-rr-name" aria-live="polite">{requesting === h.hostId ? r.requesting : tf(r.runOn, { host: h.name })}</span>
+              <em>{projectQueued}</em>
+            </button>
+          ))}
         </div>
       )}
       {runVisible && <AgentRunWithRow />}

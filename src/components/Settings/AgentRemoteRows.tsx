@@ -8,6 +8,7 @@ import { formatDate } from '../../i18n/formatDate'
 import { OWN_KEYS_PROPS } from '../../lib/keyScope'
 import { useAgentRemoteStore } from '../../stores/agentRemoteStore'
 import { useAgentTasksStore } from '../../stores/agentTasksStore'
+import type { AgentRemoteAgent } from '../../types'
 import { AGENT_FIELD as FIELD, AgentNote, AgentSettingRow } from './agentRows'
 import { TONE_TEXT } from './statusTone'
 import { SettingsSegmented, SettingsToggle, settingsButtonClass } from './ui'
@@ -17,12 +18,16 @@ import { SettingsSegmented, SettingsToggle, settingsButtonClass } from './ui'
 //     opens them in a terminal here, with nobody at the keyboard. Only where Run in a terminal
 //     is possible (not the Microsoft Store build). Its options hang from its switch on a thin
 //     rule while it is on. Its pairs' secrets never reach the page: the code of a new pair is
-//     shown once, in PairDeviceDialog, and then it is gone. While it is on, a line under its
-//     switch says what requests run with (main's runner: "Run with", a desktop app → its
-//     agent's CLI in a terminal) or, in the warning colour, why they won't run.
+//     shown once, in PairDeviceDialog, and then it is gone. While it is on, its Agent select
+//     chooses what requests run with: "Same as Run with (<what that runs>)" — the default — or a
+//     terminal agent that runs unattended. Under it, main's runner says, in the warning colour,
+//     why they won't run, or — "Same as" a desktop app — that its agent's CLI runs instead.
 //   - AgentRemoteRequesterRows: the computers this one can ask (settings.json → remoteHosts,
 //     the list the CLI's `devices pair` writes too). Asking launches nothing here: it is shown
 //     wherever the agent-tasks feature is on, the Store build included.
+
+/** The agents remote requests can run with: "Run with"'s, or a terminal agent that runs unattended (never a command, a link or an app). */
+const REMOTE_AGENTS: readonly AgentRemoteAgent[] = ['same', 'claude', 'codex', 'gemini', 'opencode']
 
 const SMALL_BUTTON = `flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono flex-shrink-0 ${settingsButtonClass}`
 /** A quiet text action at the end of a list item ("Remove"). */
@@ -44,14 +49,18 @@ export function AgentRemoteHostRows() {
 
   if (terminal !== true) return null
   const on = info?.enabled === true
-  // What requests run with (main decides it from "Run with": a desktop app → its agent's CLI).
+  // What requests run with (main decides it: the agent chosen, or "Run with" — a desktop app → its agent's CLI).
   const runner = info?.runner
-  const runsWith = runner?.agent ? a.runChoices[`terminal:${runner.agent}`] : ''
-  const runnerNote = runner?.supported ? tf(runner.fromApp ? a.remoteRunsWithApp : a.remoteRunsWith, { agent: runsWith }) : undefined
+  // The select already names the agent: a note only says why it is not the app of "Run with".
+  const runnerNote = runner?.supported && runner.fromApp && runner.agent
+    ? tf(a.remoteRunsWithApp, { agent: a.runChoices[`terminal:${runner.agent}`] })
+    : undefined
   const runnerWarning = !runner || runner.supported ? undefined
     : runner.issue === 'custom_url' ? a.remoteCannotRunUrl
     : runner.issue === 'needs_all' ? a.remoteCannotRunEdits
     : a.remoteCannotRunCommand
+  // What "Same as Run with" stands for: its agent (a desktop app → its agent's CLI), or the custom link.
+  const sameAs = info ? (info.runWith ? a.runChoices[`terminal:${info.runWith}`] : a.runChoices['custom-url']) : ''
 
   const commitName = () => {
     if (nameDraft === null) return
@@ -65,7 +74,6 @@ export function AgentRemoteHostRows() {
       <AgentSettingRow
         label={a.remote}
         hint={a.remoteHint}
-        warning={on ? runnerWarning : undefined}
         control={
           <SettingsToggle
             on={on}
@@ -74,9 +82,7 @@ export function AgentRemoteHostRows() {
             onToggle={() => void setHost({ enabled: !on })}
           />
         }
-      >
-        {on && runnerNote && <AgentNote>{runnerNote}</AgentNote>}
-      </AgentSettingRow>
+      />
 
       {on && info && (
         // Its options, hanging from the switch above.
@@ -98,6 +104,31 @@ export function AgentRemoteHostRows() {
               />
             }
           />
+
+          <AgentSettingRow
+            label={a.remoteAgent}
+            hint={a.remoteAgentHint}
+            warning={runnerWarning}
+            control={
+              <select
+                aria-label={a.remoteAgent}
+                value={info.agent}
+                onChange={(e) => {
+                  const agent = REMOTE_AGENTS.find((v) => v === e.target.value)
+                  if (agent) void setHost({ agent })
+                }}
+                className={`max-w-[260px] ${FIELD}`}
+              >
+                {REMOTE_AGENTS.map((v) => (
+                  <option key={v} value={v}>
+                    {v === 'same' ? tf(a.remoteAgentSame, { agent: sameAs }) : a.runChoices[`terminal:${v}`]}
+                  </option>
+                ))}
+              </select>
+            }
+          >
+            {runnerNote && <AgentNote>{runnerNote}</AgentNote>}
+          </AgentSettingRow>
 
           <AgentSettingRow
             label={a.remotePermissions}

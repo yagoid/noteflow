@@ -4,7 +4,7 @@
 // secrets). Loaded on demand, kept fresh with 'agent-remote:changed'. The
 // pairing code of a new device is returned by `pair` once and never kept.
 import { create } from 'zustand'
-import type { AgentRemoteHostView, AgentRemoteInfo, AgentRemoteRequestCode } from '../types'
+import type { AgentRemoteAgent, AgentRemoteHostView, AgentRemoteInfo, AgentRemoteRequestCode } from '../types'
 
 interface AgentRemoteState {
   loaded: boolean
@@ -12,7 +12,7 @@ interface AgentRemoteState {
   hosts: AgentRemoteHostView[]
   ensureLoaded: () => Promise<void>
   reload: () => Promise<void>
-  setHost: (patch: { enabled?: boolean; name?: string; permissions?: 'edits' | 'all' }) => Promise<void>
+  setHost: (patch: { enabled?: boolean; name?: string; permissions?: 'edits' | 'all'; agent?: AgentRemoteAgent }) => Promise<void>
   /** A new pair for a device: its code (shown once), null when the user said no in main's dialog. */
   pair: (label: string) => Promise<string | null>
   unpair: (pairId: string) => Promise<void>
