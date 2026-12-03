@@ -148,9 +148,10 @@ html[data-color-scheme="light"] .agents-view {
 }
 .av-tlist .agent-tasklist-head { padding: 9px 14px 3px; }
 .av-tlist-head-name { display: inline-flex; align-items: center; gap: 6px; color: rgb(var(--c)); }
-.av-tlist .agent-tasklist-group:not(.agent-tone--waiting) .av-tlist-head-name { color: rgb(var(--text-muted)); }
-.av-tlist .agent-tasklist-group:not(.agent-tone--waiting) .av-tlist-head-name svg { color: rgb(var(--c)); }
-.av-tlist .agent-tasklist-aside { opacity: 0.75; }
+/* The same groups (AgentsTaskGroups) in the title bar's hover list (.agents-hover, AgentsHoverList.tsx). */
+:is(.av-tlist, .agents-hover) .agent-tasklist-group:not(.agent-tone--waiting) .av-tlist-head-name { color: rgb(var(--text-muted)); }
+:is(.av-tlist, .agents-hover) .agent-tasklist-group:not(.agent-tone--waiting) .av-tlist-head-name svg { color: rgb(var(--c)); }
+:is(.av-tlist, .agents-hover) .agent-tasklist-aside { opacity: 0.75; }
 .av-tlist-empty { margin: 0; padding: 12px 14px 6px; color: rgb(var(--text-muted)); }
 
 /* ── Work area: ganglia | tasks (SPEC § 2) ─────────────────────────────────── */

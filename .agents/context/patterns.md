@@ -2204,6 +2204,23 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
     aún trabajando, terminó sin informe, el bloque **no ha llegado a este dispositivo** (el marcador
     viaja en la sección y puede llegar antes que `agent.md`), **en cola** (*In the queue. No agent has
     started it yet.*) o **nota cifrada** (abajo).
+  - **Imágenes y dibujos del informe** (2026-12-03, tarea 998tg; `agentReportFigures.ts` +
+    `AgentFigureViewer.tsx`, `.agent-report-drawing` / `.agent-figure-viewer*` en `agentTasks.css`): un
+    informe puede traer capturas (`![…](data:…)`) y bloques de dibujo (Excalidraw o Mermaid) que
+    `task finish` incrusta (CLI, abajo; formato en `note-format.md`). Las imágenes salen tal cual del
+    `htmlFromMarkdown`, a lo ancho del informe y con un filete de 1 px (`--border`): suelen ser capturas
+    de la propia app y se perderían en la ficha. Un dibujo, en HTML estático, solo sería su texto
+    (`pre[data-drawing-fallback]`, sin node view). `useAgentReportFigures(ref, html, onLayout)` lo pinta
+    con la misma vista previa estática del editor (`drawingPreview`, el SVG del exportador de Excalidraw,
+    tema claro u oscuro). Se carga perezoso y **nunca en una sticky**, que no carga Excalidraw y deja el
+    texto. Una vez pintado, el bloque pierde la tarjeta discontinua y el texto. Cada imagen o dibujo es
+    enfocable (*View larger*). Un **clic o Enter** lo abre en grande en `AgentFigureViewer`: un portal en
+    `body` que cubre la ventana con `--bg-editor` al 90 % y desenfoque. La imagen se ve a su tamaño hasta
+    donde quepa, con el `alt` del agente como pie. Lo cierran **cualquier clic, Escape o la ✕**, y el foco
+    vuelve a la imagen. Lo usan el menú del informe y la ficha de la vista de agentes. En el menú, el
+    Escape del visor no cierra el informe (`agentFigureViewerOpen()`), un clic dentro del visor no cuenta
+    como «fuera» (`AGENT_FIGURE_VIEWER_CLASS`) y `onLayout` vuelve a medir el pliegue cuando carga una
+    imagen o se pinta un dibujo.
   - **En cola no se enseña nada del intento anterior** (2026-11-22): una tarea devuelta a la cola
     (*Back to the queue*, *Copy prompt* / *Run* desde el informe, el CLI) conserva en su bloque
     `startedAt`, `finishedAt`, `failReason`, el agente, el informe… hasta que un agente la empieza
@@ -2444,9 +2461,13 @@ del agente no puede leerlas), ni en ventanas sticky (`Editor` lo recibe con las 
     (`setAgentNoteId(editor, noteId, sectionId)`); un editor al que no se le dijo (sticky: el menú del
     informe sí existe allí) nombra la sección cuyo texto lleva el marcador de la primera tarea.
 - **Una sola regla de "se puede enviar"** — `agentCanSend(estado mostrado, casilla)` en `agentTaskUi.ts`,
-  usada en los tres sitios: nunca una tarea con la casilla marcada; sí sin marcador, o `queued`, `failed`,
-  `interrupted`, `review`, `no-signal` y `done` desmarcada a mano (reabierta); **nunca `running`/`waiting`
-  con señal** (no se le roba una tarea a su agente) ni un estado que esta versión no conoce. **Enviar una
+  usada en todos los sitios (barra de cola, gota de selección, menú del informe, ficha de la vista de
+  agentes; decide *Copy prompt*, *Run* y *Run on <equipo>*): nunca una tarea con la casilla marcada; sí sin
+  marcador, o `queued`, `failed`, `interrupted`, `no-signal` y `done` desmarcada a mano (reabierta);
+  **nunca `review`** (2026-12-03: su trabajo está hecho y espera que lo leas; lo que pide es *Mark as done*
+  o *Back to the queue*, que sigue en el informe — después ya se puede enviar), **nunca `running`/`waiting`
+  con señal** (no se le roba una tarea a su agente) ni un estado que esta versión no conoce. Una gota de
+  selección que toca una tarea `review` la deja fuera (`skipped`), como a una en curso. **Enviar una
   tarea que no está `queued` la devuelve antes a la cola** (igual que *Back to the queue*, con su
   `reconcileTask`), también desde el menú del informe: el estado de la línea dice lo que va a pasar (y
   en ese menú el tooltip de *Copy prompt* lo avisa cuando la tarea no está ya en cola: *Puts the task
@@ -3176,8 +3197,9 @@ another computer» (`task request`, `devices`, `run --unattended`).
   otro sitio) entre la petición y la ronda, la firma deja de casar (`bad_signature`).
 - **Pedir.** CLI: `noteflow task request <ids…> --on <nombre|hostId>` (ciclo NoteWrite de los demás
   `task`: pull antes, push después, rehecho sobre el remoto con el mismo `runAt`); solo tareas que
-  `agentCanSend` permitiría (no marcadas; `queued`, `failed`, `interrupted`, `review`, sin señal o `done`
-  desmarcada); las que no estaban en cola vuelven a `queued`; borra un rechazo anterior. Sin par para ese
+  `agentCanSendTask` permitiría (no marcadas; `queued`, `failed`, `interrupted`, `review`, sin señal o `done`
+  desmarcada — el CLI **sigue aceptando `review`**, que la app ya no ofrece: el CLI no tiene otro modo de
+  devolver a la cola una tarea para revisar); las que no estaban en cola vuelven a `queued`; borra un rechazo anterior. Sin par para ese
   nombre → error que remite a `noteflow devices pair`. App: *Run on <equipo>* (abajo); el renderer encola
   las tareas en el editor como Run, espera `settleNoteWrites` y manda `{noteId, ids, hostId}`; **main firma**
   sobre las líneas que lee de disco (`requestRemoteRun`) y escribe `agent.md` bajo el lock (crea el bloque si
@@ -3535,6 +3557,27 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   *Open/Close agents view* (`titleBar.openAgents`/`closeAgents`). Con el modo Cerebro (p. ej. tras «View
   only the brain») o la función apagada vuelve a `Brain` + «brain». Cambia en vivo con el modo, también con
   la vista abierta. El borde «cargando» y el recuento del tooltip no cambian.
+- **Botón abierto en gris** (2026-12-03, petición del usuario): con la vista cerebro abierta (Cerebro o
+  Agentes) el botón ya no va en acento (`bg-accent/15 text-accent`) sino en un **gris neutro**
+  (`bg-text/[0.08] text-text` + aro interior `ring-text/[0.06]`): la vista abierta ya es la señal; el color
+  queda para lo que pide atención (el borde cian «cargando»).
+- **La lista de tareas al pasar por el botón** (2026-12-03, petición del usuario): con el botón en
+  **«agents»** y el **editor en pantalla** (cerebro cerrado), dejar el puntero ~280 ms sobre él muestra
+  la **lista de todas las tareas encargadas de todos los proyectos** — la misma de la píldora de la
+  cabecera de la vista (`AgentsTaskGroups.tsx`, agrupada por estado en `AGENT_VIEW_PILL_ORDER` con
+  `lib/agentsView.ts → agentViewListGroups`, filas `AgentTaskListRow` con el proyecto debajo) sobre la
+  superficie de la lista de la sección del editor (`.agent-tasklist`), colgando del botón con
+  `taskMenuPosition` (`Brain/agents/AgentsHoverList.tsx`). Se decidió listar **todas las notas**, no la
+  sección abierta: la barra de título es global y la de la sección ya está junto al título de la nota.
+  Solo se monta mientras se ve: entonces calcula los proyectos (`useAgentProjects(true)`) y sigue sus
+  informes (`useAgentReportsWatch`, la parte de `useAgentProjectsWatch` sin cargar las carpetas). Se
+  cierra al salir el puntero del botón y de la lista (~180 ms de gracia para cruzar el hueco), al pulsar
+  el botón (abre la vista como siempre), con `Esc`, un clic fuera, al cambiar el tamaño o perder el foco
+  la ventana. **No toma el foco** (un hover no debe sacarlo de la nota) y no se abre con teclado: el
+  cableado de flechas (`stepAgentsListRows`) es el compartido con la cabecera, pero aquí no llega a usarse
+  porque pulsar una fila cierra la lista y navega. Una fila abre la vista de agentes en su proyecto con la ficha de la
+  tarea (`openInAgentsView({ noteId, taskKey })`). Sin nada encargado no aparece nada (`onEmpty`) y
+  vuelve el tooltip del botón; mientras se ve la lista el botón no lleva `title` (taparía la lista).
 - **Ir a la vista de agentes desde la nota** (2026-12-02; `agents/openInAgentsView.ts`):
   `openInAgentsView({ noteId, taskKey? })` deja la vista lista y la abre — `focusProject(noteId)`,
   `selectTask` de la tarea (o **ninguna** sin `taskKey`: una ficha abierta de otro proyecto taparía el
@@ -3584,9 +3627,13 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
     cifradas ni vinculadas). Con **un** equipo lo pide directamente (tooltip *Run on <equipo>. <runOnHint>*);
     con **dos o más**, el pie pasa a elegir (el mismo cambio de pie que la confirmación de *Discard*:
     *Run it on another computer:*, *Cancel* y un botón `.av-d-host` por equipo). Una tarea que no está en
-    cola (fallida, sin señal, para revisar, hecha desmarcada, sin encargar) **vuelve antes a la cola**
+    cola (fallida, sin señal, hecha desmarcada, sin encargar) **vuelve antes a la cola**
     (`ensureQueued`, lo mismo que hace *Copy prompt* de la ficha; el tooltip lo dice: *Puts it back in the
     queue first*). Pasa por `stillChosen` como toda acción de la ficha; el resultado, en la nota de la columna.
+    **Una tarea para revisar no ofrece ni este icono ni *Copy prompt*** (2026-12-03, `agentCanSend`). En su
+    lugar, el pie lleva **Back to the queue** como icono (`RotateCcw`, `requeueAgentViewTask`, como el
+    botón principal de una fallida), junto a *Mark as done*, que es el principal. Ya en cola, se puede
+    volver a mandar desde ahí (test en `tests/components/agentsViewReviewDetail.test.ts`).
   - **Estado de la petición** (`useAgentRemoteMark(task.id, task.state)`, solo `queued`): en la **tarjeta**,
     la línea bajo el título (`.av-cs--remote`, con el icono) dice *Requested on <equipo> · <hora>* o, en rojo,
     *<equipo> couldn't run it: <motivo>* (`agentRemoteLine`); rechazada, la **casilla se dibuja como la de
@@ -3664,8 +3711,9 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   lean como pulsables, también en la tira del estrecho; el enfocado lleva su aro del color del grupo.
 - **Estructura**: `components/Brain/agents/` (`AgentsView` raíz; `AgentsHeader`, `AgentGanglia`, `AgentNewProject`,
   `AgentProjectColumn`, `AgentTaskCard`, `AgentTaskDetail`, `AgentsConsole`, `AgentRunMenu`,
-  `AgentTaskField`, `AgentSynapses`; hooks `useAgentsViewData` —proyectos y vigilancia de los informes,
-  `useRunningAgentTaskCount`—, `useAddAgentTask`, `useTaskDrag`, `useFlip`, `useDismiss`; `agentsViewActions`,
+  `AgentTaskField`, `AgentSynapses`, `AgentsTaskGroups` (la lista de tareas encargadas, también en
+  `AgentsHoverList`, la del botón de la barra de título); hooks `useAgentsViewData` —proyectos y vigilancia
+  de los informes, `useRunningAgentTaskCount`—, `useAddAgentTask`, `useTaskDrag`, `useFlip`, `useDismiss`; `agentsViewActions`,
   `viewStates`, `projectColor`, `sceneContext`, `layout`; estilos en `agentsView.css`, todo con prefijo
   `av-`), `stores/agentsViewStore.ts` (estado de UI de la sesión), `lib/agentsView.ts`,
   `lib/agentsViewEdit.ts` y `lib/agentsSynapse.ts` (puros, con tests en `tests/lib/`).
@@ -5151,8 +5199,9 @@ diapositivas que este dispositivo no ha visto. Piezas:
   El de **`agent-tasks`** (v2.3.0) usa el mismo terminal junto a la app: se encolan dos tareas y se
   pulsa Run (interceptado en main: no se abre nada real), el agente "ejecuta" `noteflow task …` y la
   nota muestra en vivo la casilla en curso, el tick y el informe; las escrituras del CLI se simulan
-  igual (línea + `agent.md` + `note.md`, con las funciones del propio CLI), y tres rótulos numerados
-  explican los pasos. Detalle en `release.md`.
+  igual (línea + `agent.md` + `note.md`, con las funciones del propio CLI); al final el botón «agents» de
+  la barra de título abre la vista de agentes del cerebro (con otras dos notas demo como proyectos) y desde
+  ella se encola una tarea más. Cuatro rótulos numerados explican los pasos. Detalle en `release.md`.
 - **Preguntas en la diapositiva** (`ask` en `WhatsNewSlide` → `AskSwitch.tsx`): una diapositiva puede
   preguntar ahí mismo si activar su feature, con un **interruptor grande** bajo el texto. Hoy solo
   `agent-tasks` (`ask: 'agentTasks'`): «Do you use coding agents like Claude Code or Codex?» + el
@@ -6802,6 +6851,44 @@ notas en la cura de Cloud) y la app y el CLI se pisaban las bases.
   intentos); `The note had been deleted on … — uploaded again, whole, with your changes`; `The note was
   deleted meanwhile, here and on …: nothing left to upload`. `noteflow push`, además, `N file(s) left to
   another noteflow command that is sending them now: …` y `<dir>/: deleting what was deleted here first`.
+- **Imágenes y dibujos del informe** (CLI 2.31.0, tarea 998tg; `embedAgentReportFiles`, puro salvo que
+  lee ficheros, test en `tests/cli/agentReportFiles.test.ts`): `task finish` incrusta los ficheros
+  **locales** a los que apunta el markdown del informe, antes del lock y de cualquier escritura. La ruta
+  es relativa al fichero de `--file`, o al directorio de trabajo con `--stdin`/`--summary`; también vale
+  una absoluta o un `file:`.
+  - `![alt](captura.png|jpg|jpeg|gif|webp|svg)` pasa a `![alt](data:<tipo>;base64,…)`. El tipo sale de
+    los primeros bytes (el SVG, de la extensión si el contenido tiene `<svg`), conserva `{width=N}` y deja
+    el `alt` como lo escribió el agente.
+  - `![](x.excalidraw)` o `![](x.mmd|.mermaid)`, **solos en su línea**, pasan a un bloque de dibujo en
+    columna 0 con líneas en blanco alrededor (`agentReportDrawingBlock`). Si venían sangrados (bajo un
+    ítem de lista) también salen en columna 0: la app no lee un marcador sangrado, y el bloque cierra la
+    lista.
+    - Excalidraw: el documento en **una línea** dentro del fence `excalidraw`, la forma de «documento
+      entero» que el lector tolerante de la app acepta (`parseSceneBody`). Lleva los elementos no
+      borrados, solo los `files` que usan, y del `appState` lo que guarda el formato. Se rechaza si no es
+      `type: excalidraw`, si su `version` es > 2, si un elemento no tiene id o tipo, si hay ids repetidos,
+      si una imagen que se usa no tiene `dataURL` `data:` y `mimeType` (lo que exige `sceneFromDocument` de
+      la app) o si no hay nada dibujado (`agentReportExcalidrawBody`).
+    - Mermaid: el fuente tal cual, con un fence más largo que cualquier línea de backticks que contenga.
+  - No se tocan URLs (`http:`, `data:`, `nflinked:`…), anclas, extensiones que no son de imagen ni nada
+    dentro de un bloque o un *code span* de código.
+  - Errores, con exit 1 sin escribir nada:
+    - un fichero que no existe;
+    - un fichero que no es la imagen que dice su extensión;
+    - un dibujo metido en una línea de texto;
+    - más de **1 MB** de ficheros entre todos (`AGENT_REPORT_FILES_MAX`; en base64, unos 1,4 MB en
+      `agent.md`; el mensaje pide recortar o pasar a JPEG/WebP).
+  - **Por qué inline y con tope:** el formato v2 no guarda imágenes como ficheros, y `agent.md` viaja
+    entero en cada sync de su nota (GitHub y Cloud por igual: es un fichero de nota más). Con imágenes de
+    varios MB, cada `task report` de otra tarea de esa nota resubiría todo. Además, la base que GitHub
+    guarda en local tiene un tope de 2 MB por texto (`KEPT_TEXT_MAX`).
+  - La salida de `finish` lo cuenta (`report saved (with 1 image and 1 drawing)`).
+  - `task show` en texto acorta cada `data:` a `data:<tipo>;base64,… (<tamaño>)` y una escena Excalidraw
+    a una línea (`agentReportForTerminal`). `--json` da el informe entero.
+  - El briefing de `task start` lo propone en una regla, con ejemplos, cuando el cambio es visual o
+    difícil de explicar.
+  - El prompt de la app (`agentPrompt.ts` y su espejo en el CLI) **no** se tocó: todo agente pasa por
+    `task start`, y repetirlo ahí obligaba a mover los dos espejos y sus tests.
 - **Informes conservados** (`keepRefusedReport`): un `task finish` rechazado (la tarea se cerró, se
   devolvió o se borró, aquí o en otra máquina) no pierde su informe: se guarda en el bloque de su tarea
   (`> Report of a refused finish · <equipo> · <fecha>`, sin tocar la línea ni el estado; hasta 3 por bloque)

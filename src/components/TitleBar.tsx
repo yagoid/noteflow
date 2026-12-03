@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Bot, Brain, Download, Minus, RefreshCw, Settings, Square, X } from 'lucide-react'
 import { useNotesStore, settleNoteWrites } from '../stores/notesStore'
 import { useT } from '../i18n/useT'
@@ -10,8 +10,13 @@ import { SyncStatusButton } from './SyncStatusButton'
 import { OriginChoiceDialog } from './OriginChoiceDialog'
 import { useActiveSyncStatus } from './useActiveSyncStatus'
 import { useAgentTasksOn, useRunningAgentTaskCount } from './Brain/agents/useAgentsViewData'
+import { AgentsHoverList } from './Brain/agents/AgentsHoverList'
 import { useBrainSettingsStore } from '../stores/brainSettingsStore'
 import type { SettingsIntent, SettingsSection } from './Settings/SettingsModal'
+
+/** How long the pointer rests on the agents button before its list of tasks shows, and how long it may be away from both before it goes. */
+const PEEK_OPEN_MS = 280
+const PEEK_CLOSE_MS = 180
 
 export function TitleBar() {
   const t = useT()
@@ -25,6 +30,31 @@ export function TitleBar() {
   const brainToggle = agentsMode
     ? (brainViewOpen ? t.titleBar.closeAgents : t.titleBar.openAgents)
     : (brainViewOpen ? t.titleBar.closeBrain : t.titleBar.openBrain)
+  // The agents button with the editor on screen: a rest of the pointer on it shows the
+  // handed-over tasks of every project (AgentsHoverList), the list of the view's pill.
+  const peekOn = agentsMode && !brainViewOpen
+  const [peek, setPeek] = useState(false)
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const brainButtonRef = useRef<HTMLButtonElement>(null)
+  const clearPeekTimer = () => {
+    if (peekTimer.current) clearTimeout(peekTimer.current)
+    peekTimer.current = null
+  }
+  const schedulePeek = (show: boolean) => {
+    clearPeekTimer()
+    peekTimer.current = setTimeout(() => {
+      peekTimer.current = null
+      setPeek(show)
+    }, show ? PEEK_OPEN_MS : PEEK_CLOSE_MS)
+  }
+  const closePeek = useCallback(() => {
+    if (peekTimer.current) clearTimeout(peekTimer.current)
+    peekTimer.current = null
+    setPeek(false)
+  }, [])
+  useEffect(() => () => { if (peekTimer.current) clearTimeout(peekTimer.current) }, [])
+  // The view opened (or the button went back to "brain"): the list goes with it.
+  if (peek && !peekOn) setPeek(false)
   const [updateInfo, setUpdateInfo] = useState<{ latestVersion: string; downloadUrl: string } | null>(null)
   const [downloading, setDownloading] = useState(false)
   const [downloadProgress, setDownloadProgress] = useState(0)
@@ -219,17 +249,34 @@ export function TitleBar() {
             window controls keep a slightly wider gap after them. */}
         <div className="flex items-center gap-1 h-full ml-3">
         <button
-          onClick={() => setBrainView(!brainViewOpen)}
+          ref={brainButtonRef}
+          onClick={() => {
+            closePeek()
+            setBrainView(!brainViewOpen)
+          }}
+          onMouseEnter={() => { if (peekOn) schedulePeek(true) }}
+          onMouseLeave={() => { if (peek) schedulePeek(false); else clearPeekTimer() }}
           className={`relative flex items-center gap-1.5 px-2 h-6 my-auto rounded text-[11px] font-mono tracking-wide transition-[color,background-color,transform] duration-150 motion-safe:hover:scale-105 ${
+            // Open (brain or agents view): a quiet grey, not the accent — the view itself is the signal.
             brainViewOpen
-              ? 'bg-accent/15 text-accent'
+              ? 'bg-text/[0.08] text-text ring-1 ring-inset ring-text/[0.06]'
               : 'text-text-muted hover:text-text hover:bg-surface-2'
           }${agentsRunning > 0 && !brainViewOpen ? ' titlebar-brain-busy' : ''}`}
-          title={`${brainToggle}${agentsRunning > 0 ? ` · ${plural(t.titleBar.agentsRunning, agentsRunning)}` : ''}`}
+          // While its list shows, the list says it: no tooltip over it.
+          title={peek ? undefined : `${brainToggle}${agentsRunning > 0 ? ` · ${plural(t.titleBar.agentsRunning, agentsRunning)}` : ''}`}
         >
           {agentsMode ? <Bot size={13} /> : <Brain size={13} />}
           <span className="leading-none">{agentsMode ? t.titleBar.agentsLabel : 'brain'}</span>
         </button>
+        {peek && peekOn && (
+          <AgentsHoverList
+            anchorRef={brainButtonRef}
+            onEnter={clearPeekTimer}
+            onLeave={() => schedulePeek(false)}
+            onClose={closePeek}
+            onEmpty={closePeek}
+          />
+        )}
         {syncStatus?.active && (
           <SyncStatusButton
             status={syncStatus}

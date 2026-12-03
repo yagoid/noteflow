@@ -65,12 +65,22 @@ export function useAgentProjects(active: boolean): AgentViewProject[] {
  */
 export function useAgentProjectsWatch(projects: readonly AgentViewProject[]): void {
   const loadAllFolders = useAgentTasksStore((s) => s.loadAllFolders)
-  const watch = useAgentTasksStore((s) => s.watch)
-  const stops = useRef(new Map<string, () => void>())
 
   useEffect(() => {
     void loadAllFolders().catch((err) => console.error('Failed to read the project folders:', err))
   }, [loadAllFolders])
+
+  useAgentReportsWatch(projects)
+}
+
+/**
+ * The agent reports of the projects with agent tasks, live, while mounted (the
+ * part of useAgentProjectsWatch that reads them; the title bar's hover list of
+ * the tasks uses it alone: the folders do not change what it lists).
+ */
+export function useAgentReportsWatch(projects: readonly AgentViewProject[]): void {
+  const watch = useAgentTasksStore((s) => s.watch)
+  const stops = useRef(new Map<string, () => void>())
 
   const watched = projects.filter((p) => p.hasMarkers).map((p) => `${p.noteId}\n${p.filePath}`).join('\n\n')
   useEffect(() => {

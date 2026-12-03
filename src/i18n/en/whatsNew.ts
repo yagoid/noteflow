@@ -69,7 +69,7 @@ export const whatsNew = {
     },
     'agent-tasks': {
       title: 'Hand tasks to your AI agent',
-      body: 'Turn a task of your checklist into a job for your coding agent (Claude Code, Codex…). Click the robot icon next to it and press Run: the agent works in its terminal while the note shows its progress live, ticks the task off when it finishes and keeps its report one click away.',
+      body: 'Turn a task of your checklist into a job for your coding agent (Claude Code, Codex…). Click the robot icon next to it and press Run: the agent works in its terminal while the note shows its progress live, ticks the task off when it finishes and keeps its report one click away. The agents button in the title bar gathers them all over the brain: every project, what each agent is doing and what needs you.',
     },
     'linked-files': {
       title: 'Edit any text file in place',

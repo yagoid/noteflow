@@ -462,7 +462,8 @@ node scripts/whats-new-capture.cjs --app <dir> [--only brain,ai] [--lang en|es|a
   tenga `pointer-events: none`: pasar el cursor por donde estaría uno abre el panel en mitad de la toma.
   `agent-tasks` y `drawings` inyectan un estilo de captura que los apaga mientras el panel está cerrado
   (`keepClosedSidebarInert`); es un bug de la app, no de la toma — quitarlo cuando se arregle.
-- Presupuesto: ≤ ~700 KB por clip y ≤ ~8 MB el directorio (hoy ~11 MB con los pósters — el `brain` del cuaderno completo pesa más —, 15 clips × 2
+- Presupuesto: ≤ ~700 KB por clip y ≤ ~8 MB el directorio (hoy ~11,4 MB con los pósters — el `brain` del cuaderno completo pesa más, y
+  desde diciembre de 2026 `agent-tasks`, ~27 s con la vista de agentes: ~650–680 KB y pósters de ~220 KB —, 15 clips × 2
   idiomas: **ya por encima del tope**; antes de añadir otro clip, recortar duración/`crf` o los pósters).
 - Composiciones sobre un "escritorio" (fondo degradado + ventanas con esquinas redondeadas y sombra,
   cada superficie grabada por separado con sus tiempos reales): `windows` (ventana principal +
@@ -487,9 +488,31 @@ node scripts/whats-new-capture.cjs --app <dir> [--only brain,ai] [--lang en|es|a
   inferior derecha (bajo la lista de tareas, que sigue a la vista) y el agente trabaja: `noteflow run` lo
   lanza, `task start` (reimprime el briefing), `task report`, `task finish --file`, `task start` de la
   siguiente y otro `report`; (3) la nota lo sigue en vivo (casilla en curso → tick con chispa → la
-  siguiente en curso), el terminal sale y un clic en la casilla hecha abre el informe (póster). Tres
-  **rótulos numerados** en el idioma del clip (`injectStepCaptions`: píldora mono abajo a la izquierda con
-  los colores del tema; se retira al abrir el informe). **Run se intercepta en main**
+  siguiente en curso), el terminal sale y un clic en la casilla hecha abre el informe; (4) (diciembre de
+  2026) el cursor reposa en el botón «agents» de la barra de título (sale su lista de tareas al hover,
+  `.agents-hover`; el botón se localiza antes, porque mientras se ve la lista no lleva `title`) y lo pulsa:
+  abre la **vista de agentes del cerebro**, cuya apertura **no se graba** (corte entre `cutFrom` y `cutTo`; mientras, la ventana crece de 900×540 al lienzo entero,
+  1040×650, porque a 900×540 las tres columnas, la consola y el cerebro se pisaban), y el clip funde
+  0,35 s de la toma en ventana a la toma a lienzo completo con la vista ya abierta: el primer proyecto
+  (por título), un clic en el ganglio de la nota demo (una tarea hecha, otra en curso con su %) y su
+  casilla encola una más (onda en el cerebro); póster = ese estado. Dos notas demo más hacen de proyectos
+  con tareas ya encargadas (`AGENT_TASKS.others`: «API design» con una que te necesita y una hecha,
+  «Design system» con una para revisar, una en cola y una hecha; líneas con marcador añadidas en el
+  `tweak` y bloques de `agent.md` escritos con `simulateCliTaskWrite` en `afterSeed`, antes de arrancar);
+  ninguna en curso, para que el borde «cargando» del botón no corra antes del Run. Las hechas se ven
+  (`localStorage` `noteflow:agents-show-done`, sembrado con el modo Agentes y el aviso de IA local ya
+  visto: `AGENT_TASKS.viewStorage`). Cuatro **rótulos numerados** en el idioma del clip
+  (`injectStepCaptions`: píldora mono abajo a la izquierda con los colores del tema; se retira al abrir
+  el informe; el 4.º, abajo al centro, porque la consola de la vista ocupa la esquina). Los `task report`
+  llevan `--percent` (salida `Reported <id>: 40% · …`, como el CLI actual).
+  **Grabación y montaje propios** (lo demás del script sigue con CDP + `writeConcat`): la app se graba
+  desde main con `startFrameRecording` (`webContents.beginFrameSubscription`, ~30 fotogramas/s en JPEG a
+  disco; el screencast de CDP solo daba 6–11/s con el cerebro girando y, con más carga, alargaba la toma)
+  y el terminal con CDP; las dos se montan como **secuencias numeradas a ritmo fijo** (`writeSequence`, a
+  24 fps: con la toma a 1,25× cada fotograma de salida es una captura distinta), no con la lista concat
+  (redondea a 1/25 s y el cerebro daba tirones). Fluidez comprobada midiendo la diferencia entre
+  fotogramas consecutivos (`tblend=all_mode=difference,signalstats`): en el tramo del cerebro, 0–2
+  fotogramas repetidos por segundo. `crf` 40 (el cerebro cuesta bits). **Run se intercepta en main**
   (`interceptAgentRun`: se sustituyen los handlers `agent-run:info` / `get-folder` / `preflight` /
   `terminal` — ni terminal real, ni diálogo de aprobación, ni CLI) y **cada escritura del agente se
   simula** con `simulateCliTaskWrite`, que repite el `applyAgentWrite` del CLI con sus propias funciones
@@ -498,7 +521,10 @@ node scripts/whats-new-capture.cjs --app <dir> [--only brain,ai] [--lang en|es|a
   estado. El bloque lleva una máquina (`alex-laptop`) y rutas de demo, nunca las del equipo, y el inicio
   de la primera tarea se fecha 6 min antes (el clip comprime en segundos el trabajo del agente).
 - La maquinaria compartida (lanzar Electron sobre dirs temporales, mock LLM, cursor falso + pastillas,
-  `actor`, grabador CDP, `writeConcat`/ffmpeg, máscaras/sombras) vive en `scripts/lib/capture-kit.cjs`
+  `actor`, grabador CDP `startRecording` y el de main `startFrameRecording` —sus fotogramas van a un dir
+  que sobrevive a `closeApp`: `ctx.rawDir`, dentro del dir de trabajo—, `writeConcat` y `writeSequence`
+  —secuencia numerada a ritmo fijo, para movimiento que tiene que verse fluido—, ffmpeg,
+  máscaras/sombras) vive en `scripts/lib/capture-kit.cjs`
   y el cuaderno demo (EN/ES, ids estables `ID`, `seedNotes`) en `scripts/lib/demo-notes.cjs`; los usan
   este script y los dos de la landing (abajo). `focusEditorEnd`/`focusLastTask` esperan a que el
   editor tenga el foco de verdad (TipTap lo aplica en un `requestAnimationFrame`): sin esa espera, en

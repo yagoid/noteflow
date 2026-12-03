@@ -298,6 +298,11 @@ export const editor = {
     dateFormat: 'd MMM, HH:mm',
     readFull: 'Leer el informe completo',
     readLess: 'Ver menos',
+    figures: {
+      viewLarger: 'Ver en grande',
+      image: 'Imagen del informe',
+      drawing: 'Dibujo del informe',
+    },
     emptyWorking: 'Aún no hay informe. El agente lo escribe al terminar.',
     emptyFinished: 'El agente no dejó informe de esta tarea.',
     emptyMissing: 'El informe aún no está en este dispositivo. Llegará con la próxima sincronización.',

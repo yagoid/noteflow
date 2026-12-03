@@ -212,7 +212,7 @@ describe('resolveAgentSelection', () => {
     expect(stale.skipped).toBe(0)
   })
 
-  it('queued, failed, interrupted, to-review and reopened tasks go; a state this version does not know stays', () => {
+  it('queued, failed, interrupted and reopened tasks go; one to review or in a state this version does not know stays', () => {
     const doc = load([
       `- [ ] A ${ROBOT}aaaa1:queued`,
       `- [ ] B ${ROBOT}bbbb2:failed`,
@@ -222,8 +222,8 @@ describe('resolveAgentSelection', () => {
       `- [ ] F ${ROBOT}ffff6:paused-by-app`,
     ].join('\n'))
     const sel = select(doc, 'A', 'F')
-    expect(sel.tasks.map((t) => t.id)).toEqual(['aaaa1', 'bbbb2', 'cccc3', 'dddd4', 'eeee5'])
-    expect(sel.skipped).toBe(1)
+    expect(sel.tasks.map((t) => t.id)).toEqual(['aaaa1', 'bbbb2', 'cccc3', 'eeee5'])
+    expect(sel.skipped).toBe(2)
   })
 
   it('every touched task left out → no tasks, and the whole selection is the text', () => {

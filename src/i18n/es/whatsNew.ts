@@ -65,7 +65,7 @@ export const whatsNew: Messages['whatsNew'] = {
     },
     'agent-tasks': {
       title: 'Encarga tareas a tu agente de IA',
-      body: 'Convierte una tarea de tu checklist en un encargo para tu agente de código (Claude Code, Codex…). Pulsa el icono del robot junto a ella y luego Ejecutar: el agente trabaja en su terminal mientras la nota muestra su progreso en vivo, marca la tarea al acabar y deja su informe a un clic.',
+      body: 'Convierte una tarea de tu checklist en un encargo para tu agente de código (Claude Code, Codex…). Pulsa el icono del robot junto a ella y luego Ejecutar: el agente trabaja en su terminal mientras la nota muestra su progreso en vivo, marca la tarea al acabar y deja su informe a un clic. El botón «agentes» de la barra de título los reúne todos sobre el cerebro: cada proyecto, qué hace cada agente y qué te necesita.',
     },
     'linked-files': {
       title: 'Edita cualquier archivo de texto en su sitio',

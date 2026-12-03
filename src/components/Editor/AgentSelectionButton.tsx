@@ -269,7 +269,7 @@ export function AgentSelectionButton({ editor }: { editor: Editor }) {
       setFeedback({ text: s.copyFailed, tone: 'warn' })
       return
     }
-    // A task that was failed / interrupted / to review / lost: its report follows its line.
+    // A task that was failed / interrupted / lost (one to review is left out: `skipped`): its report follows its line.
     for (const task of found.tasks) if (task.id && task.state !== 'queued') reconcileAgentReport(editor, task.id)
     if (mode === 'run') {
       // A launch that still fails now has already queued the tasks: the message says they stay queued.

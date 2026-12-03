@@ -447,7 +447,7 @@ describe('AgentReportPopover', () => {
     const onCopyPrompt = () => Promise.resolve(true)
     const hint = (menu: HTMLElement) =>
       Array.from(menu.querySelectorAll('button')).find((b) => b.textContent === 'Copy prompt')?.getAttribute('title')
-    for (const agentState of ['review', 'failed', 'interrupted', 'done']) {
+    for (const agentState of ['failed', 'interrupted', 'done']) {
       setBlocks([{ id: 'aaaa1', meta: { state: agentState }, body: '' }])
       expect(hint(mountReport({ agentState, onCopyPrompt }).menu), agentState).toContain('Puts the task back in the queue and copies its prompt')
       act(() => root?.unmount())
@@ -462,15 +462,19 @@ describe('AgentReportPopover', () => {
   })
 
   it('"Copy prompt" says so when the clipboard refuses', async () => {
-    setBlocks([{ id: 'aaaa1', meta: { state: 'review' }, body: 'done' }])
-    const { press, labels } = mountReport({ onCopyPrompt: () => Promise.resolve(false) })
+    setBlocks([{ id: 'aaaa1', meta: { state: 'failed' }, body: 'done' }])
+    const { press, labels } = mountReport({ agentState: 'failed', onCopyPrompt: () => Promise.resolve(false) })
     press('Copy prompt')
     await act(async () => { await Promise.resolve() })
     expect(labels()).toContain('Could not copy')
   })
 
-  it('no "Copy prompt" for a task in progress, a checked one, a read-only note or a caller that cannot send', () => {
+  it('no "Copy prompt" for a task in progress, one to review, a checked one, a read-only note or a caller that cannot send', () => {
     const onCopyPrompt = () => Promise.resolve(true)
+    // To review: read it, then mark it done or put it back in the queue.
+    setBlocks([{ id: 'aaaa1', meta: { state: 'review' }, body: 'done' }])
+    expect(mountReport({ agentState: 'review', onCopyPrompt }).labels()).toEqual(['Copy id', 'Discard', 'Back to the queue', 'Mark as done'])
+    act(() => root?.unmount())
     setBlocks([{ id: 'aaaa1', meta: { state: 'running', lastSignal: FRESH }, body: '' }])
     expect(mountReport({ agentState: 'running', onCopyPrompt }).labels()).not.toContain('Copy prompt')
     act(() => root?.unmount())
@@ -502,6 +506,37 @@ describe('AgentReportPopover', () => {
   it('a read-only note can only copy the id', () => {
     setBlocks([{ id: 'aaaa1', meta: { state: 'review' }, body: 'done' }])
     expect(mountReport({ editable: false }).labels()).toEqual(['Copy id'])
+  })
+
+  it('a picture of the report opens larger on a click; Escape or a click closes it and the report stays', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo='
+    setBlocks([{ id: 'aaaa1', meta: { state: 'review' }, body: `The new bar:\n\n![The bar, wider](${png})` }])
+    const { menu, onClose } = mountReport({})
+    const img = menu.querySelector<HTMLImageElement>('.agent-report-body img')!
+    expect(img.getAttribute('src')).toBe(png)
+    expect(img.tabIndex).toBe(0)
+    expect(img.title).toBe('View larger')
+    act(() => { img.click() })
+    const viewer = () => document.querySelector<HTMLElement>('.agent-figure-viewer')
+    expect(viewer()?.getAttribute('aria-label')).toBe('The bar, wider')
+    expect(viewer()?.querySelector('img')?.getAttribute('src')).toBe(png)
+    expect(viewer()?.querySelector('figcaption')?.textContent).toBe('The bar, wider')
+    // Its own press and Escape: the report stays open.
+    act(() => { viewer()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(viewer()).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    // Enter on the picture opens it too; a click anywhere closes it.
+    // Re-rendering the report (the viewer's state) keeps its body as it was: the picture is the same element.
+    expect(img.isConnected).toBe(true)
+    act(() => { img.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    expect(viewer()).not.toBeNull()
+    act(() => { viewer()!.click() })
+    expect(viewer()).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    // Then Escape closes the report, as always.
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(onClose).toHaveBeenLastCalledWith(true)
   })
 
   it('closes on Escape and on a press outside, not on a press inside', () => {

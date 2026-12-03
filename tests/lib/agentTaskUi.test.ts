@@ -92,13 +92,16 @@ describe('agentReportActions', () => {
     for (const state of ALL_STATES) {
       expect(agentReportActions(state, editable).slice(-2)).toEqual(['dismiss', 'copyId'])
     }
-    expect(agentReportActions('review', editable)).toEqual(['markDone', 'requeue', 'copyPrompt', 'run', 'dismiss', 'copyId'])
+    expect(agentReportActions('review', editable)).toEqual(['markDone', 'requeue', 'dismiss', 'copyId'])
     expect(agentReportActions('running', editable)).toEqual(['markDone', 'dismiss', 'copyId'])
   })
 
   it('offers "copy prompt" exactly where the task can be sent to an agent', () => {
     const offered = ALL_STATES.filter((s) => agentReportActions(s, editable).includes('copyPrompt'))
-    expect(offered.sort()).toEqual(['done', 'failed', 'interrupted', 'no-signal', 'queued', 'review'])
+    expect(offered.sort()).toEqual(['done', 'failed', 'interrupted', 'no-signal', 'queued'])
+    // To review: read it, then mark it done or put it back in the queue — neither copy prompt nor run.
+    expect(agentReportActions('review', editable)).not.toContain('copyPrompt')
+    expect(agentReportActions('review', editable)).not.toContain('run')
     // Never for a task whose box is checked, whatever its state.
     for (const state of ALL_STATES) {
       expect(agentReportActions(state, { checked: true, editable: true })).not.toContain('copyPrompt')
@@ -196,7 +199,7 @@ describe('agentFootLayout (the report’s foot)', () => {
   })
 
   it('the action the state waits for is the main button; the next one that matters is the secondary; the rest fold into icons', () => {
-    expect(layout('review')).toMatchObject({ main: 'markDone', secondary: 'requeue', icons: ['copyPrompt', 'run'] })
+    expect(layout('review')).toMatchObject({ main: 'markDone', secondary: 'requeue', icons: [] })
     expect(layout('failed')).toMatchObject({ main: 'requeue', secondary: 'run', icons: ['markDone', 'copyPrompt'] })
     expect(layout('failed', false, ['run'])).toMatchObject({ main: 'requeue', secondary: 'copyPrompt', icons: ['markDone'] })
   })
@@ -225,7 +228,7 @@ describe('"Open in Claude" (the agent’s Claude Desktop session, on this machin
       expect(actions(state, false, true, false)).not.toContain('openSession')
     }
     // Before discard and copy id, which stay last.
-    expect(actions('review')).toEqual(['markDone', 'requeue', 'copyPrompt', 'run', 'openSession', 'dismiss', 'copyId'])
+    expect(actions('review')).toEqual(['markDone', 'requeue', 'openSession', 'dismiss', 'copyId'])
   })
 
   it('read-only too: it changes nothing in the note', () => {
@@ -245,7 +248,7 @@ describe('"Open in Claude" (the agent’s Claude Desktop session, on this machin
   })
 
   it('is the secondary button once the agent is through: what to read before deciding', () => {
-    expect(layout('review')).toMatchObject({ main: 'markDone', secondary: 'openSession', icons: ['requeue', 'copyPrompt', 'run'] })
+    expect(layout('review')).toMatchObject({ main: 'markDone', secondary: 'openSession', icons: ['requeue'] })
     expect(layout('failed')).toMatchObject({ main: 'requeue', secondary: 'openSession', icons: ['markDone', 'copyPrompt', 'run'] })
     expect(layout('interrupted')).toMatchObject({ main: 'requeue', secondary: 'openSession' })
     expect(layout('done')).toMatchObject({ main: 'run', secondary: 'openSession', icons: ['markDone', 'requeue', 'copyPrompt'] })
@@ -308,8 +311,8 @@ describe('agentCanSend (one rule for the queue bar, the selection and the report
     expect(agentCanSend(null, true)).toBe(false)
   })
 
-  it('by state: queued, failed, interrupted, to review, no signal and a reopened done — never in progress nor unknown', () => {
-    expect(ALL_STATES.filter((s) => agentCanSend(s, false)).sort()).toEqual(['done', 'failed', 'interrupted', 'no-signal', 'queued', 'review'])
+  it('by state: queued, failed, interrupted, no signal and a reopened done — never to review, in progress nor unknown', () => {
+    expect(ALL_STATES.filter((s) => agentCanSend(s, false)).sort()).toEqual(['done', 'failed', 'interrupted', 'no-signal', 'queued'])
     expect(ALL_STATES.filter((s) => agentCanSend(s, true))).toEqual([])
   })
 })

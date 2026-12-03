@@ -31,6 +31,9 @@
 //   - Capture = CDP Page.startScreencast (jpeg q92, every frame, timestamped) → ffmpeg concat with
 //     the real frame durations → 30 fps CFR, scaled to 960×600 (16:10), VP9 (crf 32, per clip), no audio,
 //     fade in/out so the loop restarts cleanly. Takes play back ~1.15–1.4× faster than real time.
+//     Except "agent-tasks", whose last step turns the 3D brain: the app is recorded from the main
+//     process (startFrameRecording, ~30 frames/s) and mounted as constant-rate numbered sequences
+//     at 24 fps (writeSequence), the opening of its agents view cut out and crossfaded.
 //     A fake cursor and keystroke pills are injected into the page ONLY during the capture
 //     (nothing in src/). "windows" records the main window and the sticky separately and composes
 //     them over a desktop-like backdrop. "agents" does the same with a fake AI-agent terminal (a
@@ -49,13 +52,14 @@
 //   Requires: playwright (devDependency) and ffmpeg in the PATH. The output is a set of real
 //   screenshots of the UI: re-record after visible UI changes and review the clips by eye.
 // ─────────────────────────────────────────────────────────────────────────────
-const HELP_LINES = 51
+const HELP_LINES = 54
 
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const {
-  sleep, rand, startMockLlm, launchElectron, closeApp, injectOverlay, actor, startRecording, writeConcat, ffmpeg,
+  sleep, rand, startMockLlm, launchElectron, setMainBounds, closeApp, injectOverlay, actor, startRecording, startFrameRecording,
+  writeConcat, writeSequence, ffmpeg,
   probeDuration, sampleFrames, focusEditorEnd, focusLastTask, configureMockLlm, reloadMain,
   makeMask, makeShadow, clipTime,
 } = require('./lib/capture-kit.cjs')
@@ -101,12 +105,14 @@ function seedProfile(profileDir, lang, extra = {}) {
   fs.writeFileSync(path.join(profileDir, 'settings.json'), JSON.stringify(settings, null, 2))
 }
 
-async function launchApp(opts, lang, { settings = {}, uiState = {}, extraSections = {}, tweak = null, files = {}, size = { width: 960, height: 600 }, full = false } = {}) {
+// afterSeed(notesDir): runs once the demo notebook is on disk, before launch (e.g. agent.md blocks).
+async function launchApp(opts, lang, { settings = {}, uiState = {}, extraSections = {}, tweak = null, files = {}, size = { width: 960, height: 600 }, full = false, afterSeed = null } = {}) {
   const ctx = await launchElectron({
     appDir: opts.app, scale: opts.scale, size, tmpPrefix: 'nf-whatsnew-',
     seed: ({ notes, profile }) => {
       seedNotes(notes, lang, extraSections, tweak, { full })
       for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(notes, name), content)
+      if (afterSeed) afterSeed(notes)
       seedProfile(profile, lang, { settings, uiState })
     },
   })
@@ -186,7 +192,7 @@ const TEXT = {
       moreOptions: 'More options', sectionsAsRow: 'As row', newTempNote: 'New temporary note (24h)', addSection: 'Add section (Ctrl+T)',
       yourKey: 'Your API key', chatTab: 'Chat', save: 'Save',
       insertSnippet: 'Insert snippet: ', chooseSnippet: 'Choose a snippet',
-      newNoteBtn: 'New note (Ctrl+N)', seeCloud: 'See NoteFlow Cloud', syncOptions: 'Sync options',
+      newNoteBtn: 'New note (Ctrl+N)', seeCloud: 'See NoteFlow Cloud', syncOptions: 'Sync options', openAgents: 'Open agents view',
     },
     // "agent-tasks": a launch checklist, two of its tasks handed to an agent (generic, unnamed).
     // The CLI's own output stays in English; the agent talks in the clip's language.
@@ -200,10 +206,19 @@ const TEXT = {
         'Approve the launch budget',
       ],
       notes: 'Launch day: **Tuesday**, 10:00. Ana owns the announcement.',
-      steps: ['Hand a task to your agent', 'It works in its terminal', 'Follow it live in your note'],
+      steps: ['Hand a task to your agent', 'It works in its terminal', 'Follow it live in your note', 'See all your agents in the brain'],
       window: 'AI agent — ~/projects/website', thinking: 'Thinking…',
       say: ['Starting with the pricing page.', 'Found 3 broken links: fixed and checked again.', 'Now the release notes.'],
       progress: ['Checking the 14 links on /pricing', 'Reading the changelog since v2.2'],
+      // Other projects of the agents view (tasks already handed over, on demo notes; AGENT_TASKS.others).
+      others: {
+        paging: 'Add cursor pagination to GET /v1/projects', pagingAsk: 'Default page size: 50 or 100?',
+        openapi: 'Write the OpenAPI spec for /v1/projects',
+        openapiReport: 'The spec is in `openapi/projects.yaml`: 4 operations, with their schemas and examples.',
+        table: 'Build the data table component', tableReport: 'Sorting, the sticky header and pagination are in, with 18 new tests.',
+        contrast: 'Check colour contrast in dark mode',
+        tokens: 'Move Modal and Toast to the new tokens',
+      },
       report: 'Fixed the 3 broken links on the pricing page:\n\n- **Docs** pointed to `/docs/start`, now `/docs/getting-started`\n- **Contact sales** used an old form URL\n- The FAQ anchor had a typo\n\nVerified with the link checker: all 14 links on /pricing now load.',
     },
     // "drawings": two boxes and an arrow on the canvas; a Mermaid diagram already in another section.
@@ -254,7 +269,7 @@ const TEXT = {
       moreOptions: 'Más opciones', sectionsAsRow: 'En fila', newTempNote: 'Nueva nota temporal (24h)', addSection: 'Añadir sección (Ctrl+T)',
       yourKey: 'Tu clave API', chatTab: 'Chat', save: 'Guardar',
       insertSnippet: 'Insertar fragmento: ', chooseSnippet: 'Elegir un fragmento',
-      newNoteBtn: 'Nueva nota (Ctrl+N)', seeCloud: 'Ver NoteFlow Cloud', syncOptions: 'Opciones de sincronización',
+      newNoteBtn: 'Nueva nota (Ctrl+N)', seeCloud: 'Ver NoteFlow Cloud', syncOptions: 'Opciones de sincronización', openAgents: 'Abrir la vista de agentes',
     },
     agentTasks: {
       note: 'Lanzamiento web', sections: ['Tareas', 'Notas'],
@@ -266,10 +281,18 @@ const TEXT = {
         'Aprobar el presupuesto del lanzamiento',
       ],
       notes: 'Día del lanzamiento: **martes**, 10:00. Ana se encarga del anuncio.',
-      steps: ['Encarga una tarea a tu agente', 'Trabaja en su terminal', 'Síguelo en vivo en tu nota'],
+      steps: ['Encarga una tarea a tu agente', 'Trabaja en su terminal', 'Síguelo en vivo en tu nota', 'Todos tus agentes, en el cerebro'],
       window: 'Agente IA — ~/proyectos/web', thinking: 'Pensando…',
       say: ['Empiezo por la página de precios.', 'Había 3 enlaces rotos: corregidos y comprobados de nuevo.', 'Ahora las notas de versión.'],
       progress: ['Revisando los 14 enlaces de /pricing', 'Leyendo el changelog desde la v2.2'],
+      others: {
+        paging: 'Añadir paginación por cursor a GET /v1/projects', pagingAsk: '¿Tamaño de página por defecto: 50 o 100?',
+        openapi: 'Escribir la especificación OpenAPI de /v1/projects',
+        openapiReport: 'La especificación está en `openapi/projects.yaml`: 4 operaciones, con sus esquemas y ejemplos.',
+        table: 'Construir el componente de tabla de datos', tableReport: 'Ordenación, cabecera fija y paginación hechas, con 18 tests nuevos.',
+        contrast: 'Revisar el contraste de color en modo oscuro',
+        tokens: 'Pasar Modal y Toast a los nuevos tokens',
+      },
       report: 'Corregidos los 3 enlaces rotos de la página de precios:\n\n- **Docs** apuntaba a `/docs/start`, ahora a `/docs/getting-started`\n- **Contactar con ventas** usaba la URL de un formulario antiguo\n- El ancla de la FAQ tenía una errata\n\nComprobado con el verificador de enlaces: los 14 enlaces de /pricing ya cargan.',
     },
     draw: {
@@ -314,6 +337,28 @@ const AGENT_TASKS = {
   machine: 'alex-laptop', cwd: 'C:\\Users\\alex\\projects\\website', branch: 'fix/pricing-links',
   // The clip squeezes the agent's minutes into seconds: the start is stamped this much earlier.
   startedAgoMs: 6 * 60000,
+  // `task report --percent` of the first and the second task.
+  percent: [40, 25],
+  // Step 4, the agents view of the brain: tasks already handed over on two other demo notes (their
+  // line's marker + their agent.md block, seedOtherAgentTasks), so its other projects have something
+  // to show. `text` = key in TEXT[lang].agentTasks.others; minutes = how long ago it started / last
+  // signalled / finished.
+  others: [
+    { noteId: ID.api, sectionId: 'sendpt', tasks: [
+      { id: 'pg7q2', text: 'paging', state: 'waiting', started: 26, signal: 3, ask: 'pagingAsk' },
+      { id: 'oa3k8', text: 'openapi', state: 'done', checked: true, started: 52, finished: 31, report: 'openapiReport' },
+    ] },
+    { noteId: ID.design, sectionId: 'scompo', tasks: [
+      { id: 'dt5n1', text: 'table', state: 'review', started: 48, finished: 12, report: 'tableReport' },
+      { id: 'cc9w4', text: 'contrast', state: 'queued' },
+      { id: 'tk2h6', text: 'tokens', state: 'done', checked: true, started: 95, finished: 70 },
+    ] },
+  ],
+  // The window grows to the whole canvas for it (during the cut): at 900×540 its three columns, the
+  // console and the brain overlapped. Same CSS-px scale in the clip as the windowed part.
+  view: { w: 1040, h: 650 },
+  // Its look: the done tasks shown (their tick is what step 3 ends on) and no local-AI prompt.
+  viewStorage: { 'noteflow:brain-view-mode': 'agents', 'noteflow:agents-show-done': '1', 'noteflow:brain-local-ai-prompt-seen': '1' },
 }
 
 // Takes are played back a bit faster than real time: snappier loops, typing still looks human.
@@ -830,13 +875,18 @@ const CLIPS = {
   // Agent tasks, end to end. 1 · two tasks of a launch checklist are handed to an agent (robot icon
   // → Queued) and Run is pressed; 2 · a (fake, generic) agent terminal opens over the app and works
   // through them with the noteflow CLI; 3 · the note follows it live — running box, then the tick,
-  // then the next task — and the done task's box opens its report. Numbered captions name each step.
+  // then the next task — and the done task's box opens its report; 4 · the title bar's "agents"
+  // button opens the agents view of the brain (the opening is cut out, the window fills the canvas):
+  // every project with its agents (two more demo notes with tasks already handed over,
+  // AGENT_TASKS.others), the launch note's tasks — one done, one running — and one more is queued
+  // from there. Numbered captions name each step.
   // Run is intercepted in main (interceptAgentRun): no real terminal, no approval dialog, nothing
   // runs. Every write of `noteflow run` / `noteflow task …` is SIMULATED (simulateCliTaskWrite) and
   // the take waits for the app to pick each one up through its watcher.
   'agent-tasks': {
     speed: 1.25,
     composite: 'agent-tasks',
+    crf: 40, // the turning brain of step 4 is costly to encode
     launch: (T) => ({
       size: { width: AGENT_TASKS.app.w, height: AGENT_TASKS.app.h },
       uiState: { activeNoteId: AGENT_TASKS.note.id, activeSectionId: AGENT_TASKS.note.tasks, sidebarMode: 'floating' },
@@ -851,15 +901,19 @@ const CLIPS = {
             { id: AGENT_TASKS.note.notes, name: A.sections[1], content: A.notes },
           ],
         })
+        addOtherAgentTaskLines(content, T)
       },
+      afterSeed: (notesDir) => seedOtherAgentTasks(notesDir, T),
     }),
     async run(ctx, a, T) {
       const { app, page, notes } = ctx
       const A = T.agentTasks
       const noteId = AGENT_TASKS.note.id
       await interceptAgentRun(app)
+      // The agents view's look (AGENT_TASKS.viewStorage) is read from localStorage as it loads.
+      await page.evaluate((kv) => { for (const [k, v] of Object.entries(kv)) localStorage.setItem(k, v) }, AGENT_TASKS.viewStorage)
       // The agent-tasks store asks main whether Run is possible as it loads: reload so it asks the
-      // intercepted handler.
+      // intercepted handler (and the stores above read their storage again).
       await reloadMain(ctx)
       await injectOverlay(page)
       await injectStepCaptions(page)
@@ -870,10 +924,11 @@ const CLIPS = {
       const say = (text) => term.evaluate((t) => window.T.say(t), text)
       const tool = (cmd) => term.evaluate((c) => window.T.tool(c), cmd)
       const toolDone = (call, lines) => term.evaluate(([i, out]) => window.T.toolDone(i, out), [call, lines])
-      const step = (n) => page.evaluate(([n, text]) => window.__nfStep(n, text), [n, A.steps[n - 1]])
+      const step = (n, where) => page.evaluate(([n, text, where]) => window.__nfStep(n, text, where), [n, A.steps[n - 1], where])
 
       await a.show(470, 430)
-      const appRec = await startRecording(page)
+      // The app from the main process (all its frames: the brain of step 4 turns), the terminal by CDP.
+      const appRec = await startFrameRecording(app, ctx.rawDir)
       const termRec = await startRecording(term)
       await sleep(350)
       // 1 · Hand two tasks to the agent: the robot icon shows on hover; a click queues the task.
@@ -924,15 +979,16 @@ const CLIPS = {
       await sleep(550)
       await toolDone(call, briefingLines(first, A.note, A.sections[0], A.tasks[0]))
       await sleep(450)
-      call = await tool(`noteflow task report ${first} "${A.progress[0]}"`)
+      call = await tool(`noteflow task report ${first} "${A.progress[0]}" --percent ${AGENT_TASKS.percent[0]}`)
       await sleep(300)
       simulateCliTaskWrite(notes, noteId, (w) => {
         const block = w.setState(first, 'running')
         block.meta.progress = A.progress[0]
+        block.meta.percent = String(AGENT_TASKS.percent[0])
         block.meta.lastSignal = w.nowIso
         delete block.meta.question
       })
-      await toolDone(call, [`Reported ${first}: ${A.progress[0]}`])
+      await toolDone(call, [`Reported ${first}: ${AGENT_TASKS.percent[0]}% · ${A.progress[0]}`])
       // 3 · …while the note follows it.
       await step(3)
       await sleep(900)
@@ -960,7 +1016,7 @@ const CLIPS = {
       await sleep(450)
       simulateCliTaskWrite(notes, noteId, (w) => {
         const block = w.setState(second, 'running')
-        for (const key of ['finishedAt', 'progress', 'question', 'failReason', 'gitBranch', 'gitStartHead', 'gitEndHead', 'gitCommits', 'gitFilesChanged', 'agent', 'run']) {
+        for (const key of ['finishedAt', 'progress', 'percent', 'question', 'failReason', 'gitBranch', 'gitStartHead', 'gitEndHead', 'gitCommits', 'gitFilesChanged', 'agent', 'run']) {
           delete block.meta[key]
         }
         Object.assign(block.meta, {
@@ -971,14 +1027,15 @@ const CLIPS = {
       await waitBox(1, 'running')
       await toolDone(call, briefingLines(second, A.note, A.sections[0], A.tasks[1]))
       await sleep(400)
-      call = await tool(`noteflow task report ${second} "${A.progress[1]}"`)
+      call = await tool(`noteflow task report ${second} "${A.progress[1]}" --percent ${AGENT_TASKS.percent[1]}`)
       await sleep(300)
       simulateCliTaskWrite(notes, noteId, (w) => {
         const block = w.setState(second, 'running')
         block.meta.progress = A.progress[1]
+        block.meta.percent = String(AGENT_TASKS.percent[1])
         block.meta.lastSignal = w.nowIso
       })
-      await toolDone(call, [`Reported ${second}: ${A.progress[1]}`])
+      await toolDone(call, [`Reported ${second}: ${AGENT_TASKS.percent[1]}% · ${A.progress[1]}`])
       await sleep(1300)
       // The terminal steps aside; back in the note, the done task's box opens the agent's report.
       const outTs = Date.now() / 1000
@@ -994,8 +1051,47 @@ const CLIPS = {
       await page.evaluate(() => window.__nfStep(0))
       await sleep(300)
       await a.move(bb.x + 420, bb.y + 140, 700)
-      await sleep(2900)
-      return { rec: await appRec.stop(), term: termTake, inTs, outTs }
+      await sleep(2300)
+      // 4 · The agents view of the brain, from the title bar's button (the brain view's mode is
+      // Agents, so it says "agents"). Its opening is cut out — the clip crossfades into the view
+      // already open (encodeAgentTasks): no transition frames, no sidebar sweeping across.
+      // (Located while it still has its tooltip: while its list of tasks shows, it has none.)
+      const viewBtn = page.locator(`button[title^="${T.ui.openAgents}"]`).first()
+      await a.moveTo(viewBtn, { ms: 950 })
+      // Resting on it shows the handed-over tasks of every project (AgentsHoverList) — a glimpse.
+      await page.locator('.agents-hover').first().waitFor({ timeout: 3000 })
+      await sleep(1300)
+      await page.evaluate(() => window.__nfo.pulse())
+      const cutFrom = Date.now() / 1000
+      const at = await page.evaluate(() => window.__nfo.pos())
+      await page.mouse.click(at.x, at.y)
+      // Meanwhile the window grows to the whole canvas (AGENT_TASKS.view) and the cursor waits in an
+      // empty spot of the view (over the button, its hover would open the list of tasks).
+      await setMainBounds(app, { x: 60, y: 60, width: AGENT_TASKS.view.w, height: AGENT_TASKS.view.h })
+      await page.locator('.av-card').first().waitFor({ timeout: 15000 })
+      const rest = { x: AGENT_TASKS.view.w * 0.55, y: AGENT_TASKS.view.h * 0.3 }
+      await page.mouse.move(rest.x, rest.y)
+      await a.show(rest.x, rest.y)
+      // Let the brain's first frames, the synapses' growth and the cards' entrance settle.
+      await sleep(2200)
+      const cutTo = Date.now() / 1000
+      // It opens on the first project (by title); the take goes to the launch note's.
+      await sleep(500)
+      await step(4, 'center')
+      await sleep(1100)
+      await a.click(page.locator('.av-chip-h', { hasText: A.note }).first(), { ms: 900, after: 1300 })
+      // Hand one more of its tasks over from here: its box queues it (the brain answers with a ripple).
+      const card = (text) => page.locator('.av-card', { hasText: text }).first()
+      await a.click(card(A.tasks[2]).locator('.av-port'), { ms: 850, after: 700 })
+      // The pointer steps off the card into the empty band between the column's header and its first
+      // section (its hover actions fade) and the view plays on a moment.
+      const box2 = await card(A.tasks[2]).boundingBox()
+      const head = await page.locator('.av-colhead').first().boundingBox()
+      const sec = await page.locator('.av-gh').first().boundingBox()
+      await a.move(box2.x + box2.width * 0.62, (head.y + head.height + sec.y) / 2, 900)
+      const posterTs = Date.now() / 1000
+      await sleep(1400)
+      return { rec: await appRec.stop(), term: termTake, inTs, outTs, cut: [cutFrom, cutTo], posterTs }
     },
   },
 
@@ -1395,6 +1491,38 @@ function simulateCliTaskWrite(notesDir, noteId, work) {
   fs.writeFileSync(path.join(note.dir, 'note.md'), cli.serializeNoteMd(note), 'utf-8')
 }
 
+// The task lines of AGENT_TASKS.others, appended to their demo sections (tweak, before seeding).
+function addOtherAgentTaskLines(content, T) {
+  const O = T.agentTasks.others
+  for (const project of AGENT_TASKS.others) {
+    const sec = content.notes.find((n) => n.id === project.noteId).sections.find((s) => s.id === project.sectionId)
+    const lines = project.tasks.map((t) => `- [${t.checked ? 'x' : ' '}] ${O[t.text]} 🤖${t.id}:${t.state}`)
+    sec.content = `${sec.content.replace(/\n+$/, '')}\n\n${lines.join('\n')}`
+  }
+}
+
+// …and their agent.md blocks, written the CLI's way (simulateCliTaskWrite) in the seeded notes dir.
+function seedOtherAgentTasks(notesDir, T) {
+  const O = T.agentTasks.others
+  const ago = (min) => new Date(Date.now() - min * 60000).toISOString()
+  for (const project of AGENT_TASKS.others) {
+    simulateCliTaskWrite(notesDir, project.noteId, (w) => {
+      for (const t of project.tasks) {
+        const block = w.setState(t.id, t.state)
+        Object.assign(block.meta, { createdAt: ago((t.started || 5) + 20), onFinish: t.state === 'review' ? 'review' : 'check' })
+        if (!t.started) continue
+        Object.assign(block.meta, {
+          startedAt: ago(t.started), lastSignal: ago(t.signal ?? t.finished ?? t.started),
+          machine: AGENT_TASKS.machine, agent: 'agent', cwd: AGENT_TASKS.cwd.replace(/website$/, 'acme'),
+        })
+        if (t.finished) block.meta.finishedAt = ago(t.finished)
+        if (t.ask) block.meta.question = O[t.ask]
+        if (t.report) block.body = O[t.report]
+      }
+    })
+  }
+}
+
 // The closed floating sidebar is invisible and `pointer-events: none`, but the segments of its notes'
 // section lines set `pointer-events: auto` (index.css `.nsm-line .nsm-seg`), so a pointer passing
 // over one where the panel would be pops it open over the take. Capture-only style that keeps them
@@ -1414,6 +1542,7 @@ async function injectStepCaptions(page) {
       color:rgb(var(--text));background:rgb(var(--bg-2) / .96);border:1px solid rgb(var(--border));box-shadow:0 8px 24px rgba(0,0,0,.35);
       opacity:0;transform:translateY(6px);transition:opacity .3s ease,transform .3s ease}
       #__nf_step.on{opacity:1;transform:none}
+      #__nf_step.mid{left:50%;transform:translate(-50%,6px)}#__nf_step.mid.on{transform:translate(-50%,0)}
       #__nf_step b{color:rgb(var(--accent));font-weight:700}
       #__nf_step i{font-style:normal;color:rgb(var(--text-muted))}`
     document.head.appendChild(style)
@@ -1421,19 +1550,28 @@ async function injectStepCaptions(page) {
     el.id = '__nf_step'
     document.body.appendChild(el)
     let timer = 0
-    const show = (n, text) => {
+    const show = (n, text, where) => {
+      const mid = where === 'center'
+      if (el.classList.contains('mid') !== mid) {
+        // Moved while hidden, without a transition (it would slide across as it fades in).
+        el.style.transition = 'none'
+        el.classList.toggle('mid', mid)
+        void el.offsetWidth
+        el.style.transition = ''
+      }
       el.replaceChildren()
       const num = document.createElement('b'); num.textContent = String(n)
       const dot = document.createElement('i'); dot.textContent = '·'
       el.append(num, dot, document.createTextNode(text))
       el.classList.add('on')
     }
-    window.__nfStep = (n, text) => {
+    // where: 'center' = bottom-centre (over the agents view, whose console sits bottom-left).
+    window.__nfStep = (n, text, where) => {
       clearTimeout(timer)
       if (!n) { el.classList.remove('on'); return }
-      if (!el.classList.contains('on')) { show(n, text); return }
+      if (!el.classList.contains('on')) { show(n, text, where); return }
       el.classList.remove('on')
-      timer = setTimeout(() => show(n, text), 300)
+      timer = setTimeout(() => show(n, text, where), 300)
     }
   })
 }
@@ -1559,17 +1697,27 @@ function encodeAgents(result, work, outBase, scale) {
   return tmp
 }
 
-// The app (master take, still on the backdrop the whole clip) + the terminal, which slides and fades
-// in over the app's lower-right part when Run reaches main (inTs) and leaves the same way (outTs).
+// The app (master take, still on the backdrop) + the terminal, which slides and fades in over the
+// app's lower-right part when Run reaches main (inTs) and leaves the same way (outTs). `cut` =
+// [from, to] wall-clock span left out (the agents view opening, while the window grows to the whole
+// canvas): the windowed take crossfades into the full-canvas one after it (CUT_FADE s of the clip).
+// Frames go in as constant-rate numbered sequences (writeSequence), not the concat list, whose
+// 1/25 s rounding made the turning brain judder: the app's frames come at ~30 a second
+// (startFrameRecording) and the take plays 1.25× faster, so 24 fps gives every frame a new picture.
+// Returns the lossless file + the poster's time in the clip.
+const SEQ_FPS = 24
+const CUT_FADE = 0.35
 function encodeAgentTasks(result, work, outBase, scale) {
-  const { rec, term, inTs, outTs } = result
+  const { rec, term, inTs, outTs, cut, posterTs } = result
   const speed = result.speed || 1
-  const appList = writeConcat(rec, path.join(work, 'app'), { speed })
-  const termList = writeConcat(term, path.join(work, 'term'), { from: rec.t0, to: rec.t1, speed })
+  const appA = writeSequence(rec, path.join(work, 'app'), { to: cut ? cut[0] : rec.t1, speed, fps: SEQ_FPS })
+  const appB = cut ? writeSequence(rec, path.join(work, 'app2'), { from: cut[1], speed, fps: SEQ_FPS }) : null
+  const termSeq = writeSequence(term, path.join(work, 'term'), { from: rec.t0, to: cut ? cut[0] : rec.t1, speed, fps: SEQ_FPS })
+  const duration = appA.duration + (appB ? appB.duration - CUT_FADE : 0)
   const px = (v) => Math.round((v * scale) / 2) * 2
   const L = AGENT_TASKS
   const CW = px(L.canvas.w), CH = px(L.canvas.h)
-  const aw = appList.frameW, ah = appList.frameH, tw = termList.frameW, th = termList.frameH
+  const aw = appA.frameW, ah = appA.frameH, tw = termSeq.frameW, th = termSeq.frameH
   const sm = px(28)
   const bg = path.join(work, 'bg.png'); makeBackdrop(bg, CW, CH)
   const aMask = path.join(work, 'amask.png'); makeMask(aMask, aw, ah, px(9))
@@ -1584,22 +1732,38 @@ function encodeAgentTasks(result, work, outBase, scale) {
   const pos = (base, inOff, outOff, off = 0) => `'${px(base) + off}+${px(inOff)}*(1-${easeIn})+${px(outOff)}*${easeOut}'`
   const fades = `fade=t=in:st=${tIn.toFixed(3)}:d=${(0.32 / speed).toFixed(3)}:alpha=1,fade=t=out:st=${(tOut + dOut * 0.25).toFixed(3)}:d=${(dOut * 0.75).toFixed(3)}:alpha=1`
   const fc = [
-    '[1:v]fps=30,format=rgba[av]', '[2:v]format=gray[am]', '[av][am]alphamerge[app]',
-    '[3:v]fps=30,format=rgba[tv]', '[4:v]format=gray[tm]', `[tv][tm]alphamerge,${fades}[term]`,
+    '[1:v]format=rgba[av]', '[2:v]format=gray[am]', '[av][am]alphamerge[app]',
+    '[3:v]format=rgba[tv]', '[4:v]format=gray[tm]', `[tv][tm]alphamerge,${fades}[term]`,
     `[6:v]format=rgba,${fades}[tsh]`,
     `[0:v][5:v]overlay=${px(L.app.x) - sm}:${px(L.app.y) - sm + px(10)}[b1]`,
     `[b1][app]overlay=${px(L.app.x)}:${px(L.app.y)}:shortest=1[b2]`,
-    `[b2][tsh]overlay=x=${pos(L.term.x, L.enter.dx, L.leave.dx, -sm)}:y=${pos(L.term.y, L.enter.dy, L.leave.dy, -sm + px(12))}[b3]`,
-    `[b3][term]overlay=x=${pos(L.term.x, L.enter.dx, L.leave.dx)}:y=${pos(L.term.y, L.enter.dy, L.leave.dy)}[b4]`,
-    `[b4]scale=${OUT_W}:${OUT_H}:flags=lanczos,format=yuv420p[out]`,
+    // The terminal's take ends at the cut, long after it left: past its end it stays out (eof pass).
+    `[b2][tsh]overlay=x=${pos(L.term.x, L.enter.dx, L.leave.dx, -sm)}:y=${pos(L.term.y, L.enter.dy, L.leave.dy, -sm + px(12))}:eof_action=pass[b3]`,
+    `[b3][term]overlay=x=${pos(L.term.x, L.enter.dx, L.leave.dx)}:y=${pos(L.term.y, L.enter.dy, L.leave.dy)}:eof_action=pass,`
+      + `scale=${OUT_W}:${OUT_H}:flags=lanczos,format=yuv420p[out]`,
   ].join(';')
+  const still = (file) => ['-loop', '1', '-framerate', String(SEQ_FPS), '-i', file]
+  const seq = (sq) => ['-framerate', String(SEQ_FPS), '-i', sq.pattern]
   const tmp = outBase + '.tmp.mkv'
-  ffmpeg(['-loop', '1', '-framerate', '30', '-i', bg,
-    '-f', 'concat', '-safe', '0', '-i', appList.listPath, '-loop', '1', '-framerate', '30', '-i', aMask,
-    '-f', 'concat', '-safe', '0', '-i', termList.listPath, '-loop', '1', '-framerate', '30', '-i', tMask,
-    '-loop', '1', '-framerate', '30', '-i', aSh, '-loop', '1', '-framerate', '30', '-i', tSh,
-    '-filter_complex', fc, '-map', '[out]', '-t', appList.duration.toFixed(3), '-c:v', 'ffv1', '-an', tmp])
-  return tmp
+  // Two passes: the windowed composite, then the crossfade into the full-canvas take (one graph with
+  // both once deadlocked ffmpeg for good).
+  const windowed = appB ? path.join(work, 'windowed.mkv') : tmp
+  ffmpeg([...still(bg), ...seq(appA), ...still(aMask), ...seq(termSeq), ...still(tMask), ...still(aSh), ...still(tSh),
+    '-filter_complex', fc, '-map', '[out]', '-t', appA.duration.toFixed(3), '-r', String(SEQ_FPS), '-c:v', 'ffv1', '-an', windowed])
+  if (appB) {
+    ffmpeg(['-i', windowed, ...seq(appB), '-filter_complex',
+      `[0:v]settb=1/${SEQ_FPS},format=yuv420p[a];[1:v]scale=${OUT_W}:${OUT_H}:flags=lanczos,settb=1/${SEQ_FPS},format=yuv420p[b];`
+      + `[a][b]xfade=transition=fade:duration=${CUT_FADE}:offset=${(appA.duration - CUT_FADE).toFixed(3)}[out]`,
+      '-map', '[out]', '-t', duration.toFixed(3), '-r', String(SEQ_FPS), '-c:v', 'ffv1', '-an', tmp])
+  }
+  // The poster's wall-clock instant → the clip (after the cut and its crossfade).
+  let posterAt
+  if (posterTs) {
+    posterAt = cut && posterTs >= cut[1]
+      ? appA.duration - CUT_FADE + (posterTs - cut[1]) / speed
+      : (posterTs - rec.t0) / speed
+  }
+  return { tmp, posterAt }
 }
 
 // ── Runner ──────────────────────────────────────────────────────────────────
@@ -1609,6 +1773,8 @@ async function recordClip(opts, id, lang, work) {
   const launchOpts = typeof clip.launch === 'function' ? clip.launch(T) : clip.launch
   const server = clip.llm ? await startMockLlm(() => T.answer) : null
   const ctx = await launchApp(opts, lang, launchOpts)
+  // Frames recorded from the main process (startFrameRecording) go here: they outlive closeApp.
+  ctx.rawDir = path.join(work, `${id}.${lang}.raw`)
   let result
   try {
     // llm: 'byo' = the take sets the provider up on screen; the mock only answers.
@@ -1629,8 +1795,10 @@ async function recordClip(opts, id, lang, work) {
   try {
     if (clip.composite) {
       const encode = { agents: encodeAgents, 'agent-tasks': encodeAgentTasks }[clip.composite] || encodeWindows
-      const tmp = encode({ ...result, speed }, clipWork, outBase, opts.scale)
-      finishClip(tmp, outBase, { posterAt: result.posterAt, crf: clip.crf })
+      // An encoder returns the lossless file, or { tmp, posterAt } when it places the poster itself.
+      const out = encode({ ...result, speed }, clipWork, outBase, opts.scale)
+      const { tmp, posterAt = result.posterAt } = typeof out === 'string' ? { tmp: out } : out
+      finishClip(tmp, outBase, { posterAt, crf: clip.crf })
     } else {
       const list = writeConcat(result.rec, clipWork, { cuts: result.cuts || [], speed })
       encodeClip(list, result.crop || null, outBase, { posterAt: result.posterAt, cssW: ctx.size.width, cssH: ctx.size.height, crf: clip.crf })

@@ -135,18 +135,24 @@ export type AgentCheckRule = (id: string, lineState: string) => AgentCheckEffect
 /** The default AgentCheckRule: the state on the line, as it is. */
 export const agentCheckByLine: AgentCheckRule = (_id, lineState) => agentCheckEffect(lineState)
 
-/** States a task can be SENT to an agent from, besides having no marker at all. */
-const SENDABLE_STATES: readonly string[] = ['queued', ...REQUEUE_STATES]
+/**
+ * States a task can be SENT to an agent from, besides having no marker at all.
+ * Not 'review' (2026-12-03): its work is done and waits for the user to read
+ * it — what it asks for is "Mark as done" or "Back to the queue", not another
+ * agent on it straight away (copy prompt, run, run on another computer).
+ */
+const SENDABLE_STATES: readonly string[] = ['queued', ...REQUEUE_STATES.filter((s) => s !== 'review')]
 
 /**
- * Can this task be handed to an agent now — its id put in a copied prompt (the
- * queue bar, the button over a selection, the report menu)? ONE rule for the
- * three places:
+ * Can this task be handed to an agent now — its id put in a copied prompt or
+ * run, here or on another computer (the queue bar, the button over a
+ * selection, the report menu, the agents view's detail)? ONE rule for all:
  *   - never a task whose box is checked (the CLI does not start it);
- *   - yes without a marker, or queued, failed, interrupted, to review or with
- *     no signal — and `done` with the box unticked by hand (it is open again);
- *   - never running / waiting with a recent signal (a task in progress is not
- *     taken from its agent) nor in a state this version does not know.
+ *   - yes without a marker, or queued, failed, interrupted or with no signal —
+ *     and `done` with the box unticked by hand (it is open again);
+ *   - never to review (back to the queue first), never running / waiting with
+ *     a recent signal (a task in progress is not taken from its agent) nor in a
+ *     state this version does not know.
  * `displayState`: the state to SHOW (null = no marker). Sending a task that is
  * not `queued` puts it back in the queue first.
  */
@@ -179,7 +185,7 @@ export function resolveAgentDisplayState(
  * is for the states in REQUEUE_STATES — and for a done task whose box the user
  * unticked by hand: it is open again, and the queue is where it goes back to.
  * `copyPrompt` and `run` (launch the agent on it) wherever the task can be
- * sent (agentCanSend); the menu only shows the ones its caller can do.
+ * sent (agentCanSend: not to review); the menu only shows the ones its caller can do.
  * `reopen` (untick the box) only for a done task whose box is ticked: that box
  * opens the report instead of toggling (agentBoxGlyph), so the menu is where
  * it is unticked.

@@ -14,6 +14,7 @@ import {
   agentRunningCount,
   agentSectionTasks,
   agentViewCounts,
+  agentViewListGroups,
   agentViewTaskPin,
   agentViewTaskPinHolds,
   agentViewTaskState,
@@ -318,6 +319,29 @@ describe('the signals of a ganglion', () => {
     const urgent = agentViewCounts([{ state: 'failed' }, { state: 'waiting' }, { state: 'running' }])
     expect(agentProjectSignals(urgent).map((s) => s.state)).toEqual(['waiting', 'failed'])
     expect(agentProjectSignals(agentViewCounts([{ state: 'open' }, { state: 'done' }]))).toEqual([])
+  })
+})
+
+describe('the list of handed-over tasks (the pill, the title bar on hover)', () => {
+  const projects = agentProjects([
+    note('beta', [['S', '- [ ] b1 🤖bbbb1:queued\n- [ ] b2 🤖bbbb2:running\n- [ ] b3 🤖bbbb3:queued\n- [x] b4 🤖bbbb4:done']]),
+    note('alpha', [['S', '- [ ] a1 🤖aaaa1:waiting\n- [ ] a2 🤖aaaa2:queued\n- [ ] a3 plain']]),
+  ], asWritten, { folderNoteIds: new Set(), showDone: true })
+
+  it('groups by state in the pill order, only the groups with rows, projects in their order', () => {
+    const groups = agentViewListGroups(projects)
+    expect(groups.map((g) => g.state)).toEqual(['waiting', 'running', 'queued'])
+    expect(groups[2].rows.map((r) => [r.project.noteId, r.task.title])).toEqual([['alpha', 'a2'], ['beta', 'b1'], ['beta', 'b3']])
+  })
+
+  it('a queued row carries its place in its own project queue; the others none', () => {
+    const groups = agentViewListGroups(projects)
+    expect(groups[2].rows.map((r) => r.queuePosition)).toEqual([1, 1, 2])
+    expect(groups[0].rows[0].queuePosition).toBeNull()
+  })
+
+  it('nothing handed over: no groups', () => {
+    expect(agentViewListGroups([])).toEqual([])
   })
 })
 

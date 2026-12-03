@@ -441,6 +441,38 @@ export function agentViewTaskPinHolds(pin: AgentViewTaskPin, tasks: readonly Age
 /** The order of the header's pill and of the list it opens: what needs the user first. Done and open are not in it. */
 export const AGENT_VIEW_PILL_ORDER = ['waiting', 'running', 'no-signal', 'queued', 'review', 'failed', 'interrupted'] as const satisfies readonly AgentViewState[]
 
+/** A state of that list (and of the pill). */
+export type AgentViewListState = (typeof AGENT_VIEW_PILL_ORDER)[number]
+
+/** A row of the list of handed-over tasks: the task, its project and, when queued, its place in its project's queue (1 = next). */
+export interface AgentViewListRow {
+  project: AgentViewProject
+  task: AgentViewTask
+  queuePosition: number | null
+}
+
+/**
+ * The list of every handed-over task of every project, grouped by state in
+ * the pill's order (the agents view's header and the title bar's agents
+ * button show it): only the groups with rows, the projects in their order and
+ * each project's tasks in the order of its note. A task without a marker id is
+ * left out (the rows open its report by id). The place in the queue is the one
+ * Run hands its project's queue over in (agentQueuedIds).
+ */
+export function agentViewListGroups(projects: readonly AgentViewProject[]): Array<{ state: AgentViewListState; rows: AgentViewListRow[] }> {
+  return AGENT_VIEW_PILL_ORDER.map((state) => ({
+    state,
+    rows: projects.flatMap((project) => {
+      let position = 0
+      return project.tasks.flatMap((task) => {
+        if (task.state === 'queued') position++
+        if (task.state !== state || !task.id) return []
+        return [{ project, task, queuePosition: state === 'queued' ? position : null }]
+      })
+    }),
+  })).filter((g) => g.rows.length > 0)
+}
+
 /** The order a ganglion picks its signals in (SPEC § 4): needs you, failed, running, to review, queued. */
 export const AGENT_VIEW_SIGNAL_ORDER = ['waiting', 'failed', 'interrupted', 'running', 'no-signal', 'review', 'queued'] as const satisfies readonly AgentViewState[]
 

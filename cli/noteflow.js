@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict'
-// v2.30.0 — human-readable version marker (keep in sync with CLI_VERSION below)
+// v2.31.0 — human-readable version marker (keep in sync with CLI_VERSION below)
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -14,7 +14,7 @@ const readline = require('node:readline')
 
 // ⚠️ keep in sync with the "// v" header comment above (informational marker;
 // self-update compares full file contents, not this version).
-const CLI_VERSION = '2.30.0'
+const CLI_VERSION = '2.31.0'
 
 const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR'
 const DEFAULT_REPO = 'noteflow-notes'
@@ -17948,7 +17948,11 @@ function agentNextLine(ctx, t) {
   return next ? `  Next: noteflow task start ${next}` : '  Queue complete'
 }
 
-/** The report of `task finish`: exactly one of --file / --stdin / --summary, not empty (exit 1 with what to do otherwise). */
+/**
+ * The report of `task finish`: exactly one of --file / --stdin / --summary, not
+ * empty (exit 1 with what to do otherwise), with the local pictures it points
+ * at embedded (embedAgentReportFiles): { report, images, drawings }.
+ */
 async function resolveAgentReport(id, opts) {
   const given = ['file', 'stdin', 'summary'].filter(k => opts[k] !== undefined && opts[k] !== false)
   if (given.length !== 1) {
@@ -17976,7 +17980,200 @@ async function resolveAgentReport(id, opts) {
     err(`The report is empty — nothing was changed. A task is only finished with a report: noteflow task finish ${id} --file <report.md>`)
     exit(1)
   }
-  return report
+  // Its pictures: local paths relative to the report file (--file), else to the working directory.
+  const embedded = embedAgentReportFiles(report, given[0] === 'file' ? path.dirname(path.resolve(opts.file)) : process.cwd())
+  if (embedded.error) { err(`${embedded.error} — nothing was changed`); exit(1) }
+  return embedded
+}
+
+// What a report shows besides its text: pictures (998tg). A report is markdown;
+// `task finish` turns the LOCAL files it points at into what the app draws —
+//   - `![what it shows](shot.png)` (png, jpg, gif, webp, svg) → the same image
+//     with the file as a data: URI: the note format keeps no image files, every
+//     picture travels inline in the .md (as one pasted in the editor);
+//   - `![](sketch.excalidraw)` or `![](flow.mmd)` on a line of its own → a
+//     NoteFlow drawing block (note-format.md "Bloque de dibujo"): the Excalidraw
+//     document on one line in an `excalidraw` fence, or the Mermaid source.
+// A link (http:, data:…) is left as it is, and nothing inside code (fences,
+// code spans) is touched. The files may weigh AGENT_REPORT_FILES_MAX in all:
+// agent.md goes whole on every sync of its note.
+const AGENT_REPORT_IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }
+const AGENT_REPORT_DRAWING_TYPES = { excalidraw: 'excalidraw', mmd: 'mermaid', mermaid: 'mermaid' }
+const AGENT_REPORT_FILES_MAX = 1024 * 1024
+const AGENT_REPORT_IMAGE_RE = /!\[([^\]]*)\]\(([^)]+)\)/g
+const AGENT_REPORT_FENCE_RE = /^ {0,3}(`{3,}|~{3,})/
+
+/** Pure: the [start, end) of each code span of a markdown line. */
+function markdownCodeSpans(line) {
+  const spans = []
+  const re = /(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g
+  let m
+  while ((m = re.exec(line)) !== null) spans.push([m.index, m.index + m[0].length])
+  return spans
+}
+
+/**
+ * The local file an image target points at, or null for anything else (a URL,
+ * a data: URI, an anchor). `<path with spaces>` and a trailing "title" are read.
+ */
+function agentReportLocalTarget(target, baseDir) {
+  let t = String(target).trim().replace(/\s+"[^"]*"$/, '')
+  if (t.startsWith('<') && t.endsWith('>')) t = t.slice(1, -1).trim()
+  if (!t || t.startsWith('#')) return null
+  if (/^file:/i.test(t)) {
+    try { return require('node:url').fileURLToPath(t) } catch { return null }
+  }
+  // A scheme (http:, data:, nflinked:…) is not a local path — a Windows drive (C:\, C:/) is.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[a-z]:[\\/]/i.test(t)) return null
+  let decoded = t
+  try { decoded = decodeURI(t) } catch { /* as written */ }
+  return path.resolve(baseDir, decoded)
+}
+
+/** Pure: the media type of an image by its first bytes (the extension's when it does not say). */
+function sniffAgentReportImage(bytes, byExtension) {
+  const head = bytes.subarray(0, 12)
+  if (head[0] === 0x89 && head.toString('latin1', 1, 4) === 'PNG') return 'image/png'
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg'
+  if (head.toString('latin1', 0, 4) === 'GIF8') return 'image/gif'
+  if (head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP') return 'image/webp'
+  if (byExtension === 'image/svg+xml' && /<svg[\s>]/i.test(bytes.toString('utf-8', 0, 4096))) return 'image/svg+xml'
+  return null
+}
+
+/**
+ * Pure: an Excalidraw document (the text of a .excalidraw file) → the body of
+ * an `excalidraw` fence, ONE line, as the app's tolerant reader takes it
+ * (parseSceneBody: a whole document in the fence): the live elements, the
+ * images they use and the canvas settings the format keeps. { error } when it
+ * would not be a drawing for the app.
+ */
+function agentReportExcalidrawBody(text) {
+  let doc
+  try { doc = JSON.parse(String(text).replace(/^\uFEFF/, '')) } catch { return { error: 'is not an Excalidraw file (not JSON)' } }
+  if (!doc || typeof doc !== 'object' || doc.type !== 'excalidraw' || !Array.isArray(doc.elements)) return { error: 'is not an Excalidraw file' }
+  if (typeof doc.version === 'number' && doc.version > 2) return { error: `is an Excalidraw file of a newer format (version ${doc.version})` }
+  const elements = doc.elements.filter(e => e && typeof e === 'object' && !e.isDeleted)
+  const ids = new Set()
+  for (const e of elements) {
+    if (typeof e.id !== 'string' || !e.id || typeof e.type !== 'string' || !e.type || ids.has(e.id)) return { error: 'has an element without an id or a type, or two with the same id' }
+    ids.add(e.id)
+  }
+  if (!elements.length) return { error: 'has nothing drawn' }
+  const used = new Set(elements.map(e => e.fileId).filter(Boolean))
+  const files = {}
+  for (const [fid, f] of Object.entries(doc.files && typeof doc.files === 'object' ? doc.files : {})) {
+    if (!used.has(fid)) continue
+    // As the app's reader takes a file (sceneFromDocument): a data: URL and a media type.
+    if (!f || typeof f.dataURL !== 'string' || !f.dataURL.startsWith('data:') || typeof f.mimeType !== 'string') return { error: 'has an image that is not embedded in it (dataURL, mimeType)' }
+    files[fid] = f
+  }
+  const appState = {}
+  for (const k of ['gridModeEnabled', 'gridSize', 'gridStep', 'viewBackgroundColor']) {
+    if (doc.appState && doc.appState[k] !== undefined && doc.appState[k] !== null) appState[k] = doc.appState[k]
+  }
+  return { body: JSON.stringify({ type: 'excalidraw', version: 2, elements, ...(Object.keys(appState).length ? { appState } : {}), files }) }
+}
+
+/** Pure: a drawing block of `kind` with `body` (the fence content), as the app reads it. */
+function agentReportDrawingBlock(kind, body) {
+  const longest = Math.max(0, ...String(body).split('\n').filter(l => /^`+$/.test(l.trim())).map(l => l.trim().length))
+  const fence = '`'.repeat(Math.max(3, longest + 1))
+  return ['<!-- drawing -->', `${fence}${kind}`, body, fence, '<!-- /drawing -->']
+}
+
+/**
+ * The report with the local pictures it points at embedded (see above), read
+ * from `baseDir`: { report, images, drawings } — or { error } (a file that is
+ * not there or not what its name says, a drawing inside a line of text, too
+ * much in all). Reads files; writes nothing.
+ */
+function embedAgentReportFiles(report, baseDir) {
+  const lines = String(report).split('\n')
+  const out = []
+  let fence = null
+  let bytes = 0
+  let images = 0
+  let drawings = 0
+  const tooMuch = () => `The files of the report weigh ${formatHistoryBytes(bytes)}, over the ${formatHistoryBytes(AGENT_REPORT_FILES_MAX)} a report may carry (it travels with its note on every sync). Crop the screenshots to what changed, or save them as JPEG / WebP`
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const opened = AGENT_REPORT_FENCE_RE.exec(line)
+    if (fence) {
+      const closing = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)
+      if (closing && closing[1][0] === fence[0] && closing[1].length >= fence.length) fence = null
+      out.push(line)
+      continue
+    }
+    if (opened) { fence = opened[1]; out.push(line); continue }
+    if (!line.includes('![')) { out.push(line); continue }
+    const code = markdownCodeSpans(line)
+    let failure = null
+    const replaced = line.replace(AGENT_REPORT_IMAGE_RE, (m, alt, target, at) => {
+      if (failure || code.some(([s, e]) => at >= s && at < e)) return m
+      const file = agentReportLocalTarget(target, baseDir)
+      if (file === null) return m
+      const ext = path.extname(file).slice(1).toLowerCase()
+      const drawing = AGENT_REPORT_DRAWING_TYPES[ext]
+      if (!drawing && !AGENT_REPORT_IMAGE_TYPES[ext]) return m
+      let data
+      try { data = fs.readFileSync(file) } catch (e) {
+        failure = `Cannot read ${target.trim()} of the report (${e.code === 'ENOENT' ? `no such file: ${file}` : e.message})`
+        return m
+      }
+      bytes += data.length
+      if (bytes > AGENT_REPORT_FILES_MAX) { failure = tooMuch(); return m }
+      if (drawing) {
+        if (line.trim() !== m) { failure = `Put ${m} on a line of its own: a drawing is a block of the report, not part of a line`; return m }
+        let body
+        if (drawing === 'excalidraw') {
+          const scene = agentReportExcalidrawBody(data.toString('utf-8'))
+          if (scene.error) { failure = `${target.trim()} ${scene.error}`; return m }
+          body = scene.body
+        } else {
+          body = data.toString('utf-8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\s+$/, '')
+          if (!body.trim()) { failure = `${target.trim()} is empty`; return m }
+        }
+        drawings++
+        return `\u0000${agentReportDrawingBlock(drawing, body).join('\n')}\u0000`
+      }
+      const type = sniffAgentReportImage(data, AGENT_REPORT_IMAGE_TYPES[ext])
+      if (!type) { failure = `${target.trim()} is not a ${ext.toUpperCase()} image`; return m }
+      images++
+      return `![${alt.trim()}](data:${type};base64,${data.toString('base64')})`
+    })
+    if (failure) return { error: failure }
+    if (!replaced.includes('\u0000')) { out.push(replaced); continue }
+    // A drawing: a block of its own, in column 0 (the app reads no indented drawing marker;
+    // under a list item it ends the list), blank lines around it.
+    if (out.length && out[out.length - 1].trim() !== '') out.push('')
+    out.push(...replaced.trim().replace(/\u0000/g, '').split('\n'))
+    if (i + 1 < lines.length && lines[i + 1].trim() !== '') out.push('')
+  }
+  return { report: out.join('\n'), images, drawings }
+}
+
+/**
+ * Pure: a report for the terminal (`task show`): each embedded picture as a
+ * short mark instead of its base64, an Excalidraw drawing as one line. The
+ * app and --json get it whole.
+ */
+function agentReportForTerminal(report) {
+  const short = String(report).replace(/data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+)(=*)/gi, (m, type, b64, pad) => `data:${type};base64,… (${formatHistoryBytes(Math.floor((b64.length + pad.length) * 3 / 4) - pad.length)})`)
+  const lines = short.split('\n')
+  const out = []
+  for (let i = 0; i < lines.length; i++) {
+    const fenceOpen = /^(`{3,})excalidraw\s*$/.exec(lines[i])
+    if (fenceOpen && i > 0 && /^<!--\s*drawing\b/.test(lines[i - 1])) {
+      let end = i + 1
+      while (end < lines.length && lines[end].trim() !== fenceOpen[1]) end++
+      out.push(lines[i], `(Excalidraw drawing — see it in NoteFlow)`, lines[end] ?? fenceOpen[1])
+      i = end
+      continue
+    }
+    out.push(lines[i])
+  }
+  return out.join('\n')
 }
 
 // Commands
@@ -18225,6 +18422,7 @@ function agentBriefing(t, children, rest, onFinish, opts = {}) {
     onFinish === 'review'
       ? '  The task then waits for the user\'s review: do not check its box yourself.'
       : '  That checks the task off: do not check its box yourself.',
+    '  A visual change (design, UI) or something hard to explain in words? Show it in the report: a screenshot \'![what it shows](shot.png)\', or a diagram on a line of its own \'![](flow.mmd)\' (Mermaid) / \'![](sketch.excalidraw)\' — paths relative to the report file; finish embeds them (1 MB in all: crop to what changed).',
     `- You cannot complete it:  noteflow task fail ${id} "<reason>"`,
     `- Write the report, the progress lines and the questions in ${AGENT_LANGUAGE_NAMES[opts.lang === 'es' ? 'es' : 'en']}: it is the language of the user's NoteFlow.`,
   )
@@ -18527,7 +18725,7 @@ async function cmdTaskFinish(id, opts) {
   // (read the notes, judge, write) must work on what is on disk right then —
   // never on a picture taken before the wait. Nothing is awaited inside the
   // transaction (agentTransaction).
-  const report = await resolveAgentReport(id, opts)
+  const { report, images, drawings } = await resolveAgentReport(id, opts)
   await agentPullIfRepeated(id, opts)
   let gitEnd = null
   let usage = null
@@ -18554,9 +18752,11 @@ async function cmdTaskFinish(id, opts) {
   await syncAgentWrite(pushes, {
     onRejected: () => keepRefusedReport(id, report, { gitEnd, usage }),
     done: () => {
+      const pictures = [images ? `${images} image${images === 1 ? '' : 's'}` : '', drawings ? `${drawings} drawing${drawings === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')
+      const saved = `report saved${pictures ? ` (with ${pictures})` : ''}`
       out(value.onFinish === 'check'
-        ? `  Finished ${id}: done — checked off, report saved`
-        : `  Finished ${id}: waiting for the user's review (left unchecked), report saved`)
+        ? `  Finished ${id}: done — checked off, ${saved}`
+        : `  Finished ${id}: waiting for the user's review (left unchecked), ${saved}`)
       out(agentNextLine(ctx, value.t))
     },
   })
@@ -18711,7 +18911,7 @@ function cmdTaskShow(id, opts) {
     lines.push(`  ${key}: ${meta[key]}`)
   }
   const files = agentChangedFilesLines(meta)
-  lines.push('', report || '  (no report yet)')
+  lines.push('', report ? agentReportForTerminal(report) : '  (no report yet)')
   if (files.length > 0) lines.push('', ...files)
   lines.push('')
   console.log(lines.join('\n'))
@@ -22700,6 +22900,14 @@ function cmdHelp(topic) {
              removed; 'show' lists them after the report) when run in the
              same git repo. Prints "Next: noteflow task start <id>" or
              "Queue complete".
+             Pictures: the report may point at local files — relative to the
+             report file (--file), else to the working directory — and
+             they are embedded in it for the app to show:
+             '![what it shows](shot.png)' (png, jpg, gif, webp, svg) as the
+             image, and '![](sketch.excalidraw)' or '![](flow.mmd)' (Mermaid),
+             each on a line of its own, as a drawing. 1 MB in all at most (the
+             report travels with its note on every sync); a missing or wrong
+             file → exit 1, nothing changes. 'show' prints them shortened.
     fail     failed, with the reason; prints the same "Next:" line.
 
   Usage: 'report', 'ask', 'finish' and 'fail' also record the tokens the task
@@ -23378,7 +23586,7 @@ if (require.main === module) {
     AGENT_MD, AGENT_TASK_STATES, AGENT_MARKER_RE, parseAgentTaskLine, agentTaskText, withAgentMarker,
     withAgentTaskChecked, agentTaskLines, agentTaskContinues, agentTaskChildren, agentDisplayState, parseAgentDoc, serializeAgentDoc,
     claimIdOf, claimRefusedThere, claimInFlight, CLAIM_IN_FLIGHT_MS, CLAIM_CLOCK_SLACK_MS, agentClaimToken,
-    maintainAgentBlocks, reconcileAgentBlocks, agentIdsIn, agentDocWithLineStates, AGENT_DESKTOP_SESSION_RE, agentDesktopSession, parseAgentPercent, parseAgentUsage, serializeAgentUsage, parseAgentGitFiles, serializeAgentGitFiles, agentChangedFilesLines, agentClaudeCost, agentOpenaiCost, agentTaskIdsInCommand, measureClaudeUsage, measureCodexUsage, cmdTask, cmdRun, kanbanCheckedCardMove, agentInKanbanBoard, agentTaskMoreCount,
+    maintainAgentBlocks, reconcileAgentBlocks, agentIdsIn, agentDocWithLineStates, AGENT_DESKTOP_SESSION_RE, agentDesktopSession, parseAgentPercent, parseAgentUsage, serializeAgentUsage, parseAgentGitFiles, serializeAgentGitFiles, agentChangedFilesLines, embedAgentReportFiles, agentReportForTerminal, agentReportExcalidrawBody, AGENT_REPORT_FILES_MAX, agentClaudeCost, agentOpenaiCost, agentTaskIdsInCommand, measureClaudeUsage, measureCodexUsage, cmdTask, cmdRun, kanbanCheckedCardMove, agentInKanbanBoard, agentTaskMoreCount,
     // noteflow run: the prompt, the agent to launch and how (pure / filesystem only)
     AGENT_RUN_PRESETS, AGENT_RUN_MODEL_FLAGS, AGENT_MODEL_RE, AGENT_RUN_EFFORT_FLAGS, AGENT_EFFORT_LEVELS, AGENT_RUN_PROMPT_TEXT, buildRunPrompt, agentPromptTitle, agentPromptTaskList,
     splitCommandTemplate, resolveRunAgent, withRunModel, withRunEffort, runWith,

@@ -290,6 +290,44 @@ async function startRecording(page, ctxForSession) {
   }
 }
 
+// Recorder from the main process (webContents.beginFrameSubscription): every composited frame of the
+// app's main window (Chromium hands out up to ~30 a second), JPEG-encoded in main and written to
+// `dir` as <ms>-<n>.jpg. On a turning 3D brain the CDP screencast (startRecording) only delivered
+// 6–11 frames a second; this, 30. Same result as startRecording, with the frames on disk
+// ({ file, ts }) — writeSequence takes either. `dir` must outlive closeApp (not under ctx.tmpRoot).
+async function startFrameRecording(app, dir, { quality = 90 } = {}) {
+  fs.rmSync(dir, { recursive: true, force: true })
+  fs.mkdirSync(dir, { recursive: true })
+  await app.evaluate(({ BrowserWindow }, [dir, quality]) => {
+    const fs = process.getBuiltinModule('fs')
+    const path = process.getBuiltinModule('path')
+    const w = BrowserWindow.getAllWindows().find((x) => { const u = x.webContents.getURL(); return !u.includes('#') && !u.startsWith('about:') })
+    const state = { w, pending: 0, n: 0 }
+    globalThis.__nfFrameRec = state
+    w.webContents.beginFrameSubscription(false, (img) => {
+      const file = path.join(dir, `${Date.now()}-${String(state.n++).padStart(6, '0')}.jpg`)
+      state.pending++
+      fs.writeFile(file, img.toJPEG(quality), () => { state.pending-- })
+    })
+  }, [dir, quality])
+  const t0 = Date.now() / 1000
+  return {
+    t0,
+    async stop() {
+      const t1 = Date.now() / 1000
+      await app.evaluate(async () => {
+        const state = globalThis.__nfFrameRec
+        state.w.webContents.endFrameSubscription()
+        while (state.pending) await new Promise((r) => setTimeout(r, 20))
+      })
+      // <ms>-<n>: the names sort in capture order.
+      const frames = fs.readdirSync(dir).filter((f) => f.endsWith('.jpg')).sort()
+        .map((f) => ({ file: path.join(dir, f), ts: Number(f.split('-')[0]) / 1000 }))
+      return { frames, t0, t1 }
+    },
+  }
+}
+
 // Writes frames to disk + an ffconcat with their real on-screen durations (screencast frames
 // only arrive when something repaints). `cuts` = [[t0, t1], …] wall-clock spans to drop (e.g. a
 // hidden setup step in the middle of a take). Returns the list path + the frame pixel size.
@@ -327,6 +365,38 @@ function writeConcat(rec, dir, { from, to, cuts = [], speed = 1 } = {}) {
   fs.writeFileSync(listPath, lines.join('\n'))
   const { w, h } = jpegSize(path.join(dir, 'f00000.jpg'))
   return { listPath, frameW: w, frameH: h, duration: items.reduce((s, x) => s + x.dur, 0) }
+}
+
+// Resamples a take to a constant-rate numbered sequence (<dir>/00000.jpg …): output frame k shows
+// the last frame captured at or before the wall-clock instant from + k·speed/fps. Each captured
+// frame is written once and repeated with hard links. Read it with `-framerate <fps> -i <pattern>`.
+// For motion that has to look fluid (a turning brain): the concat demuxer with per-file `duration`
+// (writeConcat) rounds the times to 1/25 s, so its clips hold ~25 distinct frames a second whatever
+// the output rate. `distinct` = captured frames used (distinct / duration = the real frame rate).
+function writeSequence(rec, dir, { from, to, speed = 1, fps = 30 } = {}) {
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
+  const start = from ?? rec.t0
+  const end = to ?? rec.t1
+  const frames = rec.frames
+  if (!frames.length) throw new Error('no frames captured')
+  const n = Math.max(1, Math.round(((end - start) / speed) * fps))
+  const written = new Map()
+  let j = 0
+  for (let k = 0; k < n; k++) {
+    const t = start + (k * speed) / fps
+    while (j + 1 < frames.length && frames[j + 1].ts <= t) j++
+    let src = written.get(j)
+    if (!src) {
+      // A frame on disk (startFrameRecording) is linked as it is; one in memory, written once.
+      src = frames[j].file || path.join(dir, 'src', `c${String(j).padStart(5, '0')}.jpg`)
+      if (!frames[j].file) fs.writeFileSync(src, frames[j].data)
+      written.set(j, src)
+    }
+    const out = path.join(dir, `${String(k).padStart(5, '0')}.jpg`)
+    try { fs.linkSync(src, out) } catch { fs.copyFileSync(src, out) }
+  }
+  const { w, h } = jpegSize(path.join(dir, '00000.jpg'))
+  return { pattern: path.join(dir, '%05d.jpg').replace(/\\/g, '/'), fps, frames: n, frameW: w, frameH: h, duration: n / fps, distinct: written.size }
 }
 
 function ffmpeg(args) {
@@ -504,7 +574,7 @@ async function launchElectron({ appDir, scale, size, seed, tmpPrefix = 'nf-captu
 
 module.exports = {
   REPO, sleep, rand, startMockLlm, launchEnv, launchElectron, setMainBounds, closeApp,
-  injectOverlay, easeInOut, follow, actor, startRecording, writeConcat, ffmpeg, probeDuration, jpegSize,
+  injectOverlay, easeInOut, follow, actor, startRecording, startFrameRecording, writeConcat, writeSequence, ffmpeg, probeDuration, jpegSize,
   sampleFrames, waitEditorFocus, focusEditorEnd, focusLastTask, configureMockLlm, reloadMain, probeBrainNode,
   roundedAlpha, makeMask, makeShadow, clipTime, fitAspect, loopCrossfade,
 }

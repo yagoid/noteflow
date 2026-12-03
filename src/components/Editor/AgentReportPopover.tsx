@@ -33,6 +33,8 @@ import { proseFontStack, useEditorSettingsStore } from '../../stores/editorSetti
 import { followTaskMenu, taskMenuPosition, type TaskMenuPlacement } from './taskBadge'
 import { AgentStateGlyph } from './AgentGlyphs'
 import { AgentChangedFiles } from './AgentChangedFiles'
+import { AGENT_FIGURE_VIEWER_CLASS, agentFigureViewerOpen, useAgentReportFigures } from './agentReportFigures'
+import { AgentFigureViewer } from './AgentFigureViewer'
 import { openInAgentsView, useCanOpenInAgentsView } from '../Brain/agents/openInAgentsView'
 import { agentRemoteFeedback, agentRunFeedback, agentRunHint, agentStateLabel, useAgentDisplayState, useAgentRemoteHosts, useAgentRemoteNames, useAgentRunVisible, type AgentRemoteOutcome } from './useAgentTask'
 import './agentTasks.css'
@@ -199,6 +201,13 @@ export function AgentReportPopover({
   const remoteStatus = agentRemoteStatus(block?.meta, queued, remoteNames)
   const canRequest = !!onRequestRemote && editable && !encrypted && remoteHosts.length > 0 && agentCanSend(display, checked)
   const html = useMemo(() => (body ? htmlFromMarkdown(body, { columnWidths: false }) : ''), [body])
+  // Its pictures (screenshots, drawings): drawn, and opened larger on a click. One loading or
+  // drawn changes the height of the report: the fold is measured again.
+  const [figuresLaidOut, setFiguresLaidOut] = useState(0)
+  const figures = useAgentReportFigures(bodyRef, html, () => setFiguresLaidOut((n) => n + 1))
+  // The same object while the report is the same: React sets innerHTML again whenever this
+  // prop changes identity, and that would wipe the drawings drawn into it.
+  const bodyHtml = useMemo(() => ({ __html: html }), [html])
 
   const actions = agentReportActions(display, { checked, editable, session: sessionHere })
     .filter((a) => (a !== 'copyPrompt' || !!onCopyPrompt) && (a !== 'run' || (!!onRun && runVisible)) && (a !== 'reopen' || !!onReopen))
@@ -214,10 +223,12 @@ export function AgentReportPopover({
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
       if (popoverRef.current?.contains(e.target as Node)) return
+      // A picture of the report opened larger: its own press, the report stays.
+      if (e.target instanceof Element && e.target.closest(`.${AGENT_FIGURE_VIEWER_CLASS}`)) return
       onCloseRef.current(false)
     }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || agentFigureViewerOpen()) return
       e.preventDefault()
       e.stopPropagation()
       onCloseRef.current(true)
@@ -308,7 +319,7 @@ export function AgentReportPopover({
   useLayoutEffect(() => {
     const el = bodyRef.current
     setClipped(!!el && !unfolded && el.scrollHeight > el.clientHeight + 1)
-  }, [html, unfolded, renderedWidth])
+  }, [html, unfolded, renderedWidth, figuresLaidOut])
 
   // The focus moves into the menu when it opens (the dialog itself: its name is
   // read, and Tab goes to the first action), and to "Cancel" when it asks.
@@ -367,7 +378,7 @@ export function AgentReportPopover({
     if (e.key !== 'Tab') return
     const root = popoverRef.current
     if (!root) return
-    const focusables = Array.from(root.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], [data-report-resize-edge]'))
+    const focusables = Array.from(root.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], [data-report-resize-edge], .agent-report-body img, .agent-report-drawing'))
       .filter((el) => el.tabIndex >= 0)
     if (focusables.length === 0) {
       e.preventDefault()
@@ -691,10 +702,12 @@ export function AgentReportPopover({
               ref={bodyRef}
               className="agent-report-body chat-md prose-editor"
               style={{ '--prose-font-family': proseFontStack(fontFamily) } as CSSProperties}
-              onClick={onBodyClick}
+              onClick={(e) => { if (!figures.onClick(e)) onBodyClick(e) }}
+              onKeyDown={(e) => { figures.onKeyDown(e) }}
             >
-              <div className="ProseMirror" dangerouslySetInnerHTML={{ __html: html }} />
+              <div className="ProseMirror" dangerouslySetInnerHTML={bodyHtml} />
             </div>
+            {figures.figure && <AgentFigureViewer figure={figures.figure} onClose={figures.closeFigure} />}
             {(clipped || unfolded) && (
               <button type="button" className="agent-report-more" aria-expanded={unfolded} onClick={() => setUnfolded((v) => !v)}>
                 {unfolded ? s.readLess : s.readFull}

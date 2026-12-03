@@ -660,6 +660,27 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     }
   })
 
+  it('finish embeds the pictures the report points at (relative to its file); a missing one changes nothing; show shortens them', () => {
+    const id = queue('login')
+    ok(['task', 'start', id])
+    const shots = path.join(tmp, 'shots')
+    fs.mkdirSync(shots)
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('pixels')])
+    fs.writeFileSync(path.join(shots, 'after.png'), png)
+    fs.writeFileSync(path.join(shots, 'flow.mmd'), 'flowchart TD\n  A --> B\n')
+    const report = path.join(shots, 'report.md')
+    fs.writeFileSync(report, '## Done\n\n![the new bar](missing.png)\n')
+    const before = read(AGENT_MD)
+    expect(fails(['task', 'finish', id, '--file', report]).stderr).toContain('Cannot read missing.png of the report')
+    expect(read(AGENT_MD)).toBe(before)
+    fs.writeFileSync(report, '## Done\n\n![the new bar](after.png)\n\n![](flow.mmd)\n')
+    expect(ok(['task', 'finish', id, '--file', report]).stdout).toContain('report saved (with 1 image and 1 drawing)')
+    expect(block(id).body).toBe(`## Done\n\n![the new bar](data:image/png;base64,${png.toString('base64')})\n\n<!-- drawing -->\n\`\`\`mermaid\nflowchart TD\n  A --> B\n\`\`\`\n<!-- /drawing -->`)
+    const shown = ok(['task', 'show', id]).stdout
+    expect(shown).toContain(`![the new bar](data:image/png;base64,… (${png.length} B))`)
+    expect((JSON.parse(ok(['task', 'show', id, '--json']).stdout) as { report: string }).report).toBe(block(id).body)
+  })
+
   it('on-finish review → review, the box left alone; the flag beats settings.json, which beats the default (review)', () => {
     const a = queue('login')
     ok(['task', 'start', a, '--on-finish', 'review'])

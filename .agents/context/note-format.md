@@ -539,6 +539,18 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     ella, las marcas `> ⚠️ Sync conflict…` (que llevan líneas en blanco) de un conflicto dentro de la
     cabecera habrían mandado las claves al informe. Una línea del informe que parezca un delimitador de
     bloque se escapa con `\`.
+  - **Imágenes y dibujos en el informe** (CLI 2.31.0, 2026-12-03). El informe es markdown libre, y
+    `task finish` incrusta en él las imágenes y los dibujos que apuntan a ficheros locales:
+    - una captura como `![alt](data:image/png;base64,…)`, igual que una imagen pegada en una sección;
+    - un dibujo como el **bloque de dibujo** de arriba (`<!-- drawing -->` + fence `excalidraw` con el
+      documento en una línea, o `mermaid`).
+
+    No hay clave nueva ni ningún fichero aparte, y los tres espejos no cambian. Un cliente que no los
+    conoce los ve como texto: el bloque como un comentario y un bloque de código, y la imagen como un
+    enlace `data:` largo. La app los pinta (`patterns.md` § "Tareas con agentes: interfaz"). Tope de 1 MB
+    de ficheros entre todos por informe (en base64, unos 1,4 MB en `agent.md`), porque `agent.md` viaja
+    entero en cada sync de la nota. Detalle en
+    `patterns.md` § CLI.
   - Lectura tolerante (`parseAgentDoc`): CRLF, texto fuera de los bloques (se ignora), bloque sin cerrar
     (acaba en el siguiente), id repetido (gana el primero), líneas de la cabecera que no son `clave: valor`
     (se saltan) y clave repetida (gana la última). El fichero se escribe en LF; **sin bloques se borra**.

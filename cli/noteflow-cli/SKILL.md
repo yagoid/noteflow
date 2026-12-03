@@ -1,7 +1,7 @@
 ---
 name: noteflow-cli
 description: Guía del CLI de NoteFlow para agentes de IA. Úsala cuando necesites leer, crear, editar u organizar las notas del usuario (secciones, grupos, carpetas) desde la terminal, sincronizarlas con GitHub o NoteFlow Cloud, o integrar NoteFlow en scripts y flujos automatizados.
-version: 2.30.0
+version: 2.31.0
 ---
 
 # NoteFlow CLI — guía para agentes
@@ -209,7 +209,8 @@ en `list`, `get`, `read`, `path`, `sections`, `new`, `add`, `set`, `delete`, `hi
   el pull ellos solos** antes de buscar la tarea. `--parallel` (un id): la tarea va en una tanda en
   paralelo, un subagente por tarea (ver [Varias tareas en paralelo](#varias-tareas-en-paralelo-con-subagentes)).
 - `noteflow task report <id> "<texto>" [--percent <0-100>]` · `noteflow task ask <id> "<pregunta>"` · `noteflow task
-  finish <id> (--file f | --stdin | --summary "<texto>")` · `noteflow task fail <id> "<motivo>"`.
+  finish <id> (--file f | --stdin | --summary "<texto>")` (incrusta las imágenes y los dibujos locales del
+  informe: ver el paso 5 del protocolo) · `noteflow task fail <id> "<motivo>"`.
 - `noteflow task show <id> [--json]` — metadatos (con los tokens gastados, `usage`), ficheros cambiados e informe · `noteflow task dismiss <id>` — quita el
   marcador y el informe (no toca la casilla). Los comandos por id (`start`, `report`, `ask`, `finish`,
   `fail`, `show`, `dismiss`) aceptan `--title <nombre de carpeta de la nota>`, que solo hace falta si
@@ -306,6 +307,18 @@ informe en el fichero reservado `agent.md` de la carpeta de la nota.
    **Los ficheros cambiados tampoco los listas tú:** ejecutado en el mismo repo git, `finish` guarda
    los commits y los ficheros que cambiaron desde el `start` (cada uno con sus líneas añadidas y
    quitadas), y la app y `task show` los enseñan después del informe.
+   **Imágenes y dibujos en el informe** (CLI 2.31.0+): si la tarea es de diseño o de UI, o hay algo que se
+   explica mejor con un dibujo, enséñalo. El informe es markdown, y `finish` incrusta los ficheros
+   **locales** a los que apunta, con la ruta relativa al fichero del informe (con `--stdin`/`--summary`,
+   al directorio de trabajo):
+   - `![qué se ve](captura.png)` (png, jpg, gif, webp o svg): la imagen va dentro del informe.
+   - `![](diagrama.mmd)` (Mermaid) o `![](boceto.excalidraw)`, **cada uno en su propia línea**: se
+     convierten en un dibujo de NoteFlow que la app pinta.
+
+   Un clic en la app abre cualquiera de ellos en grande. Entre todos, **1 MB como mucho**, porque el
+   informe viaja con la nota en cada sync: recorta la captura a lo que cambió o guárdala como JPEG/WebP.
+   Si falta un fichero o no es lo que dice su extensión, `finish` sale con error y no cambia nada. Los
+   enlaces web y lo que esté dentro de un bloque de código no se tocan. `task show` los enseña acortados.
 6. `finish` y `fail` acaban con `Next: noteflow task start <id>` (ejecútalo y sigue con esa tarea)
    o con `Queue complete` (has terminado).
 

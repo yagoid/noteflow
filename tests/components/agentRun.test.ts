@@ -750,7 +750,10 @@ describe('the report menu', () => {
     useAgentTasksStore.setState({ byDir: { n: [] }, byId: { aaaa1: { id: 'aaaa1', meta: { state: 'running', lastSignal: new Date().toISOString() }, body: '' } }, pendingLoads: 0, now: Date.now() })
     expect(mountReport({ agentState: 'running', onRun }).labels()).not.toContain('Run')
     act(() => root?.unmount())
-    expect(mountReport({ agentState: 'review', checked: true, onRun }).labels()).not.toContain('Run')
+    expect(mountReport({ agentState: 'failed', checked: true, onRun }).labels()).not.toContain('Run')
+    act(() => root?.unmount())
+    // Nor one to review: it waits to be read, then marked done or put back in the queue.
+    expect(mountReport({ agentState: 'review', onRun }).labels()).not.toContain('Run')
     act(() => root?.unmount())
     expect(mountReport({ editable: false, onRun }).labels()).toEqual(['Copy id'])
     act(() => root?.unmount())
@@ -762,8 +765,8 @@ describe('the report menu', () => {
     const onClose = vi.fn()
     let outcome: Awaited<ReturnType<NonNullable<Parameters<typeof AgentReportPopover>[0]['onRun']>>> = { kind: 'terminal' }
     const onRun = vi.fn(async () => outcome)
-    const { menu, labels, button } = mountReport({ agentState: 'review', onRun, onClose })
-    expect(button('Run').classList.contains('agent-report-btn--icon')).toBe(true) // "Mark as done" is what review waits for
+    const { menu, labels, button } = mountReport({ agentState: 'failed', onRun, onClose })
+    expect(button('Run').classList.contains('agent-report-btn--secondary')).toBe(true) // "Back to the queue" is what failed waits for
     act(() => button('Run').click())
     await flush()
     expect(onRun).toHaveBeenCalledTimes(1)

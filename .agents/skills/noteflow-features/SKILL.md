@@ -1193,7 +1193,11 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
   consta: cuándo empezó (y en qué rama), qué está haciendo ahora, su **pregunta** si te necesita (se le
   responde **en su terminal** —o en Claude Desktop—, no en la app), por qué falló, cuándo terminó (con commits y ficheros) o
   que lleva sin señal. Luego el **informe que escribió**, con formato, plegado: *Read the full report* lo
-  despliega. Después del informe (una tarea puede tocar decenas de ficheros), si el agente cerró en el repo
+  despliega. Si la tarea era de diseño o había algo difícil de explicar, el informe puede traer
+  **capturas y dibujos** (Excalidraw o Mermaid, dibujados como en una nota) que el agente adjuntó al
+  cerrarla. Un clic (o Enter) en uno lo abre **en grande** sobre toda la ventana, con el pie que le puso
+  el agente; cualquier clic o `Esc` lo cierra y el informe sigue abierto. Igual en la ficha de la vista
+  de agentes. Después del informe (una tarea puede tocar decenas de ficheros), si el agente cerró en el repo
   git de la tarea, los **ficheros que cambió** (*Changes*): una fila por fichero con su ruta (acortada,
   `src/…/view.ts`; la completa en el tooltip) y sus líneas `+24 −7` en verde y rojo, con los totales junto
   al rótulo; más de seis se pliegan a cinco con *Show all N files*. Igual en la ficha de la vista de
@@ -1302,9 +1306,12 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
     seleccionado va como **contexto adicional**. Una tarea con subtareas cuenta como una (sus líneas
     indentadas son su detalle). No se incluyen las ya hechas ni las que un agente tiene en curso. Si no
     toca ninguna tarea, copia **solo el texto** con su procedencia y no cambia la nota.
-  - **Copy prompt en el informe** de una tarea (fallida, interrumpida, para revisar, sin señal…): la
+  - **Copy prompt en el informe** de una tarea (fallida, interrumpida, sin señal…): la
     devuelve a la cola y copia su prompt (el tooltip lo avisa). Es la vía con teclado: la píldora de
-    selección solo se alcanza con el ratón.
+    selección solo se alcanza con el ratón. Una tarea **para revisar** no ofrece *Copy prompt*, *Run* ni
+    *Run on <equipo>* (en ningún sitio: informe, ficha de la vista de agentes, selección): lo que espera es
+    que la leas y la marques hecha o la devuelvas a la cola (*Back to the queue*); desde la cola ya se puede
+    volver a mandar.
   Tras copiar, el propio botón lo confirma un momento (*Prompt copied*). La primera línea del prompt
   nombra cada tarea por su texto abreviado y su id (*Haz esta tarea de NoteFlow: «Arregla el login»
   (k3f9a)*): así la app de IA titula la sesión con algo reconocible.
@@ -1964,6 +1971,11 @@ se hace aquí se escribe en las mismas líneas de la nota (y lo ve el editor).
   que están sin señal: las de notas abiertas o, con la vista abierta, de sus proyectos). Mientras la vista
   cerebro abre en su modo **Agentes**, el botón dice adónde lleva: un robot y **«agents»** («agentes» en
   español), con el tooltip *Open/Close agents view*; con «View only the brain» vuelve a ser «brain».
+  Con la vista abierta el botón va en un **gris discreto** (no en el color de acento). Con el editor en
+  pantalla y el botón en «agents», **dejar el ratón encima** muestra la lista de las tareas encargadas de
+  todos los proyectos, agrupadas por estado (la misma que la píldora de la cabecera de la vista, con el
+  aspecto de la lista de la sección del editor); pulsar una abre la vista de agentes con su ficha. Se va
+  al apartar el ratón, con `Esc` o al pulsar fuera; sin nada encargado no aparece.
 - **Ir desde la nota:** junto a los recuentos de la **barra de cola** hay un icono de robot que abre la
   nota en esta vista, con su proyecto enfocado (en la píldora estrecha, una fila *Open in agents view* bajo
   los recuentos), y el **informe** de una tarea tiene el mismo icono junto a su ✕, que lo cierra y abre la

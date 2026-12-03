@@ -33,6 +33,8 @@ import { proseFontStack, useEditorSettingsStore } from '../../../stores/editorSe
 import { useNotesStore } from '../../../stores/notesStore'
 import { AgentTaskBoxGlyph } from '../../Editor/AgentGlyphs'
 import { AgentChangedFiles } from '../../Editor/AgentChangedFiles'
+import { useAgentReportFigures } from '../../Editor/agentReportFigures'
+import { AgentFigureViewer } from '../../Editor/AgentFigureViewer'
 import { dueDate, dueUrgency } from '../../Editor/taskBadge'
 import {
   agentRemoteFeedback,
@@ -306,6 +308,12 @@ function DetailBody({ project, task, projects, onOpenNote }: {
   const showReport = state === 'review' || state === 'done'
   const reportBody = showReport && meta ? block?.body ?? '' : ''
   const reportHtml = useMemo(() => (reportBody ? htmlFromMarkdown(reportBody, { columnWidths: false }) : ''), [reportBody])
+  // Its pictures (screenshots, drawings): drawn, and opened larger on a click.
+  const reportRef = useRef<HTMLDivElement>(null)
+  const figures = useAgentReportFigures(reportRef, reportHtml)
+  // The same object while the report is the same: React sets innerHTML again whenever this
+  // prop changes identity, and that would wipe the drawings drawn into it.
+  const reportBodyHtml = useMemo(() => ({ __html: reportHtml }), [reportHtml])
   const reportEmpty = !task.id ? null : !block ? (loading ? null : a.emptyMissing) : a.emptyFinished
 
   // ── The foot: the action the state waits for.
@@ -359,6 +367,8 @@ function DetailBody({ project, task, projects, onOpenNote }: {
     follow(await dismissAgentViewTask(task))
   })
 
+  /** Back to the queue: what failed / interrupted / no signal wait for, and the way back for a task to review (which is not sent from here). */
+  const requeue = () => act(async () => { if (await requeueAgentViewTask(task)) scene.current?.fireWave(task.noteId) })
   let primary: ReactNode = null
   const prim = (label: string, icon: ReactNode, onClick: () => void, title?: string) => (
     <button type="button" className="av-d-prim" disabled={busy} title={title} onClick={onClick}>{icon}{label}</button>
@@ -371,7 +381,7 @@ function DetailBody({ project, task, projects, onOpenNote }: {
     ? prim(a.session.label, <MessageSquareShare size={13} aria-hidden />, () => { void act(() => openSession(task.id as string)) }, a.session.hint)
     : <span className="av-d-hint">{desktop ? a.thread.replyHintDesktop : a.thread.replyHint}</span>
   else if (state === 'review') primary = prim(s.markDone, <Check size={13} aria-hidden />, () => { void act(() => markAgentViewTaskDone(task)) })
-  else if (state === 'failed' || state === 'interrupted' || state === 'no-signal') primary = prim(s.retry, <RotateCcw size={13} aria-hidden />, () => { void act(async () => { if (await requeueAgentViewTask(task)) scene.current?.fireWave(task.noteId) }) })
+  else if (state === 'failed' || state === 'interrupted' || state === 'no-signal') primary = prim(s.retry, <RotateCcw size={13} aria-hidden />, () => { void requeue() })
   else if (state === 'done') primary = prim(a.reopen, <Undo2 size={13} aria-hidden />, () => { void act(() => reopenAgentViewTask(task)) }, a.reopenHint)
   else if (state === 'running') primary = <span className="av-d-hint">{facts.agent ? tf(s.detail.working, { agent: facts.agent }) : s.detail.workingAnyone}</span>
   const copyIcon = sendable && !(state === 'queued' && !runVisible)
@@ -472,13 +482,16 @@ function DetailBody({ project, task, projects, onOpenNote }: {
             <div className="av-d-lbl">{s.detail.report}</div>
             {reportHtml ? (
               <div
+                ref={reportRef}
                 className="av-d-report agent-report-body chat-md prose-editor"
                 style={{ '--prose-font-family': proseFontStack(fontFamily) } as CSSProperties}
-                onClick={openLinksOutside}
+                onClick={(e) => { if (!figures.onClick(e)) openLinksOutside(e) }}
+                onKeyDown={(e) => { figures.onKeyDown(e) }}
               >
-                <div className="ProseMirror" dangerouslySetInnerHTML={{ __html: reportHtml }} />
+                <div className="ProseMirror" dangerouslySetInnerHTML={reportBodyHtml} />
               </div>
             ) : <p className="av-d-hint">{reportEmpty}</p>}
+            {figures.figure && <AgentFigureViewer figure={figures.figure} onClose={figures.closeFigure} />}
           </div>
         )}
 
@@ -527,6 +540,18 @@ function DetailBody({ project, task, projects, onOpenNote }: {
                 onClick={() => { void copyPrompt() }}
               >
                 <ClipboardCopy size={14} aria-hidden />
+              </button>
+            )}
+            {state === 'review' && (
+              <button
+                type="button"
+                className="av-ib"
+                title={s.retry}
+                aria-label={s.retry}
+                disabled={busy}
+                onClick={() => { void requeue() }}
+              >
+                <RotateCcw size={14} aria-hidden />
               </button>
             )}
             {canRequest && (

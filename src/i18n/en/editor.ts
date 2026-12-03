@@ -388,6 +388,12 @@ export const editor = {
     // The agent's report, folded under the timeline.
     readFull: 'Read the full report',
     readLess: 'Show less',
+    // The pictures the agent put in its report (a screenshot, a drawing), opened larger on a click.
+    figures: {
+      viewLarger: 'View larger',
+      image: 'Picture from the report',
+      drawing: 'Drawing from the report',
+    },
     // No report text: while the agent works, once it is through, and when the
     // report has not reached this device.
     emptyWorking: 'No report yet. The agent writes it when it finishes.',
