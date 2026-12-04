@@ -45,6 +45,10 @@ import { useAgentsScene } from './sceneContext'
 // of the view, a transition or animation running (for its length), and once every 30 frames as a safety net —; between those the
 // rects are the last ones. The brain's nodes are projected every frame (they
 // turn round). Nothing is drawn while nothing moves (reduced motion, a still scene).
+// A frame where something moved (the brain — which itself draws at ~30 fps
+// under this view —, the DOM) is drawn at once, so the lines stay on the
+// nodes; the lines' own animation (impulses, growing, beating) only at ~30 fps
+// (~15 with a task's detail open, once its lines have stepped back).
 // The loop stops while the window is hidden.
 
 /** What the loop needs of each project, by its note id. */
@@ -63,6 +67,10 @@ export interface SynapseInfo {
 const LIVE_MS = 700
 /** The safety net: a full read every this many frames anyway. */
 const SAFETY_FRAMES = 30
+/** The lines' own animation draws at ~30 fps: a little under 1000 / 30 ms, so rAF jitter does not skip a third frame at 60 Hz. */
+const ANIM_MIN_GAP_MS = 29
+/** …and at ~15 fps with a task's detail open (once the lines have stepped back): the brain is still behind the veil then. */
+const DETAIL_ANIM_MIN_GAP_MS = 66
 const GROW_S = 0.5
 const GROW_STAGGER_S = 0.045
 /** Past this many, the lines of a project just focused grow together (a long column does not keep them waiting). */
@@ -366,6 +374,7 @@ export function AgentSynapses({ viewRef, info }: { viewRef: RefObject<HTMLDivEle
     const nodeOut: BrainNodeScreen = { x: 0, y: 0, front: false }
     const coreOut: BrainNodeScreen = { x: 0, y: 0, front: false }
     let lastSum = NaN
+    let lastDrawMs = -Infinity
 
     const inClip = (p: SynPoint, narrow: boolean): boolean => {
       if (gangClip && (p[0] < gangClip.left - 8 || p[0] > gangClip.right + 8 || p[1] < gangClip.top - 8 || p[1] > gangClip.bottom + 8)) return false
@@ -519,7 +528,11 @@ export function AgentSynapses({ viewRef, info }: { viewRef: RefObject<HTMLDivEle
         const sum = brainSum()
         if (Math.abs(sum - lastSum) > 0.05 || Number.isNaN(lastSum) !== Number.isNaN(sum)) changed = true
         lastSum = sum
-        if (changed || animated) draw(ms / 1000)
+        const gap = hasDetail && detA === 1 ? DETAIL_ANIM_MIN_GAP_MS : ANIM_MIN_GAP_MS
+        if (changed || (animated && ms - lastDrawMs >= gap)) {
+          lastDrawMs = ms
+          draw(ms / 1000)
+        }
       } finally {
         sync()
       }

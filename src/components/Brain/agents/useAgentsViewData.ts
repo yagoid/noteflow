@@ -58,10 +58,10 @@ export function useAgentProjects(active: boolean): AgentViewProject[] {
 
 /**
  * While the view is open: every project folder of this machine (once), and the
- * agent reports of the projects with agent tasks, live (agentTasksStore.watch:
- * the same reads and maintenance as a note open in an editor). A project that
- * stops being one is let go; the watches start before the old ones stop, so a
- * note that stays is never read twice.
+ * agent reports of the projects with agent tasks, live (agentTasksStore.watch,
+ * passive: the same reads as a note open in an editor, the maintenance only
+ * when due). A project that stops being one is let go; the watches start
+ * before the old ones stop, so a note that stays is never read twice.
  */
 export function useAgentProjectsWatch(projects: readonly AgentViewProject[]): void {
   const loadAllFolders = useAgentTasksStore((s) => s.loadAllFolders)
@@ -73,13 +73,19 @@ export function useAgentProjectsWatch(projects: readonly AgentViewProject[]): vo
   useAgentReportsWatch(projects)
 }
 
+/** These surfaces only show the tasks: opening them does not force a maintenance round (an editor opening the note does). */
+const PASSIVE = { passive: true } as const
+
 /**
  * The agent reports of the projects with agent tasks, live, while mounted (the
  * part of useAgentProjectsWatch that reads them; the title bar's hover list of
- * the tasks uses it alone: the folders do not change what it lists).
+ * the tasks uses it alone: the folders do not change what it lists). The
+ * projects that start being watched together are read together and land in
+ * the store in one update (watchMany); the store keeps them a while after
+ * this unmounts, so a list closed and opened again reads nothing again.
  */
 export function useAgentReportsWatch(projects: readonly AgentViewProject[]): void {
-  const watch = useAgentTasksStore((s) => s.watch)
+  const watchMany = useAgentTasksStore((s) => s.watchMany)
   const stops = useRef(new Map<string, () => void>())
 
   const watched = projects.filter((p) => p.hasMarkers).map((p) => `${p.noteId}\n${p.filePath}`).join('\n\n')
@@ -89,13 +95,15 @@ export function useAgentReportsWatch(projects: readonly AgentViewProject[]): voi
       const [noteId, filePath] = entry.split('\n')
       want.set(entry, { noteId, filePath })
     }
-    for (const [entry, p] of want) {
-      if (!stops.current.has(entry)) stops.current.set(entry, watch(p.filePath, p.noteId))
+    const fresh = [...want].filter(([entry]) => !stops.current.has(entry))
+    if (fresh.length > 0) {
+      const started = watchMany(fresh.map(([, p]) => ({ dirPath: p.filePath, noteId: p.noteId })), PASSIVE)
+      fresh.forEach(([entry], i) => stops.current.set(entry, started[i]))
     }
     for (const [entry, stop] of [...stops.current]) {
       if (!want.has(entry)) { stop(); stops.current.delete(entry) }
     }
-  }, [watched, watch])
+  }, [watched, watchMany])
 
   useEffect(() => {
     const current = stops.current

@@ -17,8 +17,14 @@ import { settleNoteWrites, useNotesStore } from './notesStore'
 // the progress, the question, the report.
 //
 //   - A note is watched while an editor shows it AND it carries some 🤖 marker
-//     or the feature is on (Editor → useAgentTasksWatch). Its blocks are read
-//     then and again on every `agent-tasks:changed` of its folder.
+//     or the feature is on (Editor → useAgentTasksWatch), and — passively —
+//     while the agents view or the title bar's list of the tasks shows its
+//     project. Its blocks are read then and again on every
+//     `agent-tasks:changed` of its folder. A watch nobody holds any more is
+//     kept (and kept live) for AGENT_WATCH_RELEASE_GRACE_MS before its blocks
+//     go: closing and reopening the list reads nothing again (an editor
+//     opening a note always reads it: its forced maintenance needs a fresh
+//     answer). Watches started together (watchMany) land in one update.
 //   - `now` is the clock the chips derive 'no signal' from. It only ticks (once
 //     a minute) while some watched block is running / waiting.
 //   - "Run" (launch an agent from the app): whether this build can open a
@@ -36,8 +42,10 @@ import { settleNoteWrites, useNotesStore } from './notesStore'
 //     run one after another (`serial`), in the order they were asked.
 //   - Maintenance (orphans + discard by age) runs after a read, with the feature
 //     on only, never twice at once, never while the note has an edit waiting on
-//     its debounce, and at most once a minute per note unless it was just
-//     opened: the refresh our own write causes cannot start another round.
+//     its debounce, and at most once a minute per note unless an editor just
+//     opened it: the refresh our own write causes cannot start another round,
+//     and a passive watch (the agents view, the title bar's list) only runs it
+//     when it is due.
 //
 // Docs: .agents/context/patterns.md "Tareas con agentes: interfaz".
 
@@ -46,16 +54,47 @@ const TICK_MS = 60_000
 const BUSY_RETRY_MS = 1500
 /** Minimum gap between two maintenance rounds of one note (a round started by opening the note ignores it). */
 export const AGENT_MAINTENANCE_INTERVAL_MS = 60_000
+/**
+ * How long a note's watch outlives its last watcher: its blocks stay (and keep
+ * following `agent-tasks:changed`): the title bar's list hovered again within it
+ * reads nothing again, and a note reopened shows its blocks at once (the editor
+ * still reads it, for its forced maintenance).
+ */
+export const AGENT_WATCH_RELEASE_GRACE_MS = 60_000
 
 interface Watch {
   /** What the IPC takes: the note folder's absolute path. */
   dirPath: string
   noteId: string
   count: number
+  /** Of `count`, the watchers that OPEN the note (an editor), as opposed to the passive ones. */
+  openers: number
   /** Bumped per read: a late answer never overwrites a newer one. */
   seq: number
-  maintaining: boolean
-  maintainedAt: number | undefined
+  /** Reads in flight. */
+  reading: number
+  /** The next read that lands runs the maintenance regardless of its interval (an editor opened the note). */
+  forceMaintain: boolean
+  /** Some read of this watch has landed (its blocks are in the store). */
+  loaded: boolean
+  /** While nobody holds the watch: the timer that drops it at the end of the grace. */
+  release: ReturnType<typeof setTimeout> | null
+}
+
+/** How a surface watches a note's agent.md. */
+export interface AgentWatchOptions {
+  /**
+   * A surface that only SHOWS the tasks (the agents view, the title bar's
+   * list): its first read runs the maintenance only when it is due by its
+   * interval, not forced as an editor opening the note does.
+   */
+  passive?: boolean
+}
+
+/** A note to watch: its folder's absolute path and its id. */
+export interface AgentWatchTarget {
+  dirPath: string
+  noteId: string
 }
 
 /** The project folder of a note for "Run": its path (null without one) and whether it is still there. */
@@ -74,6 +113,14 @@ async function retryWhenBusy<T extends { ok: boolean; busy?: boolean }>(write: (
 
 /** Watched notes, by folder NAME (main and the store may spell the same path with different separators). */
 const watches = new Map<string, Watch>()
+/**
+ * When each note's maintenance last ran (by folder name), across watches: a
+ * watch dropped and started again (a passive surface reopened) still knows the
+ * interval has not passed.
+ */
+const maintainedAt = new Map<string, number>()
+/** The notes (by folder name) with a maintenance round running: never two at once, even across a watch dropped and started again. */
+const maintaining = new Set<string>()
 /**
  * Ids whose report THIS window discarded and that has not come back yet: an
  * undo that returns the marker is reconciled even without a block here, and
@@ -137,8 +184,17 @@ interface AgentTasksState {
    * a field written as its menu closed — the click on Run itself closing it — goes in first.
    */
   settingsSettled: () => Promise<void>
-  /** Starts watching a note's agent.md (ref-counted). Returns the function that stops it. */
-  watch: (dirPath: string, noteId: string) => () => void
+  /**
+   * Starts watching a note's agent.md (ref-counted; kept AGENT_WATCH_RELEASE_GRACE_MS
+   * after its last watcher stops). Returns the function that stops it.
+   */
+  watch: (dirPath: string, noteId: string, options?: AgentWatchOptions) => () => void
+  /**
+   * watch() for several notes at once: their first reads land in the store in
+   * ONE update (a list of N projects re-renders once, not N times). Returns the
+   * stop functions, in the order of `targets`.
+   */
+  watchMany: (targets: readonly AgentWatchTarget[], options?: AgentWatchOptions) => Array<() => void>
   /** Re-reads a watched note's blocks; `opened`: the note was just opened (maintenance runs regardless of its interval). */
   refresh: (dirPath: string, opened?: boolean) => Promise<void>
   /**
@@ -218,21 +274,21 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
    * queued write (the open editor takes it as any external change), and only
    * then, for the ids really gone, the blocks are removed.
    */
-  const maintain = async (key: string, watch: Watch, blocks: AgentBlock[], discardable: string[], opened: boolean) => {
+  const maintain = async (key: string, watch: Watch, blocks: AgentBlock[], discardable: string[], force: boolean) => {
     if (!get().settings.enabled || blocks.length === 0) return
     const due = agentMaintenanceDue({
-      running: watch.maintaining,
+      running: maintaining.has(key),
       pendingEdits: hasPendingEdits(watch.noteId),
-      lastRunAt: watch.maintainedAt,
+      lastRunAt: maintainedAt.get(key),
       nowMs: Date.now(),
       minIntervalMs: AGENT_MAINTENANCE_INTERVAL_MS,
-      force: opened,
+      force,
     })
     if (!due) return
     const noteNow = () => useNotesStore.getState().notes.find((n) => n.id === watch.noteId)
     const note = noteNow()
     if (!note || note.encryption || note.linked) return
-    watch.maintaining = true
+    maintaining.add(key)
     try {
       const res = await window.noteflow.agentTasksMaintain(watch.dirPath, [...agentIdsIn(note.sections)])
       if (watches.get(key) !== watch) return
@@ -251,8 +307,8 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     } catch (err) {
       console.error('Agent tasks maintenance failed:', err)
     } finally {
-      watch.maintaining = false
-      watch.maintainedAt = Date.now()
+      maintaining.delete(key)
+      maintainedAt.set(key, Date.now())
     }
   }
 
@@ -295,23 +351,122 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     if (res.ok && res.changed) discardedIds.delete(id)
   }
 
-  const read = async (key: string, opened: boolean) => {
-    const watch = watches.get(key)
-    if (!watch) return
-    const seq = ++watch.seq
-    const first = get().byDir[key] === undefined
-    if (first) set((s) => ({ pendingLoads: s.pendingLoads + 1 }))
-    try {
-      const res = await window.noteflow.agentTasksRead(watch.dirPath)
-      if (watches.get(key) !== watch || watch.seq !== seq) return
-      if (res.host && res.host !== get().host) set({ host: res.host })
-      setBlocks(key, res.blocks)
-      void maintain(key, watch, res.blocks, res.discardable, opened)
-    } catch (err) {
-      console.error('Failed to read agent tasks:', err)
-    } finally {
-      if (first) set((s) => ({ pendingLoads: Math.max(0, s.pendingLoads - 1) }))
+  /**
+   * Reads the blocks of these watched notes and puts every answer that is
+   * still wanted into the store in ONE update; then each note's maintenance
+   * (forced for a note an editor just opened: `forceMaintain`).
+   */
+  const readMany = async (keys: readonly string[]) => {
+    const jobs: Array<{ key: string; watch: Watch; seq: number }> = []
+    let firsts = 0
+    const byDirNow = get().byDir
+    for (const key of keys) {
+      const watch = watches.get(key)
+      if (!watch) continue
+      jobs.push({ key, watch, seq: ++watch.seq })
+      watch.reading++
+      if (byDirNow[key] === undefined) firsts++
     }
+    if (jobs.length === 0) return
+    if (firsts > 0) set((s) => ({ pendingLoads: s.pendingLoads + firsts }))
+    const answers = await Promise.all(jobs.map(async ({ watch }) => {
+      try {
+        return await window.noteflow.agentTasksRead(watch.dirPath)
+      } catch (err) {
+        console.error('Failed to read agent tasks:', err)
+        return null
+      } finally {
+        watch.reading--
+      }
+    }))
+    const landed: Array<{ key: string; watch: Watch; blocks: AgentBlock[]; discardable: string[] }> = []
+    let host: string | null = null
+    for (let i = 0; i < jobs.length; i++) {
+      const { key, watch, seq } = jobs[i]
+      const res = answers[i]
+      if (!res || watches.get(key) !== watch || watch.seq !== seq) continue
+      if (res.host) host = res.host
+      watch.loaded = true
+      landed.push({ key, watch, blocks: res.blocks, discardable: res.discardable })
+    }
+    if (landed.length > 0) {
+      const byDir = { ...get().byDir }
+      for (const l of landed) byDir[l.key] = l.blocks
+      set((s) => ({
+        byDir,
+        byId: indexById(byDir),
+        now: Date.now(),
+        pendingLoads: Math.max(0, s.pendingLoads - firsts),
+        ...(host && host !== s.host ? { host } : {}),
+      }))
+      syncTicker()
+    } else if (firsts > 0) {
+      set((s) => ({ pendingLoads: Math.max(0, s.pendingLoads - firsts) }))
+    }
+    for (const l of landed) {
+      const force = l.watch.forceMaintain
+      l.watch.forceMaintain = false
+      void maintain(l.key, l.watch, l.blocks, l.discardable, force)
+    }
+  }
+
+  const read = (key: string) => readMany([key])
+
+  /**
+   * Starts (or joins) the watch of one note. A note not watched yet is pushed
+   * to `toRead`; one still held in its grace is reused as it is (no read for a
+   * passive watch; the first editor reads it again, see below).
+   */
+  const startWatch = (target: AgentWatchTarget, passive: boolean, toRead: string[]): () => void => {
+    const key = agentDirKey(target.dirPath)
+    let watch = watches.get(key)
+    if (!watch) {
+      watch = {
+        dirPath: target.dirPath, noteId: target.noteId, count: 0, openers: 0, seq: 0, reading: 0,
+        forceMaintain: false, loaded: false, release: null,
+      }
+      watches.set(key, watch)
+      toRead.push(key)
+    } else if (watch.release) {
+      clearTimeout(watch.release)
+      watch.release = null
+    }
+    // A watch whose reads all failed (no answer, none on the way) has nothing to show: read it again.
+    if (!watch.loaded && watch.reading === 0 && !toRead.includes(key)) toRead.push(key)
+    watch.count++
+    // An editor opening the note reads it and forces one maintenance round, as it always did. It still
+    // does when the note was already watched by a passive surface only (the agents view, the title
+    // bar's list) or kept in its grace: "first opener", not "first watcher". A second editor of the
+    // same note (a split pane) forces nothing. The forced round ALWAYS works on a read asked now:
+    // what main calls discardable depends on `discardAfterDays` as it was at that read, and changing
+    // the setting neither re-reads nor emits agent-tasks:changed — an older answer could discard by a
+    // setting no longer in force. (A read already on the way loses to this one: `seq`.)
+    if (!passive && watch.openers++ === 0) {
+      watch.forceMaintain = true
+      if (!toRead.includes(key)) toRead.push(key)
+    }
+    const held = watch
+    let stopped = false
+    return () => {
+      if (stopped) return
+      stopped = true
+      if (watches.get(key) !== held) return
+      if (!passive) held.openers--
+      if (--held.count > 0) return
+      held.release = setTimeout(() => {
+        held.release = null
+        if (watches.get(key) !== held || held.count > 0) return
+        watches.delete(key)
+        setBlocks(key, null)
+      }, AGENT_WATCH_RELEASE_GRACE_MS)
+    }
+  }
+
+  const watchMany = (targets: readonly AgentWatchTarget[], options?: AgentWatchOptions): Array<() => void> => {
+    const toRead: string[] = []
+    const stops = targets.map((t) => startWatch(t, options?.passive === true, toRead))
+    if (toRead.length > 0) void readMany(toRead)
+    return stops
   }
 
   return {
@@ -328,7 +483,8 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
 
     ensureLoaded: () => {
       if (loadPromise) return loadPromise
-      window.noteflow.onAgentTasksChanged((dirPath) => { void read(agentDirKey(dirPath), false) })
+      // Every watch in `watches` follows its folder — also one kept in its grace after its last watcher left.
+      window.noteflow.onAgentTasksChanged((dirPath) => { void read(agentDirKey(dirPath)) })
       window.noteflow.onAgentTasksSettingsChanged(applySettings)
       refreshRunInfo()
       loadPromise = window.noteflow.agentTasksGetSettings()
@@ -357,26 +513,16 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
 
     settingsSettled: () => settingsWrites.then(() => undefined),
 
-    watch: (dirPath, noteId) => {
-      const key = agentDirKey(dirPath)
-      const existing = watches.get(key)
-      const watch: Watch = existing ?? { dirPath, noteId, count: 0, seq: 0, maintaining: false, maintainedAt: undefined }
-      watch.count++
-      if (!existing) {
-        watches.set(key, watch)
-        void read(key, true)
-      }
-      let stopped = false
-      return () => {
-        if (stopped) return
-        stopped = true
-        if (--watch.count > 0 || watches.get(key) !== watch) return
-        watches.delete(key)
-        setBlocks(key, null)
-      }
-    },
+    watch: (dirPath, noteId, options) => watchMany([{ dirPath, noteId }], options)[0],
 
-    refresh: (dirPath, opened = false) => read(agentDirKey(dirPath), opened),
+    watchMany,
+
+    refresh: (dirPath, opened = false) => {
+      const key = agentDirKey(dirPath)
+      const watch = watches.get(key)
+      if (watch && opened) watch.forceMaintain = true
+      return read(key)
+    },
 
     dismissTask: (noteId, id) => serial(noteId, async () => {
       await settleNoteWrites(noteId)
@@ -434,7 +580,10 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
 /** Test hook: forgets every watch, the timer and the one-time load (the module state is shared across tests). */
 export function resetAgentTasksStoreForTests(): void {
   resetRunInfo()
+  for (const watch of watches.values()) if (watch.release) clearTimeout(watch.release)
   watches.clear()
+  maintainedAt.clear()
+  maintaining.clear()
   discardedIds.clear()
   agentOps.clear()
   loadPromise = null

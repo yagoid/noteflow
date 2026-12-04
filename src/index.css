@@ -5366,7 +5366,8 @@ html[data-color-scheme="light"] .cv-menu { box-shadow: 0 0 0 1px rgb(var(--borde
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   pointer-events: none;
-  animation: titlebar-brain-run 2.4s linear infinite;
+  /* ~15 fps (2.4 s / 36): a frame drawn again on every step, and the button is on screen all the time. */
+  animation: titlebar-brain-run 2.4s steps(36) infinite;
 }
 @keyframes titlebar-brain-run { to { --titlebar-brain-angle: 360deg; } }
 @media (prefers-reduced-motion: reduce) {

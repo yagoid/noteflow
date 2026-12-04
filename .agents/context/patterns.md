@@ -2114,7 +2114,16 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
   `--accent-3`, `review` `--purple`, `done` `--accent-2`, `failed` `--red`, `interrupted` `--orange`. Un
   estado que esta versión no conoce se enseña **tal cual está escrito**, en neutro. **Todas las
   animaciones** (giro, latido, desvanecido, borde que corre, cursor del progreso) se apagan con
-  `prefers-reduced-motion`.
+  `prefers-reduced-motion`. Las de los glifos (`.agent-g-spin`/`-pulse`/`-fade`/`-march`,
+  `.agent-box-g-pulse`, `.agent-box-g-glow`) van con `steps()`: las lentas (latido, desvanecido,
+  brillo) a **~12 fps** —por tramo entre fotogramas clave: 0,8 s/10, 1,2 s/14, 0,9 s/11— y las de
+  «En curso» (giro del círculo y borde que recorre la caja) a **~24 fps** (0,9 s/22, 1,1 s/26),
+  porque a 12 fps el giro salta ~33° por fotograma y se ve a tirones (a 24 fps el motor 3D queda
+  igual y la CPU del proceso GPU sube unos 6 puntos con la ficha abierta); y el trazo del botón de la barra
+  de título (`.titlebar-brain-busy`, `index.css`) a ~15 fps (2,4 s/36): cada cambio de un glifo es un
+  fotograma que la GPU vuelve a componer, y bajo el cristal desenfocado de la vista de agentes cada uno
+  recalcula el desenfoque (medido 2026-12-04: con una tarea en curso, ~27 % de CPU del proceso GPU).
+  En un glifo de 11–20 px se lee igual; la curva pasa a lineal escalonada.
 - **Los estilos están en `src/components/Editor/agentTasks.css`**, importado por los componentes. Reutiliza
   de `index.css` `.task-meta-trigger`, `.task-deadline-trigger` y, para el cuerpo del informe,
   `.chat-md.prose-editor` (la escala compacta del chat, un punto mayor). La fecha límite
@@ -2324,10 +2333,34 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
 - **Estados en vivo** (`agentTasksStore`, Zustand): guarda los ajustes y los bloques de `agent.md` de las
   notas **vigiladas** — una nota normal (ni vinculada ni cifrada) que algún editor de la ventana muestra
   **y** que lleva algún marcador o tiene la función activada (`useAgentTasksWatch`, desde `Editor.tsx`;
-  con recuento de referencias: dos paneles de la misma nota leen una vez). Lee al abrir y con cada
-  `agent-tasks:changed` de su carpeta (las notas se identifican por **nombre de carpeta**, `agentDirKey`:
-  main y el store pueden escribir la misma ruta con separadores distintos). Los bloques se indexan por id
-  de tarea (`byId`: un id es único en todo el dir), así el chip no necesita saber de qué nota es.
+  con recuento de referencias: dos paneles de la misma nota leen una vez) y, **pasivamente**, las de los
+  proyectos que muestran la vista de agentes o la lista de la barra de título (`useAgentReportsWatch`).
+  Lee al abrir y con cada `agent-tasks:changed` de su carpeta (las notas se identifican por **nombre de
+  carpeta**, `agentDirKey`: main y el store pueden escribir la misma ruta con separadores distintos). Los
+  bloques se indexan por id de tarea (`byId`: un id es único en todo el dir), así el chip no necesita
+  saber de qué nota es.
+  - **Gracia al soltar** (`AGENT_WATCH_RELEASE_GRACE_MS`, 60 s): cuando el último que vigila una nota la
+    suelta, la vigilancia y sus bloques **se quedan** un minuto (y siguen al día: main emite
+    `agent-tasks:changed` para cualquier carpeta y el store relee toda vigilancia que siga en `watches`).
+    Volver a vigilarla dentro de ese minuto cancela el temporizador; una vigilancia pasiva **no relee**
+    (cerrar y volver a pasar por la lista de la barra de título) y un editor que vuelve a la nota ve sus
+    bloques al momento, aunque relee (ver abajo). Pasado el minuto se borra y sus bloques salen del store.
+    (Una vigilancia cuya lectura falló, sin respuesta y sin otra en curso, sí se relee.)
+  - **Vigilancias pasivas** (`watch(…, { passive: true })` / `watchMany`): la vista de agentes y la lista
+    de la barra de título solo **muestran** tareas, así que su primera lectura corre el mantenimiento solo
+    si le toca por intervalo, sin forzarlo. El **editor** (vigilancia normal) lo sigue forzando al abrir la
+    nota: lo fuerza el **primer editor** de la nota (`openers` pasa de 0 a 1), aunque la nota ya estuviera
+    vigilada por una superficie pasiva o retenida en su gracia; un segundo panel de la misma nota no. La
+    ronda forzada **siempre corre sobre una lectura pedida en ese momento** (`forceMaintain`; una lectura
+    que ya estuviera en camino pierde por `seq`), nunca sobre una respuesta anterior: lo que main llama
+    `discardable` depende de `discardAfterDays` tal como estaba en esa lectura, y cambiar el ajuste ni
+    relee ni emite `agent-tasks:changed` — una respuesta vieja descartaría informes con un plazo que ya
+    no rige. La hora de la última ronda (`maintainedAt`) y la marca de ronda en curso (`maintaining`) se
+    guardan **por nota, fuera de la vigilancia**: una vigilancia pasiva nueva sabe que el intervalo no ha
+    pasado, y una vigilancia soltada a media ronda y vuelta a crear no lanza otra a la vez.
+  - **Cargas en lote** (`watchMany`): las vigilancias que empiezan juntas (la vista o la lista al montarse
+    con N proyectos) leen a la vez y sus respuestas entran al store en **un solo `set`** (con
+    `pendingLoads` y `host`): un único re-render, sin que los grupos se reordenen proyecto a proyecto.
   - **`no-signal`**: `useAgentDisplayState` lo deriva con `agentDisplayState(estado de la LÍNEA,
     lastSignal del bloque, staleMinutes, now)`. `now` es un reloj del store que solo avanza (cada minuto)
     **mientras algún bloque vigilado está `running`/`waiting`** (`hasLiveAgentBlocks`); sin ellos no hay
@@ -2340,8 +2373,8 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
   `mutateSections` → `dismiss`; el editor abierto recibe el cambio como cualquier edición externa). Tres
   frenos (`agentMaintenanceDue`, puro): **nunca dos rondas a la vez**, **nunca con una edición de la nota
   esperando en su debounce** (`hasPendingEdits`: el contenido del store no sería el del editor) y **como
-  mucho una ronda por minuto y nota** salvo la de abrir la nota — así el `agent-tasks:changed` que provoca
-  su propia escritura no arranca otra. Solo con la función activada, y nada si la nota no tiene bloques.
+  mucho una ronda por minuto y nota** salvo la de abrir la nota en un editor (las vigilancias pasivas no
+  la fuerzan, ver arriba) — así el `agent-tasks:changed` que provoca su propia escritura no arranca otra. Solo con la función activada, y nada si la nota no tiene bloques.
   El plazo no se reevalúa con la nota abierta sin cambios: se aplica al abrirla o al siguiente cambio.
 - **Aviso al cifrar**: `note-format.md` § "Notas cifradas".
 - **El informe es contenido de terceros pintado con `innerHTML`** (lo escribe un agente externo). El HTML
@@ -2356,8 +2389,9 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
   regex igual a la del CLI), `tests/cli/agentTasks.test.ts` / `agentRun.test.ts` (`task start` graba o borra
   `desktopSession`; nunca dentro de un run),
   `tests/components/taskBadge.test.ts` (urgencia y palabras de la fecha),
-  `tests/stores/agentTasksStore.test.ts` (vigilancia,
-  reloj, mantenimiento sin bucle, orden marcador → bloque, `reconcileTask`),
+  `tests/stores/agentTasksStore.test.ts` (vigilancia, gracia al soltar, `watchMany` en un solo update,
+  vigilancias pasivas frente al editor, reloj, mantenimiento sin bucle, orden marcador → bloque,
+  `reconcileTask`),
   `tests/components/agentTaskChip.test.ts` (happy-dom: chip y casilla por estado, informe, barra de
   progreso solo en vivo),
   `tests/components/agentTaskEncryptAndIds.test.ts` (aviso al cifrar, `newAgentTaskIdFor`),
@@ -3530,16 +3564,36 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   la marca se renueva. Las tarjetas actúan sobre la línea que pintan (se re-renderizan con cada cambio
   del store); al terminar una acción, la selección sigue a la tarea solo si **sigue elegida en ese
   momento** (`getState()` tras el `await`, no el `selected` del render).
-- **Abrir la vista vigila los informes de sus proyectos**: `useAgentsViewData` hace
-  `agentTasksStore.watch` sobre cada proyecto **con marcadores** mientras la vista está abierta (para
-  leer sus bloques). Ese `watch` es el mismo del editor, así que **dispara el mantenimiento de `agent.md`**
-  (huérfanos y descarte por antigüedad, que quita marcadores de las líneas de tareas terminadas
-  antiguas) **sobre notas que el usuario no ha abierto**, igual que si las abriera en el editor.
+- **Abrir la vista vigila los informes de sus proyectos**: `useAgentReportsWatch` (en
+  `useAgentsViewData.ts`; también la lista de la barra de título, `AgentsHoverList`) vigila cada proyecto
+  **con marcadores** mientras la vista está abierta (para leer sus bloques), con el mismo `watch` del
+  editor pero **pasivo** (`watchMany(…, { passive: true })`): el mantenimiento de `agent.md` (huérfanos y
+  descarte por antigüedad, que quita marcadores de las líneas de tareas terminadas antiguas) **sí corre
+  sobre notas que el usuario no ha abierto**, pero solo cuando le toca por intervalo, **no forzado** como al
+  abrir la nota en el editor. Las primeras lecturas de los N proyectos entran al store **en una sola
+  actualización** (la lista y la barra de título se re-renderizan una vez, los grupos no se reordenan
+  proyecto a proyecto), y al cerrar la vista o la lista sus vigilancias se mantienen un minuto (ver
+  § «Tareas con agentes: interfaz», *gracia al soltar*): reabrir dentro de ese minuto no relee nada.
 - **El chat del cerebro se pliega** mientras la vista está activa (el mismo plegado del panel de IA de
   `BrainView`); al volver a Cerebro queda como estaba. El cerebro se desplaza a la izquierda
   (`setViewOffset`), **sigue girando como siempre** (la autorrotación continua de la vista cerebro; un
-  arrastre la para, como allí) y baja al 78 % de opacidad; con ficha abierta, un velo lo
-  desenfoca/desatura/oscurece. Las notas con un agente en curso quedan encendidas (`highlightedNoteIds`,
+  arrastre la para, como allí) y baja al 78 % de opacidad; con ficha abierta, el velo lo oscurece, el
+  cerebro se desenfoca/desatura y **se queda quieto** (ritmo `still`: sin autorrotación hasta cerrar la
+  ficha). **Sin `backdrop-filter` con la ficha abierta** (rendimiento, 2026-12-04, mismo aspecto): el
+  velo (`.av-veil`) solo pone el tinte; el desenfoque y la desaturación son un `filter: blur(9px)
+  saturate(0.45)` sobre el envoltorio del cerebro en `BrainView` (`AGENTS_BRAIN_VEILED`, misma
+  transición de 0,6 s; no en estrecho, que no tiene velo), porque bajo el velo solo está el cerebro y un
+  `filter` sobre un canvas quieto se cachea, mientras que un `backdrop-filter` se recalcula en cada
+  fotograma en que algo cambia en pantalla (un glifo de una tarea en curso). El desenfoque funde los
+  bordes del canvas con el fondo del contenedor, que es `--bg-editor`, el mismo color con el que se
+  borra el canvas: no se nota. Las tarjetas y los ganglios, opacos con la ficha abierta, pierden su
+  desenfoque (no se veía), y la ficha también (encima del velo; en estrecho lo conserva). Con esto y los
+  glifos en `steps()` (§ Glifos; medido con todos a ~12 fps), con la ficha abierta y una tarea en curso el banco de medida (app
+  compilada, Windows) pasó de ~27 % a ~9 % de CPU del proceso GPU en reposo (motor 3D ~9 % → ~4 %) y de
+  ~27 % a ~23 % pasando de tarea en tarea (motor 3D ~9 % → ~5 %, picos 12,6 → 8); lo que queda al
+  navegar son las transiciones de la ficha y los `backdrop-filter` que siguen en pie (la píldora de
+  la cabecera, `.av-pill`, y la lista que despliega). Bajo la vista dibuja a ~30 fps y a pixel ratio 1 (ritmo `calm`): ver `ai.md` §
+  rendimiento del cerebro 3D. Las notas con un agente en curso quedan encendidas (`highlightedNoteIds`,
   el efecto de las citas del chat). Se probó un **balanceo** de ±0,2 rad y un **giro hacia el proyecto
   enfocado**: se quitaron (2026-12-02) porque daban sensación de pararse y cambiar de sentido; girando,
   todos los proyectos pasan por delante.
@@ -3680,7 +3734,12 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
     transiciones/animaciones en curso (mientras duran, 700 ms); además, una lectura cada 30 fotogramas
     como red. Entre medias usa los rects cacheados; los nodos del cerebro sí se proyectan en cada
     fotograma (el cerebro gira). **No dibuja** si nada se mueve (movimiento reducido, escena quieta) y **para**
-    con la ventana oculta (`visibilitychange` + `onWindowVisibility`, como `BrainScene`).
+    con la ventana oculta (`visibilitychange` + `onWindowVisibility`, como `BrainScene`). Un fotograma en el
+    que algo se movió (el cerebro —que bajo la vista ya dibuja a ~30 fps, ritmo `calm`—, el DOM) se dibuja
+    al momento, para que las líneas no se separen de los nodos; la animación propia de las líneas
+    (impulsos, crecer, latir) solo a **~30 fps** (`ANIM_MIN_GAP_MS`, 29 ms), y a **~15 fps** con la ficha
+    abierta una vez que sus líneas han bajado de intensidad (`DETAIL_ANIM_MIN_GAP_MS`, 66 ms; mientras
+    bajan, al ritmo normal: esa transición avanza por dibujo).
 - **Animaciones** (SPEC § 10, todas apagadas con `prefers-reduced-motion`): FLIP al cambiar de sitio
   (`agents/useFlip.ts`, 0,38 s: tarjetas, nombres de sección y ganglios; lee `offsetTop`, así que ni el
   scroll, ni un FLIP en curso, ni el `translate` del arco cuentan; un resize relee sin animar); tarjetas

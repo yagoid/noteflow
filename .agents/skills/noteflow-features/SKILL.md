@@ -1931,7 +1931,8 @@ se hace aquí se escribe en las mismas líneas de la nota (y lo ve el editor).
     tiempo, el informe y la acción que toca. Es la columna más ancha, para leer bien el informe. Se cierra
     con su ✕, pulsando otra vez la tarjeta o **haciendo clic en el fondo** (el cerebro o el hueco entre
     columnas; arrastrar para girar el cerebro no la cierra, y con un menú abierto el clic solo cierra el
-    menú); Escape no la cierra. Al abrirla el cerebro se desenfoca detrás. Una tarea solo cambia de **proyecto** si ningún agente ha
+    menú); Escape no la cierra. Al abrirla el cerebro se desenfoca detrás y deja de girar (vuelve a girar al
+    cerrarla). Una tarea solo cambia de **proyecto** si ningún agente ha
     trabajado en ella ni en sus subtareas (su informe se queda con la nota). Si la tarea cambió en la nota
     mientras la mirabas (otra ventana o el CLI metió otra con el mismo título), la acción no se hace y un
     aviso pide comprobarla.

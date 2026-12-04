@@ -11,7 +11,7 @@ import { useBrainGraph } from './useBrainGraph'
 import { BrainCanvas } from './BrainCanvas'
 import { AiPanel } from '../AiPanel/AiPanel'
 import { BrainNodePreview, type PinnedPreview } from './BrainNodePreview'
-import type { BrainSceneHandle } from './brainSceneHandle'
+import type { BrainSceneHandle, BrainScenePace } from './brainSceneHandle'
 import { AgentsView } from './agents/AgentsView'
 import { useAgentProjects, useAgentTasksOn } from './agents/useAgentsViewData'
 import { useAgentsViewStore } from '../../stores/agentsViewStore'
@@ -24,14 +24,17 @@ const BrainScene = lazy(() => import('./BrainScene'))
 const SPLIT_KEY = 'noteflow:brain-split-width' // left (AI panel) width as a %
 
 // The agents view (Agents mode): the brain's centre moves to ~24 % of the width and a bit up
-// (the columns of the view take the rest); it keeps turning round as in the Brain mode.
+// (the columns of the view take the rest); it keeps turning round as in the Brain mode (it holds
+// still while a task's detail is open: see scenePace).
 const AGENTS_VIEW_OFFSET = { x: 0.262, y: 0.05 }
 // Narrow (SPEC § 2): the brain lives in a band on top, centred and a touch up.
 const AGENTS_NARROW_OFFSET = { x: 0, y: -0.04 }
 const CENTRED = { x: 0, y: 0 }
 // …and steps back a little: the tasks lead (SPEC § 3), in 0.6 s. With a task's detail open the
-// view's own veil (blurred, desaturated, darker) takes over and the brain is drawn whole under it.
+// view's own veil (darker) takes over and the brain is drawn whole under it…
 const AGENTS_BRAIN_OPACITY = 0.78
+// …blurred and desaturated by this filter on its wrapper (the veil, agentsView.css → .av-veil, only darkens it).
+const AGENTS_BRAIN_VEILED = 'blur(9px) saturate(0.45)'
 
 // Wraps each `term` found in `text` with the accent-emphasis span, so dialog bodies
 // stay whole, translatable strings while still highlighting a couple of key phrases.
@@ -87,6 +90,10 @@ export function BrainView({ onClose }: { onClose: () => void }) {
   const agentSelected = useAgentsViewStore((s) => s.selected)
   const agentDetailOpen = agentsActive && findAgentViewTask(projects, agentSelected) !== null
   const sceneHandleRef = useRef<BrainSceneHandle | null>(null)
+  // Under the agents view the 3D brain draws at ~30 fps and pixel ratio 1 (the view's cards blur
+  // it, recomputed on every frame it changes); with a task's detail open, behind the veil, only
+  // when something changes (brainSceneHandle.ts → BrainScenePace).
+  const scenePace: BrainScenePace = !agentsActive ? 'full' : agentDetailOpen ? 'still' : 'calm'
 
   // The notes the chat's last answer cites stay lit — and, in Agents mode, the projects an agent
   // works on (the same effect).
@@ -264,7 +271,13 @@ export function BrainView({ onClose }: { onClose: () => void }) {
           className="absolute inset-0"
           style={{
             opacity: agentsActive && !agentDetailOpen ? AGENTS_BRAIN_OPACITY : 1,
-            transition: 'opacity 0.6s cubic-bezier(0.2, 0.8, 0.2, 1)',
+            // With a task's detail open the agents view's veil darkens the brain, and the brain itself
+            // is blurred and desaturated here (a filter on a still canvas is cached; the same as a
+            // backdrop-filter on the veil, which is computed again on every frame something changes).
+            // Its edges fade into the container's background, the brain's own (--bg-editor). Narrow
+            // has no veil (the brain is a band above the view).
+            filter: agentDetailOpen && !agentsNarrow ? AGENTS_BRAIN_VEILED : 'none',
+            transition: 'opacity 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.6s cubic-bezier(0.2, 0.8, 0.2, 1)',
             ...(agentsNarrow ? { bottom: 'auto', height: AGENTS_BAND_PX } : null),
           }}
         >
@@ -286,6 +299,7 @@ export function BrainView({ onClose }: { onClose: () => void }) {
               onNodeActivate={onNodeActivate}
               handleRef={sceneHandleRef}
               viewOffset={agentsNarrow ? AGENTS_NARROW_OFFSET : agentsActive ? AGENTS_VIEW_OFFSET : CENTRED}
+              pace={scenePace}
             />
           </Suspense>
         ) : (

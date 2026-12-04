@@ -221,6 +221,30 @@ consumidores** (related ✅, grafo ✅, chat ✅).
       Con **`prefers-reduced-motion`**: sin auto-rotación, impulsos, ondas (ni ambientales, ni de
       "pensando", ni la cascada de citadas), latido, chispas ni entrada; las notas citadas llevan una
       señal estática; y **render bajo demanda** (0 fotogramas en reposo, también con notas citadas).
+      **Ritmo (`pace`, `BrainScenePace` en `brainSceneHandle.ts`)**, decidido por `BrainView` y leído
+      por el bucle a través de `renderRef` (cambiarlo no recrea la escena ni el contexto WebGL; el
+      cambio se aplica en el siguiente paso del bucle, con `needsRender`):
+      `'full'` (modo Cerebro: cada fotograma, pixel ratio `min(devicePixelRatio, 2)`); `'calm'` (modo
+      Agentes sin ficha: mismo dibujo a **~30 fps** —se salta el paso entero si no han pasado 29 ms; la
+      animación va por tiempo, así que solo baja la frecuencia; la amortiguación de los controles, que
+      es por llamada y no por segundo, se compensa con `1 − (1 − damping)^(dt·60)` para que la inercia
+      de un arrastre dure lo mismo— y **pixel ratio 1**); `'still'` (modo
+      Agentes con la ficha de una tarea abierta, el cerebro tras el velo: **render bajo demanda** como con
+      movimiento reducido —solo si algo cambia: cámara movida por el usuario y su amortiguación (evento
+      `change` de los controles), tamaño, datos, hover, foco, barridos de "pensando", ondas, entrada— sin
+      autorrotación mientras dura —vuelve al salir, salvo con movimiento reducido o tras un arrastre:
+      `rotateWanted`/`syncRotate`— ni ondas ambientales, latido ni chispas; pixel ratio 1 también, para
+      que abrir y cerrar la ficha no realoque los destinos). Motivo (perfilado 2026-12-04): bajo la vista
+      de agentes el proceso GPU estaba en ~28 % de CPU y el renderer en ~11 % de forma continua, porque
+      las tarjetas usan `backdrop-filter: blur` y el desenfoque se recalcula en cada fotograma que el
+      cerebro cambia. El pixel ratio pasa por el mismo camino que un cambio de tamaño (`applySize`:
+      `setPixelRatio` del renderer y del composer, `uPx`/`uRes`/`uScale`, `sizePost`). El redibujado
+      síncrono del `ResizeObserver` (evita el parpadeo al redimensionar) fuerza el paso aunque el ritmo
+      sea `calm` (`step(true)`); en `still` dibuja por `needsRender`. Las sinapsis de la vista
+      (`AgentSynapses`) siguen al cerebro al momento y limitan su propia animación a ~30 fps (~15 con
+      la ficha abierta) (`patterns.md` § Sinapsis). Con la ficha abierta el desenfoque del cerebro tras
+      el velo es un `filter` sobre su envoltorio en `BrainView`, no un `backdrop-filter` (`patterns.md`
+      § vista de agentes, «Sin `backdrop-filter` con la ficha abierta»).
       Marcas `performance.measure`: `brain:mesh`, `brain:data`, `brain:scene`.
       **Contexto WebGL al desmontar:** el cleanup de la escena (cerrar el cerebro, cambiar de tema,
       pasar a 2D) hace `renderer.dispose()` **y después** `renderer.forceContextLoss()`, lo último

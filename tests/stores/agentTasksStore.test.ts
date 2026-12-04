@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setWindowRole, useNotesStore } from '../../src/stores/notesStore'
 import {
   AGENT_MAINTENANCE_INTERVAL_MS,
+  AGENT_WATCH_RELEASE_GRACE_MS,
   agentDirKey,
   resetAgentTasksStoreForTests,
   useAgentTasksStore,
@@ -206,7 +207,8 @@ describe('agentTasksStore — settings', () => {
 })
 
 describe('agentTasksStore — watching a note', () => {
-  it('reads the blocks when the note is opened and indexes them by task id', async () => {
+  it('reads the blocks when the note is opened and indexes them by task id; they go a grace after it closes', async () => {
+    vi.useFakeTimers()
     disk.blocks = [block('aaaa1', 'running', { lastSignal: T0 })]
     await store().ensureLoaded()
     const stop = store().watch(DIR, 'n1')
@@ -216,11 +218,15 @@ describe('agentTasksStore — watching a note', () => {
     expect(store().pendingLoads).toBe(0)
 
     stop()
+    vi.advanceTimersByTime(AGENT_WATCH_RELEASE_GRACE_MS - 1)
+    expect(store().byId.aaaa1).toBeDefined()
+    vi.advanceTimersByTime(1)
     expect(store().byId.aaaa1).toBeUndefined()
     expect(store().byDir).toEqual({})
   })
 
   it('is ref-counted: two editors of one note read once and keep the blocks until both are gone', async () => {
+    vi.useFakeTimers()
     disk.blocks = [block('aaaa1', 'done')]
     await store().ensureLoaded()
     const stopA = store().watch(DIR, 'n1')
@@ -229,9 +235,64 @@ describe('agentTasksStore — watching a note', () => {
     expect(calls.filter((c) => c.startsWith('read'))).toEqual(['read plan-n1'])
     stopA()
     stopA() // idempotent
+    vi.advanceTimersByTime(AGENT_WATCH_RELEASE_GRACE_MS)
     expect(store().byId.aaaa1).toBeDefined()
     stopB()
+    vi.advanceTimersByTime(AGENT_WATCH_RELEASE_GRACE_MS)
     expect(store().byId.aaaa1).toBeUndefined()
+  })
+
+  it('the release grace: watched again within it, nothing is read again — and it stays live meanwhile', async () => {
+    vi.useFakeTimers()
+    disk.blocks = [block('aaaa1', 'done')]
+    await store().ensureLoaded()
+    const stop = store().watch(DIR, 'n1', { passive: true })
+    await settle()
+    stop()
+
+    // Nobody holds it, but it still follows its folder.
+    disk.blocks = [block('aaaa1', 'review')]
+    changed?.(DIR)
+    await settle()
+    expect(store().byId.aaaa1?.meta.state).toBe('review')
+
+    vi.advanceTimersByTime(AGENT_WATCH_RELEASE_GRACE_MS - 1000)
+    calls = []
+    const again = store().watch(DIR, 'n1', { passive: true })
+    await settle()
+    expect(calls).toEqual([])
+    expect(store().byId.aaaa1?.meta.state).toBe('review')
+
+    // The timer of the first release is gone: it is held now.
+    vi.advanceTimersByTime(AGENT_WATCH_RELEASE_GRACE_MS * 2)
+    expect(store().byId.aaaa1).toBeDefined()
+    again()
+    vi.advanceTimersByTime(AGENT_WATCH_RELEASE_GRACE_MS)
+    expect(store().byDir).toEqual({})
+
+    // Past the grace it is a new watch: read again.
+    store().watch(DIR, 'n1', { passive: true })
+    await settle()
+    expect(calls.filter((c) => c.startsWith('read'))).toEqual(['read plan-n1'])
+  })
+
+  it('watchMany: the first reads of several notes land in the store in one update', async () => {
+    const DIR2 = `${NOTES_DIR}\\other-n2`
+    useNotesStore.setState({ notes: [makeNote(`- [ ] Task ${ROBOT}aaaa1:running\n`), { ...makeNote(''), id: 'n2', filePath: DIR2 }] })
+    disk.blocks = [block('aaaa1', 'running')]
+    await store().ensureLoaded()
+    const seen: Array<string[]> = []
+    const unsubscribe = useAgentTasksStore.subscribe((s, prev) => { if (s.byDir !== prev.byDir) seen.push(Object.keys(s.byDir).sort()) })
+    try {
+      const stops = store().watchMany([{ dirPath: DIR, noteId: 'n1' }, { dirPath: DIR2, noteId: 'n2' }], { passive: true })
+      expect(stops).toHaveLength(2)
+      expect(store().pendingLoads).toBe(2)
+      await settle()
+      expect(seen).toEqual([['other-n2', 'plan-n1']])
+      expect(store().pendingLoads).toBe(0)
+    } finally {
+      unsubscribe()
+    }
   })
 
   it('refreshes on agent-tasks:changed of a watched folder, and ignores the others', async () => {
@@ -264,7 +325,9 @@ describe('agentTasksStore — watching a note', () => {
     vi.advanceTimersByTime(3 * 60_000)
     expect(store().now).toBe(t0 + 3 * 60_000)
 
+    // The blocks (and with them the clock) stay for the release grace, then both go.
     stop()
+    vi.advanceTimersByTime(AGENT_WATCH_RELEASE_GRACE_MS)
     expect(vi.getTimerCount()).toBe(0)
   })
 })
@@ -281,11 +344,110 @@ describe('agentTasksStore — maintenance', () => {
     expect(calls).toEqual(['read plan-n1'])
     stop()
 
+    // Opened again within the release grace: an editor reads it again, and its round runs on that read.
     calls = []
     await store().setSettings({ enabled: true })
     store().watch(DIR, 'n1')
     await settle()
     expect(calls).toEqual(['setSettings', 'read plan-n1', 'maintain plan-n1 [aaaa1]'])
+  })
+
+  // What main calls discardable depends on `discardAfterDays` as it was at the read; changing the
+  // setting neither re-reads nor emits agent-tasks:changed. An editor opening a note it already
+  // holds (kept in its grace, or watched by the agents view / the title bar list) must not discard
+  // by the old answer.
+  it.each(['kept in its grace', 'held by a passive surface'])('an editor opening a note %s with a changed discardAfterDays discards by the setting in force (a fresh read)', async (how) => {
+    useNotesStore.setState({ notes: [makeNote(`- [x] Old ${ROBOT}done1:done\n`)] })
+    disk.blocks = [block('done1', 'done', { finishedAt: OLD })]
+    disk.discardable = ['done1'] // as main answers with Reports = 7 days
+    disk.settings = { ...ENABLED, enabled: false, discardAfterDays: 7 }
+    await store().ensureLoaded()
+    const stop = store().watch(DIR, 'n1', { passive: how !== 'kept in its grace' }) // feature off: no round
+    await settle()
+    if (how === 'kept in its grace') stop()
+
+    // Reports kept 30 days, and the feature on: main finds nothing to discard now.
+    await store().setSettings({ discardAfterDays: 30, enabled: true })
+    disk.discardable = []
+    calls = []
+    store().watch(DIR, 'n1')
+    await settle()
+    await settle()
+    expect(calls).toEqual(['read plan-n1', 'maintain plan-n1 [done1]'])
+    expect(writes).toEqual([])
+    expect(sectionContent()).toContain(`${ROBOT}done1:done`)
+  })
+
+  it('a passive watch (the agents view, the title bar list) does not force the round; an editor opening the note does', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.parse('2026-11-20T12:00:00.000Z'))
+    disk.blocks = [block('aaaa1', 'done')]
+    await store().ensureLoaded()
+    const stopEditor = store().watch(DIR, 'n1')
+    await settle()
+    expect(calls).toEqual(['read plan-n1', 'maintain plan-n1 [aaaa1]'])
+    stopEditor()
+    vi.advanceTimersByTime(AGENT_WATCH_RELEASE_GRACE_MS) // dropped: the next watch reads again
+    vi.setSystemTime(Date.now() - AGENT_WATCH_RELEASE_GRACE_MS + 1000) // …and the interval has not passed
+
+    // Within the interval of the last round: the list opening reads, and leaves the maintenance be.
+    calls = []
+    const stopList = store().watch(DIR, 'n1', { passive: true })
+    await settle()
+    expect(calls).toEqual(['read plan-n1'])
+
+    // An editor opening it now, while the list holds it: it reads, and forces one round.
+    calls = []
+    const stopA = store().watch(DIR, 'n1')
+    await settle()
+    expect(calls).toEqual(['read plan-n1', 'maintain plan-n1 [aaaa1]'])
+    // A second editor of the same note (a split pane): nothing.
+    const stopB = store().watch(DIR, 'n1')
+    await settle()
+    expect(calls).toEqual(['read plan-n1', 'maintain plan-n1 [aaaa1]'])
+    stopA(); stopB(); stopList()
+
+    // Past the interval, a passive watch runs it as due.
+    vi.advanceTimersByTime(AGENT_WATCH_RELEASE_GRACE_MS)
+    vi.setSystemTime(Date.now() + AGENT_MAINTENANCE_INTERVAL_MS)
+    calls = []
+    store().watch(DIR, 'n1', { passive: true })
+    await settle()
+    expect(calls).toEqual(['read plan-n1', 'maintain plan-n1 [aaaa1]'])
+  })
+
+  it('an editor opening a note whose passive read is still on the way: its own read runs the forced round, the older answer is dropped', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.parse('2026-11-20T12:00:00.000Z'))
+    disk.blocks = [block('aaaa1', 'done')]
+    await store().ensureLoaded()
+    store().watch(DIR, 'n1')() // opened and closed: a round ran, the interval starts
+    await settle()
+    vi.advanceTimersByTime(AGENT_WATCH_RELEASE_GRACE_MS) // dropped
+    vi.setSystemTime(Date.now() - AGENT_WATCH_RELEASE_GRACE_MS + 1000) // …and the interval has not passed
+    expect(calls).toEqual(['read plan-n1', 'maintain plan-n1 [aaaa1]'])
+
+    // Main answers each read only when told.
+    const answers: Array<() => void> = []
+    const bridge = window.noteflow as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
+    const readNow = bridge.agentTasksRead
+    ;(window as unknown as { noteflow: unknown }).noteflow = new Proxy(bridge, {
+      get: (target, prop: string) => (prop !== 'agentTasksRead' ? target[prop] : async (...args: unknown[]) => {
+        await new Promise<void>((resolve) => { answers.push(resolve) })
+        return readNow(...args)
+      }),
+    })
+    calls = []
+    store().watch(DIR, 'n1', { passive: true })
+    store().watch(DIR, 'n1') // the editor, before the list's read is back: a read of its own
+    await settle()
+    expect(answers).toHaveLength(2)
+    answers[0]() // the list's: older, dropped — no round on it
+    await settle()
+    expect(calls).toEqual(['read plan-n1'])
+    answers[1]()
+    await settle()
+    expect(calls).toEqual(['read plan-n1', 'read plan-n1', 'maintain plan-n1 [aaaa1]'])
   })
 
   it('does nothing for a note without reports', async () => {

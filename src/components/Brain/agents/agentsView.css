@@ -197,28 +197,32 @@ html[data-color-scheme="light"] .agents-view {
 .av-empty p { margin: 0 0 4px; color: rgb(var(--text-muted)); font-size: 12.5px; line-height: 1.55; }
 .agents-view .av-empty .av-newp { margin-top: 2px; animation: none; }
 
-/* With a task's detail open the brain steps back: blurred, desaturated, darker. */
+/* With a task's detail open the brain steps back: blurred, desaturated, darker. The veil is only the
+   darkening: the blur and the desaturation are a `filter` on the brain's own wrapper (BrainView.tsx,
+   the same 0.6 s), the only thing under the veil — a filter over a still canvas is cached, a
+   backdrop-filter is computed again on every frame anything on screen changes (a running task's
+   glyph). */
 .av-veil {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background: rgb(var(--bg-editor) / 0);
-  -webkit-backdrop-filter: blur(0) saturate(1);
-  backdrop-filter: blur(0) saturate(1);
-  transition: background-color 0.6s var(--av-ease), backdrop-filter 0.6s var(--av-ease), -webkit-backdrop-filter 0.6s var(--av-ease);
+  transition: background-color 0.6s var(--av-ease);
 }
-.agents-view.has-detail .av-veil {
-  background: rgb(var(--bg-editor) / 0.58);
-  -webkit-backdrop-filter: blur(9px) saturate(0.45);
-  backdrop-filter: blur(9px) saturate(0.45);
-}
-/* …and the cards and ganglia go opaque over it. */
+.agents-view.has-detail .av-veil { background: rgb(var(--bg-editor) / 0.58); }
+/* …and the cards and ganglia go opaque over it: no blur behind them then (it could not be seen). */
 .agents-view.has-detail .av-card.av-glass {
   background: linear-gradient(rgb(var(--text) / var(--av-lift)), rgb(var(--text) / var(--av-lift))), rgb(var(--av-card));
 }
 .agents-view.has-detail .av-chip:not(.is-focused) .av-chip-h,
 .agents-view.has-detail .av-chip.is-focused { background: rgb(var(--av-glass)); }
+.agents-view.has-detail .av-card.av-glass,
+.agents-view.has-detail .av-chip:not(.is-focused) .av-chip-h,
+.agents-view.has-detail .av-chip.is-focused {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 
 /* ── Column 1: ganglia (SPEC § 4) ──────────────────────────────────────────── */
 
@@ -959,6 +963,12 @@ body.av-is-dragging * { cursor: grabbing !important; user-select: none; }
   transform: none;
   pointer-events: auto;
   border-color: rgb(var(--text) / 0.2);
+}
+/* Over the veil, which already blurs the brain behind it: no blur of its own (narrow keeps it — there
+   is no veil there, see below). */
+.agents-view.has-detail:not(.is-narrow) .av-detail {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 .av-d { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: av-rise 0.34s var(--av-ease) backwards; }
 .av-d-scroll {

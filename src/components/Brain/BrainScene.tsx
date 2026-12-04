@@ -16,7 +16,7 @@ import { FLAG_CONTENT, FLAG_INTERIOR, opacityFlags, SegmentBuffer, toU8 } from '
 import { BRAIN_BUDGET, BRAIN_LOOK, CENTER_SIZE, RING_SIZE, softNode } from './brainLook'
 import { DOT_FS, DOT_VS, GRADE_FS, GRADE_VS, LINE_FS, LINE_VS, NODE_FS, NODE_VS } from './brainShaders'
 import type { BrainGraphModel } from './useBrainGraph'
-import type { BrainNodeScreen, BrainSceneHandle } from './brainSceneHandle'
+import type { BrainNodeScreen, BrainSceneHandle, BrainScenePace } from './brainSceneHandle'
 
 interface Props {
   model: BrainGraphModel
@@ -34,6 +34,9 @@ interface Props {
   // Where the centre of the view sits, as fractions of the canvas (handle.setViewOffset); centred
   // by default. A change eases there; a rebuilt scene (a theme change) starts there.
   viewOffset?: { x: number; y: number }
+  // How hard the scene works (brainSceneHandle.ts → BrainScenePace): 'full' by default. Read by the
+  // loop through renderRef: a change neither rebuilds the scene nor its WebGL context.
+  pace?: BrainScenePace
 }
 
 interface SceneApi {
@@ -68,6 +71,11 @@ const ORDER = {
 } as const
 
 const SWEEP_FREE = 0, SWEEP_HOVER = 1, SWEEP_THINK = 2
+// 'calm' pace: at most ~30 fps. A little under 1000 / 30 ms, so the jitter of rAF does not turn
+// "every other frame" at 60 Hz into every third one.
+const CALM_MIN_GAP_MS = 29
+/** The pixel ratio the scene draws at: the device's (2 at most), and 1 under the agents view. */
+const paceDpr = (pace: BrainScenePace) => Math.min(window.devicePixelRatio || 1, pace === 'full' ? 2 : 1)
 const LABEL_BINS = 256
 const FONT_UI = "'Inter',system-ui,sans-serif"
 // The app's own UI font (it follows the theme; see tailwind.config.js → fontFamily.mono).
@@ -184,7 +192,7 @@ function debugEnabled(): boolean {
  * MOTION is all uniforms: the entrance, the pulses, the ripples, the focus dim. The loop writes
  * no vertex buffer except the six ambient sparks, and allocates nothing per frame.
  */
-export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate, handleRef, viewOffset }: Props) {
+export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate, handleRef, viewOffset, pace }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
 
   const activeThemeId = useThemeStore((s) => s.activeThemeId)
@@ -192,8 +200,8 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
   const palette = useMemo<BrainPalette>(() => readBrainPalette(), [activeThemeId])
 
   // Mutable inputs the rAF loop / handlers read without tearing down the scene.
-  const renderRef = useRef({ model, showContentEdges, palette, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate, handleRef, viewOffset })
-  renderRef.current = { model, showContentEdges, palette, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate, handleRef, viewOffset }
+  const renderRef = useRef({ model, showContentEdges, palette, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate, handleRef, viewOffset, pace })
+  renderRef.current = { model, showContentEdges, palette, onOpenNote, onOpenGroup, highlightedNoteIds, thinking, onNodeActivate, handleRef, viewOffset, pace }
   const apiRef = useRef<SceneApi | null>(null)
   // The entrance plays once per mount of the component: not again when the theme or the notes change.
   const introPlayedRef = useRef(false)
@@ -210,6 +218,8 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
     const pal = renderRef.current.palette
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
     let reduced = motionQuery.matches
+    // The pace the scene runs at now (the prop, as the loop last applied it).
+    let pace: BrainScenePace = renderRef.current.pace ?? 'full'
 
     const disposables: Array<{ dispose: () => void }> = []
     const track = <T extends { dispose: () => void }>(x: T): T => { disposables.push(x); return x }
@@ -248,7 +258,7 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
     // ── renderer / scene / camera ──
     // No MSAA: the scene is drawn into the composer's target (where the default framebuffer's
     // multisampling does nothing) and the lines antialias themselves in the shader.
-    let dpr = Math.min(window.devicePixelRatio || 1, 2)
+    let dpr = paceDpr(pace)
     let W = container.clientWidth, H = container.clientHeight
     const renderer = new THREE.WebGLRenderer({ antialias: false })
     renderer.outputColorSpace = THREE.LinearSRGBColorSpace
@@ -280,7 +290,11 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
     controls.minDistance = L.camera.minDistance
     controls.maxDistance = L.camera.maxDistance
     controls.target.set(L.camera.target[0], L.camera.target[1], L.camera.target[2])
-    controls.autoRotate = !reduced
+    // Whether the brain should turn by itself: not with reduced motion, not once the user dragged it.
+    // The 'still' pace holds it without forgetting it (syncRotate).
+    let rotateWanted = !reduced
+    const syncRotate = () => { controls.autoRotate = rotateWanted && pace !== 'still' }
+    syncRotate()
     controls.autoRotateSpeed = L.motion.rotate
     // A narrow window pulls the camera back so the brain still fits; label tiers scale with it.
     let fitK = 1
@@ -1183,7 +1197,8 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
     const applyMotion = () => {
       reduced = motionQuery.matches
       if (reduced) {
-        controls.autoRotate = false
+        rotateWanted = false
+        syncRotate()
         revealStart = -1
         U.uRevealOn.value = 0
         const w = U.uWaves.value
@@ -1207,19 +1222,67 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
     rebuildData(renderRef.current.model)
     if (!introPlayedRef.current) replay()
 
+    // ── size and pixel ratio ──
+    // The container's size and the pace's pixel ratio, applied to the renderer, the composer and
+    // the uniforms that work in device pixels. Nothing when neither changed.
+    const applySize = () => {
+      const w = container.clientWidth, h = container.clientHeight
+      const ratio = paceDpr(pace)
+      if (w === W && h === H && ratio === dpr) return
+      W = w; H = h
+      if (ratio !== dpr) {
+        dpr = ratio
+        renderer.setPixelRatio(dpr)
+        composer.setPixelRatio(dpr)
+        U.uPx.value = dpr
+      }
+      if (W > 0 && H > 0) {
+        camera.aspect = W / H
+        camera.updateProjectionMatrix()
+        applyViewOffset()
+        fitCamera()
+        renderer.setSize(W, H)
+        sizePost()
+        U.uRes.value.set(W * dpr, H * dpr)
+        U.uScale.value = H * dpr * 0.5
+        needsRender = true
+      }
+    }
+
     // ════════════════ render loop ════════════════
-    const frame = () => {
+    // The pace (BrainView decides it, see brainSceneHandle.ts):
+    //   - 'full': every frame, at the device's pixel ratio.
+    //   - 'calm' (the agents view over the brain): the same picture, at most ~30 fps (a whole step
+    //     is skipped: the animation runs on time, so it only lowers the rate) and at pixel ratio 1.
+    //     The view's cards blur what is behind them, recomputed on every frame the brain changes.
+    //   - 'still' (a task's detail open: the brain is behind the view's veil): drawn on demand as
+    //     with reduced motion — no auto-rotation (it comes back after), no ambient ripples, sparks
+    //     or heartbeat —, only when something changes or the user moves it. Pixel ratio 1 too, so
+    //     opening and closing the detail does not reallocate the targets.
+    // `forced`: draw now whatever the pace (a resize redraws in the same frame, see below).
+    const step = (forced: boolean) => {
       // This callback's id is spent. Cleared first, so that if anything below throws the loop is
       // seen as stopped and the next syncLoop (a resize, the window coming back) can restart it.
       raf = 0
       const nowMs = performance.now()
+      const wantPace = renderRef.current.pace ?? 'full'
+      if (wantPace !== pace) {
+        pace = wantPace
+        syncRotate()
+        applySize()
+        needsRender = true
+      } else if (pace === 'calm' && !forced && nowMs - lastMs < CALM_MIN_GAP_MS) {
+        raf = requestAnimationFrame(frame)
+        return
+      }
       // A long gap (tab in the background, a stall) must not fast-forward the animation.
       const dt = Math.min(0.1, Math.max(0, (nowMs - lastMs) / 1000))
       lastMs = nowMs
       if (frozenT === null) t += dt
       else t = frozenT
       const live = renderRef.current
-      const ambient = !reduced && frozenT === null
+      const onDemand = reduced || pace === 'still'
+      const ambient = !onDemand && frozenT === null
       U.uTime.value = t
       gradeU.uTime.value = t
       // cited notes: rings travelling outwards and a pulsing glow — or, with reduced motion, the
@@ -1236,6 +1299,9 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
         applyViewOffset()
         needsRender = true
       }
+      // The controls damp per update (not per second), and 'calm' updates them about half as often:
+      // there the factor follows the step's length, so a drag's inertia lasts as long as at 60 fps.
+      controls.dampingFactor = pace === 'calm' ? 1 - Math.pow(1 - L.camera.damping, dt * 60) : L.camera.damping
       controls.update(dt)
       camera.updateMatrixWorld()
       viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
@@ -1377,13 +1443,14 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
         }
       }
 
-      // With reduced motion nothing moves by itself, so a frame is only drawn when something
-      // changed — the camera, the size, the data, the set of cited notes (all through needsRender) —
-      // or while something the user set off is still playing: the focus dim easing, the sweep of a
-      // hovered note, the sweeps while the chat writes. Cited notes do not count: their signal
-      // stands still there, and they stay cited until the next question. (waveUntil only matters
-      // for a ripple fired by hand through the debug handle.)
-      const draw = !reduced || needsRender || focusAmt !== focusBefore || sweeping || thinkActive > 0 || t < waveUntil
+      // With reduced motion (and at the 'still' pace) nothing moves by itself, so a frame is only
+      // drawn when something changed — the camera (orbit and its damping, through the controls'
+      // 'change'), the size, the data, the set of cited notes (all through needsRender) — or while
+      // something the user set off is still playing: the focus dim easing, the sweep of a hovered
+      // note, the sweeps while the chat writes, a ripple, the entrance (never with reduced motion).
+      // Cited notes do not count: their signal stands still there, and they stay cited until the
+      // next question.
+      const draw = !onDemand || needsRender || focusAmt !== focusBefore || sweeping || thinkActive > 0 || t < waveUntil || revealStart >= 0
       if (draw) {
         needsRender = false
         // breathing + focus dim
@@ -1429,6 +1496,7 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
       }
       if (!raf) raf = requestAnimationFrame(frame)
     }
+    const frame = () => step(false)
 
     // The loop only runs while there is something to look at: not in a hidden window, not with a
     // zero-sized container. `document.hidden` alone would never stop it in the app: the main
@@ -1487,36 +1555,19 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
     // ── resize ──
     const ro = new ResizeObserver(() => {
       const w = container.clientWidth, h = container.clientHeight
-      const ratio = Math.min(window.devicePixelRatio || 1, 2)
-      if (w === W && h === H && ratio === dpr) return
-      W = w; H = h
-      if (ratio !== dpr) {
-        dpr = ratio
-        renderer.setPixelRatio(dpr)
-        composer.setPixelRatio(dpr)
-        U.uPx.value = dpr
-      }
-      if (W > 0 && H > 0) {
-        camera.aspect = W / H
-        camera.updateProjectionMatrix()
-        applyViewOffset()
-        fitCamera()
-        renderer.setSize(W, H)
-        sizePost()
-        U.uRes.value.set(W * dpr, H * dpr)
-        U.uScale.value = H * dpr * 0.5
-        needsRender = true
-      }
+      if (w === W && h === H && paceDpr(pace) === dpr) return
+      applySize()
       syncLoop()
       // setSize clears the drawing buffer, and ResizeObserver runs after this frame's rAF and
       // before paint: without a redraw here the cleared canvas is painted, and the brain blinks
-      // off on every frame of a resize (sidebar toggle, window drag). Draw now, in the same frame.
-      if (raf && W > 0 && H > 0) { cancelAnimationFrame(raf); raf = 0; frame() }
+      // off on every frame of a resize (sidebar toggle, window drag). Draw now, in the same frame,
+      // whatever the pace ('calm' would skip it; 'still' draws it through needsRender).
+      if (raf && W > 0 && H > 0) { cancelAnimationFrame(raf); raf = 0; step(true) }
     })
     ro.observe(container)
 
     // ── pointer: orbit (drag) · node-click (quick click) · hover ──
-    const onDown = (e: PointerEvent) => { seen(); downX = e.clientX; downY = e.clientY; moved = false; pointerActive = true; controls.autoRotate = false }
+    const onDown = (e: PointerEvent) => { seen(); downX = e.clientX; downY = e.clientY; moved = false; pointerActive = true; rotateWanted = false; syncRotate() }
     // Only remembers where the pointer is: the pick runs in the loop, once per frame at most.
     const onMove = (e: PointerEvent) => {
       seen()
@@ -1562,7 +1613,7 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
         },
         // Focuses a node as if hovered; it holds until the pointer next moves over the canvas.
         setHover: (id: string | null) => { hoverId = id !== null && data.byId.has(id) ? id : null; pointerDirty = false; needsRender = true },
-        setRotate: (on: boolean) => { controls.autoRotate = on },
+        setRotate: (on: boolean) => { rotateWanted = on; syncRotate() },
         fireWave: (id: string) => { const nd = data.byId.get(id); if (nd) fireWave(nd.x, nd.y, nd.z) },
         replay,
         // renderer.info plus how many instances each layer holds right now.
@@ -1575,7 +1626,7 @@ export function BrainScene({ model, showContentEdges, onOpenNote, onOpenGroup, h
           }
           return {
             renderer: renderer.info,
-            dark: isDark, reduced, dpr, size: [W, H], time: t,
+            dark: isDark, reduced, pace, dpr, size: [W, H], time: t,
             layers: {
               wire: wireCount, dots: V, farLines: farCount, farDots: B.far.count, motes: B.motes.count,
               routes: routeCount, dendrites: dendCount, synapses: synLayer.count, impulses: impulseLayer.count,

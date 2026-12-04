@@ -45,10 +45,15 @@ svg.agent-g[class*="agent-tone--"] { color: rgb(var(--c)); }
    (the editor; a kanban card and the report set their own). */
 .agent-g-cut { stroke: rgb(var(--agent-cut, var(--bg-editor))); }
 .kanban-card { --agent-cut: var(--bg-2); }
-.agent-g-spin { transform-origin: 8px 8px; animation: agent-g-spin 0.9s linear infinite; }
-.agent-g-pulse { transform-origin: 8px 8px; animation: agent-g-pulse 1.6s ease-in-out infinite; }
-.agent-g-fade { animation: agent-g-fade 2.4s ease-in-out infinite; }
-.agent-g-march { animation: agent-g-march 1.1s linear infinite; }
+/* The glyphs move in `steps()`, not at 60 fps: each change of a glyph is a frame the GPU draws
+   again — and under the agents view's blurred glass every one of them recomputes the blur. The slow
+   ones (pulse, fade, the glow below) run at ~12 fps (per keyframe interval: 0.8 s / 10, 1.2 s / 14,
+   0.9 s / 11) and read the same; the running ones (spin, march) at ~24 fps (0.9 s / 22, 1.1 s / 26),
+   since a spinner at 12 fps jumps ~33° a frame and looks laggy. */
+.agent-g-spin { transform-origin: 8px 8px; animation: agent-g-spin 0.9s steps(22) infinite; }
+.agent-g-pulse { transform-origin: 8px 8px; animation: agent-g-pulse 1.6s steps(10) infinite; }
+.agent-g-fade { animation: agent-g-fade 2.4s steps(14) infinite; }
+.agent-g-march { animation: agent-g-march 1.1s steps(26) infinite; }
 @keyframes agent-g-spin { to { transform: rotate(360deg); } }
 @keyframes agent-g-pulse {
   0%, 100% { transform: scale(1); opacity: 1; }
@@ -115,7 +120,7 @@ svg.agent-g[class*="agent-tone--"] { color: rgb(var(--c)); }
 .agent-box-g-pulse {
   transform-box: fill-box;
   transform-origin: center;
-  animation: agent-g-pulse 1.6s ease-in-out infinite;
+  animation: agent-g-pulse 1.6s steps(10) infinite;
 }
 /* Queued: the plain box (a click takes it out of the queue), dashed, with a spark on its corner. */
 .prose-editor .ProseMirror ul[data-type="taskList"] li .task-checkbox-label.agent-box-queued,
@@ -134,7 +139,7 @@ svg.agent-g[class*="agent-tone--"] { color: rgb(var(--c)); }
   paint-order: stroke;
 }
 .kanban-card .agent-box-queued-spark { stroke: rgb(var(--bg-2)); }
-.agent-box-g-glow { animation: agent-box-g-glow 1.8s ease-in-out infinite; }
+.agent-box-g-glow { animation: agent-box-g-glow 1.8s steps(11) infinite; }
 @keyframes agent-box-g-glow {
   0%, 100% { filter: drop-shadow(0 0 0 rgb(var(--c) / 0)); }
   50% { filter: drop-shadow(0 0 3px rgb(var(--c) / 0.9)); }

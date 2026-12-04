@@ -5,6 +5,17 @@
 // (null otherwise: the 2D canvas has none, and a theme change rebuilds the scene).
 // Used by the agents view (components/Brain/agents/).
 
+/**
+ * How hard the scene works, decided by BrainView (BrainScene's `pace`; a change
+ * keeps the scene and its WebGL context):
+ *   - 'full': the Brain mode — every frame, at the device's pixel ratio.
+ *   - 'calm': the agents view over it — the same picture at ~30 fps, at pixel ratio 1.
+ *   - 'still': a task's detail open (the brain behind the view's veil) — drawn only
+ *     when something changes or the user moves it, as with reduced motion; no
+ *     auto-rotation while it lasts.
+ */
+export type BrainScenePace = 'full' | 'calm' | 'still'
+
 /** A note's node on screen: CSS px from the scene element's top-left corner, and whether it faces the camera. */
 export interface BrainNodeScreen {
   x: number

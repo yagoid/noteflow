@@ -16,7 +16,9 @@ import '../../Editor/agentTasks.css'
 // surface of the editor's list of the section's tasks (.agent-tasklist). A row
 // opens the agents view on its project with the task's detail open
 // (openInAgentsView). Mounted only while shown: it reads the projects and
-// follows their reports (useAgentReportsWatch) only then. Nothing to list: it
+// follows their reports (useAgentReportsWatch, passive: no forced maintenance;
+// the store keeps them a minute after it closes, so hovering again reads
+// nothing again) only then. Nothing to list: it
 // says so (onEmpty) and shows nothing. It never takes the focus (a hover must
 // not pull it out of the note); its rows take it on a press, the arrows then
 // move between them.
