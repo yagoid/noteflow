@@ -27,7 +27,6 @@ import { useSyncChatEditorTarget } from './components/AiPanel/useChatEditorTarge
 import { reconcileHandoff } from './lib/chatHandoff'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { HoverPreviewProvider } from './components/SectionPreview/HoverPreviewProvider'
-import { ALL_PLACE } from './lib/contentView'
 import { MINI_SIDEBAR_RESERVE } from './lib/miniSidebar'
 import { ownsKeys } from './lib/keyScope'
 import { flushPendingEdits } from './lib/pendingEdits'
@@ -118,9 +117,10 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
   // (local, not synced). Docked until the saved mode loads; the width animation
   // stays off until then so a floating start doesn't play the collapse.
   const [preferredSidebarPinned, setPreferredSidebarPinned] = useState<boolean | null>(null)
-  // Reaching All starts floating for the rest of this visit to the content view.
+  // Entering the content view (All or a group, e.g. from its name in the sidebar) starts
+  // floating for the rest of this visit to the view.
   const [contentSidebarPinned, setContentSidebarPinned] = useState<boolean | null>(null)
-  if (contentPlace === ALL_PLACE && contentSidebarPinned === null) setContentSidebarPinned(false)
+  if (contentPlace !== null && contentSidebarPinned === null) setContentSidebarPinned(false)
   if (contentPlace === null && contentSidebarPinned !== null) setContentSidebarPinned(null)
   const sidebarPinned = contentSidebarPinned ?? preferredSidebarPinned ?? true
   const [sidebarAnimate, setSidebarAnimate] = useState(false)

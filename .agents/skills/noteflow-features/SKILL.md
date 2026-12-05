@@ -633,7 +633,7 @@ las antiguas vista de grupo y "All content".
   grupo como lugar.
 - Al entrar **no hay ninguna nota elegida**: ninguna fila desplegada y la vista previa cerrada (la lista
   ocupa el ancho). Elegir una nota (clic o teclado) la despliega y abre la vista previa.
-- Al entrar en **Todo el contenido**, el sidebar pasa a flotante y mantiene ese modo al recorrer los
+- Al entrar en la vista (por **Todo el contenido** o con un clic en el nombre de un grupo), el sidebar pasa a flotante y mantiene ese modo al recorrer los
   grupos, carpetas y otros lugares de la vista. Si fijas o pliegas el sidebar manualmente, ese modo
   queda guardado también para cuando salgas. Si sales sin tocar el interruptor, recupera el modo
   que tenías antes de entrar.
