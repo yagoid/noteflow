@@ -3415,6 +3415,29 @@ another computer» (`task request`, `devices`, `run --unattended`).
     existe también sin Run, como botón discreto, si hay equipos emparejados— y en el de la píldora). Feedback
     en el propio botón (*Requested on <equipo>*) y, en error, el aviso al lado como Run. **No** está en la
     píldora de selección (no encajaba sin forzar su fila de acciones; queda pendiente).
+  - **Pedir una cola no pide dos veces** (2026-12-05; bug: la petición escribe `runOn/runVia/runAt/runSig`
+    en `agent.md` pero la línea sigue `queued` hasta que el anfitrión la reclama y sincroniza —un minuto o
+    dos—, y los *Run on <equipo>* de varias tareas seguían contando toda la cola y habilitados: una segunda
+    pulsación la ejecutaba dos veces; arreglado antes en el móvil, `agentProjectRunPlan`). Los controles que
+    piden **varias tareas** —los botones de la barra de cola (▾ y píldora: la cola de la sección), las filas
+    de la ▾ de Run del proyecto en la vista de agentes y su botón principal cuando el proyecto *Runs on
+    <equipo>*— mandan y cuentan solo las tareas en cola **sin petición pendiente**: regla pura
+    `agentRemoteRunPlan` (`src/lib/agentRemote.ts`): pendiente = `agentRemoteStatus` dice `requested` o el
+    id está en el conjunto «recién enviadas» de ese control (id → nombre del equipo); una rechazada, o sin
+    petición, vuelve a ser enviable. `agentRemoteSentPending` olvida del conjunto lo que `agent.md` ya
+    muestra pedido o lo que salió de la cola (puente entre una petición con éxito y la relectura de
+    `agent.md`). El hook `useAgentRemoteRunPlan(noteId, queued, active)` (`useAgentTask.ts`) lo junta con
+    el store (bloques de `byId`, que siguen `agent.md` en vivo) y da `ready`: el `agent.md` de la nota ya se
+    leyó (`byDir[agentDirKey(filePath)]`; una nota cifrada o vinculada no lo espera) — antes, los controles
+    esperan deshabilitados. Con todas pedidas, deshabilitado y dice *Requested on <equipo>* (un equipo;
+    `remote.allRequested`, singular/plural en ES) o *Requested* (varios; `allRequestedSeveral`), tooltip
+    `allRequestedHint` (`agentRemoteAllRequested`). El conjunto es **por control** (barra de cola de cada
+    editor, columna de la vista): otra superficie lo ve en cuanto main reescribe `agent.md`. **Pedir una
+    sola tarea** (informe del editor, ficha de la vista) **no** se filtra: es la forma explícita de volver a
+    pedirla. El **Run local** no cambia: `noteflow run` reclama la primera tarea al arrancar y el agente las
+    demás con `task start`, cuyo claim rechaza la tarea que ya reclamó otro, así que un segundo Run puede
+    repartir el lote pero no ejecutar dos veces la misma tarea. Tests: `tests/lib/agentRemote.test.ts`,
+    `tests/components/agentsViewRemote.test.ts`.
   - **La línea de la tarea** (2026-12-02, tras probarlo a mano: una tarea `queued` no abre el informe, y una
     rechazada parecía solo «En cola»). Con una petición pendiente (`runOn`), el chip dice *Requested on
     <equipo>* (tooltip con la hora) en vez de *Queued*, con el motivo del monitor de *Run on …*, y **pulsarlo
@@ -3660,11 +3683,12 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   `tests/components/agentsViewRemote.test.ts`.
   - **▾ de Run del proyecto** (`AgentRunMenu`, prop `onRequestProject`): tras las filas de qué ejecutar, un
     bloque propio (`.av-runrows--remote`) con una fila `.av-rr` por equipo — icono `Monitor`, *Run on
-    <equipo>* (`editor.agentTask.remote.runOn`) y el recuento de la cola del proyecto; tooltip
-    `brain.agents.runOnHint`. Deshabilitada sin nada en cola, con un Run arrancando o con otra petición en
-    curso (la fila pedida dice *Asking…*). Pide **la cola del proyecto en el orden de Run**
-    (`requestAgentProject` en `agentsViewActions.ts` = `agentQueuedIds` → `requestAgentTasksFor`; sin cola,
-    `not_queued` sin preguntar a main). Al acabar, la ▾ se cierra y la nota de la columna (`av-runnote`) dice
+    <equipo>* (`editor.agentTask.remote.runOn`) y el recuento de la cola del proyecto **aún no pedida**
+    (prop `remote` = `useAgentRemoteRunPlan`, ver «Pedir una cola no pide dos veces»); tooltip
+    `brain.agents.runOnHint`. Deshabilitada sin nada que pedir, sin `agent.md` leído aún, con un Run
+    arrancando o con otra petición en curso (la fila pedida dice *Asking…*); con todo pedido dice *Requested
+    on <equipo>*. Pide **esa parte de la cola en el orden de Run** (`requestAgentProject(project, hostId,
+    ids)` en `agentsViewActions.ts`; sin `ids`, `agentQueuedIds`; vacío, `not_queued` sin preguntar a main). Al acabar, la ▾ se cierra y la nota de la columna (`av-runnote`) dice
     el resultado con los textos del editor (`agentRemoteFeedback`: *Requested on <equipo>* o el error); con
     éxito, onda en la nota. *All projects* no tiene versión remota (una petición es de una nota).
   - **El último equipo se recuerda por proyecto** (2026-12-03, petición del usuario):

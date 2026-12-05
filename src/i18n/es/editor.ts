@@ -420,6 +420,9 @@ export const editor = {
       requestedAt: 'Pedida a {host} · {when}',
       chipRequested: 'Pedida a {host}',
       chipRejected: 'No se ejecutó en {host}',
+      allRequested: { one: 'Pedida a {host}', other: 'Pedidas a {host}' },
+      allRequestedSeveral: 'Pedidas',
+      allRequestedHint: { one: 'Ya está pedida: empieza cuando ese ordenador sincronice. Para pedirla otra vez, abre la tarea', other: 'Las {count} tareas en cola ya están pedidas: empiezan cuando ese ordenador sincronice. Para pedir una otra vez, ábrela' },
       rejected: '{host} no pudo ejecutarla: {reason}',
       reasons: {
         bad_signature: 'la petición no la firmó un dispositivo emparejado, o la tarea cambió después de pedirla',

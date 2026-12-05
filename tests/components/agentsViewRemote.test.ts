@@ -5,12 +5,13 @@
 // request — pending, or refused there and why. Main is mocked (window.noteflow):
 // what it is asked, and what the user is told.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest'
-import { createElement, act } from 'react'
+import { createElement, act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { AgentRunMenu } from '../../src/components/Brain/agents/AgentRunMenu'
 import { AgentTaskCard } from '../../src/components/Brain/agents/AgentTaskCard'
 import { AgentTaskDetail } from '../../src/components/Brain/agents/AgentTaskDetail'
 import { requestAgentProject } from '../../src/components/Brain/agents/agentsViewActions'
+import { useAgentRemoteRunPlan, type AgentRemoteRunPlanState } from '../../src/components/Editor/useAgentTask'
 import { agentProjects, type AgentViewProject } from '../../src/lib/agentsView'
 import { resetAgentTasksStoreForTests, useAgentTasksStore } from '../../src/stores/agentTasksStore'
 import { useAgentRemoteStore } from '../../src/stores/agentRemoteStore'
@@ -95,7 +96,10 @@ afterEach(() => {
 })
 
 describe('the Run ▾ of a project: "Run on <computer>"', () => {
-  const menu = (props: { projectQueued?: number; running?: boolean; requesting?: string | null; onRequestProject?: (hostId: string) => void }) => createElement(AgentRunMenu, {
+  const menu = (props: {
+    projectQueued?: number; running?: boolean; requesting?: string | null; onRequestProject?: (hostId: string) => void
+    remote?: { runnable: string[]; requested: number; requestedHost: string | null; ready: boolean }
+  }) => createElement(AgentRunMenu, {
     menuRef: { current: null }, noteId: 'n1', projectName: 'Website relaunch', projectQueued: 2, allQueued: 5, running: false,
     onRunProject: () => undefined, onRunAll: () => undefined, onCopyProject: async () => true, ...props,
   })
@@ -133,6 +137,28 @@ describe('the Run ▾ of a project: "Run on <computer>"', () => {
     act(() => root!.render(menu({ onRequestProject: () => undefined })))
     expect(host!.querySelector('.av-runrows:not(.av-runrows--remote)')).toBeNull()
     expect(rows()).toHaveLength(1)
+  })
+
+  it('with the plan: only the tasks not requested yet; all requested says so, disabled; agent.md not read, the rows wait', () => {
+    const plan = (runnable: string[], requested: number, requestedHost: string | null, ready = true) => ({ runnable, requested, requestedHost, ready })
+    render(menu({ onRequestProject: () => undefined, remote: plan(['aaaa1'], 1, 'Office') }))
+    expect(rows()[0].textContent).toBe('Run on Office1')
+    expect(rows()[0].disabled).toBe(false)
+    act(() => root!.render(menu({ onRequestProject: () => undefined, remote: plan([], 2, 'Office') })))
+    expect(rows()[0].textContent).toBe('Requested on Office')
+    expect(rows()[0].disabled).toBe(true)
+    expect(rows()[0].title).toBe('The 2 queued tasks are already requested: they start when that computer syncs. To ask again for one, open it')
+    act(() => root!.render(menu({ onRequestProject: () => undefined, remote: plan([], 2, null) })))
+    expect(rows()[0].textContent).toBe('Requested')
+    act(() => root!.render(menu({ onRequestProject: () => undefined, remote: plan(['aaaa1', 'bbbb2'], 0, null, false) })))
+    expect(rows()[0].disabled).toBe(true)
+  })
+
+  it('requestAgentProject: only the ids it is given', async () => {
+    expect(await requestAgentProject(project(), OFFICE.hostId, ['aaaa1'])).toEqual({ ok: true, host: 'Office' })
+    expect(requests).toEqual([{ noteId: 'n1', ids: ['aaaa1'], hostId: OFFICE.hostId }])
+    expect(await requestAgentProject(project(), OFFICE.hostId, [])).toEqual({ ok: false, code: 'not_queued' })
+    expect(requests).toHaveLength(1)
   })
 
   it('requestAgentProject: the queued tasks in the order of the note; nothing queued asks main nothing', async () => {
@@ -265,5 +291,48 @@ describe('the computer a project was last run on', () => {
     setLastHost('n1', null)
     expect(useAgentRemoteStore.getState().lastHost).toEqual({ n2: LAPTOP.hostId })
     expect(JSON.parse(localStorage.getItem(KEY) ?? '{}')).toEqual({ n2: LAPTOP.hostId })
+  })
+})
+
+describe('useAgentRemoteRunPlan: what "Run on <computer>" of the queue of a note sends', () => {
+  const seen: { current: AgentRemoteRunPlanState | null } = { current: null }
+  function Probe({ queued, active = true }: { queued: string[]; active?: boolean }) {
+    const plan = useAgentRemoteRunPlan('n1', queued, active)
+    useEffect(() => { seen.current = plan })
+    return null
+  }
+  const probe = (queued: string[]) => createElement(Probe, { queued })
+  const read = (blocks: Record<string, Record<string, string>>) => {
+    const list = Object.entries(blocks).map(([id, meta]) => ({ id, meta, body: '' }))
+    useAgentTasksStore.setState({ byDir: { 'website-n1': list }, byId: Object.fromEntries(list.map((b) => [b.id, b])) })
+  }
+
+  it('not ready until the agent.md of the note is read; then leaves out the pending requests', () => {
+    render(probe(['bbbb2', 'aaaa1']))
+    expect(seen.current).toMatchObject({ ready: false, runnable: ['bbbb2', 'aaaa1'] })
+    act(() => read({ bbbb2: { runOn: OFFICE.hostId } }))
+    expect(seen.current).toMatchObject({ ready: true, runnable: ['aaaa1'], requested: 1, requestedHost: 'Office' })
+  })
+
+  it('a request just sent counts until agent.md shows it; a refusal read afterwards makes it runnable again', () => {
+    act(() => read({}))
+    render(probe(['bbbb2', 'aaaa1']))
+    act(() => seen.current!.markSent(['bbbb2', 'aaaa1'], 'Office'))
+    expect(seen.current).toMatchObject({ runnable: [], requested: 2, requestedHost: 'Office' })
+    // The reread of agent.md shows the requests: they now speak for themselves.
+    act(() => read({ bbbb2: { runOn: OFFICE.hostId }, aaaa1: { runOn: OFFICE.hostId } }))
+    expect(seen.current).toMatchObject({ runnable: [], requested: 2 })
+    // The host refused one: it can be asked again.
+    act(() => read({ bbbb2: { runOn: OFFICE.hostId }, aaaa1: { runRejected: 'no_folder', runRejectedBy: OFFICE.hostId } }))
+    expect(seen.current).toMatchObject({ runnable: ['aaaa1'], requested: 1 })
+  })
+
+  it('a task that left the queue is forgotten from what was just sent', () => {
+    act(() => read({}))
+    render(probe(['bbbb2', 'aaaa1']))
+    act(() => seen.current!.markSent(['aaaa1'], 'Office'))
+    act(() => root!.render(probe(['bbbb2'])))
+    act(() => root!.render(probe(['bbbb2', 'aaaa1'])))
+    expect(seen.current).toMatchObject({ runnable: ['bbbb2', 'aaaa1'], requested: 0 })
   })
 })

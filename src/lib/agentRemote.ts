@@ -66,3 +66,66 @@ export function agentRemoteChipAction<A extends string>(action: A, remote: Agent
 export function agentRemoteBoxOpensReport(remote: AgentRemoteStatus | null, checked: boolean): boolean {
   return !checked && remote?.kind === 'rejected'
 }
+
+/** What a "Run on <computer>" for several queued tasks (a project's, a section's) sends, and what it already asked for. */
+export interface AgentRemoteRunPlan {
+  /** The queued tasks without a pending request, in the order given: what "Run on <computer>" sends. */
+  runnable: string[]
+  /** How many queued tasks already have a pending request (in agent.md, or just sent from here). */
+  requested: number
+  /** The computer they are all requested on; null when none is or they are on several. */
+  requestedHost: string | null
+}
+
+/**
+ * Splits queued tasks `queued` into those "Run on <computer>" may send and
+ * those already requested. A request stays pending in agent.md (`runOn`…)
+ * until the host claims the task — a minute or two: it sees it when it syncs —
+ * and the line says `queued` all that time: sending them again would run them
+ * twice. Pending = agentRemoteStatus says 'requested', or the id is in `sent`
+ * (requested from this control before the reread of agent.md shows it: id →
+ * host name). A refused request (or none) is runnable again. The same rule as
+ * the mobile app (noteflow-mobile src/core/agentsViewUi.ts → agentProjectRunPlan).
+ */
+export function agentRemoteRunPlan(
+  queued: readonly string[],
+  metaOf: (id: string) => Readonly<Record<string, string>> | null | undefined,
+  names: Readonly<Record<string, string>>,
+  sent: ReadonlyMap<string, string> = new Map(),
+): AgentRemoteRunPlan {
+  const runnable: string[] = []
+  const hosts = new Set<string>()
+  let requested = 0
+  for (const id of queued) {
+    const status = agentRemoteStatus(metaOf(id), true, names)
+    const host = status?.kind === 'requested' ? status.host : sent.get(id)
+    if (host === undefined) {
+      runnable.push(id)
+      continue
+    }
+    requested++
+    hosts.add(host)
+  }
+  return { runnable, requested, requestedHost: hosts.size === 1 ? [...hosts][0] : null }
+}
+
+/**
+ * The ids just sent by a "Run on <computer>" (`sent`: id → host name) that
+ * agent.md does not show requested yet — still queued, no pending request
+ * read: the rest are dropped. Once the reread shows the request, agent.md
+ * speaks for it (and a later refusal makes the task runnable again); a task
+ * that left the queue needs nothing. Returns `sent` itself when nothing is
+ * dropped (no re-render).
+ */
+export function agentRemoteSentPending(
+  sent: ReadonlyMap<string, string>,
+  queued: readonly string[],
+  metaOf: (id: string) => Readonly<Record<string, string>> | null | undefined,
+  names: Readonly<Record<string, string>>,
+): ReadonlyMap<string, string> {
+  const keep = new Map<string, string>()
+  for (const [id, host] of sent) {
+    if (queued.includes(id) && agentRemoteStatus(metaOf(id), true, names)?.kind !== 'requested') keep.set(id, host)
+  }
+  return keep.size === sent.size ? sent : keep
+}

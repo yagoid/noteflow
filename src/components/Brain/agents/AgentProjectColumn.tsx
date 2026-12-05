@@ -8,7 +8,7 @@ import { useAgentTasksStore } from '../../../stores/agentTasksStore'
 import { useAgentRemoteStore } from '../../../stores/agentRemoteStore'
 import { useAgentsViewStore, type AgentViewSectionRef } from '../../../stores/agentsViewStore'
 import { AgentTaskBoxGlyph } from '../../Editor/AgentGlyphs'
-import { agentRemoteFeedback, agentRunFeedback, copyAgentPromptFor, useAgentRemoteHosts, useAgentRunVisible } from '../../Editor/useAgentTask'
+import { agentRemoteAllRequested, agentRemoteFeedback, agentRunFeedback, copyAgentPromptFor, useAgentRemoteHosts, useAgentRemoteRunPlan, useAgentRunVisible } from '../../Editor/useAgentTask'
 import { projectColorStyle, useProjectColor } from './projectColor'
 import { AgentRunMenu } from './AgentRunMenu'
 import { AgentTaskCard } from './AgentTaskCard'
@@ -29,7 +29,10 @@ import { useFlip } from './useFlip'
 // computer keeps it (agentRemoteStore.lastHost, on this machine): its Run asks
 // that computer again, and the line under the name says which one instead of
 // the folder — a click there, or "Only <project>" of the ▾, runs it here
-// again. Then one group per section
+// again. Both ways of asking a computer send only the queued tasks without a
+// pending request (useAgentRemoteRunPlan): the line stays `queued` until that
+// computer claims it, and a second press meanwhile would run them twice; with
+// every one requested, they say "Requested on <computer>", disabled. Then one group per section
 // that has tasks, in the order of the note (they never move when their state
 // changes), each with its "N done" while the done ones are hidden and its
 // "+ task in <section>" — the in-place field of a new task, which stays open to
@@ -151,6 +154,10 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
   }
 
   const queued = agentQueuedIds(project.tasks)
+  // What "Run on <computer>" sends: the queued tasks not requested yet (and only once agent.md was read).
+  const remotePlan = useAgentRemoteRunPlan(project.noteId, queued, hosts.length > 0 && queued.length > 0)
+  const remoteCount = remotePlan.runnable.length
+  const allRequested = agentRemoteAllRequested(t, remotePlan)
   const allQueued = projects.reduce((n, p) => n + agentQueuedIds(p.tasks).length, 0)
   const folder = folderState?.folder ?? null
   const folderGone = !!folder && folderState?.exists === false
@@ -174,12 +181,15 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
   }
   /** "Run on <computer>" of the ▾: the project's queue asked of that computer; the column's note says how it went. */
   const requestOn = async (hostId: string) => {
-    if (running || requesting) return
+    const ids = remotePlan.runnable
+    if (running || requesting || !remotePlan.ready || ids.length === 0) return
     setRequesting(hostId)
     setNotice(null)
     try {
-      const outcome = await requestAgentProject(project, hostId)
+      const outcome = await requestAgentProject(project, hostId, ids)
       if (outcome.ok) {
+        // Before `requesting` clears: no render may offer the same tasks again.
+        remotePlan.markSent(ids, outcome.host)
         scene.current?.fireWave(project.noteId)
         setLastHost(project.noteId, hostId)
       }
@@ -250,12 +260,12 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
               <button
                 type="button"
                 className="av-prim"
-                disabled={running || requesting !== null || queued.length === 0}
-                title={queued.length > 0 ? plural(s.runOnHint, queued.length, { project: name, host: remoteHost.name }) : s.runNothing}
+                disabled={running || requesting !== null || remoteCount === 0 || !remotePlan.ready}
+                title={allRequested ? allRequested.hint : remoteCount > 0 ? plural(s.runOnHint, remoteCount, { project: name, host: remoteHost.name }) : s.runNothing}
                 onClick={() => { void requestOn(remoteHost.hostId) }}
               >
                 <Monitor size={12} aria-hidden />
-                {requesting ? t.editor.agentTask.remote.requesting : `${t.editor.agentTask.run.label} ${queued.length}`}
+                {requesting ? t.editor.agentTask.remote.requesting : allRequested ? allRequested.text : `${t.editor.agentTask.run.label} ${remoteCount}`}
               </button>
             ) : runVisible ? (
               <button
@@ -310,6 +320,7 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
             onCopyProject={copyPrompt}
             requesting={requesting}
             onRequestProject={(hostId) => { void requestOn(hostId) }}
+            remote={remotePlan}
           />
         )}
       </header>

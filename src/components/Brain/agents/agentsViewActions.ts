@@ -168,10 +168,10 @@ export function runAgentProject(project: AgentViewProject): Promise<AgentRunOutc
 /**
  * "Run on <computer>" for a project: its queued tasks, in the order Run takes them, asked of
  * paired computer `hostId` (main signs the request and writes it in agent.md; that computer
- * runs them when it syncs). Nothing queued: 'not_queued', and main is asked nothing.
+ * runs them when it syncs). `ids`: only these (the column leaves out the ones already
+ * requested: useAgentRemoteRunPlan). Nothing to ask: 'not_queued', and main is asked nothing.
  */
-export function requestAgentProject(project: AgentViewProject, hostId: string): Promise<AgentRemoteOutcome> {
-  const ids = agentQueuedIds(project.tasks)
+export function requestAgentProject(project: AgentViewProject, hostId: string, ids: readonly string[] = agentQueuedIds(project.tasks)): Promise<AgentRemoteOutcome> {
   return ids.length > 0 ? requestAgentTasksFor(project.noteId, ids, hostId) : Promise.resolve({ ok: false, code: 'not_queued' })
 }
 

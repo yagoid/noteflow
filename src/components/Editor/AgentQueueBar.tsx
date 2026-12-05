@@ -26,6 +26,7 @@ import { revealAgentTask } from './agentTaskReveal'
 import {
   agentDisplayStateNow,
   agentNoteId,
+  agentRemoteAllRequested,
   agentRunFeedback,
   agentRunHint,
   copyAgentPrompt,
@@ -35,6 +36,7 @@ import {
   requestAgentTasks,
   runAgentTasks,
   useAgentRemoteHosts,
+  useAgentRemoteRunPlan,
   useAgentRunVisible,
 } from './useAgentTask'
 import './agentTasks.css'
@@ -64,6 +66,12 @@ import './agentTasks.css'
 // with each running task's percent and each queued one's place — whose rows go
 // to the task and open its report. In the pill's popover the counts (with
 // their words) are that button too, and the list replaces its content.
+//
+// "Run on <computer>" (one button per paired computer, in the ▾ and the pill's popover) sends only
+// the queued tasks of the section without a pending request (useAgentRemoteRunPlan): a request
+// leaves the line `queued` until that computer claims it, and a second press meanwhile would run
+// them twice. With every one requested the buttons say "Requested on <computer>", disabled; to ask
+// again for one task, its report keeps its own "Run on <computer>".
 //
 // The menu of the ▾ half of the Run button (and the pill's popover) holds what
 // Run uses, each row the same setting as in Settings → Agent tasks, changed from here
@@ -166,6 +174,10 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
   // The ▾ exists for Run's options or for the computers to ask (also where Run itself is not offered).
   const canMore = showFolder || canRequest
   const [requesting, setRequesting] = useState<string | null>(null)
+  // What "Run on …" sends: the queued tasks of the section not requested yet (once agent.md was read).
+  const queuedIds = queuedAgentIds(tasks)
+  const remotePlan = useAgentRemoteRunPlan(noteId, queuedIds, canRequest && queuedIds.length > 0)
+  const remoteAllRequested = agentRemoteAllRequested(t, remotePlan)
   const [remoteFeedback, setRemoteFeedback] = useState<{ hostId: string; text: string; tone: 'ok' | 'warn' } | null>(null)
   const canOpenView = useCanOpenInAgentsView(noteId)
   // Run in a terminal with an agent that takes a model: the ▾ (and the pill) say which one and change it.
@@ -324,12 +336,17 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
 
   /** "Run on <computer>": the queued tasks of the section, asked of that computer (it runs them when it syncs). */
   async function requestRemote(hostId: string) {
-    if (requesting) return
+    if (requesting || !remotePlan.ready) return
+    // Read from the document NOW (the recount may be a moment behind), less what is already requested.
+    const pending = new Set(queuedIds.filter((id) => !remotePlan.runnable.includes(id)))
+    const ids = queuedAgentIds(agentTasksOfDoc(editor.state.doc)).filter((id) => !pending.has(id))
+    if (ids.length === 0) return
     setRequesting(hostId)
     setRemoteFeedback(null)
     try {
-      const ids = queuedAgentIds(agentTasksOfDoc(editor.state.doc))
-      const outcome = ids.length > 0 ? await requestAgentTasks(editor, ids, hostId) : { ok: false as const, code: 'not_queued' as const }
+      const outcome = await requestAgentTasks(editor, ids, hostId)
+      // Before `requesting` clears: no render may offer the same tasks again.
+      if (outcome.ok) remotePlan.markSent(ids, outcome.host)
       setRemoteFeedback({ hostId, ...agentRemoteFeedback(t, outcome) })
     } finally {
       setRequesting(null)
@@ -449,12 +466,14 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
             key={h.hostId}
             type="button"
             className={`agent-queue-btn${said ? ' is-done' : ''}`}
-            title={tf(s.remote.runOnHint, { host: h.name })}
-            disabled={requesting !== null}
+            title={remoteAllRequested && !said ? remoteAllRequested.hint : tf(s.remote.runOnHint, { host: h.name })}
+            disabled={requesting !== null || !remotePlan.ready || remotePlan.runnable.length === 0}
             onClick={() => { void requestRemote(h.hostId) }}
           >
             {said ? <Check size={14} aria-hidden /> : <Monitor size={13} aria-hidden />}
-            <span aria-live="polite">{said ? said.text : requesting === h.hostId ? s.remote.requesting : tf(s.remote.runOn, { host: h.name })}</span>
+            <span aria-live="polite">
+              {said ? said.text : requesting === h.hostId ? s.remote.requesting : remoteAllRequested ? remoteAllRequested.text : tf(s.remote.runOn, { host: h.name })}
+            </span>
           </button>
         )
       })}

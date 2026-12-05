@@ -1413,7 +1413,11 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
     píldora) — y en la **vista de agentes** del cerebro: en la ▾ de *Run* del proyecto y en el pie de la
     ficha de una tarea (ver «Vista de agentes») —: deja las tareas en cola y firma la petición; el botón dice *Requested on <equipo>*. Empieza
     cuando ese PC sincroniza (con GitHub, como mucho ~1 min; con Cloud, al momento). En el CLI: `noteflow
-    devices pair <código>` y `noteflow task request <id> --on "<equipo>"`.
+    devices pair <código>` y `noteflow task request <id> --on "<equipo>"`. **Pedir la cola** (la barra de
+    cola, la ▾ y el *Run* de la cabecera de la vista de agentes) manda solo las tareas en cola **aún no
+    pedidas**: hasta que ese PC la reclama la tarea sigue *Queued*, y pedirla otra vez la ejecutaría dos
+    veces. Con todas pedidas, el botón dice *Requested on <equipo>* (o *Requested*, pedidas a varios) y no se
+    puede pulsar; para volver a pedir una, desde su informe o su ficha. Una rechazada se puede pedir otra vez.
   - **En la línea de la tarea**: pedida, el chip dice *Requested on <equipo>* (tooltip con la hora) en vez de
     *Queued*, y pulsarlo abre el informe (no la saca de la cola). Rechazada, el chip dice *Didn't run on
     <equipo>* en rojo y la casilla se dibuja como la de una tarea fallida; los dos abren el informe. En la
@@ -1937,8 +1941,9 @@ se hace aquí se escribe en las mismas líneas de la nota (y lo ve el editor).
     mientras la mirabas (otra ventana o el CLI metió otra con el mismo título), la acción no se hace y un
     aviso pide comprobarla.
   - **Run en otro equipo** (con equipos emparejados en Ajustes → Agent tasks): la ▾ de *Run* del proyecto
-    tiene una fila **Run on <equipo>** por equipo, con el número de tareas en cola del proyecto (las pide
-    todas, en el orden de *Run*; la nota bajo la cabecera dice *Requested on <equipo>* o por qué no). El
+    tiene una fila **Run on <equipo>** por equipo, con el número de tareas en cola del proyecto que aún no
+    están pedidas (pide esas, en el orden de *Run*; la nota bajo la cabecera dice *Requested on <equipo>* o
+    por qué no; con todas pedidas, la fila dice *Requested on <equipo>* y no se puede pulsar). El
     proyecto **recuerda ese equipo** (en este PC): bajo su nombre, en vez de la carpeta, pone *Runs on
     <equipo>* y el *Run* de la cabecera (con icono de pantalla) se lo vuelve a pedir; pulsar esa línea, o
     ejecutar con *Only <proyecto>* de la ▾, lo devuelve a este equipo. En

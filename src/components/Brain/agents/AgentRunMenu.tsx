@@ -5,6 +5,7 @@ import { plural, tf } from '../../../i18n/format'
 import { OWN_KEYS_PROPS } from '../../../lib/keyScope'
 import { agentEffortPreset, agentModelPreset } from '../../../lib/agentRun'
 import type { AgentTaskSettings } from '../../../lib/agentTasks'
+import type { AgentRemoteRunPlan } from '../../../lib/agentRemote'
 import { useAgentTasksStore } from '../../../stores/agentTasksStore'
 import {
   AgentBatchRow,
@@ -15,7 +16,7 @@ import {
   AgentModelRow,
   AgentRunWithRow,
 } from '../../Editor/AgentRunSettingsRows'
-import { useAgentRemoteHosts, useAgentRunVisible } from '../../Editor/useAgentTask'
+import { agentRemoteAllRequested, useAgentRemoteHosts, useAgentRunVisible } from '../../Editor/useAgentTask'
 
 // The ▾ of the column's Run (SPEC § 5 and § 8): first what to run — only the
 // focused project, or every project with something queued; then, with paired
@@ -26,13 +27,16 @@ import { useAgentRemoteHosts, useAgentRunVisible } from '../../Editor/useAgentTa
 // the editor's Run ▾, the same rows (Editor/AgentRunSettingsRows.tsx) on the
 // same surface as that ▾ (`.agent-queue-pop`): only where they are shown
 // changes. "When finished", "Git" and "Reports" join them here.
+// The "Run on <computer>" rows send only the queued tasks without a pending request (`remote`,
+// useAgentRemoteRunPlan): a request leaves the line `queued` until that computer claims it, and
+// asking again meanwhile would run it twice. Every one requested: the rows say so, disabled.
 // The row of the focused project ends in a copy icon: the same tasks as a
 // prompt to paste in an agent (Copy prompt), next to what Run would do with them.
 
 /** How long the copy icon says "copied" (the editor's Copy prompt says it as long). */
 const COPIED_MS = 1600
 
-export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQueued, running, onRunProject, onRunAll, onCopyProject, requesting = null, onRequestProject }: {
+export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQueued, running, onRunProject, onRunAll, onCopyProject, requesting = null, onRequestProject, remote }: {
   menuRef: RefObject<HTMLDivElement | null>
   noteId: string
   projectName: string
@@ -47,6 +51,11 @@ export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQ
   requesting?: string | null
   /** Asks paired computer `hostId` to run the project's queued tasks. Without it, no "Run on …" rows. */
   onRequestProject?: (hostId: string) => void
+  /**
+   * What "Run on …" sends (the queued tasks without a pending request) and whether agent.md has
+   * been read (`ready`: before that the rows wait). Without it, the whole queue (`projectQueued`).
+   */
+  remote?: AgentRemoteRunPlan & { ready: boolean }
 }) {
   const t = useT()
   const s = t.brain.agents
@@ -56,6 +65,8 @@ export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQ
   // "Run on another computer": one row per paired computer (also where Run itself is not offered).
   const hosts = useAgentRemoteHosts()
   const remoteRows = onRequestProject ? hosts : []
+  const remoteCount = remote ? remote.runnable.length : projectQueued
+  const allRequested = remote ? agentRemoteAllRequested(t, remote) : null
   const modelAgent = useAgentTasksStore((st) => agentModelPreset(st.settings))
   const effortAgent = useAgentTasksStore((st) => agentEffortPreset(st.settings))
   const onFinish = useAgentTasksStore((st) => st.settings.onFinish)
@@ -112,13 +123,15 @@ export function AgentRunMenu({ menuRef, noteId, projectName, projectQueued, allQ
               key={h.hostId}
               type="button"
               className="av-rr"
-              disabled={running || requesting !== null || projectQueued === 0}
-              title={projectQueued > 0 ? plural(s.runOnHint, projectQueued, { project: projectName, host: h.name }) : s.runNothing}
+              disabled={running || requesting !== null || remoteCount === 0 || remote?.ready === false}
+              title={allRequested ? allRequested.hint : remoteCount > 0 ? plural(s.runOnHint, remoteCount, { project: projectName, host: h.name }) : s.runNothing}
               onClick={() => onRequestProject?.(h.hostId)}
             >
               <Monitor size={12} aria-hidden />
-              <span className="av-rr-name" aria-live="polite">{requesting === h.hostId ? r.requesting : tf(r.runOn, { host: h.name })}</span>
-              <em>{projectQueued}</em>
+              <span className="av-rr-name" aria-live="polite">
+                {requesting === h.hostId ? r.requesting : allRequested ? allRequested.text : tf(r.runOn, { host: h.name })}
+              </span>
+              {!allRequested && <em>{remoteCount}</em>}
             </button>
           ))}
         </div>

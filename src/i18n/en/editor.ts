@@ -553,6 +553,12 @@ export const editor = {
       // The chip of a queued task with a request (it opens the report), and its line in the queue bar's list.
       chipRequested: 'Requested on {host}',
       chipRejected: "Didn't run on {host}",
+      // "Run on {host}" for several queued tasks (the queue bar, the agents view) once every one of
+      // them already has a pending request: shown disabled, so a second press never runs them twice.
+      // {host} = the one computer they were asked of; `allRequestedSeveral` when they were asked of several.
+      allRequested: { one: 'Requested on {host}', other: 'Requested on {host}' },
+      allRequestedSeveral: 'Requested',
+      allRequestedHint: { one: 'Already requested: it starts when that computer syncs. To ask again, open the task', other: 'The {count} queued tasks are already requested: they start when that computer syncs. To ask again for one, open it' },
       rejected: "{host} couldn't run it: {reason}",
       // Why the other computer did not run it (a code it writes).
       reasons: {

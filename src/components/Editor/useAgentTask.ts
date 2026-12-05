@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Editor } from '@tiptap/core'
 import { AGENT_LIVE_STATES, agentIdsIn, agentTaskLines, newAgentTaskId } from '../../lib/agentTasks'
 import { agentIdsInDoc } from '../../lib/agentTaskNodes'
@@ -6,14 +6,14 @@ import { buildAgentPrompt } from '../../lib/agentPrompt'
 import { agentTaskTextsOfDoc } from '../../lib/agentSend'
 import { agentNamedKey, agentRunAgentKey, agentRunErrorKey, agentRunFailureOutcome, agentRunVisible, type AgentRunOutcome } from '../../lib/agentRun'
 import { agentCheckByLine, agentCheckEffect, noteHasAgentMarkers, resolveAgentDisplayState, type AgentCheckEffect, type AgentCheckRule, type AgentTone } from '../../lib/agentTaskUi'
-import { useAgentTasksStore } from '../../stores/agentTasksStore'
+import { agentDirKey, useAgentTasksStore } from '../../stores/agentTasksStore'
 import { agentRemoteNames, useAgentRemoteStore } from '../../stores/agentRemoteStore'
 import { useLanguageStore } from '../../stores/languageStore'
 import { settleNoteWrites, useNotesStore } from '../../stores/notesStore'
 import type { Messages } from '../../i18n'
 import type { AgentRemoteHostView, AgentRemoteRequestCode } from '../../types'
-import { agentRemoteStatus, type AgentRemoteStatus } from '../../lib/agentRemote'
-import { tf } from '../../i18n/format'
+import { agentRemoteRunPlan, agentRemoteSentPending, agentRemoteStatus, type AgentRemoteRunPlan, type AgentRemoteStatus } from '../../lib/agentRemote'
+import { plural, tf } from '../../i18n/format'
 import { formatDate } from '../../i18n/formatDate'
 import { isSameDay } from 'date-fns'
 
@@ -541,6 +541,67 @@ export function useAgentRemoteNames(active: boolean): Record<string, string> {
   const ensureLoaded = useAgentRemoteStore((s) => s.ensureLoaded)
   useEffect(() => { if (active) void ensureLoaded() }, [active, ensureLoaded])
   return useMemo(() => agentRemoteNames({ info, hosts }), [info, hosts])
+}
+
+const NO_SENT: ReadonlyMap<string, string> = new Map()
+
+/** useAgentRemoteRunPlan: the plan, whether it can be trusted yet, and how to record a request just sent. */
+export interface AgentRemoteRunPlanState extends AgentRemoteRunPlan {
+  /**
+   * The note's agent.md has been read here (or the note keeps none: encrypted, linked): before
+   * that a pending request can't be seen, so "Run on <computer>" waits.
+   */
+  ready: boolean
+  /** Records `ids` as just requested of `host` (its name), until agent.md shows them requested. */
+  markSent: (ids: readonly string[], host: string) => void
+}
+
+/**
+ * What a "Run on <computer>" of several queued tasks `queued` of note `noteId` sends
+ * (lib/agentRemote.ts → agentRemoteRunPlan): the queued tasks without a pending request —
+ * read from the blocks the store keeps (they follow agent.md live) or just sent from this
+ * control (`markSent`, forgotten once agent.md shows them: agentRemoteSentPending). Only
+ * follows the store while `active` (paired computers and something queued).
+ */
+export function useAgentRemoteRunPlan(noteId: string | null | undefined, queued: readonly string[], active: boolean): AgentRemoteRunPlanState {
+  const byId = useAgentTasksStore((s) => (active ? s.byId : null))
+  // '' = the note keeps no agent.md (nothing to wait for); null = no such note.
+  const dirKey = useNotesStore((s) => {
+    const note = active && noteId ? s.notes.find((n) => n.id === noteId) : undefined
+    return note ? (note.encryption || note.linked ? '' : agentDirKey(note.filePath)) : null
+  })
+  const read = useAgentTasksStore((s) => (dirKey ? s.byDir[dirKey] !== undefined : dirKey === ''))
+  const names = useAgentRemoteNames(active)
+  const [sent, setSent] = useState<ReadonlyMap<string, string>>(NO_SENT)
+  const queuedKey = queued.join('\n')
+  const ids = useMemo(() => (queuedKey ? queuedKey.split('\n') : []), [queuedKey])
+  // Forgets what agent.md now shows requested, or what left the queue: adjusted while rendering.
+  const kept = sent.size > 0 ? agentRemoteSentPending(sent, ids, (id) => byId?.[id]?.meta, names) : sent
+  if (kept !== sent) setSent(kept)
+  const plan = useMemo(() => agentRemoteRunPlan(ids, (id) => byId?.[id]?.meta, names, kept), [ids, byId, names, kept])
+  const markSent = useCallback((ids: readonly string[], host: string) => {
+    if (ids.length === 0) return
+    setSent((prev) => {
+      const next = new Map(prev)
+      for (const id of ids) next.set(id, host)
+      return next
+    })
+  }, [])
+  return { ...plan, ready: read, markSent }
+}
+
+/**
+ * The words of a "Run on <computer>" of several queued tasks once every one of them is already
+ * requested (agentRemoteRunPlan): "Requested on <host>" — or "Requested", asked of several — and
+ * its tooltip. Null while some can still be sent (or nothing is requested).
+ */
+export function agentRemoteAllRequested(t: Messages, plan: AgentRemoteRunPlan): { text: string; hint: string } | null {
+  if (plan.runnable.length > 0 || plan.requested === 0) return null
+  const r = t.editor.agentTask.remote
+  return {
+    text: plan.requestedHost !== null ? plural(r.allRequested, plan.requested, { host: plan.requestedHost }) : r.allRequestedSeveral,
+    hint: plural(r.allRequestedHint, plan.requested),
+  }
 }
 
 /**
