@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Rail from './Rail.astro';
+import AgentsSection from './AgentsSection.astro';
 import { asset } from '../lib/url';
 import { getRelativeLocaleUrl } from 'astro:i18n';
 import { getContent, type Lang } from '../i18n';
@@ -25,7 +26,7 @@ const privacyHref = getRelativeLocaleUrl(lang, '/privacy');
 const termsHref = getRelativeLocaleUrl(lang, '/terms');
 // Only linked once its owner data is filled in (otherwise the page is not generated).
 const legalNoticeHref = getRelativeLocaleUrl(lang, '/legal-notice');
-// Discreet ghost CTA style shared by the three docs links (echoes the hero CTA).
+// Discreet ghost CTA style shared by the docs links (echoes the hero CTA; also #agents' CTA).
 const docsCta =
   "display:inline-flex;align-items:center;gap:8px;font-family:'JetBrains Mono',monospace;font-weight:500;font-size:13px;letter-spacing:.02em;color:var(--ink);background:transparent;border:1px solid var(--line-2);padding:11px 18px;border-radius:5px;";
 // Secondary download button of the #get section (Linux). Same weight as the primary one:
@@ -133,7 +134,7 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
         { href: '#top', nav: 'home', tone: 'ink', label: t.rail.home, ariaLabel: `NoteFlow · ${t.rail.home}` },
         { href: '#what', nav: 'what', tone: 'accent', label: t.rail.what },
         { href: '#brain', nav: 'brain', tone: 'purple', label: t.rail.brain },
-        { href: '#profile', nav: 'profile', tone: 'orange', label: t.rail.profile },
+        { href: '#agents', nav: 'agents', tone: 'cyan', label: t.rail.agents },
         { href: '#get', nav: 'download', tone: 'accent-2', label: t.rail.download },
       ]}
       lang={{ href: switchHref, label: t.langSwitch.label, aria: t.langSwitch.aria }}
@@ -363,58 +364,8 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
         </div>
       </section>
 
-      <!-- Profile -->
-      <section id="profile" style="background:transparent;">
-        <div style="max-width:1240px;margin:0 auto;padding:clamp(90px,12vw,150px) clamp(22px,5vw,64px);">
-          <div data-reveal style="max-width:780px;">
-            <div style={`display:flex;align-items:center;gap:11px;margin-bottom:22px;${label}`}><span style="width:18px;height:1px;background:rgb(var(--orange));"></span>{t.profile.kicker}</div>
-            <h2 style="margin:0;font-size:clamp(34px,5vw,60px);line-height:1.05;letter-spacing:-.015em;font-weight:500;color:var(--ink-strong);" set:html={t.profile.h2}></h2>
-            <p style="margin:24px 0 0;font-size:clamp(19px,1.5vw,22px);line-height:1.6;color:var(--ink-dim);" set:html={t.profile.p}></p>
-          </div>
-
-          <div data-reveal style="display:flex;flex-wrap:wrap;align-items:stretch;gap:18px;margin-top:clamp(46px,6vw,68px);">
-            <div style="flex:1 1 min(320px,100%);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px;display:flex;flex-direction:column;gap:18px;">
-              <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-faint);">{t.profile.signal.heading}</div>
-              <div style="display:flex;flex-direction:column;gap:12px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;"><span style="font-size:17px;color:var(--ink-dim);">{t.profile.signal.weekends.label}</span><span style="display:inline-flex;border:1px solid var(--line-2);border-radius:9px;overflow:hidden;font-size:12px;font-family:'JetBrains Mono',monospace;"><span style="padding:7px 12px;background:rgb(var(--orange)/.18);color:rgb(var(--orange));">{t.profile.signal.weekends.a}</span><span style="padding:7px 12px;color:var(--ink-faint);">{t.profile.signal.weekends.b}</span></span></div>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;"><span style="font-size:17px;color:var(--ink-dim);">{t.profile.signal.recharge.label}</span><span style="display:inline-flex;border:1px solid var(--line-2);border-radius:9px;overflow:hidden;font-size:12px;font-family:'JetBrains Mono',monospace;"><span style="padding:7px 12px;color:var(--ink-faint);">{t.profile.signal.recharge.a}</span><span style="padding:7px 12px;background:rgb(var(--orange)/.18);color:rgb(var(--orange));">{t.profile.signal.recharge.b}</span></span></div>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;"><span style="font-size:17px;color:var(--ink-dim);">{t.profile.signal.deadlines.label}</span><span style="display:inline-flex;border:1px solid var(--line-2);border-radius:9px;overflow:hidden;font-size:12px;font-family:'JetBrains Mono',monospace;"><span style="padding:7px 12px;background:rgb(var(--orange)/.18);color:rgb(var(--orange));">{t.profile.signal.deadlines.a}</span><span style="padding:7px 12px;color:var(--ink-faint);">{t.profile.signal.deadlines.b}</span></span></div>
-              </div>
-              <div style="height:1px;background:var(--line);"></div>
-              <div style="display:flex;flex-direction:column;gap:9px;">
-                <div style="display:flex;align-items:center;gap:10px;background:var(--card-2);border:1px solid var(--line);border-radius:9px;padding:9px 12px;"><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--ink-faint);width:64px;">{t.profile.signal.albums.label}</span><span style="font-size:16px;color:var(--ink-dim);">{t.profile.signal.albums.value}</span></div>
-                <div style="display:flex;align-items:center;gap:10px;background:var(--card-2);border:1px solid var(--line);border-radius:9px;padding:9px 12px;"><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--ink-faint);width:64px;">{t.profile.signal.dreamTrip.label}</span><span style="font-size:16px;color:var(--ink-dim);">{t.profile.signal.dreamTrip.value}</span></div>
-              </div>
-              <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                <span style="display:inline-flex;align-items:center;gap:7px;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--ink-dim);background:var(--card-2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;">CV.pdf</span>
-                <span style="display:inline-flex;align-items:center;gap:7px;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--ink-dim);background:var(--card-2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;">linkedin.com/in/…</span>
-              </div>
-            </div>
-
-            <div style="flex:0 0 auto;display:flex;align-items:center;justify-content:center;min-width:120px;">
-              <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
-                <div style="display:inline-flex;align-items:center;gap:9px;font-family:'JetBrains Mono',monospace;font-weight:500;font-size:12.5px;letter-spacing:.02em;color:var(--bg);background:rgb(var(--orange));padding:11px 18px;border-radius:5px;box-shadow:0 10px 30px rgb(var(--orange)/.3);">✦ {t.profile.generate}</div>
-                <span style="font-size:24px;color:rgb(var(--orange));">→</span>
-              </div>
-            </div>
-
-            <div style="flex:1 1 min(320px,100%);background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;">
-              <div style="display:flex;align-items:center;gap:9px;padding:13px 18px;border-bottom:1px solid var(--line);">
-                <span style="font-family:'JetBrains Mono',monospace;font-size:10.5px;color:rgb(var(--orange));background:rgb(var(--orange)/.16);border-radius:6px;padding:3px 8px;">{t.profile.card.badge}</span>
-                <span style="font-size:17px;font-weight:600;color:var(--ink-strong);">{t.profile.card.title}</span>
-                <span style="margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:10.5px;color:var(--ink-faint);">{t.profile.card.date}</span>
-              </div>
-              <div style="padding:22px;display:flex;flex-direction:column;gap:14px;font-size:17px;line-height:1.55;">
-                <div><span style="font-weight:600;color:var(--ink-strong);">{t.profile.card.howYouWork.label}</span><div style="margin-top:7px;color:var(--ink-dim);">{t.profile.card.howYouWork.text}</div></div>
-                <div><span style="font-weight:600;color:var(--ink-strong);">{t.profile.card.howToTalk.label}</span><div style="margin-top:7px;color:var(--ink-dim);">{t.profile.card.howToTalk.text}</div></div>
-                <div style="margin-top:2px;padding-top:14px;border-top:1px dashed var(--line-2);font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--ink-faint);">{t.profile.card.inferred}</div>
-              </div>
-            </div>
-          </div>
-
-          <p data-reveal style="margin:28px 0 0;max-width:720px;font-size:16px;line-height:1.6;color:var(--ink-faint);" set:html={t.profile.disclaimer}></p>
-        </div>
-      </section>
+      <!-- Agents · agent tasks (Markdown files ↔ the view NoteFlow draws) -->
+      <AgentsSection lang={lang} copy={t.agents} labelStyle={label} ctaStyle={docsCta} />
     </main>
 
     <!-- Download -->
@@ -936,12 +887,12 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
       home: ['reading', 'quotes', 'daily', 'ideas'],
       brain: ['rag', 'agents', 'eval', 'embeddings'],
       what: ['react-patterns', 'postgres', 'css-arch', 'k8s'],
-      profile: ['reading', 'quotes', 'daily', 'ideas'],
+      agents: ['agents', 'roadmap', 'git-workflow', 'onboarding'],
       download: ['blog-brain', 'newsletter', 'roadmap', 'rag'],
     };
     const NAV_COLORS: Record<string, string> = {
       home: 'var(--ink-strong)', brain: 'rgb(var(--purple))', what: 'rgb(var(--accent))',
-      profile: 'rgb(var(--orange))', download: 'rgb(var(--accent-2))',
+      agents: 'rgb(var(--cyan))', download: 'rgb(var(--accent-2))',
     };
 
     // ── brain handles ──
@@ -1367,7 +1318,7 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
     railEl?.querySelectorAll<HTMLElement>('[data-nav]').forEach((el) => railTicks.set(el.dataset.nav!, el));
     // Sections in document order → their rail tick key ('home' = the hero, before them all).
     const SPY: [string, string][] = [
-      ['what', 'what'], ['brain', 'brain'], ['profile', 'profile'], ['get', 'download'],
+      ['what', 'what'], ['brain', 'brain'], ['agents', 'agents'], ['get', 'download'],
     ];
     const railOrder = ['home', ...SPY.map(([, nav]) => nav)];
     // Minor ticks by segment: railMinors[i] sits between railOrder[i] and railOrder[i + 1].

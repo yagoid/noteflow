@@ -22,7 +22,7 @@ npm run brain:check  # falla si esa lógica está desfasada respecto a la app
 
 | Ruta | Qué es | Componente | Prosa i18n |
 |---|---|---|---|
-| `/` | Landing one-pager (hero, `#what` = qué es + mosaico de clips, brain, profile, download) | `src/components/Home.astro` | `src/i18n/en.ts` + `es.ts` |
+| `/` | Landing one-pager (hero, `#what` = qué es + mosaico de clips, brain, `#agents` = tareas con agentes, download) | `src/components/Home.astro` (+ `AgentsSection.astro`) | `src/i18n/en.ts` + `es.ts` |
 | `/cli` | Doc completa del CLI | `src/components/docs/CliPage.astro` | `src/i18n/docs/cli.{en,es}.ts` + datos en `src/data/cli.ts` |
 | `/ai` | Internals de la IA (proveedores, embeddings, RAG, perfil, agente) | `src/components/docs/AiPage.astro` | `src/i18n/docs/ai.{en,es}.ts` |
 | `/features` | Detalles de producto (jerarquía, stickies, atajos, vistas, cifrado…) | `src/components/docs/FeaturesPage.astro` | `src/i18n/docs/features.{en,es}.ts` |
@@ -290,12 +290,14 @@ Cuando cambie algo en la app, este mapa dice qué tocar en la web. Editar siempr
 `.en.ts` + `.es.ts` (el tipo obliga).
 
 ### Landing `/` (`src/i18n/{en,es}.ts`)
-Secciones en orden: hero → `#what` (qué es + mosaico de clips) → `#brain` (chat mock) → `#profile`
-(mockup de perfil) → `#get` (botones de descarga, ver "Descargas del landing" abajo). CTAs a `/cli` y
-`/features` (bajo el mosaico) y `/ai` (en `#brain`) + footer, que enlaza también a `/pricing`, `/privacy`
-y `/terms` **sin `data-nav`** — el script de sinapsis de la home no los conoce. Rail (ver "Rail" en
-Arquitectura): home · `what` · brain · profile · download (scroll-spy `SPY` + `NAV_BRAIN`/`NAV_COLORS`
-del script de `Home.astro` con las mismas claves `data-nav`). El scroll-spy marca `is-current`
+Secciones en orden: hero → `#what` (qué es + mosaico de clips) → `#brain` (chat mock) → `#agents`
+(tareas con agentes, ver abajo) → `#get` (botones de descarga, ver "Descargas del landing" abajo). CTAs a
+`/cli` y `/features` (bajo el mosaico), `/ai` (en `#brain`) y `/cli#agent-tasks` (en `#agents`) + footer,
+que enlaza también a `/pricing`, `/privacy` y `/terms` **sin `data-nav`** — el script de sinapsis de la
+home no los conoce. Rail (ver "Rail" en Arquitectura): home · `what` · brain · agents (tono cyan) ·
+download (scroll-spy `SPY` + `NAV_BRAIN`/`NAV_COLORS` del script de `Home.astro` con las mismas claves
+`data-nav`). Hasta el 2026-12-06 la cuarta sección era `#profile` (mockup del perfil del segundo
+cerebro, tono orange); se sustituyó por `#agents` y el perfil solo queda documentado en `/ai#profile`. El scroll-spy marca `is-current`
 (+ `aria-current="location"`) en la sección cuyo top cruzó el 40 % superior del viewport e `is-past` en
 las anteriores, y hace de **progreso de scroll**: las 3 rayitas menores de cada tramo (`data-seg`) se
 encienden en `--detail` (`is-lit`) de forma continua —0, 1, 2 o 3 según el avance dentro de la sección
@@ -374,6 +376,44 @@ de su tamaño → texto de la app ilegible; por eso el rediseño.)
   entrada (la animación va en el `<button>`; giros y FLIP van en hijos, no chocan). La red de
   seguridad de 2,6 s del script solo revela lo que ya está en (o por encima de) la pantalla — revelarlo
   todo hacía que las entradas de más abajo se reprodujeran fuera de vista.
+
+**`#agents` — tareas con agentes** (`src/components/AgentsSection.astro`, montado desde `Home.astro`;
+copy en `t.agents` de `en.ts`/`es.ts`; estructura del bucle en `src/lib/agentsDemo.ts`). Variante
+**«B · Doble cara»** del prototipo https://claude.ai/artifact/GA8wv8564WX7257LfigaV2, elegida por el
+usuario el 2026-12-06 (las variantes A, C y D se descartaron). Argumento: «todo son archivos Markdown»
+hecho imagen. Kicker (raya cian) + `h2` + párrafo y, debajo, dos columnas:
+- **Izquierda, los archivos de una nota de ejemplo tal cual en disco** (mono, número de línea en el
+  margen, sangría colgante): las secciones Web (4 tareas) y Docs (1 línea de texto + 2 tareas) con su
+  marcador ` 🤖<id>:<estado>` al final de la línea, y debajo `agent.md` con el bloque
+  (`<!-- task:id -->`, `title`, `section`, `state`, `lastSignal`, `agent`, `---`, `## Report`/`## Informe`,
+  texto, cierre) de la última tarea que cambió. Imita el formato real (`note-format.md` § «Tareas para
+  agentes»: marcador, claves de cabecera en el orden de `AGENT_META_KEYS`); los marcadores y las claves
+  son literales y **no se traducen**. Las rutas también imitan el formato v2: la cabecera de cada fichero
+  dice el nombre de la sección y su ruta real `<slug>-<id>/<sectionId>.md` (`website-launch-K3fQ9xLp/4T8mQd.md`;
+  `t.agents.noteFolder`), no `Web.md` como el prototipo (el párrafo invita a abrir los archivos).
+- **Derecha, las tarjetas que dibuja NoteFlow**, agrupadas por sección: casilla con el glifo del estado
+  (los de `AgentGlyphs.tsx` de la app), título, estado en palabras (las de la app:
+  `src/i18n/{en,es}/brain.ts` → `agents.states`; si cambian allí, cambiar `t.agents.states`), subtítulo
+  (lo que hace / la pregunta en ámbar `--detail`) y barra de progreso si está en curso.
+- **Sinapsis** (SVG absoluto sobre la rejilla) de cada línea de tarea a su tarjeta: punteada sin encargar,
+  discontinua en cola, flujo animado en curso, ámbar latiendo si te necesita, tenue si hecha. Se miden
+  del layout: tras cada paso, con ResizeObserver y tras `document.fonts.ready`.
+- Colores solo en lo vivo: en curso `--cyan`, te necesita `--detail`, para revisar `--purple` (en claro
+  `--brain-cyan`/`--brain-purple`, porque los suaves no contrastan sobre el pergamino); «glass» de las
+  tarjetas = `--card` al 80 % (variables `--ag-*` de la sección, sin tokens nuevos en `brain-site.css`).
+- Debajo, el párrafo «And it's all Markdown files / Y todo son archivos Markdown» (icono M↓) y un CTA
+  fantasma a `/cli#agent-tasks` (base-aware y por idioma).
+- **Bucle:** seis tareas **ficticias** (nota «Website launch / Lanzamiento web») cambian de estado solas,
+  un paso cada 2,8 s (6 pasos, el último de reposo, y vuelta a empezar). Cuando cambia un estado cambian a
+  la vez el marcador de la línea (con un destello) y la tarjeta, y se reescribe el bloque de `agent.md`.
+  El HTML servido ya trae el **estado inicial completo** (el script solo lo anima; sin JS no hay
+  sinapsis). Solo corre con la sección en pantalla (IntersectionObserver), la pestaña visible y sin
+  `prefers-reduced-motion` (entonces se queda en el estado inicial, también si la preferencia cambia en
+  caliente); además se detiene mientras el ratón está sobre la composición, para poder leerla. No tiene
+  botón de pausa (el prototipo aprobado no lo lleva).
+- **Ancho** (container query sobre `.nf-ag-body`): ≤760 px de contenedor = una columna, archivos arriba y
+  tarjetas debajo, sin sinapsis ni `agent.md`; ≤480 px, el estado en palabras baja bajo el título.
+- Si cambian los estados, el formato del marcador o las claves de `agent.md`, revisar esta sección.
 
 **Botón de descarga del hero** (`data-hero-dl`): rótulo según el SO del visitante ("Download for Windows" /
 "… for Linux", reutiliza `download.windows`/`download.linux` por `data-label-*`). Lo pone un `<script is:inline>`
@@ -601,7 +641,9 @@ revisar esos textos y su fecha.
 2. ¿Toca el CLI? → `noteflow help` (`cmdHelp`) con el detalle, la SKILL.md del CLI solo si cambia algo que el CLI no avisa (y siempre con la **misma versión** que `CLI_VERSION`, ver `patterns.md`) **y** `/cli` (`data/cli.ts` + prosa + versión del hero).
 3. ¿Toca IA (presets, tools, umbrales, prompts, cuestionario)? → `/ai` (tabla de arriba).
 4. ¿Atajos o temas nuevos? → `/features#shortcuts` / `#personalize`.
-5. Verificar: `cd docs && npm run build` + revisar la página en dark y light y en EN y ES.
+5. ¿Toca las tareas con agentes (estados y sus palabras, marcador `🤖`, claves de `agent.md`)? → landing
+   `#agents` (`AgentsSection.astro` + `t.agents`) y `/features#agent-tasks`.
+6. Verificar: `cd docs && npm run build` + revisar la página en dark y light y en EN y ES.
 
 ## Añadir una página de docs nueva (patrón)
 

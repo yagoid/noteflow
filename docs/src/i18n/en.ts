@@ -20,7 +20,7 @@ export const en = {
     home: 'home',
     brain: 'The Brain',
     what: 'What is it',
-    profile: 'Profile',
+    agents: 'Agents',
     download: 'Download',
     toggleTheme: 'Toggle theme',
   },
@@ -98,29 +98,64 @@ export const en = {
     aiCta: 'How the AI works →',
   },
 
-  profile: {
-    kicker: 'Profile · The second brain',
-    h2: `An AI that <em style="font-style:italic;">actually knows you.</em>`,
-    p: `No essay about yourself. NoteFlow asks the easy stuff — a few favorites, some this-or-that — and infers who you are from what those choices <span style="color:var(--ink-strong);">tend to mean</span>. Then it writes your profile as an editable note.`,
-    signal: {
-      heading: 'Low-friction signal',
-      // Each row: label + the two options. The active option is marked in Home.astro.
-      weekends: { label: 'Weekends', a: 'Planned', b: 'Improvised' },
-      recharge: { label: 'Recharge', a: 'With people', b: 'Solo' },
-      deadlines: { label: 'Deadlines', a: 'Early', b: 'Last minute' },
-      albums: { label: 'Albums', value: '3 added' },
-      dreamTrip: { label: 'Dream trip', value: 'Patagonia, slow' },
+  // "#agents": agent tasks, shown as the note's Markdown files on disk (left) and the cards
+  // NoteFlow draws from them (right), with six fictional tasks changing state in a loop
+  // (AgentsSection.astro; structure of the loop in src/lib/agentsDemo.ts). The `🤖id:state`
+  // markers and the agent.md keys are literals of the file format: never translated.
+  agents: {
+    kicker: 'Agents · Agent tasks',
+    h2: `One line of Markdown. <em style="font-style:italic;">An agent behind it.</em>`,
+    p: `Hand a task from your checklist to Claude Code, Codex or OpenCode. The agent starts it, reports back and delivers it by writing into your own note; NoteFlow turns that into a view you can read at a glance.`,
+    // Folder of the example note (file headers) and the hint next to agent.md.
+    noteFolder: 'website-launch-K3fQ9xLp/',
+    agentMdHint: 'one block per task',
+    // First line of the Docs section file (plain text, not a task).
+    docsIntro: 'Getting-started guide and reference.',
+    // Heading of the report in the agent.md block (free Markdown the agent writes).
+    reportHeading: '## Report',
+    // The state of a task in words — the same as the app (src/i18n/en/brain.ts → agents.states).
+    states: {
+      open: 'Not handed over',
+      queued: 'Queued',
+      running: 'Running',
+      waiting: 'Needs you',
+      review: 'To review',
+      done: 'Done',
     },
-    generate: 'Generate profile',
-    card: {
-      badge: 'Profile',
-      title: 'Who you are',
-      date: '06/2026',
-      howYouWork: { label: 'How you work', text: 'You think in systems and reach for depth over breadth. A planned runway beats improvisation; you ship early, then refine.' },
-      howToTalk: { label: 'How to talk to you', text: 'Direct and concise. Skip the warm-up — lead with the answer, then the reasoning.' },
-      inferred: 'inferred from 6 answers · 2 documents · editable like any note',
+    // The six example tasks and their subtitle at the start of the loop.
+    tasks: {
+      links: { title: 'Fix the broken links on /pricing' },
+      notes: { title: 'Write the release notes from the changelog', sub: 'Grouping changes by topic' },
+      dark: { title: 'Add dark mode to the docs', sub: 'Follow the system preference or add a toggle?' },
+      videos: { title: 'Compress the homepage videos', sub: '62% smaller; check the quality of the second clip' },
+      translate: { title: 'Translate the getting-started guide into Spanish' },
+      review: { title: 'Go over the homepage copy with Ana' },
     },
-    disclaimer: `Described in abstract traits — never by the exact titles you gave. Favorites stay in a low-relevance section the AI is told <span style="color:var(--ink-dim);">not</span> to bring up unprompted. The model reads your documents directly; NoteFlow never stores them on a server.`,
+    // What the agents report as the loop advances (card subtitle + agent.md).
+    progress: {
+      notesDrafting: 'Drafting the notes',
+      notesLinks: 'Checking the links in the changelog',
+      notesReady: '14 changes in 4 topics, ready to review',
+      darkSystem: 'Following the system preference',
+      darkVars: 'Adding the color variables',
+      darkContrast: 'Checking the contrast',
+      videosDone: 'Videos compressed: 62% smaller',
+      translateExtract: 'Extracting the strings',
+      translateInstall: 'Translating the “Install” section',
+    },
+    // Reports left in agent.md when a task is handed in.
+    reports: {
+      notes: 'Release notes ready: 14 changes grouped into 4 topics. Check the tone of the “Performance” part.',
+      videos: 'Homepage videos compressed: from 14.2 to 5.4 MB (−62%). Quality checked by you.',
+    },
+    markdown: `<b>And it's all Markdown files.</b> The task is a <code>- [ ]</code> line in your note, its state a marker at the end of that line, and the agent's report an <code>agent.md</code> next to the note. No database, no server: open and edit it in any editor.`,
+    // Contextual CTA → /cli#agent-tasks.
+    cta: 'How agent tasks work →',
+    aria: {
+      demo: 'Example: six tasks of a note handed to AI agents, as Markdown files on disk and as the view NoteFlow draws from them',
+      files: 'The note’s files on disk',
+      view: 'The tasks in NoteFlow',
+    },
   },
 
   download: {

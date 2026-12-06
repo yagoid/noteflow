@@ -1,0 +1,380 @@
+---
+// Landing "#agents" — agent tasks, variant «B · Doble cara» of the prototype chosen on
+// 2026-12-06. Left: the files of an example note as they are on disk (two section files with
+// their task lines and `🤖id:state` markers, and the task's block in agent.md); right: the cards
+// NoteFlow draws from them, grouped by section; between both, a synapse from each task line to
+// its card. Six fictional tasks change state in a loop (src/lib/agentsDemo.ts); the server
+// renders the first state, so without the script the section is complete, only still.
+import { getRelativeLocaleUrl } from 'astro:i18n';
+import type { Content } from '../i18n/en';
+import type { Lang } from '../i18n';
+import {
+  agentMdHtml, box, buildDemo, DEMO_CLOCK0, DEMO_FIRST, fileLineHtml, textLineHtml,
+} from '../lib/agentsDemo';
+
+interface Props {
+  lang: Lang;
+  copy: Content['agents'];
+  /** Kicker typography shared by every landing section (Home.astro `label`). */
+  labelStyle: string;
+  /** Ghost CTA style shared by the landing's docs links (Home.astro `docsCta`). */
+  ctaStyle: string;
+}
+
+const { lang, copy, labelStyle, ctaStyle } = Astro.props;
+const ctaHref = `${getRelativeLocaleUrl(lang, '/cli')}#agent-tasks`;
+const demo = buildDemo(copy);
+const { tasks, words } = demo;
+
+// Section files (one <sectionId>.md per section in the note folder): Web = its four tasks; Docs = a line of text, then its two tasks.
+const indexed = tasks.map((t, i) => ({ t, i }));
+const webLines = indexed.filter(({ t }) => t.sec === 'Web').map(({ t, i }, k) => fileLineHtml(t, i, k + 1)).join('');
+const docsLines =
+  textLineHtml(copy.docsIntro, 1) +
+  indexed.filter(({ t }) => t.sec === 'Docs').map(({ t, i }, k) => fileLineHtml(t, i, k + 2)).join('');
+const agentMd = agentMdHtml(tasks[DEMO_FIRST], DEMO_CLOCK0, demo.reportHeading);
+const sections = (['Web', 'Docs'] as const).map((sec) => ({ sec, items: indexed.filter(({ t }) => t.sec === sec) }));
+// Shipped to the client script as JSON (`<` escaped so no text can close the tag).
+const demoJson = JSON.stringify(demo).replace(/</g, '\\u003c');
+---
+
+<section id="agents" style="background:transparent;">
+  <div style="max-width:1240px;margin:0 auto;padding:clamp(90px,12vw,150px) clamp(22px,5vw,64px);">
+    <div data-reveal style="max-width:780px;">
+      <div style={`display:flex;align-items:center;gap:11px;margin-bottom:22px;${labelStyle}`}><span style="width:18px;height:1px;background:rgb(var(--cyan));"></span>{copy.kicker}</div>
+      <h2 style="margin:0;font-size:clamp(34px,5vw,60px);line-height:1.05;letter-spacing:-.015em;font-weight:500;color:var(--ink-strong);" set:html={copy.h2}></h2>
+      <p style="margin:24px 0 0;font-size:clamp(19px,1.5vw,22px);line-height:1.6;color:var(--ink-dim);" set:html={copy.p}></p>
+    </div>
+
+    <div class="nf-ag-body">
+      <div class="nf-ag" data-agents data-reveal role="group" aria-label={copy.aria.demo}>
+        <svg class="nf-ag-syn" data-agents-syn aria-hidden="true"></svg>
+
+        <div class="nf-ag-files" role="group" aria-label={copy.aria.files}>
+          <div class="nf-ag-file">
+            <div class="nf-ag-fn"><b>Web</b><span>{copy.noteFolder}4T8mQd.md</span></div>
+            <pre set:html={webLines}></pre>
+          </div>
+          <div class="nf-ag-file">
+            <div class="nf-ag-fn"><b>Docs</b><span>{copy.noteFolder}jY3fiK.md</span></div>
+            <pre set:html={docsLines}></pre>
+          </div>
+          <div class="nf-ag-file is-agentmd">
+            <div class="nf-ag-fn"><b>agent.md</b><span>{copy.noteFolder} · {copy.agentMdHint}</span></div>
+            <pre data-agents-md set:html={agentMd}></pre>
+          </div>
+        </div>
+
+        <div class="nf-ag-cards" role="group" aria-label={copy.aria.view}>
+          {sections.map(({ sec, items }) => (
+            <>
+              <h3 class="nf-ag-sec">{sec}</h3>
+              <ul class="nf-ag-list">
+                {items.map(({ t, i }) => (
+                  <li class={`nf-ag-card s-${t.state}`} data-i={i}>
+                    <span class="nf-ag-bx" data-f="box" data-s={t.state} set:html={box(t.state)}></span>
+                    <span class="nf-ag-title">{t.title}</span>
+                    <span class="nf-ag-w" data-f="w">{words[t.state]}</span>
+                    <span class="nf-ag-sub" data-f="sub">{t.state === 'done' ? '' : t.sub}</span>
+                    <span class="nf-ag-bar" data-f="barw" style={t.state === 'running' ? undefined : 'display:none'}><i data-f="bar" style={`width:${t.pct ?? 0}%`}></i></span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ))}
+        </div>
+      </div>
+
+      <div class="nf-ag-md" data-reveal>
+        <svg class="nf-ag-g" width="26" height="20" viewBox="0 0 26 20" aria-hidden="true"><rect x="1" y="1" width="24" height="18" rx="3"></rect><path d="M5 14V6l3.5 4L12 6v8M17.5 6v7.5M14.8 11l2.7 3 2.7-3"></path></svg>
+        <p set:html={copy.markdown}></p>
+      </div>
+
+      <div data-reveal style="margin-top:30px;">
+        <a href={ctaHref} class="nf-ghost" style={ctaStyle}>{copy.cta}</a>
+      </div>
+    </div>
+  </div>
+  <script is:inline type="application/json" data-agents-data set:html={demoJson}></script>
+</section>
+
+<style is:global>
+  /* ── #agents · agent tasks ("B · Doble cara") ─────────────────────────────── */
+  /* The composition reflows by its own width (container query), not the viewport's. */
+  .nf-ag-body { container-type: inline-size; }
+  .nf-ag {
+    /* Colour lives only in what is alive: running cyan, needs-you amber, to-review purple. The
+       site's soft --cyan/--purple are too pale on the parchment theme: deeper ones in light. */
+    --ag-run: rgb(var(--cyan));
+    --ag-review: rgb(var(--purple));
+    --ag-glass: color-mix(in srgb, var(--card) 80%, transparent);
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: clamp(70px, 10cqi, 130px);
+    align-items: start;
+    margin-top: clamp(46px, 6vw, 68px);
+  }
+  [data-theme='light'] .nf-ag { --ag-run: rgb(var(--brain-cyan)); --ag-review: rgb(var(--brain-purple)); }
+  .nf-ag .s-open, .nf-ag .s-done { --c: var(--ink-faint); }
+  .nf-ag .s-queued { --c: var(--ink-dim); }
+  .nf-ag .s-running { --c: var(--ag-run); }
+  .nf-ag .s-waiting { --c: var(--detail); }
+  .nf-ag .s-review { --c: var(--ag-review); }
+  .nf-ag-tone { color: var(--c); }
+
+  /* State glyphs (the app's agent-view checkbox) */
+  .nf-ag-g { display: block; flex: none; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+  .nf-ag-march { animation: nfAgMarch 1.4s linear infinite; }
+  .nf-ag-pulse { transform-box: fill-box; transform-origin: center; animation: nfAgPulse 1.5s ease-in-out infinite; }
+  @keyframes nfAgMarch { to { stroke-dashoffset: -40; } }
+  @keyframes nfAgPulse { 50% { transform: scale(.55); opacity: .45; } }
+  @keyframes nfAgFlow { to { stroke-dashoffset: -28; } }
+  @keyframes nfAgGlow { 50% { opacity: .3; } }
+  @keyframes nfAgFlash { from { background: color-mix(in srgb, var(--c) 30%, transparent); } to { background: transparent; } }
+
+  /* Synapses: one curve per task, from its line in the file to its card */
+  .nf-ag-syn { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; }
+  .nf-ag-syn path { stroke: var(--c); stroke-width: 1.3; opacity: .75; transition: opacity .4s; }
+  .nf-ag-syn .s-open { stroke-dasharray: 1 5; opacity: .6; }
+  .nf-ag-syn .s-queued { stroke-dasharray: 5 5; opacity: .55; }
+  .nf-ag-syn .s-done { opacity: .28; }
+  .nf-ag-syn .s-waiting { animation: nfAgGlow 1.5s ease-in-out infinite; }
+  .nf-ag-syn .is-flow { stroke-width: 2.2; stroke-dasharray: 2 26; opacity: 1; animation: nfAgFlow 1.1s linear infinite; }
+
+  /* Left: the files on disk */
+  .nf-ag-files { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 14px; }
+  .nf-ag-file { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .nf-ag-fn {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--line);
+    font: 12px/1.4 'JetBrains Mono', monospace;
+    color: var(--ink-faint);
+  }
+  .nf-ag-fn b { font-weight: 500; color: var(--ink-dim); }
+  .nf-ag-file pre { margin: 0; padding: 10px 0; font: 13px/1.75 'JetBrains Mono', ui-monospace, monospace; color: var(--ink-dim); overflow-x: auto; }
+  /* A line with its number in the gutter; a wrapped task hangs after its "- " */
+  .nf-ag-ln { position: relative; display: block; padding: 0 14px 0 calc(42px + 2.4ch); text-indent: -2.4ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .nf-ag-ln::before { content: attr(data-n); position: absolute; left: 0; top: 0; width: 26px; text-align: right; text-indent: 0; color: var(--ink-faint); opacity: .6; }
+  .nf-ag-ln.is-dim { color: var(--ink-faint); }
+  .nf-ag-tx { color: var(--ink); }
+  .nf-ag .s-done .nf-ag-tx { color: var(--ink-faint); }
+  /* The marker wraps as one piece: never 🤖 at the end of a line and its id:state on the next */
+  .nf-ag-mk { padding: 0 2px; border-radius: 3px; color: var(--c); white-space: nowrap; }
+  .nf-ag-mk.is-flash { animation: nfAgFlash 1.6s ease-out; }
+  /* Room for a couple of wrapped lines, so a rewritten block doesn't push the page */
+  .nf-ag-file.is-agentmd pre { min-height: calc(12 * 13px * 1.75 + 20px); }
+
+  /* Right: what NoteFlow draws */
+  .nf-ag-cards { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 10px; }
+  .nf-ag-sec { margin: 8px 0 0; font: 400 12px 'JetBrains Mono', monospace; letter-spacing: 0; color: var(--ink-faint); }
+  .nf-ag-sec:first-child { margin-top: 0; }
+  .nf-ag-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+  .nf-ag-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    align-items: start;
+    padding: 11px 14px;
+    font-size: 15px;
+    line-height: 1.35;
+    background: var(--ag-glass);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    transition: border-color .4s ease, background-color .4s ease;
+  }
+  .nf-ag-card.s-running, .nf-ag-card.s-waiting, .nf-ag-card.s-review { border-color: color-mix(in srgb, var(--c) 45%, transparent); }
+  .nf-ag-card.s-done { background: transparent; }
+  .nf-ag-bx { margin-top: 3px; color: var(--c); }
+  .nf-ag-title { color: var(--ink-strong); }
+  .nf-ag-card.s-done .nf-ag-title { color: var(--ink-faint); text-decoration: line-through; text-decoration-thickness: 1px; }
+  .nf-ag-w { font: 12px/1.6 'JetBrains Mono', monospace; color: var(--c); white-space: nowrap; }
+  .nf-ag-sub { grid-column: 2 / -1; font-size: 14px; line-height: 1.4; color: var(--ink-dim); }
+  .nf-ag-sub:empty { display: none; }
+  .nf-ag-card.s-waiting .nf-ag-sub { color: var(--c); }
+  .nf-ag-bar { grid-column: 2 / -1; height: 2px; margin-top: 6px; overflow: hidden; background: var(--line); border-radius: 2px; }
+  .nf-ag-bar i { display: block; height: 100%; background: var(--c); transition: width .9s ease; }
+
+  /* "And it's all Markdown files" */
+  .nf-ag-md { display: flex; gap: 16px; align-items: flex-start; max-width: 880px; margin-top: clamp(40px, 5vw, 64px); font-size: 16px; line-height: 1.6; color: var(--ink-dim); }
+  .nf-ag-md svg { margin-top: 2px; color: var(--ink-dim); }
+  .nf-ag-md p { margin: 0; }
+  .nf-ag-md b { font-weight: 600; color: var(--ink-strong); }
+  .nf-ag-md code { padding: 1px 5px; font: .9em 'JetBrains Mono', monospace; color: var(--ink-strong); background: var(--card-2); border-radius: 4px; overflow-wrap: anywhere; }
+
+  /* Narrow: one column, files on top and cards below, no synapses and no agent.md */
+  @container (max-width: 760px) {
+    .nf-ag { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+    .nf-ag-syn, .nf-ag-file.is-agentmd { display: none; }
+    .nf-ag-file pre { font-size: 12px; }
+  }
+  /* Phone: the state word drops under the title */
+  @container (max-width: 480px) {
+    .nf-ag-card { grid-template-columns: auto minmax(0, 1fr); }
+    .nf-ag-w { grid-column: 2; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nf-ag *, .nf-ag *::before { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<script>
+  // ── #agents: the loop ──
+  // Every ~2.8 s one beat of the demo applies: the task's marker in its file line changes (with a
+  // flash), its card at the same time, and agent.md shows the block of the last task that
+  // changed. After the last beat it starts over. It only runs with the section on screen, the
+  // tab visible and no reduced motion (then it stays on the served first state), and holds
+  // while a mouse rests on the composition so it can be read. The synapses are measured from
+  // the layout: redrawn after every beat, on resize and once the fonts are in.
+  import {
+    agentMdHtml, box, checkChar, DEMO_CLOCK0, DEMO_CLOCK_STEP, DEMO_FIRST, markerHtml,
+    type DemoData, type DemoTask,
+  } from '../lib/agentsDemo';
+
+  const BEAT = 2800;
+  const rootEl = document.querySelector<HTMLElement>('[data-agents]');
+  const dataEl = document.querySelector('[data-agents-data]');
+  let data: DemoData | null = null;
+  try { data = dataEl ? (JSON.parse(dataEl.textContent || 'null') as DemoData) : null; } catch { data = null; }
+
+  if (rootEl && data && data.tasks.length) {
+    const demo = data;
+    const root = rootEl;
+    const svg = root.querySelector<SVGSVGElement>('[data-agents-syn]');
+    const amd = root.querySelector<HTMLElement>('[data-agents-md]');
+    const cards = demo.tasks.map((_, i) => root.querySelector<HTMLElement>(`.nf-ag-card[data-i="${i}"]`));
+    const lines = demo.tasks.map((_, i) => root.querySelector<HTMLElement>(`.nf-ag-ln[data-i="${i}"]`));
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    const fresh = () => demo.tasks.map((t) => ({ ...t }));
+    let tasks: DemoTask[] = fresh();
+    let step = 0;
+    let clock = DEMO_CLOCK0;
+    let last = DEMO_FIRST;
+
+    const setState = (el: HTMLElement, s: string) => {
+      const cls = `s-${s}`;
+      if (el.classList.contains(cls)) return;
+      Array.from(el.classList).filter((c) => c.startsWith('s-')).forEach((c) => el.classList.remove(c));
+      el.classList.add(cls);
+    };
+    const field = (el: HTMLElement, f: string) => el.querySelector<HTMLElement>(`[data-f="${f}"]`);
+
+    const paintLine = (el: HTMLElement, t: DemoTask, flash: boolean) => {
+      setState(el, t.state);
+      const x = field(el, 'x'), mk = field(el, 'mk');
+      if (x) x.textContent = checkChar(t);
+      const html = markerHtml(t);
+      if (mk && mk.dataset.html !== html) {
+        mk.innerHTML = html;
+        mk.dataset.html = html;
+        if (flash) mk.firstElementChild?.classList.add('is-flash');
+      }
+    };
+    const paintCard = (el: HTMLElement, t: DemoTask) => {
+      setState(el, t.state);
+      const bx = field(el, 'box'), w = field(el, 'w'), sub = field(el, 'sub'), barw = field(el, 'barw'), bar = field(el, 'bar');
+      if (bx && bx.dataset.s !== t.state) { bx.innerHTML = box(t.state); bx.dataset.s = t.state; }
+      if (w) w.textContent = demo.words[t.state];
+      if (sub) sub.textContent = t.state === 'done' ? '' : t.sub;
+      if (barw) barw.style.display = t.state === 'running' ? '' : 'none';
+      if (bar) bar.style.width = `${t.pct ?? 0}%`;
+    };
+
+    // ── synapses ──
+    let drawn = '';
+    const links = () => {
+      if (!svg) return;
+      if (getComputedStyle(svg).display === 'none') { if (drawn) { svg.innerHTML = ''; drawn = ''; } return; }
+      const o = root.getBoundingClientRect();
+      let out = '';
+      tasks.forEach((t, i) => {
+        const a = lines[i], b = cards[i];
+        const file = a?.closest('.nf-ag-file');
+        if (!a || !b || !file) return;
+        const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(), rf = file.getBoundingClientRect();
+        const x1 = Math.min(ra.right, rf.right) - o.left, y1 = ra.top + ra.height / 2 - o.top;
+        const x2 = rb.left - o.left, y2 = rb.top + Math.min(rb.height / 2, 22) - o.top;
+        const d = (x2 - x1) * 0.55;
+        const p = `M${x1.toFixed(1)} ${y1.toFixed(1)}C${(x1 + d).toFixed(1)} ${y1.toFixed(1)} ${(x2 - d).toFixed(1)} ${y2.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+        out += `<path class="s-${t.state}" d="${p}"/>`;
+        if (t.state === 'running') out += `<path class="s-${t.state} is-flow" d="${p}"/>`;
+      });
+      if (out !== drawn) { svg.innerHTML = out; drawn = out; }
+    };
+    let linkRaf = 0;
+    const queueLinks = () => {
+      if (linkRaf) return;
+      linkRaf = requestAnimationFrame(() => { linkRaf = 0; links(); });
+    };
+
+    const render = (changed: Set<number>) => {
+      tasks.forEach((t, i) => {
+        const line = lines[i], card = cards[i];
+        if (line) paintLine(line, t, changed.has(i));
+        if (card) paintCard(card, t);
+      });
+      if (amd) amd.innerHTML = agentMdHtml(tasks[last], clock, demo.reportHeading);
+      links();
+    };
+    const reset = () => {
+      tasks = fresh();
+      step = 0;
+      clock = DEMO_CLOCK0;
+      last = DEMO_FIRST;
+    };
+    const tick = () => {
+      if (step >= demo.steps.length) { reset(); render(new Set()); return; }
+      clock += DEMO_CLOCK_STEP;
+      const changed = new Set<number>();
+      for (const [i, patch] of demo.steps[step++]) {
+        const t = tasks[i];
+        if (!t) continue;
+        if (patch.state && patch.state !== t.state) changed.add(i);
+        Object.assign(t, patch);
+        last = i;
+      }
+      render(changed);
+    };
+
+    // ── run only when it can be seen ──
+    let onScreen = false;
+    let hovered = false;
+    let timer = 0;
+    const sync = () => {
+      if (reduce.matches) {
+        window.clearTimeout(timer); timer = 0;
+        // Reduced motion lands on the first state, even if it kicks in mid-loop.
+        if (step !== 0) { reset(); render(new Set()); }
+        return;
+      }
+      const run = onScreen && !document.hidden && !hovered;
+      if (run && !timer) {
+        const beat = () => { tick(); timer = window.setTimeout(beat, BEAT); };
+        timer = window.setTimeout(beat, BEAT);
+      } else if (!run && timer) {
+        window.clearTimeout(timer); timer = 0;
+      }
+    };
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver((entries) => {
+        onScreen = entries[entries.length - 1].isIntersecting;
+        sync();
+      }).observe(root);
+    }
+    document.addEventListener('visibilitychange', sync);
+    reduce.addEventListener?.('change', sync);
+    root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { hovered = true; sync(); } });
+    root.addEventListener('pointerleave', () => { if (hovered) { hovered = false; sync(); } });
+
+    if (typeof ResizeObserver === 'function') new ResizeObserver(queueLinks).observe(root);
+    else addEventListener('resize', queueLinks);
+    document.fonts?.ready.then(queueLinks);
+    window.addEventListener('load', queueLinks);
+    queueLinks();
+  }
+</script>
