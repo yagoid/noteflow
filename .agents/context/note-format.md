@@ -566,7 +566,9 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
   - **Notas cifradas:** fuera, como en todo el CLI.
 - **Ajustes** (locales, `settings.json` → `agentTasks`, no se sincronizan; en Windows ese fichero es
   también el del CLI): `enabled` (`false` por defecto: la interfaz de la feature no se enseña — solo lo
-  usa la app), `onFinish` (`review` por defecto | `check`; desde 2026-11-23 — antes `check` —: ausente o
+  usa la app; **desde 2026-12-06 la fuente es `ui-settings.json` → `agentTasks.enabled`, que sí se
+  sincroniza**, y esta es la copia local de respaldo — `patterns.md` § "Tareas con agentes", interruptor
+  sincronizado), `onFinish` (`review` por defecto | `check`; desde 2026-11-23 — antes `check` —: ausente o
   basura se lee `review` y solo un `check` escrito lo cambia; solo se escribe cuando el usuario lo elige, así
   que un fichero viejo que ya tenga `"onFinish": "check"` lo conserva), `staleMinutes` (90) y `discardAfterDays`
   (30; `0` = nunca — solo la app), `commit` (`false` por defecto; solo un `true` explícito lo activa y

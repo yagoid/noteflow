@@ -153,7 +153,7 @@ function info(host) {
     return agentRun.agentRunInfo({
         terminalAvailable: terminalAvailable(),
         platform: process.platform,
-        readAgentTasks: () => host.readSettings().agentTasks,
+        readAgentTasks: () => host.readAgentTasks(),
         probeNode: async (exclude) => ((rememberedNode(exclude, NODE_INFO_TTL_MS) ?? { file: await findSystemNode(exclude) }).file !== null),
     });
 }
@@ -256,7 +256,7 @@ async function confirmCustom(host, parent, custom) {
 }
 function gateFor(host, parent) {
     return {
-        readAgentTasks: () => host.readSettings().agentTasks,
+        readAgentTasks: () => host.readAgentTasks(),
         updateAgentTasks: (change) => updateAgentTasks(host, change),
         isDirectory,
         noteEncrypted: (noteId) => host.noteEncrypted(noteId),

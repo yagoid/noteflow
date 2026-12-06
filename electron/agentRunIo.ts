@@ -38,6 +38,12 @@ export interface AgentRunDialogTexts {
 export interface AgentRunHost {
   readSettings(): Record<string, unknown>
   writeSettings(data: Record<string, unknown>): void
+  /**
+   * settings.json `agentTasks` with `enabled` = the effective switch (synced in
+   * ui-settings.json — main's agentTasksStoredView). Read only: what decides
+   * whether "Run" is on; writes go through readSettings / writeSettings.
+   */
+  readAgentTasks(): unknown
   /** Set when the notes dir is not the default one (NOTEFLOW_NOTES_DIR): the CLI must use the same. */
   notesDirOverride: string | null
   /** Is the note encrypted on disk? (Unknown note → false: the CLI will not find its tasks anyway.) */
@@ -168,7 +174,7 @@ export function info(host: AgentRunHost): Promise<{ terminal: boolean; node: boo
   return agentRun.agentRunInfo({
     terminalAvailable: terminalAvailable(),
     platform: process.platform,
-    readAgentTasks: () => host.readSettings().agentTasks,
+    readAgentTasks: () => host.readAgentTasks(),
     probeNode: async (exclude) => ((rememberedNode(exclude, NODE_INFO_TTL_MS) ?? { file: await findSystemNode(exclude) }).file !== null),
   })
 }
@@ -278,7 +284,7 @@ async function confirmCustom(host: AgentRunHost, parent: BrowserWindow | null, c
 
 function gateFor(host: AgentRunHost, parent: BrowserWindow | null): agentRun.AgentLaunchGate {
   return {
-    readAgentTasks: () => host.readSettings().agentTasks,
+    readAgentTasks: () => host.readAgentTasks(),
     updateAgentTasks: (change) => updateAgentTasks(host, change),
     isDirectory,
     noteEncrypted: (noteId) => host.noteEncrypted(noteId),

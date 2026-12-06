@@ -1,8 +1,8 @@
 // Pure sanitize/merge logic for ui-settings.json — the root-level file of the
 // notes dir that syncs appearance (theme, app font, accent, editor colours) and
 // editor settings (font size/family, readable width, floating TOC, move checked tasks to the
-// bottom, checklist progress rail, what a sidebar click opens on a multi-section note) across
-// devices. Lives in
+// bottom, checklist progress rail, what a sidebar click opens on a multi-section note) and the
+// agent-tasks switch across devices. Lives in
 // electron/ but imports nothing from Electron (same pure-module pattern as
 // syncState.ts / cloudSyncLogic.ts). Covered by tests/electron/uiSettings.test.ts.
 //
@@ -23,7 +23,7 @@
 //     to the theme's triple on every theme change. PENDING in the mobile mirror:
 //     its sanitizer still only accepts triplets, so the phone ignores "text"
 //     (follows the theme) and drops it from the file on its next write.
-// `theme`, `lastDarkThemeId` / `lastLightThemeId` and the `editor` fields always
+// `theme`, `lastDarkThemeId` / `lastLightThemeId`, the `editor` fields and `agentTasks.enabled` always
 // hold concrete values, so null is not accepted for them (invalid values are
 // silently dropped, like sanitizeSectionColors does).
 //
@@ -36,10 +36,30 @@
 // last-write-wins as a whole on GitHub and Cloud. The desktop then falls back to
 // its in-memory memory or NoteFlow Dark / Light, with no errors.
 //
+// `agentTasks.enabled`: the switch of Settings → Agent tasks (the whole feature
+// on/off), synced so every device of the user shows the same. ONLY `enabled`
+// lives here: the rest of `agentTasks` (onFinish, launch, agent, folders,
+// approved, remote…) stays per machine in settings.json. Tri-state, but without
+// null:
+//   - key ABSENT → never written on any device: readers fall back to their legacy
+//     local value (settings.json `agentTasks.enabled`); the desktop seeds the
+//     file with it once per boot, only when that local value is `true`
+//     (planAgentTasksEnabledSeed — absent and false read the same, and seeding
+//     false could beat a `true` another device is seeding at the same time).
+//   - `true` / `false` → the synced value; it wins over the local one either way
+//     (effectiveAgentTasksEnabled).
+// Main keeps settings.json `agentTasks.enabled` in step with the synced value
+// whenever the file holds one (planAgentTasksLocalCopy: at boot and on every
+// change of the file), so the fallback is never older than what this disk last
+// had synced — e.g. after a client that does not know the key drops it.
+// The mobile mirror is getting this same field (same contract, ported in
+// parallel); until it ships there, a phone that saves its appearance drops it
+// like any unknown key (see above) and the desktops fall back to their local value.
+//
 // `ui-settings:set` receives a PARTIAL patch that main merges over what is on
-// disk (shallow per top-level key; per-key for editorColors/editor), so the two
-// renderer stores that own different slices (themeStore → appearance,
-// editorSettingsStore → editor) never clobber each other.
+// disk (shallow per top-level key; per-key for editorColors/editor/agentTasks),
+// so the renderer stores that own different slices (themeStore → appearance,
+// editorSettingsStore → editor) and main (→ agentTasks) never clobber each other.
 
 export type UiEditorColorKey = 'h1' | 'h2' | 'h3' | 'italic' | 'inlineCode' | 'codeAccent'
 
@@ -80,6 +100,11 @@ export interface UiSettings {
      * section: its editor or the note overview (absent = 'editor').
      */
     noteClickOpens?: 'editor' | 'overview'
+  }
+  /** Synced part of the agent-tasks settings (the rest is per machine, in settings.json). */
+  agentTasks?: {
+    /** The feature switch (absent = never written: fall back to settings.json). */
+    enabled?: boolean
   }
 }
 
@@ -184,13 +209,19 @@ export function sanitizeUiSettings(raw: unknown): UiSettings {
     if (hasAny) out.editor = cleaned
   }
 
+  const agent = input.agentTasks
+  if (agent && typeof agent === 'object' && !Array.isArray(agent)) {
+    const enabled = (agent as Record<string, unknown>).enabled
+    if (typeof enabled === 'boolean') out.agentTasks = { enabled }
+  }
+
   return out
 }
 
 /**
  * Merges a raw partial patch (sanitized first) over the current settings.
- * Top-level keys absent from the patch stay untouched; `editorColors` and
- * `editor` merge per key so different stores can update their own slice.
+ * Top-level keys absent from the patch stay untouched; `editorColors`,
+ * `editor` and `agentTasks` merge per key so different stores can update their own slice.
  */
 export function mergeUiSettings(current: UiSettings, patch: unknown): UiSettings {
   const clean = sanitizeUiSettings(patch)
@@ -207,6 +238,54 @@ export function mergeUiSettings(current: UiSettings, patch: unknown): UiSettings
   if (clean.editor) {
     merged.editor = { ...current.editor, ...clean.editor }
   }
+  if (clean.agentTasks) {
+    merged.agentTasks = { ...current.agentTasks, ...clean.agentTasks }
+  }
 
   return merged
+}
+
+function plainRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+/**
+ * The agent-tasks switch as it is: the synced `agentTasks.enabled` of
+ * ui-settings.json when it holds a boolean, else the legacy local one
+ * (settings.json `agentTasks.enabled === true`).
+ */
+export function effectiveAgentTasksEnabled(ui: UiSettings, localAgentTasks: unknown): boolean {
+  const synced = ui.agentTasks?.enabled
+  return typeof synced === 'boolean' ? synced : plainRecord(localAgentTasks).enabled === true
+}
+
+/**
+ * settings.json `agentTasks` as every reader in main must see it: the stored
+ * object (every other key kept) with `enabled` = effectiveAgentTasksEnabled.
+ * A read-only view — never written back as the stored object.
+ */
+export function effectiveAgentTasksStored(ui: UiSettings, localAgentTasks: unknown): Record<string, unknown> {
+  return { ...plainRecord(localAgentTasks), enabled: effectiveAgentTasksEnabled(ui, localAgentTasks) }
+}
+
+/**
+ * The value to write into settings.json `agentTasks.enabled` (the local copy),
+ * or null to leave it: the synced boolean when the file holds one and the copy
+ * says otherwise. With no synced value the copy is the source: never touched.
+ */
+export function planAgentTasksLocalCopy(ui: UiSettings, localAgentTasks: unknown): boolean | null {
+  const synced = ui.agentTasks?.enabled
+  if (typeof synced !== 'boolean') return null
+  return plainRecord(localAgentTasks).enabled === synced ? null : synced
+}
+
+/**
+ * The patch that seeds ui-settings.json with the local switch, or null: only
+ * when the file has no synced value yet AND the local one is on. A synced
+ * boolean is never overwritten; a local off is not written (it reads the same
+ * as absent, and could beat a `true` another device seeds meanwhile).
+ */
+export function planAgentTasksEnabledSeed(ui: UiSettings, localAgentTasks: unknown): UiSettings | null {
+  if (typeof ui.agentTasks?.enabled === 'boolean') return null
+  return plainRecord(localAgentTasks).enabled === true ? { agentTasks: { enabled: true } } : null
 }

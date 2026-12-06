@@ -1828,8 +1828,8 @@ copia desde la app y preguntar al desconectar.
 - **Metadata:** `METADATA_FILENAMES` = groups.json, **folders.json**, section-colors.json,
   **note-order.json**, templates.json, snippets.json, ui-settings.json (los dos en negrita se pusheaban
   pero NO se pulleaban — bug arreglado con el cambio de formato). `templates.json` (plantillas),
-  `snippets.json` (fragmentos del toolbar) y `ui-settings.json` (apariencia + ajustes del editor, ver
-  `architecture.md`) siguen el mismo patrón simple que note-order: push debounced + pull. ⚠️ La lista
+  `snippets.json` (fragmentos del toolbar) y `ui-settings.json` (apariencia + ajustes del editor + el
+  interruptor de tareas con agentes, ver `architecture.md`) siguen el mismo patrón simple que note-order: push debounced + pull. ⚠️ La lista
   tiene espejos en `CLOUD_METADATA_FILENAMES` (`cloudSyncLogic.ts`; si el JSON es un array de objetos
   con `id`, valorar también `CLOUD_MERGEABLE_METADATA`), en `RESERVED_ROOT_NAMES` (`main.ts`) y en el
   CLI (`cli/noteflow.js`: `CLOUD_METADATA_FILES` — un test de interop lo compara con el de escritorio —
