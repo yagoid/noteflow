@@ -50,6 +50,9 @@ export type UiSettingsPayload = {
     showTaskProgress?: boolean
     noteClickOpens?: 'editor' | 'overview'
   }
+  agentTasks?: {
+    enabled?: boolean
+  }
 }
 
 type StickyPillSize = { width: number; height: number; slot: number }

@@ -1131,13 +1131,15 @@ Los items de lista de tareas (`- [ ]`) tienen soporte extendido:
 Una tarea de una checklist se puede **encargar a un agente de IA externo** (Claude Code, Codex… con el
 CLI `noteflow`, en esta máquina o en otra con sync) y seguir desde la nota cómo va. **Apagado por
 defecto**: se activa en **Ajustes → Agent tasks** (la primera del grupo *Your notes*, encima de *Data*) y no necesita que el
-asistente de la app esté configurado. Apagado, y sin tareas encargadas en las notas, la app no cambia.
+asistente de la app esté configurado. **El interruptor se sincroniza** entre tus dispositivos (con GitHub o
+NoteFlow Cloud, también con el móvil): activarlo en uno lo activa en los demás; las opciones (*Run with*,
+modelo, carpeta de cada nota, *Other computers*…) siguen siendo de cada equipo. Apagado, y sin tareas encargadas en las notas, la app no cambia.
 - **El panel de Ajustes → Agent tasks** (2026-12-03, prototipo «A2 · Circuito + listas»; mismo esquema que
   Ajustes → Sync):
   - **Tarjeta de estado** arriba: el **interruptor** de la función, el título y una etiqueta — *Ready* (verde:
     activa y *Run* se puede usar), *Run unavailable* (ámbar: agente de terminal en la versión de Microsoft
-    Store o en Windows sin Node.js) u *Off* —, una línea gris (*Run opens Claude Code in a terminal · this
-    device only*, «…with the prompt written» con una app; el motivo si *Run* no está disponible; apagada,
+    Store o en Windows sin Node.js) u *Off* —, una línea gris (*Run opens Claude Code in a terminal · set
+    up on each device* —lo que abre *Run* se configura en cada equipo—, «…with the prompt written» con una app; el motivo si *Run* no está disponible; apagada,
     qué hace la función) y, activa, **Open agents view** (abre el cerebro en modo *Agents* y cierra Ajustes).
     Dentro, un **esquema**: *Your task* (en cola, en la nota) —▶ *Run*→ el agente (resaltado; debajo
     *Terminal*/*App* · el modelo si no es el por defecto · el esfuerzo) —*in parallel* / *one after
@@ -1147,7 +1149,7 @@ asistente de la app esté configurado. Apagado, y sin tareas encargadas en las n
     punto que lo recorre cuando está listo; si *Run* no está disponible se pinta discontinuo en ámbar con el
     motivo corto (*⚠ needs Node.js*). **Cada nodo es un botón** que lleva a su lista con un destello breve.
     En ancho estrecho el esquema se apila. Apagada la función, todo el esquema sale atenuado y sirve de
-    explicación; debajo, una línea con lo que trae activarla y «Each device has its own switch». Sin listas.
+    explicación; debajo, una línea con lo que trae activarla y «The switch syncs across your devices». Sin listas.
   - **Activa, tres listas con borde y sin iconos** (*Run* —a su derecha, el agente—, *When finished*,
     *Other computers*): cada fila con su título, **una línea gris que dice lo que hace el valor elegido**
     (cambia con la elección) y el control a la derecha; las notas y avisos van debajo, dentro de la fila.
@@ -2456,8 +2458,8 @@ Settings → Startup:
   código con el icono del robot y **Run**; el clip, con rótulos numerados de los tres pasos, abre un
   terminal genérico donde el agente trabaja con `noteflow task …` mientras la nota muestra la tarea en
   curso, el tick al acabar y su informe; bajo el texto pregunta «Do you use coding agents like Claude
-  Code or Codex?» con un interruptor grande que la activa ahí mismo —el mismo ajuste local que Ajustes →
-  IA → Agent tasks, así que también la apaga y muestra su estado real—), los archivos vinculados (v2.3.0: editar un `.md` o cualquier archivo de texto externo en su sitio, vincularlo desde el `+` o abrirlo desde el sistema), los dibujos (v2.3.0: `/draw` y Mermaid),
+  Code or Codex?» con un interruptor grande que la activa ahí mismo —el mismo ajuste (sincronizado) que Ajustes →
+  Agent tasks, así que también la apaga y muestra su estado real—), los archivos vinculados (v2.3.0: editar un `.md` o cualquier archivo de texto externo en su sitio, vincularlo desde el `+` o abrirlo desde el sistema), los dibujos (v2.3.0: `/draw` y Mermaid),
   **"Also new in v2.3"** (diapositiva de versión, ver abajo) y "And much more"
   (rejilla: notas cifradas, plantillas, temas y acentos, tareas con alarma, vista dividida
   `Ctrl+Click`, CLI, importar de Notion y Keep; cada chip se pulsa y despliega 1–2 frases de qué

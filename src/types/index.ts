@@ -832,6 +832,13 @@ export interface UiSettings {
     /** Sidebar click on a multi-section note: editor (absent) or note overview. */
     noteClickOpens?: 'editor' | 'overview'
   }
+  /**
+   * Synced switch of Settings → Agent tasks (absent = never written: settings.json's).
+   * Main owns it: the renderer reads and sets it through agentTasksGetSettings / agentTasksSetSettings.
+   */
+  agentTasks?: {
+    enabled?: boolean
+  }
 }
 
 /**

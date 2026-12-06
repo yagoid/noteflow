@@ -451,11 +451,12 @@ export const settings = {
     openNotesFolder: 'Open notes folder',
   },
 
-  // Settings → Agent tasks: checklist tasks handed to external AI agents (local, per-device
-  // switch, off by default; independent of the app's own AI). The options only show while it is on.
+  // Settings → Agent tasks: checklist tasks handed to external AI agents (the switch syncs across
+  // devices, off by default; its options stay per device; independent of the app's own AI). The
+  // options only show while it is on.
   agents: {
     intro: 'Hand checklist tasks to AI coding agents such as Claude Code or Codex, and follow their status and reports next to each task.',
-    scope: 'Each device has its own switch.',
+    scope: 'The switch syncs across your devices.',
     enable: 'Enable agent tasks',
     disable: 'Disable agent tasks',
     // Shown under the status card while it is off: what turning it on brings (followed by `scope`).
@@ -470,7 +471,8 @@ export const settings = {
     // Why Run can't be used on this computer with what is chosen (short: the card's line).
     factsNoNode: 'Needs Node.js 18 or later to open agents in a terminal',
     factsStore: 'The Microsoft Store version cannot open a terminal',
-    thisDeviceOnly: 'this device only',
+    // After the facts above: what Run opens (and the rest of its options) is set on each device — the switch syncs.
+    runPerDevice: 'set up on each device',
     openView: 'Open agents view',
     // The diagram of the status card: your task → Run → the agent → when finished, and other computers.
     map: {

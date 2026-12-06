@@ -67,7 +67,15 @@ import * as agentRun from './agentRun'
 import * as agentRunIo from './agentRunIo'
 import * as agentRemote from './agentRemote'
 import * as agentRemoteHost from './agentRemoteHost'
-import { sanitizeUiSettings, mergeUiSettings, type UiSettings } from './uiSettings'
+import {
+  sanitizeUiSettings,
+  mergeUiSettings,
+  effectiveAgentTasksEnabled,
+  effectiveAgentTasksStored,
+  planAgentTasksEnabledSeed,
+  planAgentTasksLocalCopy,
+  type UiSettings,
+} from './uiSettings'
 import * as importers from './importers'
 import { migrateNotesDirToV2 } from './migration'
 import { primeLocalOnlyDirs, listSyncedNoteDirs } from './localOnlyNotes'
@@ -663,6 +671,17 @@ function broadcastPulledNotes(result: SyncPullResult, opts: { manual: boolean })
       BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('notes-updated', filePath, null))
     }
   }
+  // ui-settings.json may have brought the agent-tasks switch from another device;
+  // and once a pull went through, this machine's switch may be seeded into it.
+  agentTasksEnabledMaybeChanged()
+  if (!agentTasksSeedDone && result.errors.length === 0 && result.incomplete !== true && activeInitialPullOk()) seedAgentTasksEnabledOnce()
+}
+
+/** The live backend's first pull of this boot succeeded (its push gate is open). */
+function activeInitialPullOk(): boolean {
+  return cloudSync.isCloudSyncEnabled()
+    ? cloudSync.getCloudSyncStatus().initialPullStatus === 'ok'
+    : githubSync.getSyncStatus().initialPullStatus === 'ok'
 }
 
 function broadcastPullResult(
@@ -2650,6 +2669,18 @@ function startNotesWatcher(): void {
       }, 150))
       return
     }
+    // ui-settings.json written by another process (the CLI's pull, an editor) or
+    // by a pull here: only the agent-tasks switch is followed from here (the
+    // appearance follows the pulls' 'notes-updated'). Main's own writes are no-ops.
+    if (rel === 'ui-settings.json') {
+      const existing = pendingWatchDebounce.get('__ui-settings__')
+      if (existing) clearTimeout(existing)
+      pendingWatchDebounce.set('__ui-settings__', setTimeout(() => {
+        pendingWatchDebounce.delete('__ui-settings__')
+        agentTasksEnabledMaybeChanged()
+      }, 150))
+      return
+    }
     // Root-level files (json/README/marker/flat .md) — note dirs never contain a dot
     if (parts.length === 1 && dir.includes('.')) return
     if (parts.length === 2 && !parts[1].endsWith('.md')) return
@@ -3089,8 +3120,24 @@ function agentFileOf(dir: string): string {
   return path.join(NOTES_DIR, dir, agentTasks.AGENT_MD)
 }
 
+// The switch of the feature (`enabled`) is SYNCED: it lives in ui-settings.json
+// (`agentTasks.enabled`, uiSettings.ts), the rest of `agentTasks` stays in this
+// machine's settings.json. Every reader in main goes through agentTasksStoredView
+// (settings.json's object with `enabled` = the effective switch) — never
+// readSettings().agentTasks for `enabled`, so there is one source of truth.
+
+/** The effective switch: ui-settings.json when it holds one, else settings.json (effectiveAgentTasksEnabled). */
+function agentTasksEnabledNow(): boolean {
+  return effectiveAgentTasksEnabled(readUiSettingsFile(), readSettings().agentTasks)
+}
+
+/** settings.json `agentTasks` with `enabled` = the effective switch. READ-ONLY: writes go through readSettings(). */
+function agentTasksStoredView(): Record<string, unknown> {
+  return effectiveAgentTasksStored(readUiSettingsFile(), readSettings().agentTasks)
+}
+
 function agentTaskSettings(): agentTasks.AgentTaskSettings {
-  return agentTasks.sanitizeAgentTaskSettings(readSettings().agentTasks)
+  return agentTasks.sanitizeAgentTaskSettings(agentTasksStoredView())
 }
 
 function broadcastAgentTasksChanged(dir: string): void {
@@ -3287,23 +3334,111 @@ ipcMain.handle('agent-tasks:new-id', (_event, alsoTaken?: unknown): string =>
 // The patch can only name the keys patchAgentTaskSettings knows: `folders` and
 // `approved` (what "Run" may launch, and where) are NOT writable from here.
 // settings.json `agentTasks` — local to this machine, never synced; the CLI
-// reads `onFinish` and `staleMinutes` from the same object. A change is told to
-// every window ('agent-tasks:settings-changed'): the switch of Settings → Agent tasks
-// applies at once to the open editors, sticky notes included.
+// reads `onFinish` and `staleMinutes` from the same object. EXCEPT `enabled`, the
+// switch of Settings → Agent tasks: it goes to ui-settings.json (synced) and is
+// mirrored into settings.json (the fallback while the synced file lacks it). A
+// change is told to every window ('agent-tasks:settings-changed', with the
+// effective settings): the switch applies at once to the open editors, sticky
+// notes included.
 ipcMain.handle('agent-tasks:get-settings', () => agentTaskSettings())
 
 ipcMain.handle('agent-tasks:set-settings', (_event, patch: unknown) => {
+  const before = agentTaskSettings()
+  const wasHostActive = remoteHostActive()
   const settings = readSettings()
   const plan = agentTasksFile.planAgentSettingsUpdate(settings.agentTasks, patch)
   if (plan.changed) {
     settings.agentTasks = plan.next
     writeSettings(settings)
-    BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('agent-tasks:settings-changed', plan.settings))
-    // "Run with" decides the agent remote requests run with (agent-remote:get → runner).
+  }
+  if (patch && typeof patch === 'object' && 'enabled' in patch) {
+    const enabled = plan.settings.enabled
+    if (readUiSettingsFile().agentTasks?.enabled !== enabled) writeUiSettingsPatch({ agentTasks: { enabled } })
+  }
+  return agentTaskSettingsChanged(before, wasHostActive)
+})
+
+/** What main saw last of the switch (agentTasksEnabledMaybeChanged); null until the boot reads it. */
+let agentTasksEnabledKnown: boolean | null = null
+
+/**
+ * After a write of the agent-tasks settings or of the switch: the windows and
+ * main's side effects follow the effective settings. Returns them.
+ */
+function agentTaskSettingsChanged(before: agentTasks.AgentTaskSettings, wasHostActive: boolean): agentTasks.AgentTaskSettings {
+  const after = agentTaskSettings()
+  agentTasksEnabledKnown = after.enabled
+  if (JSON.stringify(after) !== JSON.stringify(before)) {
+    BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('agent-tasks:settings-changed', after))
+    // "Run with" decides the agent remote requests run with (agent-remote:get → runner),
+    // and the switch whether this computer is a host at all.
     agentRemoteBroadcast()
   }
-  return plan.settings
-})
+  if (remoteHostActive() !== wasHostActive) {
+    // The GitHub loop takes (or drops) the host's cadence; switched on: look now.
+    scheduleAutoSyncTick()
+    scheduleRemoteRunCheck(500)
+  }
+  return after
+}
+
+/**
+ * settings.json's copy of the switch follows the synced value whenever the file
+ * holds one (planAgentTasksLocalCopy) — also when it arrived while the app was
+ * closed (the CLI's pull): the copy is the fallback if a client that does not
+ * know the key drops it later, and what the boot seeds from.
+ */
+function syncAgentTasksLocalCopy(ui: UiSettings): void {
+  const copy = planAgentTasksLocalCopy(ui, readSettings().agentTasks)
+  if (copy === null) return
+  updateAgentTasksSettings((now) => ({ ...(now && typeof now === 'object' && !Array.isArray(now) ? now : {}), enabled: copy }))
+}
+
+/**
+ * ui-settings.json changed under main — a pull of either backend, the CLI, another
+ * process: settings.json's copy follows it and, when the effective switch moved,
+ * the windows and main's side effects are told, as if it had been toggled here.
+ * A file that can't be read or parsed (caught mid-write) changes nothing: the
+ * next event settles it. Cheap (two small reads); a no-op for main's own writes
+ * (they update the known value).
+ */
+function agentTasksEnabledMaybeChanged(): void {
+  const ui = readUiSettingsFileStrict()
+  if (ui === null) return
+  const stored = readSettings().agentTasks
+  const enabled = effectiveAgentTasksEnabled(ui, stored)
+  syncAgentTasksLocalCopy(ui)
+  const known = agentTasksEnabledKnown
+  agentTasksEnabledKnown = enabled
+  if (known === null || known === enabled) return
+  const previous = { ...(stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}), enabled: known }
+  const before = agentTasks.sanitizeAgentTaskSettings(previous)
+  const wasHostActive = agentRemote.agentRemoteHostActive(previous, os.hostname())
+  agentTaskSettingsChanged(before, wasHostActive)
+}
+
+/**
+ * Seeds ui-settings.json with this machine's switch, once per boot, when the file
+ * has none yet and the local one is on (planAgentTasksEnabledSeed): other devices
+ * learn it. Only once the sync can't clobber anything with it — no backend set up,
+ * or after a pull of the boot that went through (the remote's value, when it has
+ * one, is on disk by then, and a seeded `true` is a plain local edit on top of it).
+ */
+let agentTasksSeedDone = false
+function seedAgentTasksEnabledOnce(): void {
+  if (agentTasksSeedDone) return
+  try {
+    // Strict read: a file caught mid-write (CLI pull) must not be merged over as `{}`.
+    // Unreadable → try again on the next pull.
+    const ui = readUiSettingsFileStrict()
+    if (ui === null) return
+    agentTasksSeedDone = true
+    const seed = planAgentTasksEnabledSeed(ui, readSettings().agentTasks)
+    if (seed) writeUiSettingsPatch(seed)
+  } catch (err) {
+    console.error('[agent-tasks] could not seed ui-settings.json:', String(err))
+  }
+}
 
 // ── Agent tasks: "Run" (agentRunIo.ts / agentRun.ts) ─────────────────────────
 // Launches an agent on tasks of a note: the bundled CLI (`noteflow run`) in an
@@ -3322,6 +3457,7 @@ ipcMain.handle('agent-tasks:set-settings', (_event, patch: unknown) => {
 // Links go through this dedicated channel ('app:open-url' stays https-only).
 const agentRunHost: agentRunIo.AgentRunHost = {
   readSettings: () => readSettings(),
+  readAgentTasks: () => agentTasksStoredView(),
   writeSettings: (data) => writeSettings(data),
   notesDirOverride: process.env.NOTEFLOW_NOTES_DIR ? NOTES_DIR : null,
   noteEncrypted(noteId) {
@@ -3381,7 +3517,7 @@ function updateAgentTasksSettings(change: (stored: unknown) => Record<string, un
 /** Is this computer a host now (switched on, with the agent-tasks feature)? */
 function remoteHostActive(): boolean {
   try {
-    return agentRemote.agentRemoteHostActive(readSettings().agentTasks, os.hostname())
+    return agentRemote.agentRemoteHostActive(agentTasksStoredView(), os.hostname())
   } catch {
     return false
   }
@@ -3390,7 +3526,7 @@ function remoteHostActive(): boolean {
 /** The view of the page (no secret). Reading writes nothing: the host id is made when the host is switched on or pairs. */
 function agentRemoteViewNow(): agentRemote.AgentRemoteView & { hosts: Record<string, string> } {
   const settings = readSettings()
-  const view = agentRemote.agentRemoteView(settings.agentTasks, os.hostname())
+  const view = agentRemote.agentRemoteView(agentTasksStoredView(), os.hostname())
   // Names of the hosts this computer knows, to show in a task's report (no secret).
   const hosts: Record<string, string> = {}
   for (const h of agentRemote.remoteHostsView(settings.remoteHosts)) hosts[h.hostId] = h.name
@@ -3410,7 +3546,7 @@ function readNoteForRemote(dir: string): { id: string; title: string; encrypted:
 
 const agentRemoteHostDeps: agentRemoteHost.AgentRemoteHostDeps = {
   hostname: os.hostname(),
-  readAgentTasks: () => readSettings().agentTasks,
+  readAgentTasks: () => agentTasksStoredView(),
   updateAgentTasks: (change) => updateAgentTasksSettings(change),
   get terminalAvailable() {
     return agentRunIo.terminalAvailable()
@@ -3508,7 +3644,7 @@ async function confirmAgentRemote(parent: BrowserWindow | null, kind: agentRemot
 function agentRemoteSettingsDeps(parent: BrowserWindow | null): agentRemoteHost.AgentRemoteSettingsDeps {
   return {
     hostname: os.hostname(),
-    readAgentTasks: () => readSettings().agentTasks,
+    readAgentTasks: () => agentTasksStoredView(),
     updateAgentTasks: (change) => updateAgentTasksSettings(change),
     newHostId: () => randomBytes(5).toString('hex'),
     confirm: (kind) => confirmAgentRemote(parent, kind),
@@ -3571,7 +3707,8 @@ ipcMain.handle('agent-remote:remove-host', (_event, hostId: unknown) => {
 })
 
 ipcMain.handle('agent-remote:request', (_event, payload: unknown) => agentRemoteHost.requestRemoteRun({
-  readSettings: () => readSettings(),
+  // Read only: `agentTasks` with the effective switch (agentTasksStoredView).
+  readSettings: () => ({ ...readSettings(), agentTasks: agentTasksStoredView() }),
   noteDirOf: noteDirOfId,
   readNote: readNoteForRemote,
   isLinkedNote: (noteId) => isLinkedNoteId(noteId),
@@ -6631,24 +6768,55 @@ function readUiSettingsFile(): UiSettings {
   }
 }
 
+/**
+ * Like readUiSettingsFile, but null when the file is there and can't be read or
+ * parsed (e.g. caught half-written): "no key" and "can't tell" are not the same
+ * for the agent-tasks switch. A missing file is `{}` (nothing synced).
+ */
+function readUiSettingsFileStrict(): UiSettings | null {
+  let text: string
+  try {
+    text = fs.readFileSync(UI_SETTINGS_FILE, 'utf-8')
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? {} : null
+  }
+  try {
+    return sanitizeUiSettings(JSON.parse(text))
+  } catch {
+    return null
+  }
+}
+
 // Synchronous on purpose: themeStore.initTheme() needs it before the first paint
 // (same reason settings:get-theme is a sendSync channel).
 ipcMain.on('ui-settings:get', (event) => {
   event.returnValue = readUiSettingsFile()
 })
 
-// Receives a PARTIAL patch and merges it over what is on disk, so themeStore
-// (appearance) and editorSettingsStore (editor) never clobber each other's slice.
-ipcMain.handle('ui-settings:set', (event, patch: unknown) => {
+/**
+ * Merges a PARTIAL patch over ui-settings.json on disk, writes it and schedules
+ * its push (both backends: the same gated schedulePush as any metadata file).
+ * Telling the windows is the caller's business.
+ */
+function writeUiSettingsPatch(patch: unknown): void {
   const merged = mergeUiSettings(readUiSettingsFile(), patch)
   const content = JSON.stringify(merged, null, 2)
   fs.writeFileSync(UI_SETTINGS_FILE, content, 'utf-8')
+  getActiveSyncProvider().schedulePush('ui-settings.json', content)
+}
+
+// Receives a PARTIAL patch and merges it over what is on disk, so themeStore
+// (appearance), editorSettingsStore (editor) and main (agentTasks, through
+// 'agent-tasks:set-settings') never clobber each other's slice.
+ipcMain.handle('ui-settings:set', (event, patch: unknown) => {
+  writeUiSettingsPatch(patch)
   BrowserWindow.getAllWindows().forEach((win) => {
     if (win.webContents.id !== event.sender.id) {
       win.webContents.send('notes-updated')
     }
   })
-  getActiveSyncProvider().schedulePush('ui-settings.json', content)
+  // A patch that names agentTasks (no store sends one today) is still followed.
+  agentTasksEnabledMaybeChanged()
 })
 
 // Linked notes (external .md, this device only) never reach note-order.json: their place in
@@ -7082,6 +7250,15 @@ app.whenReady().then(async () => {
     const status = account.getAccountStatus()
     return { signedIn: status.signedIn, identity: accountIdentityOf(status) }
   })()
+
+  // The agent-tasks switch as the boot finds it (a later change of ui-settings.json is
+  // compared with it); settings.json's copy first takes a synced value that arrived
+  // while the app was closed (the CLI's pull), so neither the fallback nor the seed
+  // below is stale. With no backend set up nothing can come to clobber a seed.
+  const bootUi = readUiSettingsFileStrict()
+  if (bootUi) syncAgentTasksLocalCopy(bootUi)
+  agentTasksEnabledKnown = agentTasksEnabledNow()
+  if (!cloudEnabled && !connected) seedAgentTasksEnabledOnce()
 
   const isStartupMode = process.argv.includes('--noteflow-startup')
   const startupStickies = (readSettings().startupStickies ?? []) as Array<{ noteId: string; sectionId: string }>

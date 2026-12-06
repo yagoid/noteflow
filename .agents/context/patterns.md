@@ -1920,8 +1920,10 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
 > modelo. La lógica (estados, acciones, mecánica del menú) sigue valiendo.
 
 - **Opt-in total.** `agentTasks.enabled` (Ajustes → **Agent tasks**, entrada propia del grupo *Your notes*
-  de la barra de Ajustes (encima de *Data*), icono `Bot`; apagado por defecto, local de cada dispositivo,
-  independiente de que la IA de la app esté configurada). Hasta 2026-12-02 colgaba de Ajustes → IA → "Your
+  de la barra de Ajustes (encima de *Data*), icono `Bot`; apagado por defecto, independiente de que la IA
+  de la app esté configurada). **El interruptor se sincroniza** (desde 2026-12-06; antes era local de cada
+  dispositivo) — ver «Interruptor sincronizado» justo debajo; el resto de opciones de la función siguen
+  siendo de cada equipo. Hasta 2026-12-02 colgaba de Ajustes → IA → "Your
   notes and AI"; se sacó a su panel (`Settings/AgentsPanel.tsx`, textos en `settings.agents` de i18n).
   **El panel** sigue el prototipo **«A2 · Circuito + listas»**, elegido el **2026-12-03** (el HTML vive
   fuera de git, en `docs-ai/prototipos/ajustes-agentes/`): el esquema de Ajustes → Sync —tarjeta de estado con
@@ -1931,7 +1933,8 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
     el título y un `StatusBadge` — *Ready* (ok), *Run unavailable* (warn: agente de terminal con
     `runTerminal === false` —Store— o `runNode === false` —Windows sin Node—, la misma condición que las notas
     `runStore` / `runNoNode` bajo *Run with*), *Off* (neutral) —, una línea de datos (*Run opens <agente> in a
-    terminal* / *…with the prompt written* · *this device only*; el motivo si no está disponible; apagada,
+    terminal* / *…with the prompt written* · *set up on each device* —la configuración de *Run* es de cada
+    equipo; el interruptor se sincroniza—; el motivo si no está disponible; apagada,
     `intro`) y, activa y en la ventana principal, **Open agents view** (`PRIMARY_BUTTON`; `openAgentsView()`
     de `Brain/agents/openInAgentsView.ts`: modo *Agents* + `setBrainView(true)`, y cierra Ajustes).
   - **El esquema** (`Settings/AgentsMap.tsx`, solo tokens del tema y los tonos de `statusTone.ts`): *Your
@@ -1963,6 +1966,41 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
     - **Other computers** (§ "Tareas con agentes: ejecutar desde otro dispositivo"): *Requests from other
       devices* y, encendido, sus opciones como filas de la misma lista; luego *Computers you can run on*
       (`AgentRemoteRows.tsx`).
+  - **Interruptor sincronizado** (2026-12-06, contrato acordado con el móvil, que lo porta en paralelo):
+    vive en `ui-settings.json` → `agentTasks: { enabled }` (solo esa clave; saneado/merge por clave en
+    `electron/uiSettings.ts`), no en `settings.json`. Tri-estado sin `null`: **ausente** = se usa la copia
+    local (`settings.json` → `agentTasks.enabled === true`); `true`/`false` = el sincronizado, que gana
+    (`effectiveAgentTasksEnabled`, pura). **Una sola fuente en main:** todo lo que mira `enabled`
+    (`agentTaskSettings`, `agent-run:info`, la puerta de *Run*, el anfitrión y el solicitante de «Run en
+    otro equipo», `remoteHostActive` y la cadencia de GitHub) recibe `agentTasksStoredView()` = el objeto
+    de `settings.json` con `enabled` sustituido por el efectivo (inyectado: `readAgentTasks` de los deps,
+    `AgentRunHost.readAgentTasks`); nada lee `readSettings().agentTasks.enabled` directamente, y las
+    escrituras siguen leyendo `settings.json` crudo. **Escribir** (`agent-tasks:set-settings` con
+    `enabled`): `ui-settings.json` vía `writeUiSettingsPatch` (lo mismo que `ui-settings:set`: merge,
+    escritura, `schedulePush`; sin `notes-updated`, que nada del renderer necesita para esto) **y** la copia
+    de `settings.json`. **La copia local** sigue al valor sincronizado siempre que el fichero tenga uno y
+    difiera (`planAgentTasksLocalCopy`, pura): al arrancar (antes de la siembra; recoge lo que trajo el pull
+    del CLI con la app cerrada) y en cada `agentTasksEnabledMaybeChanged`; sin valor sincronizado no se toca. **Llegar por sync:** `broadcastPulledNotes` (todos los pulls, GitHub y Cloud, auto y
+    manuales) y el watcher del dir de notas (rama de `ui-settings.json`: el pull del CLI, otro proceso)
+    llaman a `agentTasksEnabledMaybeChanged`, que lee el fichero en modo estricto (si no se puede leer o
+    parsear —pillado a medio escribir— no hace nada: ni copia, ni aviso, ni último visto; el siguiente evento
+    lo resuelve), pone la copia local al día y, si el efectivo cambió respecto al último visto, hace lo mismo
+    que un cambio local (`agentTaskSettingsChanged`):
+    `agent-tasks:settings-changed` con los ajustes efectivos (el store aplica y, si cambia `enabled`, vuelve a
+    pedir `agent-run:info`), `agentRemoteBroadcast()` y, si cambia si este equipo es anfitrión,
+    `scheduleAutoSyncTick()` + `scheduleRemoteRunCheck`. **Siembra** (`planAgentTasksEnabledSeed`, pura):
+    si el fichero no tiene la clave y la local es `true`, una vez por arranque — sin sync configurado, al
+    arrancar; con sync, tras el primer pull del arranque que va bien (`initialPullStatus === 'ok'`, sin
+    errores ni `incomplete`), cuando el valor remoto, si lo hay, ya está en disco y la siembra es una edición
+    local normal encima. Solo `true`: ausente y `false` se leen igual, y sembrar `false` podía ganar a un
+    `true` que otro equipo sembrase a la vez. Nunca pisa un booleano sincronizado. En el sync,
+    `ui-settings.json` no es fusionable por `id`: sin base gana el remoto entero (copia de lo local en los
+    backups); con base, `mergeMetadata` fusiona por clave (así un `enabled` de un lado y un
+    `editor.fontSize` del otro se conservan los dos; de un choque real gana el remoto) — tests en
+    `githubMetadata.test.ts`. El CLI no lee `enabled` (no cambia).
+    **Riesgo residual:** un equipo que esté cerrado mientras B lo apaga y después un móvil antiguo borra la
+    clave nunca ve el `false`: conserva `true` en su copia local y, al arrancar, vuelve a sembrar `true` para
+    todos. Solo lo cierra el port del campo al móvil.
   **Apagado y sin marcadores en las notas, la
   app no cambia en nada**: lo único que hace es leer el ajuste una vez por ventana (`ensureLoaded`).
   **Apagado pero con una tarea que trae marcador** (llegó por sync): el estado se pinta igual (casilla o
@@ -2992,8 +3030,8 @@ renderer, argumentos de `noteflow run`, script lanzador, elección de terminal, 
       Ajustes lo explica bajo el selector (`agentRunNoNode`). Un `PATH` cambiado por un instalador
       no llega a la app hasta reiniciarla (el mensaje de Ajustes lo dice).
     - **Función apagada: cero coste — no se ejecuta ningún binario del `PATH`.** Buscar Node *ejecuta*
-      `node --version`, así que `agent-run:info` solo busca si **main** lee en `settings.json`
-      `agentTasks.enabled === true` y `launch === 'terminal'` (`agentRunInfo`, pura, en
+      `node --version`, así que `agent-run:info` solo busca si **main** lee la función activada (el
+      `enabled` efectivo, ver «Interruptor sincronizado») y `launch === 'terminal'` (`agentRunInfo`, pura, en
       `agentRun.ts`; no se fía del renderer) y solo en Windows; si no, responde `node: true` ("nada en
       contra") sin lanzar nada. La puerta de un lanzamiento ya exigía la función activada antes de
       mirar. Como la respuesta depende de esos dos ajustes, el store **vuelve a preguntar cuando
@@ -5288,7 +5326,7 @@ diapositivas que este dispositivo no ha visto. Piezas:
 - **Preguntas en la diapositiva** (`ask` en `WhatsNewSlide` → `AskSwitch.tsx`): una diapositiva puede
   preguntar ahí mismo si activar su feature, con un **interruptor grande** bajo el texto. Hoy solo
   `agent-tasks` (`ask: 'agentTasks'`): «Do you use coding agents like Claude Code or Codex?» + el
-  interruptor, que es **el mismo ajuste local** que Ajustes → Agent tasks
+  interruptor, que es **el mismo ajuste (sincronizado)** que Ajustes → Agent tasks
   (`agentTasksStore.settings.enabled` vía `setSettings`; carga con `ensureLoaded`). Muestra el estado
   real (también al volver a verla) y sirve para apagarlo; la etiqueta cambia «Turn on agent tasks» →
   «Agent tasks are on» y la línea de debajo dice dónde cambiarlo / dónde buscar el robot (copy en

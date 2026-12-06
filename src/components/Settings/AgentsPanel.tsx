@@ -78,7 +78,7 @@ export function AgentsPanel({ onClose }: { onClose: () => void }) {
       blocked === 'store' ? a.factsStore
         : blocked === 'node' ? a.factsNoNode
         : tf(inTerminal ? a.factsTerminal : a.factsApp, { agent }),
-      a.thisDeviceOnly,
+      a.runPerDevice,
     ].join(' · ')
 
   // The diagram's lines: the agent's (kind · model · effort), when finished, other computers.

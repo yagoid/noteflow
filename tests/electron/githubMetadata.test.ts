@@ -232,3 +232,38 @@ describe('planCloudMetadataRow (NoteFlow Cloud: the same rules, from the base of
     }
   })
 })
+
+// ui-settings.json is not an id array (isMergeableMetadata false): no base → the
+// remote wins (local backed up); with a base, both edits are merged key by key
+// (mergeMetadata's object merge) — the synced agent-tasks switch included.
+describe('ui-settings.json: agentTasks.enabled merges per key, like editor', () => {
+  const BASE = json({ editor: { fontSize: 14 } })
+  const LOCAL = json({ editor: { fontSize: 14 }, agentTasks: { enabled: true } }) // switched on here
+  const REMOTE = json({ editor: { fontSize: 18 } }) // font size changed on the other device
+  const both = { editor: { fontSize: 18 }, agentTasks: { enabled: true } }
+
+  it('GitHub, reconciled and edited on both sides: both changes kept, the result goes up', () => {
+    const d = planGithubMetadataPull('ui-settings.json', LOCAL, REMOTE, { reconciled: true, edited: true, base: BASE })
+    expect(d.action === 'write' && JSON.parse(d.content)).toEqual(both)
+    expect(d).toMatchObject({ merged: true, push: true })
+  })
+
+  it('NoteFlow Cloud, from the base of the store: the same merge', () => {
+    const base = { seq: 5, hash: hashForBase('ui-settings.json', BASE) }
+    const d = planCloudMetadataRow('ui-settings.json', LOCAL, { seq: 7, content: REMOTE }, { base, baseContent: BASE, pending: true, own: false })
+    expect(d.action === 'write' && JSON.parse(d.content)).toEqual(both)
+    expect(d).toMatchObject({ push: true })
+  })
+
+  it('a clash on the switch with a known base: the remote value wins (no device overrides another by seeding)', () => {
+    const remoteOff = json({ editor: { fontSize: 14 }, agentTasks: { enabled: false } })
+    const d = planGithubMetadataPull('ui-settings.json', LOCAL, remoteOff, { reconciled: true, edited: true, base: BASE })
+    expect(d.action === 'write' && JSON.parse(d.content)).toEqual({ editor: { fontSize: 14 }, agentTasks: { enabled: false } })
+  })
+
+  it('first reconcile (no base): the remote file wins as a whole, the local one is backed up', () => {
+    expect(planGithubMetadataPull('ui-settings.json', LOCAL, REMOTE, { reconciled: false })).toEqual({
+      action: 'write', content: REMOTE, backup: true, merged: false, push: false,
+    })
+  })
+})

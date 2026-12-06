@@ -559,7 +559,7 @@ propio preload (zoom nativo del "UI text size", ver `patterns.md` → "UI text s
 | `app:open-url` | handle | Abre URL externa (solo https, validada) |
 | `feedback:send` | handle | Formulario "Send feedback" de Ajustes → About: `{kind: 'bug'\|'suggestion'\|'other', message, contact?, includeDiagnostics}` → `{ok:true} \| {ok:false, reason:'invalid'\|'network'\|'server'}`. Main revalida (`feedbackLogic.ts`), añade él mismo el diagnóstico (versión de la app, `process.platform` + arch, `process.getSystemVersion()`, idioma de la UI; no el locale del SO, que lleva la región) **solo** si `includeDiagnostics`, y hace `POST /rest/v1/feedback` (`Prefer: return=minimal`, timeout 15 s) con el access token si hay sesión — si no hay, el llavero está bloqueado o la petición con token se rechaza (401/403), se envía **anónimo** (solo `apikey`; solo un 401 invalida el token, contrato de `account.invalidateAccessToken`). El checkbox de diagnóstico de la UI es opt-in (desmarcado por defecto); lo recoge la política de privacidad de la web (§ 8 Feedback). No exige cuenta. Tabla y RLS en `supabase/migrations/0015_feedback.sql` |
 | `settings:get-theme` / `settings:set-theme` | on (sync/async) | Tema en settings.json (sendSync para leer) — hoy es dual-write legacy: la fuente sincronizada del tema es `ui-settings.json` |
-| `ui-settings:get` / `ui-settings:set` | on (sync) / handle | Apariencia + ajustes del editor SINCRONIZADOS → `ui-settings.json` (dir de notas). `get` es sendSync (initTheme lo necesita antes del primer paint); `set` recibe un patch PARCIAL que main mergea sobre el fichero (saneador puro en `electron/uiSettings.ts`, con tests), hace broadcast `notes-updated` y `schedulePush`. La escala de UI y el idioma quedan fuera (por dispositivo) |
+| `ui-settings:get` / `ui-settings:set` | on (sync) / handle | Apariencia + ajustes del editor SINCRONIZADOS → `ui-settings.json` (dir de notas). `get` es sendSync (initTheme lo necesita antes del primer paint); `set` recibe un patch PARCIAL que main mergea sobre el fichero (saneador puro en `electron/uiSettings.ts`, con tests), hace broadcast `notes-updated` y `schedulePush` (escritura+push en `writeUiSettingsPatch`, que comparte con el interruptor de tareas con agentes). La escala de UI y el idioma quedan fuera (por dispositivo). El interruptor `agentTasks.enabled` también vive aquí, pero el renderer lo lee y escribe por `agent-tasks:*` (abajo) |
 | `settings:get-language` / `settings:set-language` | on (sync/async) | Idioma UI (`'system'\|'en'\|'es'`) en settings.json; el setter persiste, refresca el tray y hace broadcast `language-changed` a todas las ventanas (cambio en caliente) |
 | `settings:get-ui-state` / `settings:set-ui-state` | handle | Estado UI (nota/sección activa, grupos y carpetas colapsados) |
 | `settings:get-startup-stickies` / `settings:set-startup-stickies` | handle | Stickies que se abren al arrancar |
@@ -569,9 +569,9 @@ propio preload (zoom nativo del "UI text size", ver `patterns.md` → "UI text s
 | `agent-tasks:maintain` | handle | `(dirOrPath, liveIds?)` → `{ok, changed, blocks, busy?, error?}` — huérfanos (`orphanedAt` + 7 días, regla del CLI) con las secciones de disco + `liveIds` (ids que el renderer aún tiene sin guardar); también reescribe un fichero con marcas `> ⚠` de una fusión. Nada con una nota cifrada o sin `agent.md` |
 | `agent-tasks:reconcile` | handle | `(dirOrPath, id)` → `{ok, changed, busy?, error?}` — el bloque de la tarea toma **el estado que su línea tiene en disco** (lo lee main; no llega por parámetro) y, si pasa a `done`/`failed` sin `finishedAt`, se lo pone. Sin bloque pero con un bloque que esta app descartó (`agent-tasks:dismiss`) y el marcador de nuevo en una línea en disco, **lo devuelve** (con el estado de la línea, sin `orphanedAt`). Lo llama el renderer tras guardar cualquier edición local que cambie un marcador, deshacer/rehacer incluidos (`agentTasksStore.followLines`). Nada sin bloque (ni descartado), sin línea, si ya coinciden o con nota cifrada |
 | `agent-tasks:new-id` | handle | `(alsoTaken?)` → `string` — id nuevo (5 `[a-z0-9]`) que no usa ninguna nota legible del dir (marcadores de sus secciones + bloques de sus `agent.md`) ni `alsoTaken`. **Lee y parsea todas las notas**: la app no lo usa para "apuntar" (genera el id en el renderer, `newAgentTaskIdFor` — `patterns.md` § "Tareas con agentes: interfaz") |
-| `agent-tasks:get-settings` / `agent-tasks:set-settings` | handle | `settings.json` → `agentTasks` (local): `{enabled, onFinish, staleMinutes, discardAfterDays, launch, agent, agentCommand, agentUrl, batchMode, models, efforts}`. `set` recibe un patch parcial, sanea (`patchAgentTaskSettings`) y conserva las claves que no conoce (y solo escribe las de lanzamiento que el patch nombra); devuelve el resultado saneado y, **si cambió algo**, lo emite a todas las ventanas (`agent-tasks:settings-changed`) |
+| `agent-tasks:get-settings` / `agent-tasks:set-settings` | handle | `settings.json` → `agentTasks` (local): `{enabled, onFinish, staleMinutes, discardAfterDays, launch, agent, agentCommand, agentUrl, batchMode, models, efforts}` — **salvo `enabled`, que es el valor efectivo**: el de `ui-settings.json` (`agentTasks.enabled`, sincronizado) si es booleano, si no el de `settings.json` (`effectiveAgentTasksEnabled`). `set` recibe un patch parcial, sanea (`patchAgentTaskSettings`) y conserva las claves que no conoce (y solo escribe las de lanzamiento que el patch nombra); un `enabled` del patch se escribe en `ui-settings.json` (+ `schedulePush`) **y** en `settings.json` (copia local, el respaldo). Devuelve los ajustes efectivos y, **si cambió algo**, los emite a todas las ventanas (`agent-tasks:settings-changed`). Ese mismo evento sale cuando el interruptor llega por sync (pull de GitHub o Cloud, o `ui-settings.json` cambiado por otro proceso) — `patterns.md` § "Tareas con agentes", interruptor sincronizado |
 | *(lock)* | — | Las tres escrituras de arriba (`dismiss`, `maintain`, `reconcile`) y la purga al cifrar corren bajo el **lock por carpeta de nota que comparte con el CLI** (`electron/agentLock.ts`, en el dir de ajustes **del CLI**) y escriben `agent.md` de forma atómica. Son asíncronas: si el lock sigue ocupado a los 2 s responden `busy: true` **sin haber escrito nada** (reintentable) — `patterns.md` § CLI "Lock entre procesos" |
-| `agent-run:info` | handle | `{terminal: boolean, node: boolean}` — `terminal`: ¿puede esta build abrir una terminal con el CLI empaquetado? (`false` en Microsoft Store: ahí *Run* solo existe con una app de escritorio elegida). `node`: ¿hay con qué ejecutar el CLI en esa terminal? — en Windows, un Node.js 18+ en el `PATH` (el binario de la app no recibe la consola; respuesta cacheada 5 min, el lanzamiento vuelve a mirar). **Solo se busca —se ejecuta `node --version`— con `agentTasks.enabled` y `launch: 'terminal'` leídos por main en `settings.json`**; con la función apagada, una app de escritorio elegida o en macOS/Linux no se ejecuta nada y vale `true`. El renderer vuelve a preguntar cuando cambian esos dos ajustes. Con `node: false` *Run* en terminal no se ofrece |
+| `agent-run:info` | handle | `{terminal: boolean, node: boolean}` — `terminal`: ¿puede esta build abrir una terminal con el CLI empaquetado? (`false` en Microsoft Store: ahí *Run* solo existe con una app de escritorio elegida). `node`: ¿hay con qué ejecutar el CLI en esa terminal? — en Windows, un Node.js 18+ en el `PATH` (el binario de la app no recibe la consola; respuesta cacheada 5 min, el lanzamiento vuelve a mirar). **Solo se busca —se ejecuta `node --version`— con la función activada (el `enabled` efectivo, ver `agent-tasks:get-settings`) y `launch: 'terminal'` leídos por main**; con la función apagada, una app de escritorio elegida o en macOS/Linux no se ejecuta nada y vale `true`. El renderer vuelve a preguntar cuando cambian esos dos ajustes. Con `node: false` *Run* en terminal no se ofrece |
 | `agent-run:get-folder` | handle | `(noteId)` → `{folder: string \| null, exists}` — la carpeta del proyecto de la nota (`agentTasks.folders`, local) y si sigue existiendo |
 | `agent-run:list-folders` | handle | `()` → `{ [noteId]: {folder, exists} }` — **solo lectura**: las carpetas de proyecto de **todas** las notas de una vez (las de `agentTasks.folders` con id válido y ruta no vacía, `agentRun.agentFolders`). La usa la vista de agentes del cerebro (`agentTasksStore.loadAllFolders`): una nota con carpeta es un proyecto — `patterns.md` § "Tareas con agentes: la vista de agentes del cerebro" |
 | `agent-run:pick-folder` | handle | `(noteId)` → `{folder}` \| `{canceled: true}` — abre el diálogo nativo de carpetas y guarda lo elegido (la **única** vía por la que se fija una carpeta, junto al preflight) |
@@ -781,7 +781,9 @@ Contenido del dir de notas:
   para el Light / Dark del ⋯ del footer, fuente de app, acento, colores del editor) + ajustes del
   editor (tamaño/familia de fuente, ancho legible, índice flotante `showToc`, tareas marcadas al final
   `moveCheckedToBottom`, riel de progreso de las checklists `showTaskProgress`, qué abre el clic del
-  sidebar en una nota con varias secciones `noteClickOpens: 'editor' | 'overview'`) sincronizados entre
+  sidebar en una nota con varias secciones `noteClickOpens: 'editor' | 'overview'`) y el interruptor de
+  **tareas con agentes** (`agentTasks: { enabled }`, desde 2026-12-06; solo esa clave: el resto de
+  `agentTasks` sigue en `settings.json`) sincronizados entre
   dispositivos. Formato y saneado/merge en `electron/uiSettings.ts` (módulo puro, tests en `tests/electron/uiSettings.test.ts`).
   **Espejo en noteflow-mobile** (`src/core/uiSettings.ts`): su saneador también descarta claves
   desconocidas y el móvil re-sanea el fichero antes de cada escritura (`appearanceStore`), así que un
@@ -790,7 +792,9 @@ Contenido del dir de notas:
   el móvil conoce todas las claves actuales salvo `editor.showTaskProgress` (ver abajo) y
   **`editor.noteClickOpens`** (2026-11-17, **pendiente de portar**): hasta entonces cualquier escritura de
   apariencia desde el móvil la borra y los desktops vuelven a `'editor'` (el predeterminado) en su
-  siguiente arranque. El centinela `'text'` de `accent`/`editorColors.*` (color
+  siguiente arranque. **`agentTasks.enabled`** (2026-12-06) se está portando al móvil en paralelo con el
+  mismo contrato; mientras el móvil instalado no lo conozca, una escritura suya lo borra y los desktops
+  caen a su copia local (ver el tri-estado de abajo). El centinela `'text'` de `accent`/`editorColors.*` (color
   "texto" adaptativo) y `lastDarkThemeId`/`lastLightThemeId` llegaron en `09b9e28` (2026-11-14, publicado
   en la prueba cerrada 5, 1.0.0). `editor.moveCheckedToBottom` llegó en `9345c7d` (2026-11-16), **aún sin
   publicar**: hasta la siguiente versión del móvil, una escritura de apariencia desde el móvil instalado lo
@@ -803,7 +807,10 @@ Contenido del dir de notas:
   tipo" de `patterns.md`.
   Claves de override tri-estado: AUSENTE = nunca escrita (los stores caen a las fuentes legacy
   locales y hacen seed una vez), `null` = override borrado explícitamente ("sigue al tema"),
-  string = valor. Los stores (`themeStore`, `editorSettingsStore`) siguen dual-escribiendo las
+  string = valor. `agentTasks.enabled` es tri-estado **sin `null`**: AUSENTE = se usa
+  `settings.json` → `agentTasks.enabled` (y main siembra el fichero con él **solo si es `true`**, una vez
+  por arranque, tras el primer pull bueno o sin sync configurado); `true`/`false` = el valor sincronizado,
+  que gana al local. Main iguala la copia local al valor sincronizado siempre que el fichero tenga uno (al arrancar y en cada cambio del fichero). Los stores (`themeStore`, `editorSettingsStore`) siguen dual-escribiendo las
   fuentes legacy (settings.json / localStorage) por compatibilidad con downgrade. NO se
   sincronizan: escala de UI (`noteflow-ui-scale`, localStorage), estilo de las secciones en las filas
   del sidebar (`noteflow-sidebar-sections`: ausente = mapa plegado, `'row'` = fila con scroll;
@@ -954,7 +961,9 @@ Estructura de `settings.json`:
 ```
 
 > **`agentTasks`** (tareas para agentes, `note-format.md`): `enabled` (la interfaz de la feature; `false`
-> por defecto), `onFinish` (`check` | `review`; **por defecto `review`** desde 2026-11-23, antes `check`:
+> por defecto; **desde 2026-12-06 la fuente es `ui-settings.json` → `agentTasks.enabled`, sincronizada**:
+> aquí queda la copia local, que solo se lee si el fichero sincronizado no tiene la clave y que main
+> iguala al valor sincronizado cuando el fichero tiene uno, también al arrancar), `onFinish` (`check` | `review`; **por defecto `review`** desde 2026-11-23, antes `check`:
 > ausente o basura se lee `review`; como `batchMode`, solo se escribe cuando el usuario lo elige),
 > `staleMinutes` (minutos sin señal para "sin señal") y
 > `discardAfterDays` (días tras los que se descarta un bloque terminado; `0` = nunca). **Run** (lanzar

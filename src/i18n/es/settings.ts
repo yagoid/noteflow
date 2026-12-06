@@ -363,7 +363,7 @@ export const settings = {
 
   agents: {
     intro: 'Encarga tareas de tus checklists a agentes de IA de código como Claude Code o Codex, y sigue su estado y sus informes junto a cada tarea.',
-    scope: 'Cada dispositivo tiene su propio interruptor.',
+    scope: 'El interruptor se sincroniza entre tus dispositivos.',
     enable: 'Activar las tareas con agentes',
     disable: 'Desactivar las tareas con agentes',
     whatTurnsOn: 'Al activarlas aparecen un robot junto a cada tarea de una checklist para encargársela a un agente, un botón Ejecutar que arranca el agente y la vista Agentes en el cerebro.',
@@ -374,7 +374,7 @@ export const settings = {
     factsApp: 'Ejecutar abre {agent} con el prompt escrito',
     factsNoNode: 'Falta Node.js 18 o posterior para abrir agentes en una terminal',
     factsStore: 'La versión de Microsoft Store no puede abrir una terminal',
-    thisDeviceOnly: 'solo en este equipo',
+    runPerDevice: 'se configura en cada equipo',
     openView: 'Abrir vista de agentes',
     map: {
       summary: 'Tu tarea en cola se ejecuta con {agent}; al terminar queda {finish}.',

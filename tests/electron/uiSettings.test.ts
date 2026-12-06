@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { sanitizeUiSettings, mergeUiSettings, THEME_TEXT_COLOR as MAIN_THEME_TEXT_COLOR, type UiSettings } from '../../electron/uiSettings'
+import {
+  sanitizeUiSettings,
+  mergeUiSettings,
+  effectiveAgentTasksEnabled,
+  effectiveAgentTasksStored,
+  planAgentTasksEnabledSeed,
+  planAgentTasksLocalCopy,
+  THEME_TEXT_COLOR as MAIN_THEME_TEXT_COLOR,
+  type UiSettings,
+} from '../../electron/uiSettings'
 import { THEME_TEXT_COLOR } from '../../src/lib/colorUtils'
 
 describe('sanitizeUiSettings (tolerant validation)', () => {
@@ -177,5 +186,75 @@ describe('mergeUiSettings (partial patch over the file)', () => {
     expect(mergeUiSettings({}, { editor: { readableWidth: false } })).toEqual({
       editor: { readableWidth: false },
     })
+  })
+})
+
+describe('agentTasks.enabled (the synced switch of Settings → Agent tasks)', () => {
+  it('sanitize keeps a boolean enabled and nothing else inside agentTasks', () => {
+    expect(sanitizeUiSettings({ agentTasks: { enabled: true } })).toEqual({ agentTasks: { enabled: true } })
+    expect(sanitizeUiSettings({ agentTasks: { enabled: false } })).toEqual({ agentTasks: { enabled: false } })
+    expect(sanitizeUiSettings({ agentTasks: { enabled: false, onFinish: 'check', folders: { a: '/x' } } })).toEqual({
+      agentTasks: { enabled: false },
+    })
+  })
+
+  it('sanitize drops a non-boolean / null enabled, a non-object agentTasks and an empty one', () => {
+    for (const agentTasks of [{ enabled: 'true' }, { enabled: 1 }, { enabled: null }, {}, { onFinish: 'check' }, [], [true], 'on', true, null]) {
+      expect(sanitizeUiSettings({ theme: 'carbon', agentTasks })).toEqual({ theme: 'carbon' })
+    }
+  })
+
+  it('merges per key: agentTasks and editor never clobber each other; a patch without it keeps it', () => {
+    const current: UiSettings = { editor: { fontSize: 14 }, agentTasks: { enabled: true } }
+    expect(mergeUiSettings(current, { agentTasks: { enabled: false } })).toEqual({ editor: { fontSize: 14 }, agentTasks: { enabled: false } })
+    expect(mergeUiSettings(current, { editor: { fontSize: 16 } })).toEqual({ editor: { fontSize: 16 }, agentTasks: { enabled: true } })
+    expect(mergeUiSettings(current, { theme: 'paper' })).toEqual({ ...current, theme: 'paper' })
+    expect(mergeUiSettings(current, { agentTasks: { enabled: 'no' } })).toEqual(current)
+    expect(mergeUiSettings({}, { agentTasks: { enabled: true } })).toEqual({ agentTasks: { enabled: true } })
+  })
+
+  it('effective value: absent → the local settings.json value (only `true` is on)', () => {
+    expect(effectiveAgentTasksEnabled({}, { enabled: true })).toBe(true)
+    expect(effectiveAgentTasksEnabled({}, { enabled: false })).toBe(false)
+    expect(effectiveAgentTasksEnabled({}, {})).toBe(false)
+    expect(effectiveAgentTasksEnabled({}, undefined)).toBe(false)
+    expect(effectiveAgentTasksEnabled({}, { enabled: 'true' })).toBe(false)
+    expect(effectiveAgentTasksEnabled({ editor: { fontSize: 14 } }, { enabled: true })).toBe(true)
+  })
+
+  it('effective value: a synced boolean wins over the local one either way', () => {
+    expect(effectiveAgentTasksEnabled({ agentTasks: { enabled: true } }, { enabled: false })).toBe(true)
+    expect(effectiveAgentTasksEnabled({ agentTasks: { enabled: true } }, undefined)).toBe(true)
+    expect(effectiveAgentTasksEnabled({ agentTasks: { enabled: false } }, { enabled: true })).toBe(false)
+    expect(effectiveAgentTasksEnabled({ agentTasks: {} }, { enabled: true })).toBe(true)
+  })
+
+  it('the stored view keeps every local key and overrides only enabled', () => {
+    const local = { enabled: false, onFinish: 'check', folders: { n1: '/p' }, remote: { enabled: true } }
+    expect(effectiveAgentTasksStored({ agentTasks: { enabled: true } }, local)).toEqual({ ...local, enabled: true })
+    expect(effectiveAgentTasksStored({}, local)).toEqual(local)
+    expect(effectiveAgentTasksStored({}, null)).toEqual({ enabled: false })
+    expect(local.enabled).toBe(false) // never mutated
+  })
+
+  it('local copy: follows a synced boolean that differs; absent → untouched', () => {
+    expect(planAgentTasksLocalCopy({ agentTasks: { enabled: false } }, { enabled: true })).toBe(false)
+    expect(planAgentTasksLocalCopy({ agentTasks: { enabled: true } }, { enabled: false })).toBe(true)
+    expect(planAgentTasksLocalCopy({ agentTasks: { enabled: false } }, {})).toBe(false)
+    expect(planAgentTasksLocalCopy({ agentTasks: { enabled: true } }, undefined)).toBe(true)
+    expect(planAgentTasksLocalCopy({ agentTasks: { enabled: true } }, { enabled: true, onFinish: 'check' })).toBeNull()
+    expect(planAgentTasksLocalCopy({ agentTasks: { enabled: false } }, { enabled: false })).toBeNull()
+    expect(planAgentTasksLocalCopy({}, { enabled: true })).toBeNull()
+    expect(planAgentTasksLocalCopy({ editor: { fontSize: 14 } }, {})).toBeNull()
+  })
+
+  it('seed: only when the file has no synced value and the local one is on; never overwrites', () => {
+    expect(planAgentTasksEnabledSeed({}, { enabled: true })).toEqual({ agentTasks: { enabled: true } })
+    expect(planAgentTasksEnabledSeed({ editor: { fontSize: 14 } }, { enabled: true, onFinish: 'check' })).toEqual({ agentTasks: { enabled: true } })
+    expect(planAgentTasksEnabledSeed({}, { enabled: false })).toBeNull()
+    expect(planAgentTasksEnabledSeed({}, {})).toBeNull()
+    expect(planAgentTasksEnabledSeed({}, undefined)).toBeNull()
+    expect(planAgentTasksEnabledSeed({ agentTasks: { enabled: false } }, { enabled: true })).toBeNull()
+    expect(planAgentTasksEnabledSeed({ agentTasks: { enabled: true } }, { enabled: true })).toBeNull()
   })
 })
