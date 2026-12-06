@@ -90,6 +90,7 @@ const welcomeNote_1 = require("./welcomeNote");
 const tempNoteExpiry_1 = require("./tempNoteExpiry");
 const updateAsset_1 = require("./updateAsset");
 const relaunchArgs_1 = require("./relaunchArgs");
+const gpuStatus_1 = require("./gpuStatus");
 const openWithArgs_1 = require("./openWithArgs");
 const v8Flags_1 = require("./v8Flags");
 const navigationGuard_1 = require("./navigationGuard");
@@ -6607,6 +6608,51 @@ electron_1.ipcMain.on('app:get-hardware', (event) => {
 // footer's identity line shows it.
 electron_1.ipcMain.on('app:get-user-name', (event) => {
     event.returnValue = path_1.default.basename(os_1.default.homedir());
+});
+// ── GPU acceleration (gpuStatus.ts) ───────────────────────────────────────────
+// Chromium may lose the GPU mid-session (the GPU process crashes, is relaunched on SwiftShader
+// and stays there until the app restarts): the brain's 3D scene then crawls on a software WebGL.
+// The renderer reads this status (plus its own WebGL renderer name) to show the 2D brain
+// meanwhile and offer a restart. Re-evaluated on every GPU info update and GPU process death;
+// the windows hear only real changes.
+const gpuTracker = (0, gpuStatus_1.createGpuTracker)();
+let lastGpuStatus = gpuTracker.status();
+function gpuFeatures() {
+    const s = electron_1.app.getGPUFeatureStatus();
+    return { webgl: s.webgl, gpu_compositing: s.gpu_compositing };
+}
+function publishGpuStatus(status, features) {
+    if ((0, gpuStatus_1.sameGpuStatus)(status, lastGpuStatus))
+        return;
+    lastGpuStatus = status;
+    const log = status.accel === 'software' ? console.warn : console.log;
+    log(`[GPU] acceleration: ${status.accel}${status.lost ? ' (lost this session)' : ''} — webgl=${features.webgl} gpu_compositing=${features.gpu_compositing}`);
+    electron_1.BrowserWindow.getAllWindows().forEach((w) => {
+        if (!w.isDestroyed())
+            w.webContents.send('gpu:status-changed', status);
+    });
+}
+electron_1.app.on('gpu-info-update', () => {
+    const features = gpuFeatures();
+    publishGpuStatus(gpuTracker.infoUpdate(features), features);
+});
+electron_1.app.on('child-process-gone', (_event, details) => {
+    if (details.type !== 'GPU')
+        return;
+    console.error('[GPU] Process gone:', details.reason, details.exitCode);
+    if (details.reason === 'clean-exit')
+        return;
+    const features = gpuFeatures();
+    publishGpuStatus(gpuTracker.gpuGone(features), features);
+});
+electron_1.ipcMain.handle('gpu:get-status', () => gpuTracker.status());
+// "Restart NoteFlow" (the brain's notice when acceleration is gone): quit for real — before-quit
+// sets isQuitting, so the windows close instead of hiding to the tray — and start again once this
+// process has exited (relaunchAfterQuit: one relaunch, AppImage-safe), with our own switches.
+electron_1.ipcMain.handle('app:relaunch', () => {
+    relaunchAfterQuit((0, relaunchArgs_1.restartArgv)(process.argv, !!process.defaultApp));
+    mainWindow?.webContents.session.flushStorageData();
+    electron_1.app.quit();
 });
 // Acts on the sender's window (main or a section window).
 electron_1.ipcMain.on('window:maximize', (event) => {

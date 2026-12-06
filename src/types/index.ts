@@ -845,6 +845,19 @@ export interface NotesArchivedEvent {
   dirs: string[]
 }
 
+/**
+ * GPU acceleration as main sees it (`gpu:get-status` / `gpu:status-changed`, electron/gpuStatus.ts).
+ * The brain shows its 2D view while it is 'software' (see useGpuAcceleration).
+ */
+export interface GpuStatus {
+  /** 'unknown' until the GPU process first reports. */
+  accel: 'unknown' | 'hardware' | 'software'
+  /** Software now, after hardware earlier this session or a GPU process crash: a restart usually brings it back. */
+  lost: boolean
+  /** The GPU process died this session. */
+  crashed: boolean
+}
+
 // Extend window with our electron bridge
 declare global {
   interface Window {
@@ -861,6 +874,11 @@ declare global {
       // Name of the user's home folder (basename of ~), read once by the preload.
       // Optional like `hardware`.
       systemUserName?: string
+      getGpuStatus: () => Promise<GpuStatus>
+      /** Fires only when the status changes (a GPU process crash, the fallback to software). */
+      onGpuStatusChanged: (callback: (status: GpuStatus) => void) => () => void
+      /** Quits for real (not to the tray) and starts NoteFlow again. */
+      relaunchApp: () => Promise<void>
       readAllNotes: () => Promise<NoteDirRecord[]>
       readNoteDir: (dir: string) => Promise<NoteDirRecord | null>
       writeNote: (payload: NoteWritePayload) => Promise<{ ok: boolean; error?: string; changed?: boolean; gone?: boolean }>

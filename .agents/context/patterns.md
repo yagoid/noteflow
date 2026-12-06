@@ -6050,6 +6050,65 @@ fallback **incluye su propia barra arrastrable + minimizar/cerrar** (`window.not
 `.close()`, mismo estilo que el `StickyTitleBar`) además de un botón "Reload"
 (`window.location.reload()`); si no, volveríamos a una ventana inmanejable.
 
+### Cerebro sin aceleración gráfica (2D temporal)
+**Problema (visto en v2.3.0, Windows, AMD RX 7600 XT):** el proceso GPU de Chromium murió a mitad de
+sesión; Chromium lo relanzó con `--use-angle=swiftshader-webgl` (WebGL **por software**) y ahí se queda
+hasta reiniciar la app. El cerebro 3D (three.js + bloom) iba a ~2 fps y el proceso GPU quemaba ~6 núcleos.
+
+**Detección, dos señales combinadas** (basta con que una diga «software»):
+- **Main** (`electron/gpuStatus.ts`, puro y testeado; `main.ts` lo alimenta): `app.getGPUFeatureStatus()`
+  reevaluado en `app.on('gpu-info-update')` y en `app.on('child-process-gone')` con `type === 'GPU'` (se
+  loguea `[GPU] Process gone: <reason> <exitCode>`; `clean-exit` no cuenta como caída). **Decide solo
+  `webgl`**: «hardware» = cualquier `enabled*` (incluido `enabled_readback`); software = `unavailable_*` /
+  `disabled_*`. `gpu_compositing` solo se loguea: con `--disable-gpu-compositing` da `webgl
+  enabled_readback` + `gpu_compositing disabled_software` y WebGL **sí** va por la GPU (renderizador AMD
+  real), así que exigir compositing por GPU daba un falso positivo. Valores **medidos** (Electron 35,
+  Windows): con GPU, `enabled`/`enabled`; con `--disable-gpu`, `--use-angle=swiftshader-webgl` o tras ~3
+  caídas seguidas del GPU (`chrome://gpucrash`), `webgl unavailable_software` (más tarde `disabled_off`) y
+  `gpu_compositing disabled_software`; en una caída la instantánea de `child-process-gone` aún puede leer
+  `enabled_readback`, pero el `gpu-info-update` de ~100 ms después ya da `unavailable_software`. **Antes
+  del primer `gpu-info-update` todo sale `disabled_*` aunque haya GPU**: por eso
+  el estado es `unknown` hasta entonces. `GpuStatus = { accel, lost, crashed }`; `lost` = software ahora
+  tras haber tenido hardware en la sesión **o** tras una caída del GPU (reiniciar suele arreglarlo);
+  software desde el arranque sin caídas no es `lost`. IPC `gpu:get-status` + evento `gpu:status-changed`
+  (solo si cambia).
+- **Renderer** (`src/lib/gpuRenderer.ts`, puro y testeado; sondeo en `Brain/useGpuAcceleration.ts`): un
+  contexto WebGL de usar y tirar lee `WEBGL_debug_renderer_info` → `UNMASKED_RENDERER_WEBGL`; «software» si
+  contiene SwiftShader / Microsoft Basic Render / llvmpipe / softpipe. Hace falta porque Chromium **no
+  siempre lo dice**: con `--use-angle=swiftshader` `getGPUFeatureStatus` da `webgl: enabled` y el
+  renderizador es SwiftShader. El contexto se libera siempre (`WEBGL_lose_context`, en `finally`). El
+  sondeo se hace al montar la vista (cada vez que se abre el cerebro) y **otra vez con cada
+  `gpu:status-changed`**: ya no es fijo por sesión. Tras una caída Chromium puede negar WebGL a la página
+  (sin contexto): con `crashed`, eso también cuenta como `lost`.
+
+**Qué hace la UI:** `use3D = webgl && prefer3D && !gpu.software`. **No se toca `prefer3D` ni ningún
+ajuste guardado** (`noteflow:brain-force-2d` / `-3d-chosen`): el 2D es solo mientras falte la GPU; si la
+señal cambia (o tras reiniciar) vuelve al 3D solo. Mientras es por software tampoco sale el diálogo de gama
+baja que ofrece pasar a 3D. Con 3D preferido y 2D mostrado (y el estado de main ya leído, para que no
+parpadee entre variantes), `GpuFallbackNotice`: arriba a la izquierda bajo la línea de cabecera — en
+Cerebro bajo el título; en Agentes bajo la cabecera de la vista y dentro de la columna del cerebro (ancho
+`min(300px, --av-wl − 36px)`, recalculado con el mismo `clamp` porque la variable vive dentro de la vista);
+en estrecho dentro de la franja. Va **bajo** la capa de la vista de agentes (z 4 < 5, que deja pasar los
+clics donde no hay piezas), así el desplegable de tareas de la cabecera lo tapa; se oculta con la ficha de
+una tarea abierta (las columnas se desplazan a la izquierda). Diseño: texto sobre un velo del fondo del
+cerebro con un filete ámbar (`--accent-3`) a la izquierda, sin caja; título «Brain shown in 2D», motivo en
+`--text-muted` (variante `lost`: «Restarting NoteFlow usually brings it back»; si no, no promete nada:
+«The brain returns to 3D once it is»), una sola acción «Restart NoteFlow» y descartar como icono ✕
+(descartado para la sesión, por variante: descartar «unavailable» no oculta un «lost» posterior). En
+Ajustes → Apariencia, bajo 2D/3D, la pista pasa a «Shown in 2D for now…» en ámbar en ese mismo caso.
+
+**Reiniciar** (`app:relaunch`): `relaunchAfterQuit(restartArgv(process.argv, defaultApp))` + `app.quit()`.
+Reutiliza el relanzamiento tras salir de § Single instance (uno por salida, AppImage con su helper);
+`restartArgv` (`relaunchArgs.ts`) conserva los switches y, en dev, la ruta de la app, y quita los archivos
+de «Abrir con NoteFlow» del arranque. `app.quit()` dispara `before-quit` → `isQuitting`, así que las
+ventanas se cierran de verdad en vez de ir a la bandeja. Probado con el build: el proceso sale y se
+relanza con los mismos switches.
+
+**Cómo probarlo:** `npm run build` y arrancar con `NOTEFLOW_NATIVE=1` (carga `dist/`), un `--user-data-dir`
+y `NOTEFLOW_NOTES_DIR` temporales y `--use-angle=swiftshader-webgl` → cerebro en 2D con el aviso
+«unavailable»; sin el flag → 3D. Pérdida en sesión: con el 3D abierto, abrir 3–4 veces una ventana oculta
+en `chrome://gpucrash` desde main → pasa a 2D con el aviso «lost».
+
 ### Memoria del renderer: crecimiento del heap de V8 acotado (`electron/v8Flags.ts`)
 `main.ts` añade el switch de Chromium **`js-flags` = `--heap-growing-percent=30`** en el nivel superior
 del módulo (antes de `ready`), justo después del single-instance lock y solo si se obtuvo. Llega a

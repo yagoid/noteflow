@@ -111,7 +111,10 @@ noteflow/
 │   ├── navigationGuard.ts # Pura: ninguna ventana abre ni navega a contenido remoto (setWindowOpenHandler +
 │   │                    #   will-navigate en todo webContents) — testeada; ver patterns.md § "Bloque de dibujo"
 │   ├── relaunchArgs.ts  # Pura: args del relanzamiento tras salir de un lanzamiento que llegó durante la
-│   │                    #   salida (second-instance) — testeada; ver patterns.md § Single instance
+│   │                    #   salida (second-instance) y del «Restart NoteFlow» (restartArgv) — testeada;
+│   │                    #   ver patterns.md § Single instance
+│   ├── gpuStatus.ts     # Pura: aceleración por GPU a partir de getGPUFeatureStatus (unknown/hardware/
+│   │                    #   software, `lost`, `crashed`) — testeada; ver patterns.md § "Cerebro sin aceleración gráfica"
 │   ├── openWithArgs.ts  # Pura: qué argumentos de un lanzamiento (argv, second-instance, open-file) son
 │   │                    #   archivos a abrir ("Abrir con NoteFlow") — testeada; ver patterns.md § "Notas vinculadas"
 │   ├── v8Flags.ts       # Pura: valor del switch `js-flags` de los renderers (`--heap-growing-percent=30`,
@@ -285,7 +288,11 @@ noteflow/
 │   │   │   └── profileQuestions.ts      #   Esquema data-driven (PROFILE_SECTIONS: Professional/Personal/Your style/AI; proxy + binarias Big Five) + PROFILE_FIELDS + detectLocale()
 │   │   ├── Brain/                       # Vista cerebro ("El Cerebro" Fase 2 — grafo de notas)
 │   │   │   ├── BrainView.tsx            #   Split AiPanel | canvas (Fase 3); divisor redimensionable;
-│   │   │   │                            #     ELIGE el render: 3D si hay WebGL, si no fallback 2D
+│   │   │   │                            #     ELIGE el render: 3D si se prefiere y hay WebGL POR HARDWARE,
+│   │   │   │                            #     si no 2D (sin tocar la preferencia)
+│   │   │   ├── useGpuAcceleration.ts    #   Sondeo WebGL (nombre del renderizador) + estado GPU de main; se
+│   │   │   │                            #     repite al cambiar (lógica pura en src/lib/gpuRenderer.ts, testeada)
+│   │   │   ├── GpuFallbackNotice.tsx    #   Aviso «Brain shown in 2D» + «Restart NoteFlow» (2D por falta de GPU)
 │   │   │   ├── BrainScene.tsx           #   *** RENDER POR DEFECTO *** — cerebro 3D inmersivo
 │   │   │   │                            #     (three.js: alambre + puntos con oclusión real, bloom, órbita,
 │   │   │   │                            #     impulsos/ondas/latido; ver ai.md § Render 3D)
@@ -300,7 +307,7 @@ noteflow/
 │   │   │   │                            #     de sesión (getBrainMesh) — testeado (ver ai.md § Vista cerebro)
 │   │   │   ├── assignVertices.ts        #   Asigna cada nodo del grafo a un vértice de la malla 3D (notas en la
 │   │   │   │                            #     corteza, grupos repartidos, perfil de IA en el núcleo) — testeado
-│   │   │   ├── BrainCanvas.tsx          #   FALLBACK 2D (sin WebGL): <canvas> + d3-force, pan/zoom/drag
+│   │   │   ├── BrainCanvas.tsx          #   2D (elegido, sin WebGL o WebGL por software): <canvas> + d3-force, pan/zoom/drag
 │   │   │   ├── useBrainGraph.ts         #   Modelo compartido: nodos (grupo/carpeta/nota/sección; `centered` en el
 │   │   │   │                            #     grupo del perfil de IA, `groupId` en lo que cuelga de un grupo)
 │   │   │   │                            #     + 2 capas de aristas — testeado
@@ -599,6 +606,8 @@ propio preload (zoom nativo del "UI text size", ver `patterns.md` → "UI text s
 | `window:minimize` / `maximize` / `close` | on | Controles de ventana (frameless). Actúan sobre la ventana EMISORA; `close` oculta la principal (tray) y destruye cualquier otra (sticky, ventana de sección) |
 | `window:get-id` | on (sync) | webContents id de la ventana (para filtrar broadcasts) |
 | `app:get-hardware` | on (sync) | Núcleos, modelo/velocidad de CPU y RAM (`os`); el preload lo lee una vez al cargar → `window.noteflow.hardware` (ver `ai.md`) |
+| `gpu:get-status` | handle | Aceleración por GPU según main (`GpuStatus`: `accel` unknown/hardware/software, `lost`, `crashed` — `electron/gpuStatus.ts`) → `window.noteflow.getGpuStatus()`; el cerebro muestra 2D mientras es por software |
+| `app:relaunch` | handle | «Restart NoteFlow»: `relaunchAfterQuit(restartArgv(process.argv))` + `app.quit()` (sale de verdad: `before-quit` pone `isQuitting`) — lo usa el aviso del cerebro sin aceleración |
 | `app:get-user-name` | on (sync) | Nombre de la carpeta home (`path.basename(os.homedir())`); el preload lo lee una vez → `window.noteflow.systemUserName` (línea de identidad del pie del sidebar) |
 | `window:open-sticky` | on | Abre ventana sticky flotante |
 | `window:open-section-window` | on | `(noteId, sectionId, nearCursor?)` → abre una ventana solo-editor (`#section-window?…`, `SectionWindowApp`); si una ventana de sección ya muestra esa nota+sección, la enfoca. `nearCursor` (nota arrastrada fuera de la ventana) la coloca en el puntero en vez de en cascada |
@@ -704,6 +713,7 @@ ventana; así el interruptor aplica al momento en los editores abiertos, stickie
 `note-order.json` escritos FUERA de la app, p. ej. por el CLI; `App.tsx` (principal y sticky) y
 `SectionWindowApp.tsx` recargan solo `groupsStore.loadGroups()`), `update:download-progress` (percent),
 `update:installing` (fase de instalación, post-descarga),
+`gpu:status-changed` (`GpuStatus` — solo cuando cambia: `gpu-info-update` o muerte del proceso GPU; `useGpuAcceleration` vuelve a sondear WebGL con él),
 `window:visibility` (boolean — solo la ventana principal, en `show`/`hide`/`minimize`/`restore`: `isVisible() && !isMinimized()`; con `backgroundThrottling: false` `document.hidden` nunca cambia, así que `BrainScene` para su bucle con esto vía `onWindowVisibility`),
 `sync-auth-complete`, `sync:push-state` (`'pushing'|'idle'`), `sync:status-changed`,
 `account:status-changed` (broadcast del status público de la cuenta a todas las ventanas; main lo emite

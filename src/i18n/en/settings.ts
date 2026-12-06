@@ -95,6 +95,8 @@ export const settings = {
     immersive: 'Immersive',
     lightweight: 'Lightweight',
     brainViewHint: '3D looks better but uses more resources. If the brain feels slow, switch to 2D.',
+    // Under the 2D/3D choice while 3D is chosen but graphics acceleration is gone (the brain shows 2D meanwhile).
+    brainView2dForNow: "Shown in 2D for now: graphics acceleration isn't available. Your choice is kept.",
     // How the sidebar note rows show their sections.
     sidebarSections: 'Sections in the sidebar',
     sidebarSectionsMap: 'Folded map',

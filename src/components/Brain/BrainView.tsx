@@ -17,6 +17,8 @@ import { useAgentProjects, useAgentTasksOn } from './agents/useAgentsViewData'
 import { useAgentsViewStore } from '../../stores/agentsViewStore'
 import { findAgentViewTask } from '../../lib/agentsView'
 import { AGENTS_BAND_PX, AGENTS_NARROW_PX } from './agents/layout'
+import { useGpuAcceleration } from './useGpuAcceleration'
+import { GpuFallbackNotice } from './GpuFallbackNotice'
 
 // Three.js (and the whole 3D scene) only enters its own chunk when the brain opens.
 const BrainScene = lazy(() => import('./BrainScene'))
@@ -52,19 +54,6 @@ function highlightTerms(text: string, terms: string[]): ReactNode {
     })
   })
   return parts.map((p, i) => <Fragment key={i}>{p}</Fragment>)
-}
-
-function detectWebGL(): boolean {
-  try {
-    const c = document.createElement('canvas')
-    const gl = c.getContext('webgl2') || c.getContext('webgl')
-    // Release the probe context right away: otherwise it lives in the GPU process until GC
-    // (this runs on every open of the brain view).
-    gl?.getExtension('WEBGL_lose_context')?.loseContext()
-    return !!gl
-  } catch {
-    return false
-  }
 }
 
 export function BrainView({ onClose }: { onClose: () => void }) {
@@ -132,18 +121,24 @@ export function BrainView({ onClose }: { onClose: () => void }) {
   const [enabling, setEnabling] = useState(false)
   const [enableError, setEnableError] = useState<string | null>(null)
   const [showDialog, setShowDialog] = useState(false)
-  // WebGL support is fixed for the session; the 3D/2D preference is live (Settings → Appearance).
-  const [webglSupported] = useState(detectWebGL)
+  // WebGL and GPU acceleration are probed on open and again whenever main reports a GPU change
+  // (useGpuAcceleration); the 3D/2D preference is live (Settings → Appearance). On a software WebGL
+  // (the GPU lost mid-session, or none) the brain shows 2D WITHOUT touching the preference: once
+  // acceleration is back (a restart) it is 3D again on its own.
+  const gpu = useGpuAcceleration()
+  const webglSupported = gpu.webgl
   const prefer3D = useBrainSettingsStore((s) => s.prefer3D)
   const lowEnd = useBrainSettingsStore((s) => s.lowEnd)
   const showLowEndPrompt = useBrainSettingsStore((s) => s.showLowEndPrompt)
   const setPrefer3D = useBrainSettingsStore((s) => s.setPrefer3D)
   const dismissLowEndPrompt = useBrainSettingsStore((s) => s.dismissLowEndPrompt)
-  const use3D = webglSupported && prefer3D
-  // Offer 3D once on weak machines (where we defaulted to 2D). Requires WebGL —
-  // no point offering 3D it can't render. The Local AI dialog takes priority, so
-  // this only shows after that one is closed.
-  const showLowEndDialog = lowEnd && showLowEndPrompt && webglSupported && !showDialog
+  const use3D = webglSupported && prefer3D && !gpu.software
+  // 3D chosen, 2D shown for lack of acceleration: say why (and offer a restart).
+  const showGpuNotice = prefer3D && !use3D && gpu.ready
+  // Offer 3D once on weak machines (where we defaulted to 2D). Requires hardware WebGL —
+  // no point offering 3D it can't render, or would render in software. The Local AI dialog
+  // takes priority, so this only shows after that one is closed.
+  const showLowEndDialog = lowEnd && showLowEndPrompt && gpu.ready && webglSupported && !gpu.software && !showDialog
 
   // The AI panel can be collapsed to give the brain the full width (combined with
   // hiding the notes sidebar this yields a fullscreen brain). Resets on each entry.
@@ -309,6 +304,11 @@ export function BrainView({ onClose }: { onClose: () => void }) {
 
         {agentsActive && (
           <AgentsView projects={projects} scene={sceneHandleRef} narrow={agentsNarrow} onBrainOnly={() => setViewMode('brain')} onOpenNote={openNote} />
+        )}
+
+        {/* Not over a task's detail: the columns slide left under where it sits. */}
+        {showGpuNotice && !agentDetailOpen && (
+          <GpuFallbackNotice lost={gpu.lost} agents={agentsActive} narrow={agentsNarrow} />
         )}
 
         {pinned && (

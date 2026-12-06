@@ -10,6 +10,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.STARTUP_FLAG = void 0;
 exports.secondInstanceRelaunchArgs = secondInstanceRelaunchArgs;
+exports.restartArgv = restartArgv;
 /** Login autostart flag: starts with the main window hidden in the tray. */
 exports.STARTUP_FLAG = '--noteflow-startup';
 /**
@@ -32,4 +33,22 @@ function secondInstanceRelaunchArgs(argv) {
         .slice(1)
         .filter((arg) => typeof arg === 'string' && arg !== exports.STARTUP_FLAG)
         .filter((arg) => !CHROMIUM_INJECTED_SWITCHES.some((name) => isSwitch(arg, name)));
+}
+/**
+ * "Restart NoteFlow" from inside the app (the brain's notice when graphics acceleration is gone):
+ * this process's own argv for the relaunch after exit — the executable, the switches and, when
+ * run by the default app (`electron .` in dev), the first positional arg (the app path). The
+ * files it was launched with ("Open with NoteFlow") are left out: they are open already, or the
+ * user closed them. main.ts passes the result through secondInstanceRelaunchArgs (relaunchAfterQuit).
+ */
+function restartArgv(argv, defaultApp) {
+    let appPathKept = !defaultApp;
+    return argv.filter((arg, i) => {
+        if (i === 0 || arg.startsWith('-'))
+            return true;
+        if (appPathKept)
+            return false;
+        appPathKept = true;
+        return true;
+    });
 }

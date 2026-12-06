@@ -1,5 +1,25 @@
 import { describe, it, expect } from 'vitest'
-import { secondInstanceRelaunchArgs, STARTUP_FLAG } from '../../electron/relaunchArgs'
+import { restartArgv, secondInstanceRelaunchArgs, STARTUP_FLAG } from '../../electron/relaunchArgs'
+
+// "Restart NoteFlow" from inside the app: our own argv, without the files it was launched with.
+describe('restartArgv', () => {
+  it('keeps the executable and the switches, drops the files (packaged)', () => {
+    expect(
+      restartArgv(['C:\\Program Files\\NoteFlow\\NoteFlow.exe', 'C:\\notes\\todo.md', '--use-angle=swiftshader-webgl', STARTUP_FLAG], false),
+    ).toEqual(['C:\\Program Files\\NoteFlow\\NoteFlow.exe', '--use-angle=swiftshader-webgl', STARTUP_FLAG])
+  })
+
+  it('keeps the app path in dev (default app), wherever it sits', () => {
+    expect(restartArgv(['electron.exe', '.', '--user-data-dir=.electron-dev', 'notes.md'], true))
+      .toEqual(['electron.exe', '.', '--user-data-dir=.electron-dev'])
+    expect(restartArgv(['electron.exe', '--user-data-dir=.electron-dev', '.', 'notes.md'], true))
+      .toEqual(['electron.exe', '--user-data-dir=.electron-dev', '.'])
+  })
+
+  it('then secondInstanceRelaunchArgs drops the executable and the startup flag', () => {
+    expect(secondInstanceRelaunchArgs(restartArgv(['NoteFlow.exe', STARTUP_FLAG, 'a.md'], false))).toEqual([])
+  })
+})
 
 // A launch that arrived while quitting is relaunched after exit with these args.
 describe('secondInstanceRelaunchArgs', () => {

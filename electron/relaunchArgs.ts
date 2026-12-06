@@ -33,3 +33,20 @@ export function secondInstanceRelaunchArgs(argv: readonly string[]): string[] {
     .filter((arg) => typeof arg === 'string' && arg !== STARTUP_FLAG)
     .filter((arg) => !CHROMIUM_INJECTED_SWITCHES.some((name) => isSwitch(arg, name)))
 }
+
+/**
+ * "Restart NoteFlow" from inside the app (the brain's notice when graphics acceleration is gone):
+ * this process's own argv for the relaunch after exit — the executable, the switches and, when
+ * run by the default app (`electron .` in dev), the first positional arg (the app path). The
+ * files it was launched with ("Open with NoteFlow") are left out: they are open already, or the
+ * user closed them. main.ts passes the result through secondInstanceRelaunchArgs (relaunchAfterQuit).
+ */
+export function restartArgv(argv: readonly string[], defaultApp: boolean): string[] {
+  let appPathKept = !defaultApp
+  return argv.filter((arg, i) => {
+    if (i === 0 || arg.startsWith('-')) return true
+    if (appPathKept) return false
+    appPathKept = true
+    return true
+  })
+}

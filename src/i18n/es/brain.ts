@@ -36,6 +36,15 @@ export const brain: Messages['brain'] = {
   keep2d: 'Seguir en 2D',
   use3d: 'Usar 3D',
 
+  gpu: {
+    title: 'Cerebro en 2D',
+    lost: 'La aceleración gráfica ha dejado de funcionar y sin ella el 3D iría muy lento. Reiniciar NoteFlow suele recuperarla.',
+    unavailable: 'La aceleración gráfica no está disponible y sin ella el 3D iría muy lento. El cerebro vuelve al 3D en cuanto lo esté.',
+    restart: 'Reiniciar NoteFlow',
+    restarting: 'Reiniciando…',
+    dismiss: 'Descartar',
+  },
+
   agents: {
     title: 'Agentes',
     open: 'Agentes',

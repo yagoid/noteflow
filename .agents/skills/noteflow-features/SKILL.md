@@ -1876,6 +1876,14 @@ cualquier nota. Es **aditivo** — la lista de siempre sigue siendo el modo prin
   primer toque) y la **rueda hace zoom** sobre ese mismo centro. Los nombres aparecen por niveles al
   acercarse: grupos siempre, luego carpetas, luego notas; nunca se solapan y los de la cara de atrás
   salen atenuados. En el fallback 2D (sin WebGL o equipos modestos): pan, zoom y arrastrar nodos.
+- **Sin aceleración gráfica, 2D temporal:** si la GPU no está disponible o se pierde a mitad de sesión
+  (Chromium pasa a WebGL por software y el 3D iría a tirones quemando CPU), el cerebro se muestra en 2D
+  **sin cambiar tu ajuste de 3D**: en cuanto vuelve la aceleración (normalmente al reiniciar) vuelve al 3D
+  solo. Arriba a la izquierda (en Cerebro y en Agentes, sin tapar la cabecera ni las tarjetas) un aviso
+  discreto con filete ámbar lo explica —«Brain shown in 2D»; si se perdió en la sesión, que reiniciar suele
+  recuperarla— con el botón **Restart NoteFlow** y una ✕ que lo descarta para la sesión. En Ajustes →
+  Apariencia, bajo 2D/3D, se avisa de que ahora se muestra en 2D. Mientras tanto no sale el diálogo de
+  equipos modestos que ofrece el 3D.
   **Hover/seleccionar** una nota **resalta sus conexiones de
   contenido** y atenúa el resto. **Click en un nodo de nota/sección** ancla junto a él una
   **ventanita de previsualización clicable** (la misma tarjeta apaisada que la

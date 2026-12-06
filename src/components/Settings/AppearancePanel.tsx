@@ -10,6 +10,7 @@ import type { Theme, ThemeVars } from '../../lib/themes'
 import { tf } from '../../i18n/format'
 import { useT } from '../../i18n/useT'
 import { SectionTitle, settingsButtonClass } from './ui'
+import { useGpuAcceleration } from '../Brain/useGpuAcceleration'
 
 // Each editor colour follows a theme var until the user overrides it (same fallbacks
 // as index.css).
@@ -67,6 +68,9 @@ export function AppearancePanel() {
   const setSidebarSectionsStyle = useThemeStore((s) => s.setSidebarSectionsStyle)
   const prefer3D = useBrainSettingsStore((s) => s.prefer3D)
   const setPrefer3D = useBrainSettingsStore((s) => s.setPrefer3D)
+  // 3D chosen but no acceleration right now: the brain shows 2D meanwhile (BrainView).
+  const gpu = useGpuAcceleration()
+  const brain2dForNow = prefer3D && gpu.ready && (!gpu.webgl || gpu.software)
   const t = useT()
 
   const [showAllThemes, setShowAllThemes] = useState(false)
@@ -477,8 +481,8 @@ export function AppearancePanel() {
               )
             })}
           </div>
-          <p className="mt-2 text-[11px] leading-relaxed text-text-muted/80">
-            {t.settings.appearance.brainViewHint}
+          <p className={`mt-2 text-[11px] leading-relaxed ${brain2dForNow ? 'text-accent-3' : 'text-text-muted/80'}`}>
+            {brain2dForNow ? t.settings.appearance.brainView2dForNow : t.settings.appearance.brainViewHint}
           </p>
         </section>
       </div>

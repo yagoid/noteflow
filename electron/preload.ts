@@ -10,6 +10,7 @@ import type { AgentTaskSettings } from './agentTasks'
 import type { AgentAppResult, AgentPreflightResult, AgentTerminalResult } from './agentRunIo'
 import type { AgentRemoteAgent, AgentRemoteHostView, AgentRemoteView } from './agentRemote'
 import type { AgentRemoteRequestCode } from './agentRemoteHost'
+import type { GpuStatus } from './gpuStatus'
 
 /** 'agent-remote:get': the host's settings (no secret) + names of the known hosts. */
 type AgentRemoteInfo = AgentRemoteView & { hosts: Record<string, string> }
@@ -78,6 +79,17 @@ const api = {
   // Name of the user's home folder (basename of ~), static: read once here so the sidebar
   // footer's identity line needs no IPC round-trip.
   systemUserName: ipcRenderer.sendSync('app:get-user-name') as string,
+
+  // GPU acceleration as main sees it (electron/gpuStatus.ts): the brain shows its 2D view while
+  // WebGL runs in software. The event fires only when it changes (a GPU crash, the fallback).
+  getGpuStatus: (): Promise<GpuStatus> => ipcRenderer.invoke('gpu:get-status'),
+  onGpuStatusChanged: (callback: (status: GpuStatus) => void) => {
+    const wrapper = (_event: unknown, status: GpuStatus) => callback(status)
+    ipcRenderer.on('gpu:status-changed', wrapper)
+    return () => ipcRenderer.removeListener('gpu:status-changed', wrapper)
+  },
+  // Quit for real and start NoteFlow again (e.g. to get the GPU back).
+  relaunchApp: (): Promise<void> => ipcRenderer.invoke('app:relaunch'),
 
   // File system (folder-per-note: one dir per note, one .md per section)
   readAllNotes: (): Promise<NoteDirRecord[]> => ipcRenderer.invoke('fs:read-all-notes'),

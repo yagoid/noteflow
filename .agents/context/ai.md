@@ -75,7 +75,10 @@ consumidores** (related ✅, grafo ✅, chat ✅).
   `useSidebarGroups`. Consumido por `aiStore.fetchGraphEdges` → `useBrainGraph`.
 - **Vista cerebro (`src/components/Brain/`):** modo full-screen conmutable (botón "Cerebro" en el
   TitleBar → `notesStore.brainViewOpen`, espejo de `contentPlace`; sustituye el editor en `App.tsx`,
-  `setActiveNote` lo cierra). **`BrainView` elige el render según WebGL** (`detectWebGL()`):
+  `setActiveNote` lo cierra). **`BrainView` elige el render** con `useGpuAcceleration()`: 3D si se prefiere
+  (`prefer3D`) y hay WebGL **por hardware**; con WebGL por software (SwiftShader tras perder la GPU, o sin
+  GPU) muestra 2D **sin tocar la preferencia** y un aviso con «Restart NoteFlow» — detalle en
+  `patterns.md` § «Cerebro sin aceleración gráfica (2D temporal)»:
   - **`BrainScene.tsx` (3D, POR DEFECTO — Fase 2.5):** cerebro inmersivo con **three.js**
     (`WebGLRenderer` + `EffectComposer`/`UnrealBloomPass` + `OrbitControls`). Aspecto "Corriente
     afinada · Bandas" (aprobado en prototipo, 2026-11): **solo alambre y puntos** sobre la malla fija
@@ -105,7 +108,7 @@ consumidores** (related ✅, grafo ✅, chat ✅).
     el 3D de sobra (un Ryzen 7 7840U con 16 hilos/16 GiB, o un i7-1355U anunciado como "@ 1.70GHz" que
     turbea muy por encima). Si no hay `window.noteflow.hardware` (contexto sin bridge/tests), cae al
     fallback `navigator` anterior.
-  - **`BrainCanvas.tsx` (2D, FALLBACK sin WebGL):** `<canvas>` 2D propio + `d3-force`
+  - **`BrainCanvas.tsx` (2D: elegido, sin WebGL o con WebGL por software):** `<canvas>` 2D propio + `d3-force`
     (`useForceLayout.ts`) con pan/zoom/drag/hover.
   - **Modo Agentes** (solo con las tareas con agentes activadas): la vista cerebro tiene dos modos,
     Agentes y Cerebro (`brainSettingsStore.viewMode`). En Agentes, la **vista de agentes**

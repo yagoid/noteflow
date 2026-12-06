@@ -22,6 +22,16 @@ const api = {
     // Name of the user's home folder (basename of ~), static: read once here so the sidebar
     // footer's identity line needs no IPC round-trip.
     systemUserName: electron_1.ipcRenderer.sendSync('app:get-user-name'),
+    // GPU acceleration as main sees it (electron/gpuStatus.ts): the brain shows its 2D view while
+    // WebGL runs in software. The event fires only when it changes (a GPU crash, the fallback).
+    getGpuStatus: () => electron_1.ipcRenderer.invoke('gpu:get-status'),
+    onGpuStatusChanged: (callback) => {
+        const wrapper = (_event, status) => callback(status);
+        electron_1.ipcRenderer.on('gpu:status-changed', wrapper);
+        return () => electron_1.ipcRenderer.removeListener('gpu:status-changed', wrapper);
+    },
+    // Quit for real and start NoteFlow again (e.g. to get the GPU back).
+    relaunchApp: () => electron_1.ipcRenderer.invoke('app:relaunch'),
     // File system (folder-per-note: one dir per note, one .md per section)
     readAllNotes: () => electron_1.ipcRenderer.invoke('fs:read-all-notes'),
     readNoteDir: (dir) => electron_1.ipcRenderer.invoke('fs:read-note-dir', dir),

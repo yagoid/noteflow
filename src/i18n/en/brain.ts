@@ -41,6 +41,18 @@ export const brain = {
   keep2d: 'Keep 2D',
   use3d: 'Use 3D',
 
+  // Notice while the brain shows 2D because graphics acceleration is gone (the 3D setting is kept):
+  // "lost" when it worked earlier this session (a restart usually brings it back), "unavailable"
+  // otherwise (no promise that a restart helps).
+  gpu: {
+    title: 'Brain shown in 2D',
+    lost: 'Graphics acceleration stopped working, and 3D would be too slow without it. Restarting NoteFlow usually brings it back.',
+    unavailable: "Graphics acceleration isn't available, and 3D would be too slow without it. The brain returns to 3D once it is.",
+    restart: 'Restart NoteFlow',
+    restarting: 'Restarting…',
+    dismiss: 'Dismiss',
+  },
+
   // The agents view over the brain (components/Brain/agents/), only with agent tasks on
   // (Settings → Agent tasks): the projects (notes with agent tasks or a project folder), their
   // sections and tasks, and Run. The brain view has two modes: Agents and Brain.

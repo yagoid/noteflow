@@ -76,6 +76,7 @@ export const settings = {
     immersive: 'Inmersiva',
     lightweight: 'Ligera',
     brainViewHint: 'El modo 3D se ve mejor pero consume más recursos. Si el cerebro va lento, cambia a 2D.',
+    brainView2dForNow: 'Por ahora se muestra en 2D: la aceleración gráfica no está disponible. Tu elección se mantiene.',
     sidebarSections: 'Secciones en la barra lateral',
     sidebarSectionsMap: 'Mapa plegado',
     sidebarSectionsMapDesc: 'Una línea fina; pasa el ratón para verlas',
