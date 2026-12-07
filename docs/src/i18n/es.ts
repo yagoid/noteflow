@@ -1,17 +1,19 @@
 // Spanish copy for the marketing landing (/noteflow/es/). Must satisfy the exact
 // same shape as en.ts (`Content = typeof en`) so no key is ever left untranslated.
 // Technical terms and proper nouns (NoteFlow, RAG, CLI, GitHub, Markdown, theme
-// names, model vendors…) are intentionally kept in their original form.
+// names, model vendors…) are intentionally kept in their original form. Everyday
+// anglicisms that have a natural Spanish word (dark-first, headless, sticky, hover,
+// streaming…) are NOT: people search the way they talk (SEO).
 import type { Content } from './en';
 
 export const es: Content = {
   meta: {
     title: 'NoteFlow — App de notas Markdown para desarrolladores, con IA y agentes',
     description:
-      'Un cuaderno de escritorio dark-first para personas técnicas. Markdown plano en tu disco, un grafo neuronal 3D de tus notas, chat con IA agéntica, una CLI headless y sincroniza a tu manera — un repo privado de GitHub o la nube gestionada. Gratis y open-source, para Windows y Linux.',
+      'Un cuaderno de escritorio para personas técnicas, con modo oscuro de serie. Markdown plano en tu disco, un grafo neuronal 3D de tus notas, chat con IA agéntica, un CLI para usarlo desde la terminal y sincronización a tu manera: un repositorio privado de GitHub o la nube gestionada. Gratis y de código abierto, para Windows y Linux.',
   },
   jsonLdDescription:
-    'Un segundo cerebro local-first para personas técnicas: notas en markdown, un grafo neuronal 3D, chat con IA agéntica, una CLI headless y sincroniza a tu manera — un repo privado de GitHub o la nube gestionada.',
+    'Un segundo cerebro que vive en tu equipo, para personas técnicas: notas en Markdown, un grafo neuronal 3D, chat con IA agéntica, un CLI para la terminal y sincronización a tu manera: un repositorio privado de GitHub o la nube gestionada.',
 
   rail: {
     label: 'Secciones de la página',
@@ -41,7 +43,7 @@ export const es: Content = {
   intro: {
     kicker: 'Qué es NoteFlow',
     h2: 'Notas rápidas. Cero fricción.',
-    p: 'Un cuaderno de escritorio dark-first para personas técnicas. Vive en la bandeja del sistema, escribe Markdown plano en tu propio disco y no estorba hasta que lo necesitas. El cerebro es opcional — la velocidad no.',
+    p: 'Un cuaderno de escritorio para personas técnicas, con modo oscuro de serie. Vive en la bandeja del sistema, escribe Markdown plano en tu propio disco y no estorba hasta que lo necesitas. El cerebro es opcional; la velocidad, no.',
     bestForLabel: 'Recomendado para',
     bestFor: 'Documentación y progreso de proyectos en tiempo real.',
     mosaicAria: 'NoteFlow en clips cortos',
@@ -57,8 +59,8 @@ export const es: Content = {
       'sections-tab': { caption: 'Ctrl+Tab · secciones', label: 'Ctrl+Tab recorriendo las secciones de una nota' },
       'temp-note': { caption: 'Ctrl+Shift+N · nota temporal', label: 'Ctrl+Shift+N abre una nota temporal que se borra sola a las 24 horas' },
       kanban: { caption: '/kanban · arrastra', label: 'Un tablero kanban dentro de una nota, con una tarjeta arrastrada a otra columna' },
-      sticky: { caption: 'Sticky · secciones', label: 'Una sticky note flotante cambiando de sección desde su título' },
-      'section-preview': { caption: 'Hover · vista previa', label: 'Al pasar sobre el mapa de secciones de una nota se previsualiza esa sección' },
+      sticky: { caption: 'Nota adhesiva · secciones', label: 'Una nota adhesiva flotante cambiando de sección desde su título' },
+      'section-preview': { caption: 'Al pasar el ratón · vista previa', label: 'Al pasar el ratón por el mapa de secciones de una nota se previsualiza esa sección' },
       themes: { caption: '14 temas', label: 'Cambiando entre varios temas de NoteFlow' },
     },
   },
@@ -70,13 +72,13 @@ export const es: Content = {
     chatHeader: 'Chat — anclado en tus notas',
     chatHint: 'Haz una pregunta abajo.<br />Mira cómo el cerebro ilumina las notas de las que lee.',
     tryAsking: 'Prueba a preguntar',
-    hoverHint: 'arrastra · scroll para zoom · pasa sobre una nota',
-    contentOn: 'Capa de contenido · on',
-    contentOff: 'Capa de contenido · off',
+    hoverHint: 'arrastra · rueda para acercar · señala una nota',
+    contentOn: 'Capa de contenido · activada',
+    contentOff: 'Capa de contenido · desactivada',
     cards: [
       { tag: '01 / GRAFO', title: 'Dos capas de conexiones', p: 'Las líneas sólidas son la jerarquía que construiste. Las sinapsis tenues son lo que notó la IA — incluso entre grupos distintos.' },
-      { tag: '02 / CHAT', title: 'Chatea con tus notas', p: 'Las respuestas RAG llegan en streaming con citas clicables — y el agente puede crear, mover y organizar notas por ti.' },
-      { tag: '03 / PRIVADO', title: '100% local & tuyo', p: 'El índice semántico nunca sale de tu máquina. Usa tu propia clave de modelo — Anthropic, OpenAI, Ollama, lo que sea.' },
+      { tag: '02 / CHAT', title: 'Chatea con tus notas', p: 'Las respuestas RAG se escriben en directo, con citas clicables, y el agente puede crear, mover y organizar notas por ti.' },
+      { tag: '03 / PRIVADO', title: '100% local y tuyo', p: 'El índice semántico nunca sale de tu máquina. Usa tu propia clave de modelo — Anthropic, OpenAI, Ollama, lo que sea.' },
     ],
     aiCta: 'Cómo funciona la IA →',
   },
@@ -169,11 +171,11 @@ export const es: Content = {
       brand: 'NoteFlow',
       tagline: 'Agiliza la experiencia.',
       groups: {
-        docs: 'Docs',
+        docs: 'Documentación',
         project: 'Proyecto',
         legal: 'Legal',
       },
-      cliDocs: 'Docs del CLI',
+      cliDocs: 'Documentación del CLI',
       aiDocs: 'Cómo funciona la IA',
       featuresDocs: 'Funcionalidades',
       pricingDocs: 'Precios',
@@ -201,7 +203,7 @@ export const es: Content = {
     },
     {
       q: 'Organiza mis notas de IA en un grupo.',
-      a: 'Hecho. Reuní tus cuatro notas sueltas de IA — “Arquitecturas RAG”, “Bucles agénticos”, “Embeddings” y “Evaluación de LLMs” — en un nuevo grupo “Investigación”, y enlacé las dos que no paraban de referenciarse. Tu cerebro acaba de ganar un cluster.',
+      a: 'Hecho. Reuní tus cuatro notas sueltas de IA — “Arquitecturas RAG”, “Bucles agénticos”, “Embeddings” y “Evaluación de LLMs” — en un nuevo grupo “Investigación”, y enlacé las dos que no paraban de citarse entre sí. Tu cerebro acaba de ganar un nuevo núcleo.',
       cites: ['rag', 'agents', 'embeddings', 'eval'],
       citeLabels: ['Arquitecturas RAG', 'Bucles agénticos', 'Embeddings', 'Evaluación de LLMs'],
     },

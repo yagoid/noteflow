@@ -1,15 +1,18 @@
 // Copia en español de la página /features (/noteflow/es/features/). Debe satisfacer
 // exactamente la misma forma que features.en.ts (`FeaturesContent`). Los términos
-// técnicos y nombres propios (NoteFlow, sticky, markdown, GitHub, nombres de temas,
+// técnicos y nombres propios (NoteFlow, markdown, GitHub, nombres de temas,
 // WYSIWYG…) se mantienen en su forma original. Los atajos de teclado son idénticos
-// en ambos idiomas (solo se traduce la descripción).
+// en ambos idiomas (solo se traduce la descripción). Los anglicismos con palabra
+// española de uso común (sticky, sidebar, hover, pill, toolbar…) NO se mantienen: la
+// gente busca como habla (SEO). Al nombrar una acción de la app, su etiqueta en
+// español (p. ej. «Abrir como nota flotante», «barra lateral»).
 import type { FeaturesContent } from './features.en';
 
 export const featuresEs: FeaturesContent = {
   meta: {
     title: 'Funcionalidades de NoteFlow — notas adhesivas, plantillas, cifrado y más',
     description:
-      'Los detalles que hacen distinto a NoteFlow: grupos, carpetas y secciones, plantillas de nota, sticky notes siempre encima que se pliegan a píldora, enlaces sección-a-sección, fragmentos con fechas vivas, tareas que encargas a agentes de IA, notas cifradas con AES-256, privacidad de IA por sección, 14 temas y el mapa de teclado completo.',
+      'Los detalles que hacen distinto a NoteFlow: grupos, carpetas y secciones, plantillas de nota, notas adhesivas siempre visibles que se pliegan a una píldora, enlaces sección-a-sección, fragmentos con fechas vivas, tareas que encargas a agentes de IA, notas cifradas con AES-256, privacidad de IA por sección, 14 temas y el mapa de teclado completo.',
   },
 
   hero: {
@@ -21,7 +24,7 @@ export const featuresEs: FeaturesContent = {
   toc: [
     { id: 'organize', label: 'Organizar' },
     { id: 'templates', label: 'Plantillas' },
-    { id: 'sticky', label: 'Sticky notes' },
+    { id: 'sticky', label: 'Notas adhesivas' },
     { id: 'links', label: 'Enlaces de sección' },
     { id: 'snippets', label: 'Fragmentos' },
     { id: 'shortcuts', label: 'Atajos' },
@@ -40,12 +43,12 @@ export const featuresEs: FeaturesContent = {
     title: 'Grupos, carpetas, notas — y secciones',
     lede: 'Árbol plano por fuera, mapa de secciones por dentro: <strong>una nota, un tema; las secciones, sus facetas</strong>, cada una <a href="%AI_URL%">indexada aparte</a>.',
     clipLabel:
-      'Grabación de pantalla: al dejar el ratón sobre una nota del sidebar, su línea plegada se despliega en el mapa de secciones, al pasar por una sección aparece su tarjeta de vista previa y un clic la abre en el editor; después, en Ajustes → Apariencia se elige cómo ver las secciones en el sidebar: mapa plegado o fila con scroll.',
+      'Grabación de pantalla: al dejar el ratón sobre una nota de la barra lateral, su línea plegada se despliega en el mapa de secciones, al pasar por una sección aparece su tarjeta de vista previa y un clic la abre en el editor; después, en Ajustes → Apariencia se elige cómo ver las secciones en la barra lateral: mapa plegado o fila con scroll.',
     clipCaption: 'señala · previsualiza · abre',
     facts: [
       { title: 'Grupos con color', desc: 'Grupos → carpetas → notas, un solo nivel. Su color tiñe todo lo de dentro.' },
       { title: 'Mapa de secciones', desc: '<kbd>Ctrl</kbd>+<kbd>T</kbd> crea, doble clic renombra, arrastrar reordena, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> las recorre.' },
-      { title: 'Sidebar plegado', desc: 'Una línea por nota, un tramo por sección. Pasa el ratón para desplegar y previsualizar.' },
+      { title: 'Barra lateral plegada', desc: 'Una línea por nota, un tramo por sección. Pasa el ratón para desplegar y previsualizar.' },
       { title: 'Iconos y vistazos', desc: '27 iconos de carpeta (clic derecho → Cambiar icono). Grupo plegado: pasa el ratón y busca en sus notas.' },
     ],
     tree: {
@@ -59,7 +62,7 @@ export const featuresEs: FeaturesContent = {
               name: 'Backend',
               notes: [
                 { title: 'Rediseño de la API', sections: ['Notas', 'Tareas'] },
-                { title: 'Plan de deploy', sections: ['Checklist'] },
+                { title: 'Plan de despliegue', sections: ['Checklist'] },
               ],
             },
           ],
@@ -78,7 +81,7 @@ export const featuresEs: FeaturesContent = {
 
   templates: {
     title: 'Plantillas de nota',
-    lede: 'La nota que no paras de recrear — una revisión semanal, una reunión, un informe de bug — se convierte en <strong>plantilla</strong>: su título más sus secciones.',
+    lede: 'La nota que no paras de recrear — una revisión semanal, una reunión, un informe de error — se convierte en <strong>plantilla</strong>: su título más sus secciones.',
     flowAria: 'Cómo funcionan las plantillas: guarda una desde el menú de la nota y crea notas nuevas a partir de ella en Ajustes',
     steps: [
       {
@@ -96,37 +99,37 @@ export const featuresEs: FeaturesContent = {
   },
 
   sticky: {
-    title: 'Sticky notes que flotan sobre todo',
-    lede: 'Cualquier sección se sale a una ventanita sin marco que queda <strong>siempre encima</strong>: <kbd>Ctrl</kbd>+<kbd>S</kbd> para la sección actual, <kbd>Ctrl</kbd>+<kbd>G</kbd> para todas. Prueba la de ejemplo.',
+    title: 'Notas adhesivas que flotan sobre todo',
+    lede: 'Cualquier sección se abre como nota flotante: una ventanita sin marco, <strong>siempre visible</strong> encima del resto.<kbd>Ctrl</kbd>+<kbd>S</kbd> para la sección actual, <kbd>Ctrl</kbd>+<kbd>G</kbd> para todas. Prueba la de ejemplo.',
     clipLabel:
-      'Grabación de pantalla: Ctrl+S saca la sección abierta de la ventana principal como una sticky note flotante; una tarea escrita en la sticky aparece a la vez en la ventana principal.',
+      'Grabación de pantalla: Ctrl+S saca la sección abierta de la ventana principal como una nota adhesiva flotante; una tarea escrita en ella aparece a la vez en la ventana principal.',
     clipCaption: 'ctrl+s · misma sección, dos ventanas',
     mock: {
-      winTitle: 'Checklist de release',
+      winTitle: 'Checklist de la versión',
       items: [
         { done: true, text: 'Etiquetar v2.0.0' },
         { done: true, text: 'Actualizar el changelog' },
         { done: false, text: 'Probar los instaladores' },
-        { done: false, text: 'Publicar las release notes' },
+        { done: false, text: 'Publicar las notas de versión' },
       ],
       caption: 'marca · pliega a píldora',
       switchHint: 'Cambiar de sección',
-      foldAria: 'Plegar la sticky note a una píldora',
+      foldAria: 'Plegar la nota adhesiva a una píldora',
       closeAria: 'Cerrar (decorativo en esta demo)',
     },
     facts: [
       { title: 'Se pliega a píldora', desc: 'El botón ─ la pliega; abre tantas como quieras.' },
       { title: 'En vivo, no una copia', desc: 'Lo que escribes aparece en la ventana principal en tiempo real.' },
       { title: 'Cambia de sección', desc: 'El nombre de la sección en la barra de título abre un desplegable con las demás.' },
-      { title: 'Al arrancar', desc: '<strong>Ajustes → Inicio</strong> abre las secciones que elijas como stickies al iniciar sesión.' },
+      { title: 'Al arrancar', desc: '<strong>Ajustes → Inicio</strong> abre las secciones que elijas como notas flotantes al iniciar sesión.' },
     ],
   },
 
   links: {
     title: 'Enlaza secciones con secciones',
-    lede: 'Teclea <kbd>/</kbd> → <strong>Enlazar sección</strong>, elige cualquier sección de cualquier nota y una <strong>pill</strong> viva cae en tu texto.',
+    lede: 'Teclea <kbd>/</kbd> → <strong>Enlazar sección</strong>, elige cualquier sección de cualquier nota y una <strong>píldora</strong> viva cae en tu texto.',
     clipLabel:
-      'Grabación de pantalla: se teclea / y se elige Enlazar sección, se busca una sección y se inserta como pill; después Ctrl+P abre la paleta de comandos y salta a otra nota.',
+      'Grabación de pantalla: se teclea / y se elige Enlazar sección, se busca una sección y se inserta como píldora; después Ctrl+P abre la paleta de comandos y salta a otra nota.',
     clipCaption: '/ enlazar sección · ctrl+p',
     mock: {
       before: 'Lanzar la beta — pendientes en ',
@@ -138,8 +141,8 @@ export const featuresEs: FeaturesContent = {
       raw: '[Checklist de lanzamiento](noteflow://k3v9pQ/aB3dE9)',
     },
     facts: [
-      { title: 'Clic · hover', desc: 'Un clic salta a la sección; el hover muestra su vista previa.' },
-      { title: 'Siempre vivas', desc: 'Renombra el destino y todas las pills lo siguen; bórralo y la pill queda rota.' },
+      { title: 'Clic · al pasar el ratón', desc: 'Un clic salta a la sección; al pasar el ratón ves su vista previa.' },
+      { title: 'Siempre vivas', desc: 'Renombra el destino y todas las píldoras lo siguen; bórralo y la píldora queda rota.' },
       { title: 'Sin IA', desc: 'Enlaces markdown normales, dibujados como aristas en el cerebro aunque la IA esté apagada.' },
     ],
     kanban: {
@@ -154,7 +157,7 @@ export const featuresEs: FeaturesContent = {
     title: 'Fragmentos, con la fecha ya puesta',
     lede: 'Markdown reutilizable que cae en el cursor con un clic, sellado con la fecha y la hora del momento en que lo insertas.',
     clipLabel:
-      'Grabación de pantalla: el botón de sello de la toolbar inserta el fragmento por defecto — la fecha de hoy como encabezado — en el cursor; después su flecha lista todos los fragmentos con vista previa y “Configurar fragmentos…”.',
+      'Grabación de pantalla: el botón de sello de la barra de herramientas inserta el fragmento por defecto — la fecha de hoy como encabezado — en el cursor; después su flecha lista todos los fragmentos con vista previa y “Configurar fragmentos…”.',
     clipCaption: 'sello · por defecto · lista',
     mock: {
       sourceLabel: 'fragmento',
@@ -163,7 +166,7 @@ export const featuresEs: FeaturesContent = {
       output: 'domingo, 8 de noviembre de 2026 · 09:30',
     },
     facts: [
-      { title: 'Botón partido', desc: 'El sello inserta el de por defecto; su chevron lista los demás.' },
+      { title: 'Botón partido', desc: 'El sello inserta el de por defecto; su flecha lista los demás.' },
       { title: 'En el menú /', desc: 'Escribe parte del nombre, o <kbd>/fragmento</kbd> para verlos todos.' },
       { title: 'Variables vivas', desc: '<code>{date}</code>, <code>{time}</code> o tu propio formato, como <code>{date:dddd, D [de] MMMM}</code>.' },
       { title: 'Sincronizados', desc: 'En <code>snippets.json</code>, por GitHub o por NoteFlow Cloud.' },
@@ -177,14 +180,14 @@ export const featuresEs: FeaturesContent = {
       'En macOS <kbd>Ctrl</kbd> es <strong>⌘</strong> — salvo <kbd>Ctrl</kbd>+<kbd>Tab</kbd> entre secciones, que sigue siendo <strong>⌃ Control</strong>, y <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (atrás / adelante), que es <kbd>⌘</kbd>+<kbd>[</kbd>/<kbd>]</kbd>.',
     groups: [
       {
-        label: 'App',
+        label: 'Aplicación',
         rows: [
           { combos: [['Ctrl', 'Shift', 'Space']], desc: 'Mostrar / ocultar NoteFlow, desde cualquier app' },
           { combos: [['Ctrl', 'N']], desc: 'Nueva nota' },
           { combos: [['Ctrl', 'Shift', 'N']], desc: 'Nueva nota temporal (24 h)' },
           { combos: [['Ctrl', 'P']], desc: 'Paleta de comandos' },
           { combos: [['Ctrl', 'Shift', 'F']], desc: 'Buscar en todas las notas' },
-          { combos: [['Ctrl', "'"]], desc: 'Fijar / desfijar el sidebar' },
+          { combos: [['Ctrl', "'"]], desc: 'Fijar / desfijar la barra lateral' },
           { combos: [['Ctrl', 'Click']], desc: 'Abrir una nota en vista dividida' },
           { combos: [['Alt', '←'], ['Alt', '→']], desc: 'Atrás / adelante entre notas y vistas (también los botones laterales del ratón)' },
         ],
@@ -201,10 +204,10 @@ export const featuresEs: FeaturesContent = {
         ],
       },
       {
-        label: 'Sticky notes',
+        label: 'Notas flotantes',
         rows: [
-          { combos: [['Ctrl', 'S']], desc: 'La sección actual como sticky' },
-          { combos: [['Ctrl', 'G']], desc: 'Todas las secciones como stickies' },
+          { combos: [['Ctrl', 'S']], desc: 'La sección actual como nota flotante' },
+          { combos: [['Ctrl', 'G']], desc: 'Todas las secciones como notas flotantes' },
         ],
       },
       {
@@ -212,12 +215,12 @@ export const featuresEs: FeaturesContent = {
         rows: [
           { combos: [['Ctrl', 'Z'], ['Ctrl', 'Y']], desc: 'Deshacer / rehacer' },
           { combos: [['Ctrl', 'B'], ['Ctrl', 'I'], ['Ctrl', 'U']], desc: 'Negrita / cursiva / subrayado' },
-          { combos: [['Ctrl', 'E']], desc: 'Código inline' },
+          { combos: [['Ctrl', 'E']], desc: 'Código en línea' },
           { combos: [['Ctrl', 'Shift', 'B']], desc: 'Bloque de código' },
           { combos: [['Ctrl', 'F']], desc: 'Buscar dentro de la nota' },
           { combos: [['Ctrl', 'V']], desc: 'Pegar una imagen del portapapeles en el lienzo de /draw (⌘V en macOS)' },
           { combos: [['Ctrl', 'M']], desc: 'Modo texto / markdown' },
-          { combos: [['Ctrl', '+'], ['Ctrl', '−'], ['Ctrl', '0']], desc: 'Tamaño de fuente: más / menos / reset' },
+          { combos: [['Ctrl', '+'], ['Ctrl', '−'], ['Ctrl', '0']], desc: 'Tamaño de fuente: más / menos / restablecer' },
         ],
       },
     ],
@@ -225,7 +228,7 @@ export const featuresEs: FeaturesContent = {
 
   views: {
     title: 'Tres maneras de verlo todo',
-    lede: 'Tres <strong>vistas a área completa</strong> ocupan el sitio del editor mientras el sidebar se queda como contexto. Elige cualquier nota para volver.',
+    lede: 'Tres <strong>vistas a área completa</strong> ocupan el sitio del editor mientras la barra lateral se queda como contexto. Elige cualquier nota para volver.',
     cards: [
       {
         tag: '01 / vista de nota',
@@ -248,22 +251,22 @@ export const featuresEs: FeaturesContent = {
       caption: '03 · vista cerebro',
     },
     sidebarClip: {
-      label: 'Grabación de pantalla: Ctrl+\' desfija el sidebar y lo deja en un minimapa fino; al llevar el ratón al borde izquierdo el sidebar entero entra deslizando sobre el contenido, y al pasar por un grupo plegado se ven sus notas.',
-      caption: 'ctrl+\' · sidebar flotante',
+      label: 'Grabación de pantalla: Ctrl+\' desfija la barra lateral y la deja en un minimapa fino; al llevar el ratón al borde izquierdo la barra lateral entera entra deslizándose sobre el contenido, y al pasar por un grupo plegado se ven sus notas.',
+      caption: 'ctrl+\' · barra lateral flotante',
     },
-    sidebarNote: '<strong>Sidebar flotante:</strong> <kbd>Ctrl</kbd>+<kbd>\'</kbd> lo pliega en un minimapa; acerca el ratón al borde y entra deslizando.',
+    sidebarNote: '<strong>Barra lateral flotante:</strong> <kbd>Ctrl</kbd>+<kbd>\'</kbd> la pliega en un minimapa; acerca el ratón al borde y entra deslizándose.',
   },
 
   temp: {
     title: 'Notas que se limpian solas',
     lede: 'Para el teléfono que solo necesitas hoy: las <strong>notas temporales</strong> se eliminan solas a las 24 horas.',
     clipLabel:
-      'Grabación de pantalla: Ctrl+Shift+N crea una nota temporal con “Se elimina el …” en su cabecera y se escribe una línea; el chevron de al lado abre el menú “Eliminar en” (de 1 h a 48 h, o Hacer permanente) y mueve el borrado a dentro de 8 horas.',
+      'Grabación de pantalla: Ctrl+Shift+N crea una nota temporal con “Se elimina el …” en su cabecera y se escribe una línea; la flecha de al lado abre el menú “Eliminar en” (de 1 h a 48 h, o Hacer permanente) y mueve el borrado a dentro de 8 horas.',
     clipCaption: 'ctrl+shift+n · se borra en 24 h',
     facts: [
       { title: 'Un atajo', desc: '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>, o el botón de reloj bajo el de nuevo grupo.' },
-      { title: 'Borradas en todas partes', desc: 'También del remoto de sync, para que no resuciten.' },
-      { title: 'Cambia de idea', desc: 'El chevron de <em>Se elimina el …</em> elige 1–48 h, o la hace permanente.' },
+      { title: 'Borradas en todas partes', desc: 'También en la nube o el repositorio de sincronización, para que no resuciten.' },
+      { title: 'Cambia de idea', desc: 'La flecha de <em>Se elimina el …</em> elige 1–48 h, o la hace permanente.' },
     ],
   },
 
@@ -314,7 +317,7 @@ export const featuresEs: FeaturesContent = {
     ],
     mock: {
       aria: 'Una checklist en NoteFlow donde cada tarea enseña su estado con el agente — hecha y en curso en la propia casilla, te necesita y en cola como etiqueta — y una barra junto al título de la nota las cuenta y ofrece Ejecutar y Copiar prompt',
-      title: 'Release 2.4',
+      title: 'Versión 2.4',
       bar: [
         { state: 'running', count: 1, label: '1 en curso' },
         { state: 'waiting', count: 1, label: '1 te necesita' },
@@ -338,7 +341,7 @@ export const featuresEs: FeaturesContent = {
       { title: 'Sin señal', desc: 'Una tarea en curso que lleva demasiado sin dar noticias lo dice, en vez de parecer ocupada para siempre.' },
       { title: 'El informe', desc: 'Lo que escribió el agente, más máquina, duración, rama, commits y ficheros cambiados. Si el agente trabaja en <strong>Claude Desktop</strong> en este equipo, <strong>Abrir en Claude</strong> te lleva a su conversación — para contestarle o para releerla.' },
     ],
-    note: 'Conviene saberlo: no funciona en <strong>notas cifradas</strong> (un agente no podría leerlas) ni en archivos vinculados. La versión de <strong>Microsoft Store</strong> no puede abrir una terminal: ahí Ejecutar funciona con una app de escritorio, y Copiar prompt siempre. En <strong>Windows</strong>, ejecutar un agente en una terminal necesita <strong>Node.js 18 o posterior</strong> instalado; una app de escritorio no. Un <strong>comando o enlace personalizado</strong> te pide confirmación la primera vez, y de nuevo cada vez que cambia. El agente informa mediante el <a href="%CLI_URL%">CLI noteflow</a> (2.18 o posterior), así que un agente en <strong>otra máquina</strong> lo necesita allí, con sync.',
+    note: 'Conviene saberlo: no funciona en <strong>notas cifradas</strong> (un agente no podría leerlas) ni en archivos vinculados. La versión de <strong>Microsoft Store</strong> no puede abrir una terminal: ahí Ejecutar funciona con una app de escritorio, y Copiar prompt siempre. En <strong>Windows</strong>, ejecutar un agente en una terminal necesita <strong>Node.js 18 o posterior</strong> instalado; una app de escritorio no. Un <strong>comando o enlace personalizado</strong> te pide confirmación la primera vez, y de nuevo cada vez que cambia. El agente informa mediante el <a href="%CLI_URL%">CLI noteflow</a> (2.18 o posterior), así que un agente en <strong>otra máquina</strong> lo necesita allí, con la sincronización activa.',
   },
 
   encryption: {
@@ -353,7 +356,7 @@ export const featuresEs: FeaturesContent = {
     },
     facts: [
       { title: 'AES-256-GCM', desc: 'Clave derivada con PBKDF2: 310.000 iteraciones de SHA-256.' },
-      { title: 'Sin puerta trasera', desc: 'Sin master key ni recuperación: pierdes la contraseña, pierdes la nota.' },
+      { title: 'Sin puerta trasera', desc: 'Sin clave maestra ni recuperación: pierdes la contraseña, pierdes la nota.' },
       { title: 'Fuera de alcance', desc: 'Ni el <a href="%CLI_URL%">CLI</a> ni el <a href="%AI_URL%">índice de IA</a> las leen.' },
     ],
   },
@@ -365,25 +368,25 @@ export const featuresEs: FeaturesContent = {
       aria: 'Tres secciones de una nota alimentan el índice de IA; la oculta de la IA queda cortada antes de llegar',
       sections: ['Roadmap', 'Salario', 'Ideas'],
       hiddenIndex: 1,
-      target: 'índice · chat · grafo · tools',
+      target: 'índice · chat · grafo · herramientas',
     },
     facts: [
-      { title: 'Fuera de toda la IA', desc: 'Índice, contexto del chat, notas relacionadas, grafo del cerebro y tools del agente.' },
-      { title: 'Solo para la IA', desc: 'La marca un icono EyeOff; el resto de la app la trata con normalidad.' },
+      { title: 'Fuera de toda la IA', desc: 'Índice, contexto del chat, notas relacionadas, grafo del cerebro y herramientas del agente.' },
+      { title: 'Solo para la IA', desc: 'La marca un icono de ojo tachado; el resto de la app la trata con normalidad.' },
       { title: 'Una sola frontera', desc: 'Se aplica en el proceso principal — ver <a href="%AI_URL%">Cómo funciona la IA → privacidad</a>.' },
     ],
   },
 
   personalize: {
     title: 'Hazlo tuyo',
-    lede: '<strong>14 temas afinados a mano</strong> — 11 oscuros, 3 claros — cada uno con su fuente de UI. El de serie, <strong>NoteFlow Dark</strong>, es el casi-negro cálido + ámbar de este sitio.',
+    lede: '<strong>14 temas afinados a mano</strong> — 11 oscuros, 3 claros — cada uno con su fuente de interfaz. El de serie, <strong>NoteFlow Dark</strong>, es el casi-negro cálido + ámbar de este sitio.',
     clipLabel:
       'Grabación de pantalla: en Ajustes → Apariencia, al pulsar las tarjetas de tema toda la app cambia en vivo — NoteFlow Dark, Midnight Blue, Arctic Day, NoteFlow Light.',
     clipCaption: 'ajustes → apariencia · en vivo',
     darkLabel: 'Oscuros · 11',
     lightLabel: 'Claros · 3',
     facts: [
-      { title: 'Ajuste fino', desc: 'Fuente, acento, colores del editor y escala de la UI en <strong>Ajustes → Apariencia</strong>.' },
+      { title: 'Ajuste fino', desc: 'Fuente, acento, colores del editor y escala de la interfaz en <strong>Ajustes → Apariencia</strong>.' },
       { title: 'Ancho legible', desc: 'Una columna centrada de ~72 caracteres; solo tablas e imágenes la rompen.' },
       { title: 'Índice', desc: 'Unas rayitas en el borde derecho del editor se despliegan en sus encabezados H1–H3.' },
     ],

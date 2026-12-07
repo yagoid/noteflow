@@ -238,6 +238,15 @@ Extras servidos: `public/cli.html` (meta-refresh legacy → `/cli`, ver gotchas)
 5. **UI de la web bilingüe completa**: cada string visible vive en el dict EN y el ES. Excepción
    deliberada: los **prompts literales** de `/ai` van verbatim en inglés en ambos idiomas (viven una
    sola vez en `ai.en.ts`; `ai.es.ts` los importa) — son los prompts reales del código y no se traducen.
+   **El ES se escribe como habla (y busca) la gente** (SEO): nada de anglicismos que tengan palabra
+   española de uso común — «notas adhesivas» (no *sticky notes*), «modo oscuro», «desde la terminal» /
+   «sin interfaz gráfica» (no *headless*), «barra lateral», «al pasar el ratón», «en directo», «claves»,
+   «etiquetas», «herramientas» (las *tools* del agente), «sincronización», «iniciar sesión», «por
+   defecto», «opciones» (los *flags* del CLI en prosa). Al nombrar una acción o un panel de la app, su
+   etiqueta real de `src/i18n/es/` (p. ej. «Abrir como nota flotante», «Ocultar de la IA», la pestaña
+   «Perfil»). Se mantienen los términos de desarrollador (Markdown, CLI, RAG, embeddings, prompt,
+   script, API, endpoint, pipeline, kanban, frontmatter, commit/push/pull, repo, token, checklist) y
+   todo lo literal (código, comandos, `<kbd>`, mensajes del CLI, nombres de producto, anclas).
 6. El sitio se publica solo al pushear a `main`; no publicar a medias (el rail/footer de docs enlaza
    entre sí las cuatro páginas de docs y las legales).
 7. **Cerebros three.js: coste, pausa y móvil** (requisito: no consumir más que el cerebro anterior;
