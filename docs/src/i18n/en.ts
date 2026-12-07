@@ -7,7 +7,7 @@
 export const en = {
   // Document <title> + meta description (passed to Base.astro).
   meta: {
-    title: 'NoteFlow — Notes with a brain',
+    title: 'NoteFlow — Markdown notes app for developers, with AI and agents',
     description:
       'A dark-first desktop notebook for technical people. Plain markdown on your disk, a 3D neural graph of your notes, agentic AI chat, a headless CLI, and sync your way — a private GitHub repo or managed cloud. Free and open-source, for Windows & Linux.',
   },

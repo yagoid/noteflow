@@ -7,7 +7,7 @@ import type { FeaturesContent } from './features.en';
 
 export const featuresEs: FeaturesContent = {
   meta: {
-    title: 'Funcionalidades de NoteFlow — sticky notes, plantillas, cifrado y más',
+    title: 'Funcionalidades de NoteFlow — notas adhesivas, plantillas, cifrado y más',
     description:
       'Los detalles que hacen distinto a NoteFlow: grupos, carpetas y secciones, plantillas de nota, sticky notes siempre encima que se pliegan a píldora, enlaces sección-a-sección, fragmentos con fechas vivas, tareas que encargas a agentes de IA, notas cifradas con AES-256, privacidad de IA por sección, 14 temas y el mapa de teclado completo.',
   },
