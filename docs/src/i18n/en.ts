@@ -39,6 +39,9 @@ export const en = {
       { pre: 'a ', word: 'brain' },
       { pre: '', word: 'agents' },
     ],
+    // Accessible name of the h1: the whole headline, every rotating ending included (the
+    // animated part is aria-hidden, so this is all a screen reader gets).
+    titleLabel: 'Notes with a brain and agents.',
     // One-line answer to "what is this?", right under the headline (keep it plain: it is the
     // first sentence a visitor and a search engine read).
     tagline: 'A notes app for Windows and Linux. Markdown on your disk, optional AI and a CLI your agents can use.',

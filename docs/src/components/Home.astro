@@ -117,7 +117,6 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 
 // Hero headline: lead + a rotating ending (first entry = the base phrase, served in the HTML).
 const heroWords = t.hero.titleWords;
-const heroTitle = `${t.hero.titleLead} ${heroWords[0].pre}${heroWords[0].word}.`;
 
 // Accent colour per Brain feature card (structural — matches the original design).
 const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(--purple))'];
@@ -153,9 +152,9 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
             <span style="width:22px;height:1px;background:var(--detail);display:inline-block;"></span>{t.hero.kicker}
           </div>
           {/* The ending of the headline rotates (script: "hero word"). Only the first word is
-              served, so the HTML reads as the base phrase; the h1's aria-label keeps that phrase
-              stable for screen readers while the animated part is aria-hidden. */}
-          <h1 class="nf-hero-title" aria-label={heroTitle} style="margin:26px 0 0;font-size:clamp(56px,8.4vw,120px);line-height:.96;letter-spacing:-.022em;font-weight:500;color:var(--ink-strong);animation:riseIn .9s .12s both;">{t.hero.titleLead}<br /><span class="nf-hero-swap" aria-hidden="true" data-hero-swap data-words={JSON.stringify(heroWords)}><span class="nf-hero-swap-word">{heroWords[0].pre}<em>{heroWords[0].word}.</em></span></span></h1>
+              served, so the HTML reads as the base phrase; the h1's aria-label names every ending
+              (t.hero.titleLabel) and stays stable for screen readers while the animated part is aria-hidden. */}
+          <h1 class="nf-hero-title" aria-label={t.hero.titleLabel} style="margin:26px 0 0;font-size:clamp(56px,8.4vw,120px);line-height:.96;letter-spacing:-.022em;font-weight:500;color:var(--ink-strong);animation:riseIn .9s .12s both;">{t.hero.titleLead}<br /><span class="nf-hero-swap" aria-hidden="true" data-hero-swap data-words={JSON.stringify(heroWords)}><span class="nf-hero-swap-word">{heroWords[0].pre}<em>{heroWords[0].word}.</em></span></span></h1>
           <span style="display:block;width:76px;height:3px;margin-top:24px;background:var(--detail);border-radius:2px;animation:riseIn .9s .2s both;"></span>
           <p style="margin:28px 0 0;max-width:34em;font-size:clamp(18px,1.45vw,22px);line-height:1.5;color:var(--ink-dim);animation:riseIn .9s .3s both;">{t.hero.tagline}</p>
           <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:40px;animation:riseIn .9s .38s both;">

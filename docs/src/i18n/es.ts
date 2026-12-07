@@ -32,6 +32,7 @@ export const es: Content = {
       { pre: '', word: 'cerebro' },
       { pre: '', word: 'agentes' },
     ],
+    titleLabel: 'Notas con cerebro y agentes.',
     tagline: 'App de notas para Windows y Linux. Markdown en tu disco, IA opcional y un CLI que tus agentes pueden usar.',
     download: 'Descargar para Windows y Linux',
     cta: 'Explora el cerebro ↓',
