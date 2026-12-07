@@ -130,6 +130,33 @@ export const es: Content = {
     },
   },
 
+  faq: {
+    kicker: 'Preguntas frecuentes',
+    h2: 'Respuestas cortas.',
+    items: [
+      {
+        q: '¿Funciona sin internet?',
+        a: 'Sí. Tus notas son archivos en tu disco, así que escribir, buscar y organizar no necesitan conexión. Internet solo hace falta para lo opcional: sincronizar con GitHub o NoteFlow Cloud, chatear con un proveedor de IA en la nube y descargar una vez el modelo del índice semántico. Con Ollama, hasta el chat funciona sin conexión.',
+      },
+      {
+        q: '¿Dónde se guardan mis notas?',
+        a: 'En una carpeta de tu disco, como archivos Markdown normales: <code>~/noteflow-notes</code> en Windows y <code>~/.local/share/noteflow-notes</code> en Linux (puedes cambiarla en Ajustes). Sin base de datos ni cuenta obligatoria: cualquier editor puede abrirlas. Solo salen de tu equipo si activas la sincronización, con un repositorio privado tuyo de GitHub o con NoteFlow Cloud, cifradas.',
+      },
+      {
+        q: '¿Pueden leerlas Claude Code o Codex?',
+        a: 'Sí, con el CLI de NoteFlow: cualquier agente que use la terminal —Claude Code, Codex, Gemini CLI, OpenCode— puede leer, crear y editar tus notas y encargarse de tareas de tus checklists. El CLI viene con el instalador de Windows y el paquete <code>.deb</code> y necesita Node.js 18 o superior; la versión de la Microsoft Store no lo trae.',
+      },
+      {
+        q: '¿Es gratis?',
+        a: 'Sí, y de código abierto (GPL-3.0). Todo lo esencial es gratis: las notas, el cerebro, el CLI, las tareas con agentes y la sincronización con tu propio GitHub. Hay dos <a href="{pricing}">planes de pago opcionales</a>, NoteFlow AI y NoteFlow Cloud, que son solo comodidad: lo mismo lo tienes gratis con tu propia clave de IA o tu propio repositorio.',
+      },
+      {
+        q: '¿Funciona en Linux? ¿Y en macOS?',
+        a: 'En Linux sí: hay paquete <code>.deb</code> y AppImage. En Windows, instalador o Microsoft Store. macOS aún no tiene soporte oficial.',
+      },
+    ],
+  },
+
   download: {
     kicker: 'Gratis · Abierto · Privado',
     h2: `Dale un <em style="font-style:italic;">cerebro</em> a tus notas.`,

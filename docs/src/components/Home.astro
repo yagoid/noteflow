@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import Rail from './Rail.astro';
 import AgentsSection from './AgentsSection.astro';
+import FaqSection from './FaqSection.astro';
 import { asset } from '../lib/url';
 import { getRelativeLocaleUrl } from 'astro:i18n';
 import { getContent, type Lang } from '../i18n';
@@ -41,7 +42,18 @@ const GITHUB = 'https://github.com/yagoid/noteflow';
 // time: Pages only redeploys on `docs/**` changes, so a baked version would lie after a release.
 const RELEASES_LATEST_URL = `${GITHUB}/releases/latest`;
 
-const jsonLd = {
+// #faq: the answers as shown (HTML) and as plain text for the FAQPage JSON-LD, both derived from
+// the one copy in t.faq so they can't drift apart. The copy only uses <code> and one <a>, with no
+// entities; the decode below is a safety net for the basic ones.
+const faqItems = t.faq.items.map(({ q, a }) => {
+  const html = a.replaceAll('{pricing}', pricingHref);
+  const text = html
+    .replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  return { q, html, text };
+});
+
+const softwareApplication = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
   name: 'NoteFlow',
@@ -52,6 +64,17 @@ const jsonLd = {
   downloadUrl: 'https://github.com/yagoid/noteflow/releases',
   description: t.jsonLdDescription,
 };
+const faqPage = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  inLanguage: lang,
+  mainEntity: faqItems.map(({ q, text }) => ({
+    '@type': 'Question',
+    name: q,
+    acceptedAnswer: { '@type': 'Answer', text },
+  })),
+};
+const jsonLd = [softwareApplication, faqPage];
 
 // Reusable inline style fragments (kept verbatim from the design for a faithful port).
 const label =
@@ -365,6 +388,9 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
 
       <!-- Agents · agent tasks (Markdown files ↔ the view NoteFlow draws) -->
       <AgentsSection lang={lang} copy={t.agents} labelStyle={label} ctaStyle={docsCta} />
+
+      <!-- FAQ · short answers, all visible (no rail tick: it rides on #agents' segment) -->
+      <FaqSection kicker={t.faq.kicker} h2={t.faq.h2} items={faqItems} labelStyle={label} />
     </main>
 
     <!-- Download -->

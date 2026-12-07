@@ -22,7 +22,7 @@ npm run brain:check  # falla si esa lógica está desfasada respecto a la app
 
 | Ruta | Qué es | Componente | Prosa i18n |
 |---|---|---|---|
-| `/` | Landing one-pager (hero, `#what` = qué es + mosaico de clips, brain, `#agents` = tareas con agentes, download) | `src/components/Home.astro` (+ `AgentsSection.astro`) | `src/i18n/en.ts` + `es.ts` |
+| `/` | Landing one-pager (hero, `#what` = qué es + mosaico de clips, brain, `#agents` = tareas con agentes, `#faq` = preguntas frecuentes, download) | `src/components/Home.astro` (+ `AgentsSection.astro`, `FaqSection.astro`) | `src/i18n/en.ts` + `es.ts` |
 | `/cli` | Doc completa del CLI | `src/components/docs/CliPage.astro` | `src/i18n/docs/cli.{en,es}.ts` + datos en `src/data/cli.ts` |
 | `/ai` | Internals de la IA (proveedores, embeddings, RAG, perfil, agente) | `src/components/docs/AiPage.astro` | `src/i18n/docs/ai.{en,es}.ts` |
 | `/features` | Detalles de producto (jerarquía, stickies, atajos, vistas, cifrado…) | `src/components/docs/FeaturesPage.astro` | `src/i18n/docs/features.{en,es}.ts` |
@@ -85,7 +85,8 @@ Extras servidos: `public/cli.html` (meta-refresh legacy → `/cli`, ver gotchas)
 ## Arquitectura (lo VIVO)
 
 - **`src/layouts/Base.astro`** — head único: SEO (props `title/description/image/jsonLd/noindex` y
-  **`path`** para los hreflang), fuentes (Inter cuerpo + JetBrains Mono técnico), anti-flash de tema
+  **`path`** para los hreflang; `jsonLd` acepta un objeto o un array y se pinta en un único
+  `<script type="application/ld+json">` — la home pasa `[SoftwareApplication, FAQPage]`), fuentes (Inter cuerpo + JetBrains Mono técnico), anti-flash de tema
   (`localStorage['noteflow:web-theme']` + `data-theme` en `<html>`), carga de los web components del
   cerebro, GA **gateado por consentimiento** + banner de cookies (ver gotcha 8).
   **Transición del cambio de tema:** los toggles reales son los `[data-theme-toggle]` de `Home.astro`
@@ -291,12 +292,15 @@ Cuando cambie algo en la app, este mapa dice qué tocar en la web. Editar siempr
 
 ### Landing `/` (`src/i18n/{en,es}.ts`)
 Secciones en orden: hero → `#what` (qué es + mosaico de clips) → `#brain` (chat mock) → `#agents`
-(tareas con agentes, ver abajo) → `#get` (botones de descarga, ver "Descargas del landing" abajo). CTAs a
+(tareas con agentes, ver abajo) → `#faq` (preguntas frecuentes, ver abajo) → `#get` (botones de descarga,
+ver "Descargas del landing" abajo). CTAs a
 `/cli` y `/features` (bajo el mosaico), `/ai` (en `#brain`) y `/cli#agent-tasks` (en `#agents`) + footer,
 que enlaza también a `/pricing`, `/privacy` y `/terms` **sin `data-nav`** — el script de sinapsis de la
 home no los conoce. Rail (ver "Rail" en Arquitectura): home · `what` · brain · agents (tono cyan) ·
 download (scroll-spy `SPY` + `NAV_BRAIN`/`NAV_COLORS` del script de `Home.astro` con las mismas claves
-`data-nav`). Hasta el 2026-12-06 la cuarta sección era `#profile` (mockup del perfil del segundo
+`data-nav`). `#faq` **no tiene rayita** a propósito: `SPY` lista los ids explícitamente, así que mientras se
+lee la FAQ sigue marcado `agents` y sus rayitas menores avanzan por el tramo agents+faq hasta que `#get`
+toma el relevo. Hasta el 2026-12-06 la cuarta sección era `#profile` (mockup del perfil del segundo
 cerebro, tono orange); se sustituyó por `#agents` y el perfil solo queda documentado en `/ai#profile`. El scroll-spy marca `is-current`
 (+ `aria-current="location"`) en la sección cuyo top cruzó el 40 % superior del viewport e `is-past` en
 las anteriores, y hace de **progreso de scroll**: las 3 rayitas menores de cada tramo (`data-seg`) se
@@ -418,6 +422,29 @@ y enseñan `noteflow task start/finish <id>`. No sustituirlos por un lema sin co
 - **Ancho** (container query sobre `.nf-ag-body`): ≤760 px de contenedor = una columna, archivos arriba y
   tarjetas debajo, sin sinapsis ni `agent.md`; ≤480 px, el estado en palabras baja bajo el título.
 - Si cambian los estados, el formato del marcador o las claves de `agent.md`, revisar esta sección.
+
+**`#faq` — preguntas frecuentes** (`src/components/FaqSection.astro`, montado desde `Home.astro` entre
+`#agents` y `#get`; copy en `t.faq` de `en.ts`/`es.ts`: `kicker`, `h2` y 5 `items` `{ q, a }`). Kicker (raya
+`--orange`) + `h2` y una rejilla de 2 columnas (1 columna ≤760 px) de pares pregunta (`<h3>`) / respuesta,
+**todas visibles, sin acordeón**: son cortas y son el texto que citan Google y los asistentes. Separación por
+espacio y una raya `--line` encima de cada par, sin tarjetas ni color de marca; `<code>` con el estilo de
+`.nf-ag-cli code`. **Una sola copia del texto:** `a` es el HTML visible (`<code>` y, en «Is it free?», un
+`<a href="{pricing}">` que `Home.astro` sustituye por la URL de `/pricing` del idioma); `Home.astro` deriva de
+él (quitando etiquetas) el texto plano del JSON-LD **`FAQPage`** (`inLanguage` = idioma, un `Question` con
+`acceptedAnswer` por par), que va junto al `SoftwareApplication` en el array `jsonLd`. Así lo declarado y lo
+visible no se desincronizan — no escribir el plano a mano. Cada respuesta repite hechos que tienen su fuente
+de verdad en otro sitio; **si cambian, tocar la FAQ (EN y ES)**:
+- «Does it work offline?» — qué necesita red: sync (GitHub/Cloud), chat con proveedor en la nube y la
+  descarga única del modelo del índice semántico; con Ollama el chat va sin red (`ai.md`).
+- «Where are my notes stored?» — ruta por defecto: `defaultNotesDir` en `electron/syncOrigin.ts`
+  (`~/noteflow-notes` en Windows, `~/.local/share/noteflow-notes` en Linux); configurable en Ajustes.
+- «Can Claude Code or Codex read them?» — agentes nombrados = `AGENT_RUN_PRESET_NAMES`
+  (`src/lib/agentTasks.ts`, igual que `#agents`); CLI incluido en instalador de Windows y `.deb`, Node ≥ 18 =
+  `install` en `src/i18n/docs/cli.{en,es}.ts`; la Store sin CLI = `download.winStoreNote`.
+- «Is it free?» — licencia (GPL-3.0, ver «Licencia» abajo) y los planes de pago = `/pricing`
+  (`src/i18n/docs/pricing.*` / `monetization.md`).
+- «Does it run on Linux? And on macOS?» — artefactos publicados (`.deb` + AppImage, instalador de Windows +
+  Store; `release.md`) y macOS sin soporte oficial.
 
 **Botón de descarga del hero** (`data-hero-dl`): rótulo según el SO del visitante ("Download for Windows" /
 "… for Linux", reutiliza `download.windows`/`download.linux` por `data-label-*`). Lo pone un `<script is:inline>`
@@ -647,7 +674,9 @@ revisar esos textos y su fecha.
 4. ¿Atajos o temas nuevos? → `/features#shortcuts` / `#personalize`.
 5. ¿Toca las tareas con agentes (estados y sus palabras, marcador `🤖`, claves de `agent.md`)? → landing
    `#agents` (`AgentsSection.astro` + `t.agents`) y `/features#agent-tasks`.
-6. Verificar: `cd docs && npm run build` + revisar la página en dark y light y en EN y ES.
+6. ¿Cambia la ruta por defecto de las notas, qué incluye cada instalador (CLI, Store), los planes, la
+   licencia, las plataformas o los agentes de *Run*? → la FAQ de la landing (`t.faq`, ver `#faq`).
+7. Verificar: `cd docs && npm run build` + revisar la página en dark y light y en EN y ES.
 
 ## Añadir una página de docs nueva (patrón)
 

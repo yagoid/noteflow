@@ -165,6 +165,38 @@ export const en = {
     },
   },
 
+  // "#faq": short questions and answers, all visible (FaqSection.astro). Each `a` is the visible
+  // answer (inline HTML: <code>, and `{pricing}` = the locale's /pricing URL, filled in by
+  // Home.astro); the FAQPage JSON-LD derives its plain text from it, so there is no second copy.
+  // Facts with a source of truth elsewhere (see .agents/context/web.md, "#faq"): default notes
+  // dir, CLI availability, paid plans, agent names.
+  faq: {
+    kicker: 'FAQ',
+    h2: 'Short answers.',
+    items: [
+      {
+        q: 'Does it work offline?',
+        a: 'Yes. Your notes are files on your disk, so writing, searching and organizing need no connection. You only need internet for the optional extras: syncing with GitHub or NoteFlow Cloud, chatting with a cloud AI provider, and the one-time download of the semantic index model. With Ollama, even the chat runs offline.',
+      },
+      {
+        q: 'Where are my notes stored?',
+        a: 'In a folder on your disk, as plain Markdown files: <code>~/noteflow-notes</code> on Windows and <code>~/.local/share/noteflow-notes</code> on Linux (you can change it in Settings). No database and no account needed, so any editor can open them. They only leave your computer if you turn on sync — to a private GitHub repo of your own or to NoteFlow Cloud, encrypted.',
+      },
+      {
+        q: 'Can Claude Code or Codex read them?',
+        a: "Yes, through the NoteFlow CLI: any agent that uses a terminal — Claude Code, Codex, Gemini CLI, OpenCode — can read, create and edit your notes and take on tasks from your checklists. The CLI comes with the Windows installer and the <code>.deb</code> package and needs Node.js 18 or later; the Microsoft Store version doesn't include it.",
+      },
+      {
+        q: 'Is it free?',
+        a: 'Yes, and open source (GPL-3.0). Everything essential is free: notes, the brain, the CLI, agent tasks and sync with your own GitHub. There are two <a href="{pricing}">optional paid plans</a>, NoteFlow AI and NoteFlow Cloud, for convenience only: you can get the same for free with your own AI key or your own repo.',
+      },
+      {
+        q: 'Does it run on Linux? And on macOS?',
+        a: "On Linux, yes: there's a <code>.deb</code> package and an AppImage. On Windows, an installer or the Microsoft Store. macOS isn't officially supported yet.",
+      },
+    ],
+  },
+
   download: {
     kicker: 'Free · Open · Private',
     h2: `Give your notes <em style="font-style:italic;">a brain.</em>`,
