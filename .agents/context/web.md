@@ -381,7 +381,11 @@ de su tamaño → texto de la app ilegible; por eso el rediseño.)
 copy en `t.agents` de `en.ts`/`es.ts`; estructura del bucle en `src/lib/agentsDemo.ts`). Variante
 **«B · Doble cara»** del prototipo https://claude.ai/artifact/GA8wv8564WX7257LfigaV2, elegida por el
 usuario el 2026-12-06 (las variantes A, C y D se descartaron). Argumento: «todo son archivos Markdown»
-hecho imagen. Kicker (raya cian) + `h2` + párrafo y, debajo, dos columnas:
+hecho imagen. Kicker (raya cian) + `h2` + párrafo + línea del CLI (`t.agents.cli`, clase `.nf-ag-cli`) y,
+debajo, dos columnas. **El `h2`, el párrafo y la línea del CLI son el único texto rastreable de la sección** (la
+demo es animación): dicen qué hace («Tus agentes de IA pueden leer y escribir tus notas»), nombran los agentes
+de *Run* (Claude Code, Codex, Gemini CLI, OpenCode: si cambia la lista de `AGENT_RUN_PRESET_NAMES`, cambiarlos)
+y enseñan `noteflow task start/finish <id>`. No sustituirlos por un lema sin contenido:
 - **Izquierda, los archivos de una nota de ejemplo tal cual en disco** (mono, número de línea en el
   margen, sangría colgante): las secciones Web (4 tareas) y Docs (1 línea de texto + 2 tareas) con su
   marcador ` 🤖<id>:<estado>` al final de la línea, y debajo `agent.md` con el bloque

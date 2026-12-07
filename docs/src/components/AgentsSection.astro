@@ -44,6 +44,7 @@ const demoJson = JSON.stringify(demo).replace(/</g, '\\u003c');
       <div style={`display:flex;align-items:center;gap:11px;margin-bottom:22px;${labelStyle}`}><span style="width:18px;height:1px;background:rgb(var(--cyan));"></span>{copy.kicker}</div>
       <h2 style="margin:0;font-size:clamp(34px,5vw,60px);line-height:1.05;letter-spacing:-.015em;font-weight:500;color:var(--ink-strong);" set:html={copy.h2}></h2>
       <p style="margin:24px 0 0;font-size:clamp(19px,1.5vw,22px);line-height:1.6;color:var(--ink-dim);" set:html={copy.p}></p>
+      <p class="nf-ag-cli" set:html={copy.cli}></p>
     </div>
 
     <div class="nf-ag-body">
@@ -204,6 +205,8 @@ const demoJson = JSON.stringify(demo).replace(/</g, '\\u003c');
   .nf-ag-md svg { margin-top: 2px; color: var(--ink-dim); }
   .nf-ag-md p { margin: 0; }
   .nf-ag-md b { font-weight: 600; color: var(--ink-strong); }
+  .nf-ag-cli { margin: 16px 0 0; font-size: 16px; line-height: 1.7; color: var(--ink-faint); }
+  .nf-ag-cli code { padding: 1px 6px; font: .9em 'JetBrains Mono', monospace; color: var(--ink-strong); background: var(--card-2); border-radius: 4px; white-space: nowrap; }
   .nf-ag-md code { padding: 1px 5px; font: .9em 'JetBrains Mono', monospace; color: var(--ink-strong); background: var(--card-2); border-radius: 4px; overflow-wrap: anywhere; }
 
   /* Narrow: one column, files on top and cards below, no synapses and no agent.md */

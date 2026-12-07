@@ -83,8 +83,9 @@ export const es: Content = {
 
   agents: {
     kicker: 'Agentes · Tareas con agentes',
-    h2: `Una línea de Markdown. <em style="font-style:italic;">Un agente detrás.</em>`,
-    p: `Encarga una tarea de tu checklist a Claude Code, Codex u OpenCode. El agente la empieza, informa y la entrega escribiendo en tu propia nota; NoteFlow lo convierte en una vista que se lee de un vistazo.`,
+    h2: `Tus agentes de IA pueden <em style="font-style:italic;">leer y escribir tus notas.</em>`,
+    p: `Encarga una tarea de tu checklist a Claude Code, Codex, Gemini CLI u OpenCode. El agente la empieza, informa y la entrega escribiendo en tu propia nota; NoteFlow lo convierte en una vista que se lee de un vistazo.`,
+    cli: `Todo pasa por el CLI de NoteFlow: el agente ejecuta <code>noteflow task start 3fk9q</code> para recoger la tarea y <code>noteflow task finish 3fk9q</code> para entregarla, y todo queda en ficheros Markdown junto a tu nota.`,
     noteFolder: 'lanzamiento-web-K3fQ9xLp/',
     agentMdHint: 'un bloque por tarea',
     docsIntro: 'Guía de inicio y referencia.',

@@ -108,8 +108,11 @@ export const en = {
   // markers and the agent.md keys are literals of the file format: never translated.
   agents: {
     kicker: 'Agents · Agent tasks',
-    h2: `One line of Markdown. <em style="font-style:italic;">An agent behind it.</em>`,
-    p: `Hand a task from your checklist to Claude Code, Codex or OpenCode. The agent starts it, reports back and delivers it by writing into your own note; NoteFlow turns that into a view you can read at a glance.`,
+    // h2 + p + cli are the section's crawlable text (the demo below is animation): keep them
+    // plain and specific — what it does, which agents, how.
+    h2: `Your AI agents can <em style="font-style:italic;">read and write your notes.</em>`,
+    p: `Hand a task from your checklist to Claude Code, Codex, Gemini CLI or OpenCode. The agent starts it, reports back and delivers it by writing into your own note; NoteFlow turns that into a view you can read at a glance.`,
+    cli: `It all goes through the NoteFlow CLI: the agent runs <code>noteflow task start 3fk9q</code> to pick up the task and <code>noteflow task finish 3fk9q</code> to hand it in, and everything stays in Markdown files next to your note.`,
     // Folder of the example note (file headers) and the hint next to agent.md.
     noteFolder: 'website-launch-K3fQ9xLp/',
     agentMdHint: 'one block per task',
