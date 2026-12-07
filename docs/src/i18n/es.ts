@@ -32,10 +32,9 @@ export const es: Content = {
       { pre: '', word: 'cerebro' },
       { pre: '', word: 'agentes' },
     ],
-    tagline: 'Agiliza la experiencia',
+    tagline: 'App de notas para Windows y Linux. Markdown en tu disco, IA opcional y un CLI que tus agentes pueden usar.',
     download: 'Descargar para Windows y Linux',
     cta: 'Explora el cerebro ↓',
-    scroll: 'Baja',
   },
 
   intro: {
@@ -139,7 +138,7 @@ export const es: Content = {
     winNote: `Windows puede avisar del instalador: aún no está firmado, no es inseguro — el código es abierto y está en GitHub. Pulsa <strong style="font-weight:500;color:var(--detail);">Más información → Ejecutar de todas formas</strong>.`,
     footer: {
       brand: 'NoteFlow',
-      tagline: 'Notas rápidas, con cerebro.',
+      tagline: 'Agiliza la experiencia.',
       groups: {
         docs: 'Docs',
         project: 'Proyecto',

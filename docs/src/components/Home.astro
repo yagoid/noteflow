@@ -157,7 +157,7 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
               stable for screen readers while the animated part is aria-hidden. */}
           <h1 class="nf-hero-title" aria-label={heroTitle} style="margin:26px 0 0;font-size:clamp(56px,8.4vw,120px);line-height:.96;letter-spacing:-.022em;font-weight:500;color:var(--ink-strong);animation:riseIn .9s .12s both;">{t.hero.titleLead}<br /><span class="nf-hero-swap" aria-hidden="true" data-hero-swap data-words={JSON.stringify(heroWords)}><span class="nf-hero-swap-word">{heroWords[0].pre}<em>{heroWords[0].word}.</em></span></span></h1>
           <span style="display:block;width:76px;height:3px;margin-top:24px;background:var(--detail);border-radius:2px;animation:riseIn .9s .2s both;"></span>
-          <p style="margin:28px 0 0;font-style:italic;font-size:clamp(20px,1.8vw,27px);line-height:1.4;color:var(--ink-faint);animation:riseIn .9s .3s both;">{t.hero.tagline}</p>
+          <p style="margin:28px 0 0;max-width:34em;font-size:clamp(18px,1.45vw,22px);line-height:1.5;color:var(--ink-dim);animation:riseIn .9s .3s both;">{t.hero.tagline}</p>
           <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:40px;animation:riseIn .9s .38s both;">
             <a href="#get" data-nav="download" data-hero-dl data-label-win={t.download.windows} data-label-linux={t.download.linux} class="nf-lift" style="display:inline-flex;align-items:center;gap:9px;font-family:'JetBrains Mono',monospace;font-weight:500;font-size:14px;letter-spacing:.02em;color:var(--bg);background:var(--ink-strong);text-align:center;padding:15px 26px;border-radius:5px;box-shadow:0 12px 36px rgba(0,0,0,.32);">{t.hero.download}</a>
             {/* Names the visitor's OS. Inline (not in the module script below) so the label is
@@ -179,8 +179,8 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
         </div>
       </div>
 
-      <div style="position:absolute;bottom:26px;left:50%;transform:translateX(-50%);z-index:3;display:flex;flex-direction:column;align-items:center;gap:9px;font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:var(--ink-faint);">
-        <span>{t.hero.scroll}</span>
+      {/* Scroll cue: a bare line, no word — a lone "Scroll" was read as page text by search engines. */}
+      <div aria-hidden="true" style="position:absolute;bottom:26px;left:50%;transform:translateX(-50%);z-index:3;display:flex;flex-direction:column;align-items:center;">
         <span style="width:1px;height:32px;background:linear-gradient(var(--ink-faint),transparent);animation:bob 2.1s ease-in-out infinite;"></span>
       </div>
     </header>

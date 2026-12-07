@@ -39,11 +39,12 @@ export const en = {
       { pre: 'a ', word: 'brain' },
       { pre: '', word: 'agents' },
     ],
-    tagline: 'Streamline the experience',
+    // One-line answer to "what is this?", right under the headline (keep it plain: it is the
+    // first sentence a visitor and a search engine read).
+    tagline: 'A notes app for Windows and Linux. Markdown on your disk, optional AI and a CLI your agents can use.',
     // Without JS, on macOS and on phones; on Windows/Linux the label is download.windows / .linux.
     download: 'Download for Windows & Linux',
     cta: 'Explore the brain ↓',
-    scroll: 'Scroll',
   },
 
   // "What is NoteFlow": intro copy + the clip mosaic (a big stage playing one clip, the rest
@@ -174,7 +175,7 @@ export const en = {
     winNote: `Windows may warn about the installer: it isn't code-signed yet, not unsafe — the source is open on GitHub. Click <strong style="font-weight:500;color:var(--detail);">More info → Run anyway</strong>.`,
     footer: {
       brand: 'NoteFlow',
-      tagline: 'Fast notes, with a brain.',
+      tagline: 'Streamline the experience.',
       // Column headings of the grouped footer.
       groups: {
         docs: 'Docs',
