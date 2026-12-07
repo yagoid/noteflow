@@ -390,7 +390,7 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
       <!-- Agents · agent tasks (Markdown files ↔ the view NoteFlow draws) -->
       <AgentsSection lang={lang} copy={t.agents} labelStyle={label} ctaStyle={docsCta} />
 
-      <!-- FAQ · short answers, all visible (no rail tick: it rides on #agents' segment) -->
+      <!-- FAQ · short answers in native <details>, closed by default; the text stays in the HTML (no rail tick: it rides on #agents' segment) -->
       <FaqSection kicker={t.faq.kicker} h2={t.faq.h2} items={faqItems} labelStyle={label} />
     </main>
 

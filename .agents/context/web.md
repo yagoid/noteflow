@@ -439,10 +439,19 @@ y enseñan `noteflow task start/finish <id>`. No sustituirlos por un lema sin co
 
 **`#faq` — preguntas frecuentes** (`src/components/FaqSection.astro`, montado desde `Home.astro` entre
 `#agents` y `#get`; copy en `t.faq` de `en.ts`/`es.ts`: `kicker`, `h2` y 5 `items` `{ q, a }`). Kicker (raya
-`--orange`) + `h2` y una rejilla de 2 columnas (1 columna ≤760 px) de pares pregunta (`<h3>`) / respuesta,
-**todas visibles, sin acordeón**: son cortas y son el texto que citan Google y los asistentes. Separación por
-espacio y una raya `--line` encima de cada par, sin tarjetas ni color de marca; `<code>` con el estilo de
-`.nf-ag-cli code`. **Una sola copia del texto:** `a` es el HTML visible (`<code>` y, en «Is it free?», un
+`--orange`) + `h2` y una **lista de desplegables nativos** (`<details class="nf-qa-item">`, todos cerrados al
+cargar) en una sola columna de máx. 860 px alineada con el `h2` (dos columnas se descompensaban al abrir una),
+filas separadas por la raya `--line`, sin tarjetas ni color de marca. Toda la fila (`<summary>`, sin marcador
+por defecto) es la zona clicable: la pregunta va como `<h3>` dentro del `summary` y a la derecha un `+` de
+trazo fino (`.nf-qa-mark`, `aria-hidden`) que gira a `×` al abrir; hover = pregunta y marca a `--ink-strong`;
+`:focus-visible` con el contorno `--detail` de la web. Apertura suave solo donde hay `interpolate-size` +
+`::details-content` (transición de `block-size`/`opacity`/`content-visibility`, dentro de
+`@supports (interpolate-size: allow-keywords)` a secas: el autoprefixer del build no entiende `selector()` en
+un `@supports` y rompe el build; un navegador sin `::details-content` descarta esas reglas solo); en el resto abre al instante, y con `prefers-reduced-motion` sin transición. Sin JS: abrir y
+cerrar es del navegador. **No afecta al SEO:** las respuestas siguen en el HTML servido (Google indexa el
+contenido plegado de `<details>` y la búsqueda en página lo abre), y el JSON-LD sale del mismo texto (abajo).
+Cada fila lleva `data-reveal` escalonado (`i × 60` ms). `<code>` con el estilo de `.nf-ag-cli code`.
+**Una sola copia del texto:** `a` es el HTML visible (`<code>` y, en «Is it free?», un
 `<a href="{pricing}">` que `Home.astro` sustituye por la URL de `/pricing` del idioma); `Home.astro` deriva de
 él (quitando etiquetas) el texto plano del JSON-LD **`FAQPage`** (`inLanguage` = idioma, un `Question` con
 `acceptedAnswer` por par), que va junto al `SoftwareApplication` en el array `jsonLd`. Así lo declarado y lo
