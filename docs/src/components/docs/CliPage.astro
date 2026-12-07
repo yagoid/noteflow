@@ -17,8 +17,9 @@ interface Props {
 const { lang } = Astro.props;
 const t = getCliContent(lang);
 
-// Cross-page link (locale-aware): the agent-tasks prose carries a %FEATURES_URL% placeholder.
+// Cross-page links (locale-aware): the agent-tasks prose carries %FEATURES_URL% and %AGENTS_URL% placeholders.
 const featuresTasksUrl = `${getRelativeLocaleUrl(lang, '/features')}#agent-tasks`;
+const agentsUrl = getRelativeLocaleUrl(lang, '/agents');
 
 const jsonLd = {
   '@context': 'https://schema.org',
@@ -197,7 +198,7 @@ const splitPrompt = (l: string) => {
   <section id="agent-tasks" data-reveal>
     <div class="nf-sec-head">{kickerFor('agent-tasks')}</div>
     <h2>{t.agentTasks.title}</h2>
-    {t.agentTasks.intro.map((p) => <p class="nf-docs-p" set:html={p.replace('%FEATURES_URL%', featuresTasksUrl)} />)}
+    {t.agentTasks.intro.map((p) => <p class="nf-docs-p" set:html={p.replace('%FEATURES_URL%', featuresTasksUrl).replace('%AGENTS_URL%', agentsUrl)} />)}
     <h3>{t.agentTasks.flowH3}</h3>
     <Term title={t.agentTasks.flowTermTitle} lines={t.agentTasks.flowLines} />
     <ul class="nf-docs-ul">

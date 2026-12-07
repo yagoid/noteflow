@@ -170,7 +170,7 @@ export const cliEn = {
     title: 'Hand a task to an agent',
     intro: [
       'A checklist task (<code>- [ ] …</code>) can be handed to an external AI agent — Claude Code, Codex, anything that can run a command. The flow has three parts: <strong>you queue the task</strong> (the robot icon in the desktop app, or <code>task queue</code>); <strong>the agent starts it, reports and closes it</strong> with the <code>task</code> commands; and <strong>the report stays in the note</strong>, next to the task, on every device you sync.',
-      'The state of a task is a marker at the end of its own line — <code>🤖k3f9a:running</code> — and its progress and final report live in <code>agent.md</code>, a reserved file of the note folder. Neither is edited by hand: every change of state is one of the <a href="#cmd-task-start">task commands</a>. <code>task start</code> prints the briefing and the rules with the id filled in, so the agent needs nothing but the CLI. How it looks in the app: <a href="%FEATURES_URL%">Features → Agent tasks</a>.',
+      'The state of a task is a marker at the end of its own line — <code>🤖k3f9a:running</code> — and its progress and final report live in <code>agent.md</code>, a reserved file of the note folder. Neither is edited by hand: every change of state is one of the <a href="#cmd-task-start">task commands</a>. <code>task start</code> prints the briefing and the rules with the id filled in, so the agent needs nothing but the CLI. From the app: <a href="%AGENTS_URL%">how to hand a task to an AI agent</a>, and every option in <a href="%FEATURES_URL%">Features → Agent tasks</a>.',
     ],
     flowH3: 'The flow, end to end',
     flowTermTitle: 'agent tasks',

@@ -10,12 +10,16 @@
 //     no-JS page never shows a dead control). A clip paused by hand stays paused when
 //     it comes back into view. Clicking the video itself toggles it too.
 // Always the page's language: the recordings are localised like the app's UI.
+// `dir` = the folder under public/ (default `clips`; /agents reuses the landing's
+// `mosaic/agent-tasks.<lang>.*`, also 960×600 and localised).
 import { asset } from '../../lib/url';
 import type { Lang } from '../../i18n';
 
 interface Props {
-  /** Clip id: public/clips/<id>.<lang>.{webm,webp}. */
+  /** Clip id: public/<dir>/<id>.<lang>.{webm,webp}. */
   id: string;
+  /** Folder under public/ that holds the clip (default `clips`). */
+  dir?: 'clips' | 'mosaic';
   lang: Lang;
   /** Accessible description of what the clip shows (aria-label of the video). */
   label: string;
@@ -27,7 +31,7 @@ interface Props {
   class?: string;
 }
 
-const { id, lang, label, caption, playLabel, pauseLabel, class: className } = Astro.props;
+const { id, dir = 'clips', lang, label, caption, playLabel, pauseLabel, class: className } = Astro.props;
 ---
 
 <figure class:list={['nf-clip', className]} data-clip data-state="idle">
@@ -42,8 +46,8 @@ const { id, lang, label, caption, playLabel, pauseLabel, class: className } = As
         loop
         playsinline
         preload="none"
-        poster={asset(`clips/${id}.${lang}.webp`)}
-        data-src={asset(`clips/${id}.${lang}.webm`)}
+        poster={asset(`${dir}/${id}.${lang}.webp`)}
+        data-src={asset(`${dir}/${id}.${lang}.webm`)}
         aria-label={label}
       ></video>
       <button

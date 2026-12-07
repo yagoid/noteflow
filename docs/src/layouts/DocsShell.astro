@@ -1,10 +1,10 @@
 ---
-// Shared shell for the long-form docs pages (/cli, /ai, /features, /pricing) and the
+// Shared shell for the long-form docs pages (/cli, /ai, /features, /agents, /pricing) and the
 // legal pages (/privacy, /terms, /legal-notice): wraps Base with the neural background, a docs
 // variant of the vertical rail, the page header (kicker + h1 + tagline), the
 // content+TOC grid and a slim footer. Page-specific markup goes in the default
 // slot as <section id="…"> blocks matching `toc`.
-// The legal pages are "off-rail": the rail keeps its four fixed ticks (none is
+// The legal pages are "off-rail": the rail keeps its five fixed ticks (none is
 // active on them) and they are only linked from the footers.
 import '../styles/docs.css';
 import Base from './Base.astro';
@@ -14,7 +14,7 @@ import { getDocsCommon } from '../i18n/docs/common';
 import { legalNoticeReady } from '../i18n/docs/legal-notice.owner';
 import type { Lang } from '../i18n';
 
-type DocsPage = 'cli' | 'ai' | 'features' | 'pricing' | 'privacy' | 'terms' | 'legal-notice' | 'delete-account';
+type DocsPage = 'cli' | 'ai' | 'features' | 'agents' | 'pricing' | 'privacy' | 'terms' | 'legal-notice' | 'delete-account';
 
 interface TocItem {
   id: string;
@@ -30,7 +30,7 @@ interface Props {
   h1: string;
   tagline: string;
   toc: TocItem[];
-  accent: 'cyan' | 'purple' | 'orange' | 'pink';
+  accent: 'cyan' | 'purple' | 'orange' | 'accent-2' | 'pink';
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
 }
 
@@ -44,6 +44,7 @@ const railPages = [
   { key: 'cli' as const, tok: 'cyan' as const, label: c.rail.cli },
   { key: 'ai' as const, tok: 'purple' as const, label: c.rail.ai },
   { key: 'features' as const, tok: 'orange' as const, label: c.rail.features },
+  { key: 'agents' as const, tok: 'accent-2' as const, label: c.rail.agents },
   { key: 'pricing' as const, tok: 'pink' as const, label: c.rail.pricing },
 ];
 const homeHref = getRelativeLocaleUrl(lang, '/');

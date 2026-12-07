@@ -1,4 +1,4 @@
-// Shared shell copy for the docs pages (/cli, /ai, /features, /pricing) — English is the
+// Shared shell copy for the docs pages (/cli, /ai, /features, /agents, /pricing) — English is the
 // source of truth for the shape: `DocsCommon = typeof commonEn` (see common.es.ts).
 export const commonEn = {
   // Vertical neuron rail (docs variant).
@@ -8,6 +8,7 @@ export const commonEn = {
     cli: 'CLI',
     ai: 'AI',
     features: 'Features',
+    agents: 'Agents',
     pricing: 'Pricing',
     toggleTheme: 'Toggle theme',
   },
@@ -22,6 +23,7 @@ export const commonEn = {
     cli: 'CLI',
     ai: 'AI internals',
     features: 'Features',
+    agents: 'AI agents',
     pricing: 'Pricing',
     privacy: 'Privacy',
     terms: 'Terms',

@@ -156,7 +156,7 @@ export const en = {
       videos: 'Homepage videos compressed: from 14.2 to 5.4 MB (−62%). Quality checked by you.',
     },
     markdown: `<b>And it's all Markdown files.</b> The task is a <code>- [ ]</code> line in your note, its state a marker at the end of that line, and the agent's report an <code>agent.md</code> next to the note. No database, no server: open and edit it in any editor.`,
-    // Contextual CTA → /cli#agent-tasks.
+    // Contextual CTA → /agents (the page on handing tasks to AI agents).
     cta: 'How agent tasks work →',
     aria: {
       demo: 'Example: six tasks of a note handed to AI agents, as Markdown files on disk and as the view NoteFlow draws from them',
@@ -220,10 +220,11 @@ export const en = {
         project: 'Project',
         legal: 'Legal',
       },
-      // Links to the long-form docs pages (/cli, /ai, /features, /pricing).
+      // Links to the long-form docs pages (/cli, /ai, /features, /agents, /pricing).
       cliDocs: 'CLI docs',
       aiDocs: 'How the AI works',
       featuresDocs: 'Features',
+      agentsDocs: 'AI agents',
       pricingDocs: 'Pricing',
       source: 'Source',
       // Legal pages (/privacy, /terms, /legal-notice).

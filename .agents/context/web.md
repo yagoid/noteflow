@@ -12,13 +12,13 @@ información errónea/desactualizada) sin tener que re-explorar el sitio.
 ```bash
 cd docs
 npm run dev      # http://localhost:4321/noteflow/
-npm run build    # → docs/dist/ (16 páginas; 18 cuando /legal-notice tiene los datos del titular)
+npm run build    # → docs/dist/ (18 páginas; 20 cuando /legal-notice tiene los datos del titular)
 npm run check    # astro check (0 errores es lo esperado)
 npm run brain    # regenera la lógica del cerebro 3D desde la app (ver "Fondo cerebro tech")
 npm run brain:check  # falla si esa lógica está desfasada respecto a la app
 ```
 
-## Mapa del sitio (16-18 páginas, EN + espejo ES bajo /es/ con el MISMO slug)
+## Mapa del sitio (18-20 páginas, EN + espejo ES bajo /es/ con el MISMO slug)
 
 | Ruta | Qué es | Componente | Prosa i18n |
 |---|---|---|---|
@@ -26,6 +26,7 @@ npm run brain:check  # falla si esa lógica está desfasada respecto a la app
 | `/cli` | Doc completa del CLI | `src/components/docs/CliPage.astro` | `src/i18n/docs/cli.{en,es}.ts` + datos en `src/data/cli.ts` |
 | `/ai` | Internals de la IA (proveedores, embeddings, RAG, perfil, agente) | `src/components/docs/AiPage.astro` | `src/i18n/docs/ai.{en,es}.ts` |
 | `/features` | Detalles de producto (jerarquía, stickies, atajos, vistas, cifrado…) | `src/components/docs/FeaturesPage.astro` | `src/i18n/docs/features.{en,es}.ts` |
+| `/agents` | «Notes app for AI agents / App de notas para agentes de IA»: página corta de SEO que responde una sola pregunta (qué es, cómo se encarga una tarea, qué agentes, el CLI, lo que no hace) y remite a `/features#agent-tasks` y `/cli#agent-tasks` para el detalle | `src/components/docs/AgentsPage.astro` | `src/i18n/docs/agents.{en,es}.ts` |
 | `/pricing` | Precios: todo lo esencial gratis + planes gestionados opcionales (NoteFlow AI / NoteFlow Cloud) | `src/components/docs/PricingPage.astro` | `src/i18n/docs/pricing.{en,es}.ts` |
 | `/privacy` | Política de privacidad (texto legal canónico, EN fuente) — cubre **escritorio y app de Android** desde 2026-11-12 | `src/components/docs/PrivacyPage.astro` → `LegalPage.astro` | `src/i18n/docs/privacy.{en,es}.ts` |
 | `/delete-account` | Cómo eliminar la cuenta (app de Android, app de escritorio o email), qué se borra y qué se conserva — **página exigida por Google Play** (URL registrada en la Play Console) | `src/components/docs/DeleteAccountPage.astro` → `LegalPage.astro` | `src/i18n/docs/delete-account.{en,es}.ts` |
@@ -98,9 +99,9 @@ Extras servidos: `public/cli.html` (meta-refresh legacy → `/cli`, ver gotchas)
   así que no parpadea. Sin la API: clase `nf-theme-fade` ~420 ms con transición CSS de colores. Solo
   al hacer clic (nunca en la carga) y nada con `prefers-reduced-motion` (cambio instantáneo). Los
   toggles no necesitan saber nada de esto: un toggle nuevo solo tiene que llevar `data-theme-toggle`.
-- **`src/layouts/DocsShell.astro`** — shell de las 4 páginas de docs y las 3 legales: `<nf-netbg>`
+- **`src/layouts/DocsShell.astro`** — shell de las 5 páginas de docs y las legales: `<nf-netbg>`
   de fondo, rail izquierdo (ver "Rail" abajo; variante docs: inicio arriba; CLI cyan / AI purple /
-  Features orange / Pricing pink, todas las etiquetas visibles y la página actual con
+  Features orange / Agents accent-2 (verde) / Pricing pink, todas las etiquetas visibles y la página actual con
   `aria-current="page"`; en `/privacy`/`/terms`/`/legal-notice` ninguna está activa — páginas
   "off-rail"; switch de idioma → espejo de la MISMA página + toggle de tema), header de página, grid contenido +
   TOC lateral con scroll-spy (en <1100px pasa a chips horizontales), footer slim (incluye Privacy,
@@ -211,18 +212,22 @@ Extras servidos: `public/cli.html` (meta-refresh legacy → `/cli`, ver gotchas)
     (`buildBrainData`), fibras de los impulsos y la detección de WebGL por software. Cada instancia
     tiene un solo renderer en toda su vida (el cambio de tema reconstruye la escena, no el contexto).
 - **i18n**: `src/i18n/{en,es}.ts` (landing) y
-  `src/i18n/docs/{common,cli,ai,features,pricing,privacy,terms,legal-notice}.{en,es}.ts` (docs). Patrón: el
+  `src/i18n/docs/{common,cli,ai,features,agents,pricing,privacy,terms,legal-notice}.{en,es}.ts` (docs). Patrón: el
   `.en.ts` define la forma (`type X = typeof xEn`) y el `.es.ts` la satisface → TypeScript fuerza
   el sync de claves (las legales usan la interfaz compartida `LegalContent` de `legal.ts` en su
   lugar, porque las páginas legales comparten renderer). Getters en
-  `index.ts`/`common.ts`/`cli.ts`/`ai.ts`/`features.ts`/`pricing.ts`/`privacy.ts`/`terms.ts`/`legal-notice.ts`.
+  `index.ts`/`common.ts`/`cli.ts`/`ai.ts`/`features.ts`/`agents.ts`/`pricing.ts`/`privacy.ts`/`terms.ts`/`legal-notice.ts`.
 - **Componentes de docs**: `src/components/docs/` — `Term.astro` (marco terminal con typing),
   `StickyMock.astro` (sticky note en HTML/CSS con plegado a píldora), `FeatureClip.astro` (clip de la app
   en bucle, ver "Clips de /features") y las `XPage.astro`.
   Wrappers finos en `src/pages/{x,es/x}.astro`.
 - **LEGACY MUERTO (no usar, no imitar)**: `src/components/{Nav,ChatMock,BrainGlyph,Pillar,
   Terminal,ScreenshotFrame}.astro`, `ThemeToggle.tsx`, `src/styles/{tokens,global}.css`,
-  y los HTML de la raíz `docs/` (`index.html`, `style.css`, `main.js` — no se sirven).
+  y los HTML de la raíz `docs/` (`index.html`, `style.css`, `main.js` — no se sirven). También
+  `docs/sitemap.xml` y `docs/robots.txt` de la raíz (lista manual de 2026-04 con `cli.html`): no se
+  publican (solo se despliega `docs/dist`). Los que valen son el sitemap que genera `@astrojs/sitemap`
+  (`dist/sitemap-index.xml` → `sitemap-0.xml`, con todas las páginas y sus hreflang EN/ES, sin lista a
+  mano) y `public/robots.txt`, que apunta a `sitemap-index.xml`.
 
 ## Reglas y gotchas
 
@@ -248,7 +253,7 @@ Extras servidos: `public/cli.html` (meta-refresh legacy → `/cli`, ver gotchas)
    script, API, endpoint, pipeline, kanban, frontmatter, commit/push/pull, repo, token, checklist) y
    todo lo literal (código, comandos, `<kbd>`, mensajes del CLI, nombres de producto, anclas).
 6. El sitio se publica solo al pushear a `main`; no publicar a medias (el rail/footer de docs enlaza
-   entre sí las cuatro páginas de docs y las legales).
+   entre sí las cinco páginas de docs y las legales).
 7. **Cerebros three.js: coste, pausa y móvil** (requisito: no consumir más que el cerebro anterior;
    medido con Playwright sin vsync en una GPU real, el hero da los mismos fotogramas por segundo o
    algo más que el anterior). `nf-brain.js` solo dibuja con el host en pantalla (IntersectionObserver)
@@ -303,7 +308,7 @@ Cuando cambie algo en la app, este mapa dice qué tocar en la web. Editar siempr
 Secciones en orden: hero → `#what` (qué es + mosaico de clips) → `#brain` (chat mock) → `#agents`
 (tareas con agentes, ver abajo) → `#faq` (preguntas frecuentes, ver abajo) → `#get` (botones de descarga,
 ver "Descargas del landing" abajo). CTAs a
-`/cli` y `/features` (bajo el mosaico), `/ai` (en `#brain`) y `/cli#agent-tasks` (en `#agents`) + footer,
+`/cli` y `/features` (bajo el mosaico), `/ai` (en `#brain`) y `/agents` (en `#agents`) + footer (columna Docs: CLI, AI, Features, AI agents, Pricing),
 que enlaza también a `/pricing`, `/privacy` y `/terms` **sin `data-nav`** — el script de sinapsis de la
 home no los conoce. Rail (ver "Rail" en Arquitectura): home · `what` · brain · agents (tono cyan) ·
 download (scroll-spy `SPY` + `NAV_BRAIN`/`NAV_COLORS` del script de `Home.astro` con las mismas claves
@@ -419,7 +424,7 @@ y enseñan `noteflow task start/finish <id>`. No sustituirlos por un lema sin co
   `--brain-cyan`/`--brain-purple`, porque los suaves no contrastan sobre el pergamino); «glass» de las
   tarjetas = `--card` al 80 % (variables `--ag-*` de la sección, sin tokens nuevos en `brain-site.css`).
 - Debajo, el párrafo «And it's all Markdown files / Y todo son archivos Markdown» (icono M↓) y un CTA
-  fantasma a `/cli#agent-tasks` (base-aware y por idioma).
+  fantasma a `/agents` (base-aware y por idioma; hasta el 2026-12-07 iba a `/cli#agent-tasks`).
 - **Bucle:** seis tareas **ficticias** (nota «Website launch / Lanzamiento web») cambian de estado solas,
   un paso cada 2,8 s (6 pasos, el último de reposo, y vuelta a empezar). Cuando cambia un estado cambian a
   la vez el marcador de la línea (con un destello) y la tarjeta, y se reescribe el bloque de `agent.md`.
@@ -550,7 +555,8 @@ y verifica", "ofrécete a activar el sync") — la web solo enlaza a la skill. A
   (`cli.{en,es}.ts` → `agentTasks`: intro con el flujo apuntar → el agente empieza, informa y cierra → el
   informe queda en la nota, terminal con el flujo y 4 notas: otra máquina + CLI ≥ 2.18 con su login de
   sync, sin señal a los 90 min (`agentTasks.staleMinutes`), `--on-finish`, notas cifradas fuera), que
-  enlaza a `/features#agent-tasks` con el placeholder `%FEATURES_URL%` (lo rellena `CliPage.astro`);
+  enlaza a `/agents` y a `/features#agent-tasks` con los placeholders `%AGENTS_URL%` y `%FEATURES_URL%` (los
+  rellena `CliPage.astro`);
   (4) un bullet de `#format` sobre el fichero reservado `agent.md`; (5) `task · run` (e `history`) en la
   lista de comandos del terminal del hero. **No** se publican el detalle del sync de `agent.md`, el lock
   entre procesos, los ids repetidos tras una fusión ni la ruta `.cmd`/`.bat` de Windows de `run`: están en
@@ -597,7 +603,7 @@ app cambia, corregir el *fact* (no volver a añadir prosa).
 | `#views` | 3 tarjetas de una línea (vista de nota / de contenido / cerebro) + dúo de clips `brain` y `floating-sidebar` + nota de una línea del sidebar flotante (Ctrl+' → minimapa → panel al acercar el ratón) | skill (Vista de contenido, Vista de nota, Sidebar fijado / flotante) |
 | `#temp` | Split 3 facts \| clip `quick-capture` (Ctrl+Shift+N → nota temporal, menú *Delete in* → 8 h): Ctrl+Shift+N / botón reloj · borrado también del remoto de sync · chevron de *Deletes …* (1-48 h o permanente) | skill (Notas temporales) |
 | `#history` | Sin clip (no hay grabación del panel). Lede + mini-flujo de **3** tarjetas apiladas (`.nf-flow.is-stacked`: con tres pasos el par lado a lado no cabe junto al TOC): `⋯ → Version history` (también el menú del tab) · `Changes · Preview` · `Restore this version` (antes guarda el texto actual; Ctrl+Z; o como sección nueva), con las etiquetas de la app en ES. Nota de una línea: función de NoteFlow Cloud (enlace a `/pricing#cloud`), cifrado, cualquier dispositivo, y `noteflow history` (enlace a `/cli#commands`) | skill (Historial de versiones) + `src/i18n/{en,es}/versionHistory.ts` (etiquetas) + monetization.md § 4 (30 días) |
-| `#agent-tasks` | Sin clip (la grabación de la feature es el clip `agent-tasks` del mosaico de la landing; `agents` enseña el CLI escribiendo en una nota, no esto). Lede + split: mini-flujo de **3** tarjetas apiladas (`Settings → Agent tasks` · `Run` (+ *Copy prompt*) · `Queued → Running → Done`, con las etiquetas de la app en ES) \| mock **estático** de una checklist (`.nf-agent`: barra junto al título con el recuento + *Run* / *Copy prompt* y un chip por tarea — hecha `--accent-2`, en curso `--cyan`, te necesita `--orange`, en cola neutro —, colores como `src/components/Editor/agentTasks.css`). 6 facts en 2 columnas (barra junto al título —con varias tareas en serie o en paralelo, un subagente cada una— · seleccionar y enviar · *Run with*: terminal —Claude Code, Codex, Gemini CLI, OpenCode, comando propio— o app de escritorio —Claude Desktop, Codex, OpenCode, enlace propio— · *When finished* · sin señal · el informe) + nota de **límites**: no en notas cifradas ni archivos vinculados; la versión de Microsoft Store no abre terminal (Run solo con app de escritorio; Copy prompt siempre); comando/enlace personalizado pide confirmación la primera vez y al cambiar; el agente informa con el CLI ≥ 2.18 (enlace a `/cli#agent-tasks` vía `%CLI_URL%`) y en otra máquina lo necesita con sync. Supera el objetivo de ~90 palabras por bloque a propósito (los límites deben decirse) | skill (Tareas con agentes) + `src/i18n/{en,es}/editor.ts` (`agentTask`: estados, *Run*, *Copy prompt*) y `settings.ts` (`agentTasks`, `agentBatch*`, `agentRunWith`, `agentRunChoices`: etiquetas y lista de agentes) |
+| `#agent-tasks` | Sin clip (la grabación de la feature es el clip `agent-tasks` del mosaico de la landing, que también usa `/agents`; `agents` enseña el CLI escribiendo en una nota, no esto). Lede + split: mini-flujo de **3** tarjetas apiladas (`Settings → Agent tasks` · `Run` (+ *Copy prompt*) · `Queued → Running → Done`, con las etiquetas de la app en ES) \| mock **estático** de una checklist (`.nf-agent`: barra junto al título con el recuento + *Run* / *Copy prompt* y un chip por tarea — hecha `--accent-2`, en curso `--cyan`, te necesita `--orange`, en cola neutro —, colores como `src/components/Editor/agentTasks.css`). 6 facts en 2 columnas (barra junto al título —con varias tareas en serie o en paralelo, un subagente cada una— · seleccionar y enviar · *Run with*: terminal —Claude Code, Codex, Gemini CLI, OpenCode, comando propio— o app de escritorio —Claude Desktop, Codex, OpenCode, enlace propio— · *When finished* · sin señal · el informe) + nota de **límites**: no en notas cifradas ni archivos vinculados; la versión de Microsoft Store no abre terminal (Run solo con app de escritorio; Copy prompt siempre); comando/enlace personalizado pide confirmación la primera vez y al cambiar; el agente informa con el CLI ≥ 2.18 (enlace a `/cli#agent-tasks` vía `%CLI_URL%`) y en otra máquina lo necesita con sync. Supera el objetivo de ~90 palabras por bloque a propósito (los límites deben decirse) | skill (Tareas con agentes) + `src/i18n/{en,es}/editor.ts` (`agentTask`: estados, *Run*, *Copy prompt*) y `settings.ts` (objeto `agents`: `runWith`, `runChoices`, `batch*`, `onFinish*`: etiquetas y lista de agentes) |
 | `#encryption` | Sin clip. Mock interactivo: nota cuyas líneas se barren a pseudo-cifrado (base64 determinista, decorativo) con botón candado; se bloquea sola una vez al entrar en vista (con reduced-motion/sin JS ya sale bloqueada). Facts: AES-256-GCM + PBKDF2 310k · sin backdoor · CLI e índice de IA no las leen | skill / `noteUtils` |
 | `#ai-hidden` | Sin clip. Mock estático: 3 celdas de sección con tallo hacia una caja "índice · chat · grafo · tools"; la oculta (EyeOff, borde discontinuo) queda cortada con ×. 3 facts (superficies de IA · solo afecta a la IA · enlace a `/ai#privacy`). Va **en pareja con `#encryption`** (`.nf-feat-pair`: dos columnas por container query ≥760px, apiladas si no; ambos `section id` se conservan) | skill |
 | `#personalize` | Swatches de los **14 temas (11 dark + 3 light)** con valores reales + split 3 facts (ajustes de Apariencia · ancho legible · índice flotante del editor) \| clip `themes` (Ajustes → Apariencia cambiando de tema en vivo) | `src/lib/themes.ts` (¡los swatches llevan colores literales!) |
@@ -627,7 +633,8 @@ que la página no sea monótona. Todo grid lleva `minmax(0, 1fr)` para no desbor
   Para refrescar uno: copiar el `.webm` de `src/assets/whats-new/` y
   convertir su `.png` a `.webp` (`ffmpeg -i x.png -c:v libwebp -quality 82 x.webp`). Idiomas `en`/`es` (siempre el de la página). Si cambia
   la UI que enseña un clip, hay que regrabarlo (y su póster) y revisar su `clipLabel`.
-- **`FeatureClip.astro`** (props `id`, `lang`, `label` = aria-label i18n que describe lo que pasa en el
+- **`FeatureClip.astro`** (props `id`, `dir?` = carpeta de `public/` —`clips` por defecto; `/agents` usa
+  `mosaic` para reutilizar `agent-tasks`, que también es 960×600 y por idioma—, `lang`, `label` = aria-label i18n que describe lo que pasa en el
   clip, `caption?` mono corto, `playLabel`, `pauseLabel`; labels en `features.{en,es}.ts` → `clip` y los
   `clipLabel`/`clipCaption` de cada bloque): marco tipo ventana (tokens, vale en dark y light) con
   `<video muted loop playsinline preload="none">` y la fuente en `data-src`. Un único script con
@@ -642,6 +649,28 @@ que la página no sea monótona. Todo grid lleva `minmax(0, 1fr)` para no desbor
   resaltado en su destino hasta que termina el scroll suave (`scrollend`, con timeout de respaldo), para
   que dos secciones en la misma franja (el par `#encryption`/`#ai-hidden`) no se lo quiten. Al hacer
   scroll a mano con el par a la vista, gana la última en el DOM (`#ai-hidden`).
+
+### `/agents` — «Notes app for AI agents»: fuente de verdad **la skill `noteflow-features` (Tareas con agentes) y las etiquetas de la app**
+Página **de hueco SEO** (2026-12-07): responde una sola pregunta, la búsqueda «notes app for AI agents» /
+«app de notas para agentes de IA», que va delante en el `<title>` (EN «Notes app for AI agents — NoteFlow»,
+ES «App de notas para agentes de IA — NoteFlow») y en el H1 («A notes app / for your AI agents.» · «Una app
+de notas / para tus agentes de IA.»). Corta (~700 palabras): **no es un volcado de `/features#agent-tasks`**;
+el detalle se queda allí y en `/cli#agent-tasks`, y esta página enlaza a los dos. Accent **`accent-2`**
+(verde: el «hecha» de la app; los otros cuatro accents ya los usan las demás páginas del rail). JSON-LD
+`TechArticle` como `/cli` y `/ai`. Anclas: `#what` `#send` `#agents` `#cli` `#limits`. Enlazada desde el CTA
+de `#agents` de la landing, el footer de la landing (columna Docs) y el de DocsShell, el rail de docs y el
+párrafo de intro de `/cli#agent-tasks` (placeholder `%AGENTS_URL%` que rellena `CliPage.astro`).
+
+| Sección | Documenta | Sincronizar si cambia |
+|---|---|---|
+| `#what` | Qué es (encargar una tarea de la checklist; el agente empieza, informa y entrega escribiendo en la nota) + que todo es Markdown (línea `- [ ]`, marcador `🤖id:estado`, `agent.md`). Clip `agent-tasks` del mosaico (`FeatureClip` con `dir="mosaic"`) + terminal con los archivos (tres líneas con marcador y un bloque de `agent.md` en el orden de `AGENT_META_KEYS`; literales sin traducir salvo el texto de las tareas y el informe) | `note-format.md` § «Tareas para agentes» (marcador, claves); clip = el del mosaico (si se regraba, vale para las dos) |
+| `#send` | 5 pasos con las etiquetas de la app: *Enable agent tasks*; el robot *Hand to an agent* / *Send to an agent* sobre una selección; la barra junto al título con *Run* / *Copy prompt* (la carpeta del proyecto se pide la primera vez), *One after another* / *In parallel*; el informe; *When finished* → *Check it off* / *Leave for review*. Fila de estados (Queued → Running → Needs you → To review → Done, con el punto de color de cada uno) + Failed / No signal | `src/i18n/{en,es}/editor.ts` (`agentTask`: `queue`, `selection.label`, `run.label`, `copyPrompt`), `settings.ts` (`agents`: `enable`, `batch*`, `onFinish*`), `brain.ts` (`agents.states`) |
+| `#agents` | Tabla *Run with*: Terminal (Claude Code, Codex CLI, Gemini CLI, OpenCode, comando propio) / Desktop app (Claude Desktop, Codex app, OpenCode app, enlace propio), nombres de `settings.agents.runChoices`; *Copy prompt* con cualquier agente que ejecute el CLI; modelo (Claude Code, Codex, Gemini CLI) y esfuerzo (Claude Code) | `AGENT_RUN_TERMINAL_CHOICES` / `AGENT_RUN_APP_CHOICES` (`src/lib/agentRun.ts`), `AGENT_MODEL_PRESETS` (`src/lib/agentTasks.ts`) |
+| `#cli` | El agente informa con el CLI: terminal con `task start/report/ask/finish/fail`, qué deja cada uno en la tarea, requisitos CLI ≥ 2.18 y Node.js ≥ 18, CLI incluido en el instalador de Windows y el `.deb`; enlace a `/cli#agent-tasks` | `noteflow help task` + `install` de `cli.{en,es}.ts` |
+| `#limits` | No en notas cifradas ni archivos vinculados; no trae agente propio; Store sin terminal (Run solo con app; Copy prompt siempre) y sin CLI («instala desde GitHub», como `settings.sync.cli.storeUnavailable`); Windows + terminal necesita Node.js ≥ 18; comando/enlace propio pide confirmación la primera vez y al cambiar; otro equipo = CLI allí con sync (GitHub o Cloud) | igual que la nota de límites de `/features#agent-tasks` (cambiar las dos a la vez) |
+
+No cuenta (a propósito, como `/features`) «Run en otro equipo» (pedir a otro PC emparejado que ejecute la
+tarea): cuando esa función salga en un release, valorar una línea en `#agents` o `#limits`.
 
 ### `/pricing` — fuente de verdad: **`.agents/context/monetization.md`** (§§ visión / 3 / 4)
 Anclas: `#free` `#plans` `#ai` `#cloud` `#compare` `#privacy`. Accent **pink**. Mensaje central:
@@ -682,7 +711,7 @@ revisar esos textos y su fecha.
 3. ¿Toca IA (presets, tools, umbrales, prompts, cuestionario)? → `/ai` (tabla de arriba).
 4. ¿Atajos o temas nuevos? → `/features#shortcuts` / `#personalize`.
 5. ¿Toca las tareas con agentes (estados y sus palabras, marcador `🤖`, claves de `agent.md`)? → landing
-   `#agents` (`AgentsSection.astro` + `t.agents`) y `/features#agent-tasks`.
+   `#agents` (`AgentsSection.astro` + `t.agents`), `/features#agent-tasks` y `/agents` (`agents.{en,es}.ts`).
 6. ¿Cambia la ruta por defecto de las notas, qué incluye cada instalador (CLI, Store), los planes, la
    licencia, las plataformas o los agentes de *Run*? → la FAQ de la landing (`t.faq`, ver `#faq`).
 7. Verificar: `cd docs && npm run build` + revisar la página en dark y light y en EN y ES.

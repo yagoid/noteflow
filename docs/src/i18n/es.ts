@@ -178,6 +178,7 @@ export const es: Content = {
       cliDocs: 'Documentación del CLI',
       aiDocs: 'Cómo funciona la IA',
       featuresDocs: 'Funcionalidades',
+      agentsDocs: 'Agentes de IA',
       pricingDocs: 'Precios',
       source: 'Código',
       privacy: 'Privacidad',

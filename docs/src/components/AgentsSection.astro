@@ -22,7 +22,8 @@ interface Props {
 }
 
 const { lang, copy, labelStyle, ctaStyle } = Astro.props;
-const ctaHref = `${getRelativeLocaleUrl(lang, '/cli')}#agent-tasks`;
+// The CTA goes to /agents, the page that explains how to hand a task to an agent.
+const ctaHref = getRelativeLocaleUrl(lang, '/agents');
 const demo = buildDemo(copy);
 const { tasks, words } = demo;
 

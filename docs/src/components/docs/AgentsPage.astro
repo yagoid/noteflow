@@ -1,0 +1,221 @@
+---
+// The /agents docs page — "Notes app for AI agents" (both locales render through this component:
+// src/pages/agents.astro and src/pages/es/agents.astro). A short page that answers one question
+// (what a notes app for AI agents is, and how to hand a task over); the full detail stays in
+// /features#agent-tasks and /cli#agent-tasks, which it links to. Layout + shell behaviour come
+// from DocsShell; all prose lives in src/i18n/docs/agents.{en,es}.ts.
+import DocsShell from '../../layouts/DocsShell.astro';
+import Term from './Term.astro';
+import FeatureClip from './FeatureClip.astro';
+import { getAgentsContent } from '../../i18n/docs/agents';
+import { getRelativeLocaleUrl } from 'astro:i18n';
+import type { Lang } from '../../i18n';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = getAgentsContent(lang);
+
+// Cross-page links (locale-aware) for the %FEATURES_URL% / %CLI_URL% placeholders.
+const featuresUrl = `${getRelativeLocaleUrl(lang, '/features')}#agent-tasks`;
+const cliUrl = `${getRelativeLocaleUrl(lang, '/cli')}#agent-tasks`;
+const fill = (html: string) => html.replace('%FEATURES_URL%', featuresUrl).replace('%CLI_URL%', cliUrl);
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'TechArticle',
+  headline: t.meta.title,
+  description: t.meta.description,
+  inLanguage: lang,
+  about: { '@type': 'SoftwareApplication', name: 'NoteFlow', applicationCategory: 'ProductivityApplication' },
+};
+
+// Mono section kicker: "01 / what", numbered from the TOC order.
+const kickerFor = (id: string) => {
+  const i = t.toc.findIndex((item) => item.id === id);
+  return `${String(i + 1).padStart(2, '0')} / ${id.replace(/-/g, ' ')}`;
+};
+---
+
+<DocsShell
+  lang={lang}
+  page="agents"
+  accent="accent-2"
+  title={t.meta.title}
+  description={t.meta.description}
+  kicker={t.hero.kicker}
+  h1={t.hero.h1}
+  tagline={t.hero.tagline}
+  toc={t.toc}
+  jsonLd={jsonLd}
+>
+  <!-- ── What it is ── -->
+  <section id="what" data-reveal>
+    <div class="nf-sec-head">{kickerFor('what')}</div>
+    <h2>{t.what.title}</h2>
+    {t.what.intro.map((p) => <p class="nf-docs-p" set:html={p} />)}
+    <FeatureClip
+      id="agent-tasks"
+      dir="mosaic"
+      lang={lang}
+      label={t.what.clip.label}
+      caption={t.what.clip.caption}
+      playLabel={t.what.clip.play}
+      pauseLabel={t.what.clip.pause}
+    />
+    <div class="nf-agp-files">
+      <Term title={t.what.filesTitle} lines={t.what.fileLines} ariaLabel={t.what.filesCaption} />
+    </div>
+    <p class="nf-docs-p" set:html={fill(t.what.more)} />
+  </section>
+
+  <!-- ── Send a task from a list ── -->
+  <section id="send" data-reveal>
+    <div class="nf-sec-head">{kickerFor('send')}</div>
+    <h2>{t.send.title}</h2>
+    <ol class="nf-agp-steps">
+      {t.send.steps.map((s, i) => (
+        <li class="nf-agp-step">
+          <span class="nf-agp-step-num" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+          <div>
+            <h3>{s.title}</h3>
+            <p set:html={s.html} />
+          </div>
+        </li>
+      ))}
+    </ol>
+    <ol class="nf-agp-states" aria-label={t.send.statesAria}>
+      {t.send.states.map((s) => (
+        <li class="nf-agp-state" data-state={s.state}><span class="nf-agp-pill"><i aria-hidden="true"></i>{s.label}</span></li>
+      ))}
+    </ol>
+    <p class="nf-docs-p" set:html={t.send.statesNote} />
+  </section>
+
+  <!-- ── Which agents ── -->
+  <section id="agents" data-reveal>
+    <div class="nf-sec-head">{kickerFor('agents')}</div>
+    <h2>{t.agents.title}</h2>
+    <p class="nf-docs-p" set:html={t.agents.intro} />
+    <table class="nf-ref-table nf-agp-table">
+      <thead><tr><th>{t.agents.colKind}</th><th>{t.agents.colAgents}</th></tr></thead>
+      <tbody>
+        {t.agents.rows.map((r) => (
+          <tr>
+            <td><strong>{r.kind}</strong><span class="nf-agp-sub">{r.sub}</span></td>
+            <td>{r.agents}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="nf-docs-p" set:html={t.agents.after} />
+  </section>
+
+  <!-- ── The CLI ── -->
+  <section id="cli" data-reveal>
+    <div class="nf-sec-head">{kickerFor('cli')}</div>
+    <h2>{t.cli.title}</h2>
+    {t.cli.intro.map((p) => <p class="nf-docs-p" set:html={p} />)}
+    <Term title={t.cli.termTitle} lines={t.cli.termLines} />
+    <dl class="nf-agp-cmds">
+      {t.cli.commands.map((c) => (
+        <div class="nf-agp-cmd">
+          <dt><code>{c.cmd}</code></dt>
+          <dd set:html={c.html} />
+        </div>
+      ))}
+    </dl>
+    <p class="nf-docs-p" set:html={fill(t.cli.req)} />
+  </section>
+
+  <!-- ── What it doesn't do ── -->
+  <section id="limits" data-reveal>
+    <div class="nf-sec-head">{kickerFor('limits')}</div>
+    <h2>{t.limits.title}</h2>
+    <ul class="nf-docs-ul">
+      {t.limits.items.map((item) => <li set:html={item} />)}
+    </ul>
+  </section>
+</DocsShell>
+
+<style is:global>
+  /* ── /agents page-specific styles (shared widgets live in docs.css) ── */
+  .nf-docs-content .nf-docs-p a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--page-accent);
+    text-underline-offset: 3px;
+  }
+  .nf-agp-files { max-width: 760px; }
+
+  /* Numbered steps */
+  .nf-agp-steps { margin: 6px 0 22px; padding: 0; list-style: none; max-width: 72ch; }
+  .nf-agp-step { display: flex; gap: 18px; padding: 15px 0; border-bottom: 1px solid var(--line); }
+  .nf-agp-step:last-child { border-bottom: 0; }
+  .nf-agp-step-num {
+    flex: 0 0 auto;
+    padding-top: 2px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    letter-spacing: .1em;
+    color: var(--page-accent);
+  }
+  .nf-agp-step h3 { margin: 0 0 5px; font-size: 15.5px; }
+  .nf-agp-step p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink-dim); }
+
+  /* The states in order: a dot in each state's colour (as in the app and the landing's #agents:
+     running cyan, needs you amber, to review purple, done green). Each state after the first
+     carries its arrow in front, so when the row wraps the arrow moves down with its state. */
+  .nf-agp-states {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 8px;
+    margin: 0 0 14px;
+    padding: 0;
+    list-style: none;
+  }
+  .nf-agp-state { display: inline-flex; align-items: center; gap: 8px; }
+  .nf-agp-state + .nf-agp-state::before { content: '→'; color: var(--ink-faint); }
+  .nf-agp-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    background: var(--card);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .nf-agp-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-faint); }
+  .nf-agp-state[data-state='running'] i { background: rgb(var(--cyan)); }
+  .nf-agp-state[data-state='waiting'] i { background: var(--detail); }
+  .nf-agp-state[data-state='review'] i { background: rgb(var(--purple)); }
+  .nf-agp-state[data-state='done'] i { background: rgb(var(--accent-2)); }
+  [data-theme='light'] .nf-agp-state[data-state='running'] i { background: rgb(var(--brain-cyan)); }
+  [data-theme='light'] .nf-agp-state[data-state='review'] i { background: rgb(var(--brain-purple)); }
+  [data-theme='light'] .nf-agp-state[data-state='done'] i { background: rgb(var(--brain-accent-2)); }
+
+  /* Run with: kind (+ what it does) | agents */
+  .nf-agp-table td:first-child { width: 38%; }
+  .nf-agp-sub { display: block; margin-top: 3px; font-size: 13.5px; color: var(--ink-faint); }
+  @media (max-width: 559px) {
+    .nf-agp-table thead { display: none; }
+    .nf-agp-table tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .nf-agp-table td { display: block; width: auto !important; border-bottom: 0; padding: 0 0 6px; }
+  }
+
+  /* What each command does to the task */
+  .nf-agp-cmds { margin: 0 0 16px; max-width: 72ch; }
+  .nf-agp-cmd { display: flex; gap: 14px; align-items: baseline; padding: 5px 0; }
+  .nf-agp-cmd dt { flex: 0 0 9.5em; margin: 0; }
+  .nf-agp-cmd dd { margin: 0; font-size: 15px; line-height: 1.55; color: var(--ink-dim); }
+  @media (max-width: 479px) {
+    .nf-agp-cmd { flex-direction: column; gap: 2px; }
+    .nf-agp-cmd dt { flex: none; }
+  }
+</style>
