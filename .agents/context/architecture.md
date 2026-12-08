@@ -165,7 +165,7 @@ noteflow/
 │   ├── install-cli.sh   # Instalador headless Linux/RPi (curl | sudo bash)
 │   └── noteflow-cli/SKILL.md  # Skill publicada del CLI (npx skills add ...)
 ├── build/
-│   ├── nsis-include.nsh        # NSIS (Win): resources\cli en el PATH de usuario, "Abrir con NoteFlow", reescritura de los accesos directos al actualizar (release.md) y relanzamiento tras una actualización in-app (patterns.md § Auto-update)
+│   ├── nsis-include.nsh        # NSIS (Win): resources\cli en el PATH de usuario, "Abrir con NoteFlow", reescritura de los accesos directos al actualizar (release.md) y arranque de la app al terminar de instalar — actualización in-app, instalación a mano o primera (`noteflowStartAfterInstall`, patterns.md § Auto-update)
 │   ├── linux-postinstall.sh    # deb: setuid chrome-sandbox + symlink CLI en /usr/local/bin
 │   └── linux-postremove.sh     # deb: limpia symlink CLI y statoverride del sandbox
 ├── src/

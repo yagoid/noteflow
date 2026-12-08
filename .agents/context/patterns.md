@@ -6755,22 +6755,50 @@ TitleBar), y luego instala **sin depender de popups del SO**:
   propietario; en su portátil del trabajo, en todas): "se cierra, se instala y no vuelve a abrirse",
   intermitente y según la máquina, y el E2E no lo veía (ver `release.md` § "Test E2E del updater"). No
   se pudo reproducir aquí con una instalación real; la causa exacta dentro de Explorer/StdUtils no está
-  confirmada. Arreglo (2026-12): `customInstall` (`build/nsis-include.nsh`, `noteflowRelaunchAfterUpdate`,
-  lo último) arranca él mismo `"$appExe" --updated` con `Exec` (un `CreateProcess` que ocurre antes de que
-  el instalador pueda salir), con la misma condición que `StartApp` (`isUpdated` y no silencioso o
-  `--force-run`) y **nunca si el instalador está elevado** (`IsUserAnAdmin`: per-machine; la app correría
-  como administrador — ahí queda solo `StartApp`, que la arranca como usuario normal). `StartApp` sigue
-  corriendo: de los dos arranques, el que llegue segundo pierde el single-instance lock y solo trae la
-  ventana al frente (no está garantizado cuál; casi siempre gana el nuestro, que sale antes).
-  **Entorno:** el arrancado por `Exec` hereda el del instalador, o sea el de la **app vieja**, no el de
-  Explorer como el de `StartApp` — p. ej. el `PATH` que capturó la versión anterior al arrancar (sin un CLI
-  instalado después, como `claude`, que importa a las tareas con agentes) o un `NOTEFLOW_NOTES_DIR` con el
-  que se lanzara. Dura hasta el siguiente reinicio de la app. (En el E2E esto hace que el relanzado use el
-  dir de notas temporal con el perfil real: riesgo en `release.md` § "Test E2E del updater".) Y la app arrancada con `--updated` (`UPDATED_FLAG` en `relaunchArgs.ts`) muestra la ventana
-  con el rebote de `showWindow()` (always-on-top), porque nadie la ha pulsado y Windows puede negarle el
-  primer plano y dejarla detrás. **Despliegue:** como lo ejecuta el instalador nuevo, ya ayuda en la
-  actualización **a** la primera versión que lo lleve (desde la 2.3.0). Contrato NSIS ↔ `main.ts` en
-  `tests/electron/nsisRelaunch.test.ts`.
+  confirmada. Arreglo (2026-12): `customInstall` (`build/nsis-include.nsh`, `noteflowStartAfterInstall`,
+  lo último) arranca él mismo la app con `Exec` (un `CreateProcess` que ocurre antes de que el instalador
+  pueda salir), con **la misma condición que `StartApp`** en nuestra config (one-click con `runAfterFinish`
+  por defecto → `RUN_AFTER_FINISH`: no silencioso, o `--force-run`) y **nunca si el instalador está
+  elevado** (`IsUserAnAdmin`: per-machine; la app correría como administrador — ahí queda solo `StartApp`,
+  que la arranca como usuario normal). No depende de `isUpdated`: cubre también la **instalación a mano**
+  (doble clic en un `.exe` nuevo con la app cerrada) y la **primera instalación**, donde el traspaso de
+  `StartApp` se pierde igual. Mismos argumentos que `StartApp`: `"$appExe" --updated` solo si `isUpdated`;
+  si no, `"$appExe"` sin argumentos. Tabla comprobada con un instalador de prueba de `makensis` sobre la
+  macro real: sin opciones → arranca sin args; `--updated` y `--updated --force-run` → con `--updated`;
+  `/S` y `/S --updated` → no arranca; `/S --force-run` → sin args; `/S --updated --force-run` → con
+  `--updated`. `StartApp` sigue corriendo: de los dos arranques, el que llegue segundo pierde el
+  single-instance lock y solo trae la ventana al frente (`second-instance` → `revealMainWindow()` →
+  rebote de `showWindow()`, o al estar lista si aún no hay ventana); no está garantizado cuál, casi
+  siempre gana el nuestro, que sale antes.
+  **Entorno:** el arrancado por `Exec` hereda el del proceso instalador **tal como era al abrirse**, no el
+  de Explorer refrescado por el `WM_SETTINGCHANGE` de `customInstall` (ese lo tendría el de `StartApp`). De
+  dónde viene depende de quién abrió el instalador: en una actualización in-app, la **app vieja** (su
+  entorno de cuando ELLA arrancó: p. ej. el `PATH` sin un CLI instalado después, como `claude`, que importa
+  a las tareas con agentes, o un `NOTEFLOW_NOTES_DIR` con el que se lanzara); en una instalación a mano,
+  quien lo abriera (el navegador que lo descargó, Explorer…). La app conserva ese entorno hasta su
+  siguiente reinicio, y le faltaría la entrada `$INSTDIR\resources\cli` que `customInstall` acaba de
+  escribir en el `PATH` de usuario: en la primera sesión tras una instalación limpia, los terminales de
+  las tareas con agentes (`agentRunIo.ts`, que hacen spawn con el entorno de la app) no encontrarían
+  `noteflow task report/finish`, y la carencia se arrastraría en las actualizaciones in-app. Por eso,
+  justo antes del `Exec`, `noteflowAddCliToOwnPath` añade esa entrada al `PATH` **del propio proceso
+  instalador** (`SetEnvironmentVariable`; nunca al registro) si no está ya (sin distinguir mayúsculas,
+  con o sin `\` final). Las cadenas de NSIS caben en `NSIS_MAX_STRLEN` (8192 con el makensis de
+  electron-builder, nulo incluido) y `ReadEnvStr` cortaría un `PATH` más largo: se pide antes la
+  longitud real y, si el resultado no cabe, el `PATH` se deja como está en vez de truncarlo. Comprobado
+  con el instalador de prueba (hijo con un `.exe` que vuelca su `PATH`): sin la entrada → la añade al
+  final una vez; ya presente (misma grafía, otra capitalización con `\` final, o primera) → `PATH`
+  idéntico; `PATH` sin definir → solo la entrada; `PATH` de 8151 caracteres (el resultado ocupa justo
+  8192 con el nulo) → la añade; de 8152 o 9000 → idéntico, sin truncar. El resto del entorno sigue
+  siendo el heredado. (En el E2E, el relanzado usa así el dir de notas temporal con el perfil real:
+  riesgo en `release.md` § "Test E2E del updater".)
+  **Primer plano:** la app arrancada con `--updated` (`UPDATED_FLAG` en `relaunchArgs.ts`) muestra la
+  ventana con el rebote de `showWindow()` (always-on-top), porque nadie la ha pulsado y Windows puede
+  negarle el primer plano y dejarla detrás. Sin `--updated` (instalación a mano) solo hace el `show()`
+  normal de `createWindow()`: el instalador, que el usuario acaba de abrir, está en primer plano y su hijo
+  hereda el permiso; y si además llega el arranque de `StartApp`, su `second-instance` aplica el rebote.
+  **Despliegue:** como lo ejecuta el instalador nuevo, ya ayuda al instalar o actualizar **a** la primera
+  versión que lo lleve (la siguiente a la 2.3.0; p. ej. la actualización in-app de 2.3.0 a esa). Contrato
+  NSIS ↔ `main.ts` en `tests/electron/nsisRelaunch.test.ts`.
 - **Linux deb:** `pkexec dpkg -i` (el diálogo de PolicyKit pidiendo root es esperado e inevitable:
   instalar a nivel de sistema requiere elevación), con fallback a `shell.openPath` si `pkexec` no
   está; al instalar hace `app.relaunch()` + `app.quit()`. (La rama pacman se eliminó: nunca se ha

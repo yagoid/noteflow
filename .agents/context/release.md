@@ -166,7 +166,9 @@ release publicado antes de tiempo rompe la actualización de todos los usuarios 
     nueva**. No darla por hecha porque el E2E pasara: en v2.3.0 el E2E dio `pass` al relanzamiento en
     las tres plataformas y, en la instalación real del propietario (2.2.0 → 2.3.0), la app se cerró,
     se instaló y **no se reabrió**. Hasta que se entienda esa diferencia, el relanzamiento solo lo
-    prueba esta comprobación a mano.
+    prueba esta comprobación a mano. En Windows, comprobar también la **instalación a mano**: con
+    NoteFlow cerrado, doble clic en el `Setup .exe` nuevo → al terminar la app se abre sola (lo
+    hacen `StartApp` y `noteflowStartAfterInstall`, `patterns.md` § "Auto-update in-app").
 14. **Lo que queda fuera de la CI:** el `.dmg` solo se sabe que compila (nadie lo arranca; macOS está
     fuera del E2E) y el paquete de Microsoft Store se genera y sube a mano desde el tag ("Microsoft
     Store", abajo). Decirlo al cerrar.
@@ -357,7 +359,8 @@ instalación real: el relanzamiento de electron-builder (`StartApp`) se **delega
 sale sin esperar, así que perderlo es intermitente y depende de la máquina — un run verde no lo descarta; la app
 vieja corre con un `--user-data-dir` aislado, así que el relanzado nunca compite por el single-instance lock con
 ella; y hasta 2026-12 contaba un proceso que solo aparecía. Arreglo y detalle en `patterns.md` § "Auto-update
-in-app" (Windows): desde entonces el instalador arranca él mismo la versión nueva. Los fallbacks
+in-app" (Windows): desde entonces el instalador arranca él mismo la versión nueva (macro
+`noteflowStartAfterInstall`; también tras una instalación a mano o la primera). Los fallbacks
 `shell.openExternal`/`openPath` se neutralizan y cuentan como fallo (no abren nada en la máquina).
 
 - **Escenario A** (release anterior → candidata): `--from release:latest --to release`

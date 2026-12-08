@@ -1,7 +1,7 @@
 ; NoteFlow NSIS customization — adds/removes the CLI from the user PATH, registers NoteFlow as an
-; app that can open .md / .markdown / .txt ("Open with NoteFlow"), and on an update rewrites the
-; existing shortcuts (noteflowRefreshShortcut) and starts the new version itself
-; (noteflowRelaunchAfterUpdate).
+; app that can open .md / .markdown / .txt ("Open with NoteFlow"), on an update rewrites the
+; existing shortcuts (noteflowRefreshShortcut), and starts the installed app itself after any
+; install that should run it — in-app update, manual install or first install (noteflowStartAfterInstall).
 !include "WordFunc.nsh"
 
 ; ── "Open with NoteFlow" ────────────────────────────────────────────────────
@@ -96,33 +96,73 @@
 
   !insertmacro noteflowRegisterFileTypes
 
-  ; Last: everything above must be in place before the new version starts.
-  !insertmacro noteflowRelaunchAfterUpdate
+  ; Last: everything above must be in place before the installed app starts.
+  !insertmacro noteflowStartAfterInstall
 !macroend
 
-; ── Relaunch after an in-app update ─────────────────────────────────────────
-; The in-app updater runs this installer with --updated --force-run and quits. electron-builder's
-; own relaunch (StartApp, after customInstall) doesn't start NoteFlow itself: it hands the Start
-; menu shortcut to Explorer (StdUtils ExecShellAsUser → IShellDispatch2, ShellExecute as fallback;
-; it can also give up on a timeout) and the installer exits right after, without waiting. When that
-; hand-off is lost (Explorer busy — perhaps with the association/environment broadcasts just above —
-; or a ShellExecute cut short by our exit) the update installs and nothing comes back: the "it
-; closed and didn't reopen" reports, intermittent and machine-dependent. So start the
-; new version here with a plain CreateProcess, done before this installer can exit. StartApp still
-; runs: of the two launches, whichever arrives second loses the single-instance lock and only brings
-; the window to the front. Unlike StartApp's (Explorer's environment), this one inherits the
-; installer's environment, i.e. the OLD app's (e.g. its PATH as captured when it started) until the
-; next restart. Same condition as StartApp's (an update that should run after finish), and
-; never from an elevated installer (a per-machine install): the app would run elevated — that case
-; keeps StartApp only, which starts it as the unelevated user. --updated, like StartApp: the app
-; brings its window to the front when launched with it (main.ts).
-!macro noteflowRelaunchAfterUpdate
-  ${if} ${isUpdated}
-    ${ifNot} ${Silent}
-    ${orIf} ${isForceRun}
-      System::Call 'shell32::IsUserAnAdmin() i .r0'
-      ${if} $0 == 0
+; ── Start the app after installing ──────────────────────────────────────────
+; electron-builder's own launch (StartApp, after customInstall) doesn't start NoteFlow itself: it
+; hands the Start menu shortcut to Explorer (StdUtils ExecShellAsUser → IShellDispatch2,
+; ShellExecute as fallback; it can also give up on a timeout) and the installer exits right after,
+; without waiting. When that hand-off is lost (Explorer busy — perhaps with the association/
+; environment broadcasts just above — or a ShellExecute cut short by our exit) the install finishes
+; and nothing opens: after an in-app update (installer run with --updated --force-run) "it closed
+; and didn't reopen", and the same after a manual or first install (double-clicked setup),
+; intermittent and machine-dependent. So start the installed app here with a plain CreateProcess,
+; done before this installer can exit. StartApp still runs: of the two launches, whichever arrives
+; second loses the single-instance lock and only brings the window to the front.
+; Same condition as StartApp's for our one-click installer with runAfterFinish (the default):
+; RUN_AFTER_FINISH → not silent, or --force-run. And never from an elevated installer (a
+; per-machine install): the app would run elevated — that case keeps StartApp only, which starts it
+; as the unelevated user. Same args as StartApp's: --updated only on an update (the app then brings
+; its window to the front, main.ts), none otherwise.
+; Environment: unlike StartApp's launch (Explorer's, refreshed by the WM_SETTINGCHANGE above), this
+; one inherits the installer's, as it was when the installer started — whoever started it: the old
+; app on an in-app update (its environment as captured when IT started), a browser or Explorer on a
+; manual install. It lacks the resources\cli entry customInstall has just written to the user PATH,
+; and the app keeps that environment until its next restart (the agent task terminals spawn with it
+; and run `noteflow task report/finish`), so noteflowAddCliToOwnPath adds it first.
+!macro noteflowStartAfterInstall
+  ${ifNot} ${Silent}
+  ${orIf} ${isForceRun}
+    System::Call 'shell32::IsUserAnAdmin() i .r0'
+    ${if} $0 == 0
+      !insertmacro noteflowAddCliToOwnPath
+      ${if} ${isUpdated}
         Exec '"$appExe" --updated'
+      ${else}
+        Exec '"$appExe"'
+      ${endIf}
+    ${endIf}
+  ${endIf}
+!macroend
+
+; Appends $INSTDIR\resources\cli to THIS process's PATH (inherited by what it Execs), unless an
+; entry for it is already there (case-insensitive, with or without a trailing backslash). NSIS
+; strings hold at most NSIS_MAX_STRLEN characters (null included) and ReadEnvStr would cut a longer
+; PATH: the real length is asked for first and, if the result wouldn't fit, the PATH is left alone
+; rather than truncated. Clobbers $1-$4.
+!macro noteflowAddCliToOwnPath
+  StrCpy $2 "$INSTDIR\resources\cli"
+  ; Size of PATH in characters, terminating null included; 0 if it isn't set.
+  System::Call 'kernel32::GetEnvironmentVariable(t "PATH", p 0, i 0) i .r1'
+  ${if} $1 == 0
+    System::Call 'kernel32::SetEnvironmentVariable(t "PATH", t r2)'
+  ${else}
+    StrLen $3 $2
+    IntOp $3 $3 + $1
+    ; "<PATH>;<cli>" + null = $1 (PATH + null) + 1 (";") + StrLen(cli) characters.
+    ${if} $3 < ${NSIS_MAX_STRLEN}
+      ReadEnvStr $1 PATH
+      ClearErrors
+      ${WordFind} ";$1;" ";$2;" "E*" $3
+      ${if} ${Errors}
+        ClearErrors
+        ${WordFind} ";$1;" ";$2\;" "E*" $3
+        ${if} ${Errors}
+          StrCpy $4 "$1;$2"
+          System::Call 'kernel32::SetEnvironmentVariable(t "PATH", t r4)'
+        ${endIf}
       ${endIf}
     ${endIf}
   ${endIf}
