@@ -837,6 +837,35 @@ gh release list
 gh release view vX.Y.Z
 ```
 
+### Icono en la barra de tareas y accesos directos (Windows, NSIS)
+
+El icono del botón de la barra de tareas sale de **la propia ventana** (`icon:` de cada `BrowserWindow`,
+`getIconPath()` en `electron/main.ts` → `dist/icon.ico` empaquetado, `public/icon.ico` en dev). Si la ventana
+no tiene icono propio, Windows dibuja el que la shell tiene **cacheado para el acceso directo del menú Inicio
+con nuestro AppUserModelID** (`dev.noteflow.notes`, `patterns.md` § "Single instance…"), no el del exe.
+
+- Hasta 2026-12 `getIconPath()` apuntaba en Windows a `../public/icon.ico` también empaquetado, y `public/` no
+  va en el ASAR (`files` = `dist/**` + `dist-electron/**`): todas las ventanas salían sin icono propio
+  (`WM_GETICON` = 0) y el botón mostraba una página en blanco en cuanto esa caché se estropeaba.
+- **Las actualizaciones no reescriben los accesos directos:** electron-builder los conserva
+  (`$keepShortcuts` = `true` en `installSection.nsh`), así que el `.lnk` del menú Inicio sigue describiendo el
+  exe de la **primera** instalación. La shell indexa su icono con una clave sacada de esos datos congelados
+  (`IExtractIcon` → `GIL_PERINSTANCE|GIL_NOTFILENAME` + hash), y si esa entrada queda en blanco (p. ej. al
+  refrescarse mientras `NoteFlow.exe` no existe: la versión vieja se desinstala antes de copiar la nueva) se
+  queda así: ni `SHCNE_UPDATEITEM` sobre el `.lnk` o el exe ni `SHCNE_ASSOCCHANGED` la sueltan (comprobado). Por
+  eso `customInstall` (`build/nsis-include.nsh`, `noteflowRefreshShortcut`) **reescribe** en cada
+  actualización los accesos directos del menú Inicio y del escritorio **que sigan existiendo** (mismo destino,
+  icono, descripción y `WinShell::SetLnkAUMI`, como los crea electron-builder): con el exe nuevo ya en su
+  sitio, la clave cambia y el icono se vuelve a extraer. Efecto secundario aceptado: se pierden retoques que el
+  usuario hiciera a mano en esos `.lnk` (tecla de acceso, "ejecutar como administrador"…). Los anclados a la
+  barra de tareas (`User Pinned\TaskBar`) son copias del usuario y no se tocan.
+- **Arreglar a mano una máquina ya afectada** (antes de la siguiente actualización): borrar y volver a crear el
+  acceso directo del menú Inicio (reinstalar lo hace), o reconstruir la caché de iconos (`ie4uinit.exe -show`).
+- **Verificado** (2026-12-08): en la 2.3.0 instalada, la ventana tenía `WM_GETICON` = 0 y el icono de la shell
+  para `NoteFlow.lnk` / `shell:AppsFolder\dev.noteflow.notes` era la página en blanco, mientras un `.lnk`
+  nuevo idéntico daba el logo; la macro compila con el makensis de electron-builder y, ejecutada sobre una copia
+  del `.lnk` afectado, lo deja con el logo y el AUMID. **Sin verificar:** un ciclo real de actualización NSIS.
+
 ### Re-crear un tag si falla el release
 Si el workflow llegó a crear el draft, borrarlo antes (`gh release delete vX.Y.Z`) para no acabar con
 un draft duplicado al relanzar.

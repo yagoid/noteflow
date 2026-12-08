@@ -165,11 +165,13 @@ protocol.registerSchemesAsPrivileged([
 
 
 function getIconPath(): string {
-  if (process.platform === 'win32') return path.join(__dirname, '../public/icon.ico')
   // In dev, the icon lives in public/; in production Vite copies it to dist/
-  // (only dist/ and dist-electron/ are packed into the ASAR, not public/)
+  // (only dist/ and dist-electron/ are packed into the ASAR, not public/). Windows
+  // included: a path that doesn't exist leaves every window WITHOUT an icon of its
+  // own, and the taskbar then draws whatever the shell has cached for the Start
+  // menu shortcut of our AppUserModelID — a blank page when that cache is stale.
   const dir = (app.isPackaged || process.env.NOTEFLOW_NATIVE) ? '../dist' : '../public'
-  return path.join(__dirname, `${dir}/icon.png`)
+  return path.join(__dirname, `${dir}/${process.platform === 'win32' ? 'icon.ico' : 'icon.png'}`)
 }
 
 const isDev = process.env.NODE_ENV === 'development' || (!app.isPackaged && !process.env.NOTEFLOW_NATIVE)

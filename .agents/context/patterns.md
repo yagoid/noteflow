@@ -5414,7 +5414,11 @@ Detalles no obvios, todos en `electron/main.ts`:
   haga migración, pull inicial, tray ni ventana antes de morir.
 - `app.setAppUserModelId('dev.noteflow.notes')` (solo Win, al principio de `whenReady`) debe coincidir
   con `build.appId` de electron-builder: agrupa el botón de la barra de tareas con el acceso directo
-  anclado y atribuye bien las notificaciones.
+  anclado y atribuye bien las notificaciones. Con ese AUMID, una ventana **sin icono propio** hereda en la
+  barra de tareas el icono que la shell tiene cacheado para el acceso directo del menú Inicio (que puede
+  estar en blanco): por eso `getIconPath()` debe apuntar a un fichero que exista también empaquetado
+  (`dist/icon.ico`; `public/` no va en el ASAR). Detalle y el refresco de accesos directos del instalador en
+  `release.md` § "Icono en la barra de tareas y accesos directos".
 - `showWindow()` hace, **solo en Windows**, un rebote de always-on-top (`setAlwaysOnTop(true)` →
   restaurar el valor previo → `moveTop()`) antes del `focus()`. Motivo: al pulsar el icono anclado con
   la app oculta en el tray, Windows lanza un segundo proceso que pasa a ser el de primer plano y

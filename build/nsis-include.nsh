@@ -61,7 +61,28 @@
 
 !macro customInstall
   ; Add resources\cli to user PATH so 'noteflow' works in any terminal
+; ── Shortcut icon after an update ───────────────────────────────────────────
+; On an update electron-builder KEEPS the existing shortcuts ($keepShortcuts) instead of writing
+; them again, so the .lnk still carries the exe data of the very first install. The shell caches a
+; shortcut's icon under a key derived from that frozen data, and once that entry goes blank (e.g.
+; refreshed while NoteFlow.exe didn't exist: the old version is uninstalled before the new files
+; land) Start and the taskbar show a generic page for good. Rewriting the shortcut here, with the
+; new exe in place, gives the shell a fresh key. Only shortcuts that still exist (a user who
+; deleted one doesn't get it back); same target, icon, description and AUMID as electron-builder's.
+!macro noteflowRefreshShortcut LINK
+  ${if} ${FileExists} "${LINK}"
+    CreateShortCut "${LINK}" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
+    ClearErrors
+    WinShell::SetLnkAUMI "${LINK}" "${APP_ID}"
+  ${endIf}
+!macroend
+
   ReadRegStr $0 HKCU "Environment" "PATH"
+  ${if} $keepShortcuts == "true"
+    !insertmacro noteflowRefreshShortcut "$newStartMenuLink"
+    !insertmacro noteflowRefreshShortcut "$newDesktopLink"
+  ${endIf}
+
   StrCpy $1 "$INSTDIR\resources\cli"
   ${If} $0 != ""
     WriteRegExpandStr HKCU "Environment" "PATH" "$1;$0"
