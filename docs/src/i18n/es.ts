@@ -54,7 +54,7 @@ export const es: Content = {
     featuresCta: 'Cada detalle →',
     clips: {
       demo: { caption: 'Recorrido · toda la app', label: 'Un recorrido por la app de escritorio NoteFlow' },
-      'agent-tasks': { caption: 'Tareas con agentes', label: 'Dos tareas de una checklist encargadas a un agente de IA: trabaja en su terminal, la nota muestra su progreso en vivo y la tarea terminada abre su informe' },
+      'agent-tasks': { caption: 'Tareas con agentes', label: 'Dos tareas de una checklist encargadas a un agente de IA: trabaja en su terminal, la nota muestra su progreso en vivo, la tarea terminada abre su informe y el cerebro reúne a todos tus agentes de un vistazo' },
       agents: { caption: 'Agente IA · CLI', label: 'Tu agente de IA escribe en tus notas: desde una terminal ejecuta noteflow sections y noteflow add, y la tarea aparece en vivo en NoteFlow' },
       'sections-tab': { caption: 'Ctrl+Tab · secciones', label: 'Ctrl+Tab recorriendo las secciones de una nota' },
       'temp-note': { caption: 'Ctrl+Shift+N · nota temporal', label: 'Ctrl+Shift+N abre una nota temporal que se borra sola a las 24 horas' },

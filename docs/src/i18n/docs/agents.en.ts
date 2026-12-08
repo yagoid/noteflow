@@ -36,7 +36,7 @@ export const agentsEn = {
     ],
     // The agent-tasks clip of the landing's mosaic (public/mosaic/agent-tasks.<lang>.webm).
     clip: {
-      label: 'Handing two tasks of a checklist to an AI agent: it works in its terminal, the note shows its progress live and the finished task opens its report',
+      label: 'Handing two tasks of a checklist to an AI agent: it works in its terminal, the note shows its progress live, the finished task opens its report and the brain shows all your agents at a glance',
       caption: 'two tasks · one agent · live',
       play: 'Play clip',
       pause: 'Pause clip',

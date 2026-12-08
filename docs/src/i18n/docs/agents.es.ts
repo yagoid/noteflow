@@ -32,7 +32,7 @@ export const agentsEs: AgentsContent = {
       'No hay ningún servicio por medio: todo son <strong>archivos Markdown</strong>. La tarea sigue siendo una línea <code>- [ ]</code> normal con un marcador al final que guarda su estado, y el progreso y el informe final del agente van a <code>agent.md</code>, un archivo de la carpeta de la nota. Cualquier editor los abre; NoteFlow los convierte en algo que se lee de un vistazo.',
     ],
     clip: {
-      label: 'Dos tareas de una checklist encargadas a un agente de IA: trabaja en su terminal, la nota muestra su progreso en directo y la tarea terminada abre su informe',
+      label: 'Dos tareas de una checklist encargadas a un agente de IA: trabaja en su terminal, la nota muestra su progreso en directo, la tarea terminada abre su informe y el cerebro reúne a todos tus agentes de un vistazo',
       caption: 'dos tareas · un agente · en directo',
       play: 'Reproducir clip',
       pause: 'Pausar clip',

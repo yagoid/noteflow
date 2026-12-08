@@ -349,7 +349,7 @@ de su tamaño → texto de la app ilegible; por eso el rediseño.)
   `theme` = toma dark y light (`<id>-{dark,light}.*`), `single` = una toma para ambos temas, `lang` = una
   toma por idioma de la página (`<id>.{en,es}.*`, igual en claro y oscuro). Orden (= orden DOM y de
   rotación): `demo` (`public/video/demo-{dark,light}.*`, 1280×820, ~33 s, theme) · `agent-tasks`
-  (`public/mosaic/agent-tasks.{en,es}.*`, 960×600, ~19 s, lang) · `sections-tab` 720×540 · `temp-note`
+  (`public/mosaic/agent-tasks.{en,es}.*`, 960×600, ~27 s, lang; termina en la vista de agentes del cerebro) · `sections-tab` 720×540 · `temp-note`
   720×540 · `kanban` 800×500 · `agents` (`public/mosaic/agents.{en,es}.*`, 960×600, ~9,5 s, lang) ·
   `sticky` 576×720 · `section-preview` 800×500 (todos theme) · `themes`
   720×720 (single: ya va cambiando de tema). `agent-tasks` y `agents` son copias de los clips del tour

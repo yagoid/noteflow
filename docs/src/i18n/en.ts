@@ -72,7 +72,7 @@ export const en = {
     // the clip shows (thumbnail button + stage video).
     clips: {
       demo: { caption: 'Tour · the whole app', label: 'A tour of the NoteFlow desktop app' },
-      'agent-tasks': { caption: 'Agent tasks', label: 'Handing two tasks of a checklist to an AI agent: it works in its terminal, the note shows its progress live and the finished task opens its report' },
+      'agent-tasks': { caption: 'Agent tasks', label: 'Handing two tasks of a checklist to an AI agent: it works in its terminal, the note shows its progress live, the finished task opens its report and the brain shows all your agents at a glance' },
       agents: { caption: 'AI agent · CLI', label: 'Your AI agent writes to your notes: from a terminal it runs noteflow sections and noteflow add, and the task appears live in NoteFlow' },
       'sections-tab': { caption: 'Ctrl+Tab · sections', label: "Ctrl+Tab cycling through a note's sections" },
       'temp-note': { caption: 'Ctrl+Shift+N · temp note', label: 'Ctrl+Shift+N opens a temporary note that cleans itself up after 24 hours' },
