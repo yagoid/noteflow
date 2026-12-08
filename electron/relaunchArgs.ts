@@ -11,6 +11,12 @@
 export const STARTUP_FLAG = '--noteflow-startup'
 
 /**
+ * Passed by the Windows installer when it starts NoteFlow after an update (electron-builder's
+ * StartApp and build/nsis-include.nsh): main.ts brings the main window to the front.
+ */
+export const UPDATED_FLAG = '--updated'
+
+/**
  * Switches Chromium adds to the argv a second instance reports — not the user's nor the
  * app's (Electron documents `--original-process-start-time`; `--allow-file-access-from-files`
  * shows up on Windows). Matched as `--name` or `--name=value`.

@@ -3990,10 +3990,13 @@ electron_1.ipcMain.handle('app:download-and-install', async (_event, url) => {
             // Windows: run the NSIS installer with --updated (NOT /S). This keeps the
             // installer's native progress window visible while skipping the "please close
             // the application" popup: electron-builder's app-running check auto-closes the
-            // running instance (no MessageBox) when the --updated flag is set. --force-run
-            // relaunches NoteFlow when done. We also app.quit() ourselves so the exit is
-            // graceful and prompt — otherwise the installer would force-kill us after a
-            // retry, since our window-close hides to tray instead of quitting. detached+unref
+            // running instance (no MessageBox) when the --updated flag is set. --updated and
+            // --force-run make it relaunch NoteFlow when done: build/nsis-include.nsh starts it
+            // directly, because electron-builder's own relaunch (handed to Explorer) can be lost.
+            // That is the installer of the version being INSTALLED, not ours. We also app.quit()
+            // ourselves so the exit is graceful and prompt — otherwise the installer would
+            // force-kill us after a retry, since our window-close hides to tray instead of
+            // quitting. detached+unref
             // keep the installer alive after we exit. (per-user NSIS install → no UAC.)
             const installer = (0, child_process_1.spawn)(dest, ['--updated', '--force-run'], {
                 detached: true,
@@ -7255,6 +7258,13 @@ electron_1.app.whenReady().then(async () => {
     // the window wasn't there to show, so bring it up — even in startup mode — once ready.
     if (showMainWindowWhenCreated) {
         showMainWindowWhenCreated = false;
+        mainWindow.once('ready-to-show', () => showWindow());
+    }
+    else if (!isStartupMode && process.argv.includes(relaunchArgs_1.UPDATED_FLAG)) {
+        // Started by the Windows installer after an in-app update (build/nsis-include.nsh): no
+        // click of the user's started us, so Windows may deny the new window the foreground and
+        // leave it behind the others — to the user, the app closed and never came back. Bring it
+        // up like a relaunch (showWindow's always-on-top bounce).
         mainWindow.once('ready-to-show', () => showWindow());
     }
     createTray();

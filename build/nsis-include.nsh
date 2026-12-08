@@ -1,5 +1,7 @@
-; NoteFlow NSIS customization — adds/removes the CLI from the user PATH, and registers NoteFlow
-; as an app that can open .md / .markdown / .txt ("Open with NoteFlow").
+; NoteFlow NSIS customization — adds/removes the CLI from the user PATH, registers NoteFlow as an
+; app that can open .md / .markdown / .txt ("Open with NoteFlow"), and on an update rewrites the
+; existing shortcuts (noteflowRefreshShortcut) and starts the new version itself
+; (noteflowRelaunchAfterUpdate).
 !include "WordFunc.nsh"
 
 ; ── "Open with NoteFlow" ────────────────────────────────────────────────────
@@ -59,8 +61,6 @@
   System::Call 'shell32::SHChangeNotify(i, i, i, i) v (0x08000000, 0, 0, 0)'
 !macroend
 
-!macro customInstall
-  ; Add resources\cli to user PATH so 'noteflow' works in any terminal
 ; ── Shortcut icon after an update ───────────────────────────────────────────
 ; On an update electron-builder KEEPS the existing shortcuts ($keepShortcuts) instead of writing
 ; them again, so the .lnk still carries the exe data of the very first install. The shell caches a
@@ -77,12 +77,14 @@
   ${endIf}
 !macroend
 
-  ReadRegStr $0 HKCU "Environment" "PATH"
+!macro customInstall
   ${if} $keepShortcuts == "true"
     !insertmacro noteflowRefreshShortcut "$newStartMenuLink"
     !insertmacro noteflowRefreshShortcut "$newDesktopLink"
   ${endIf}
 
+  ; Add resources\cli to user PATH so 'noteflow' works in any terminal
+  ReadRegStr $0 HKCU "Environment" "PATH"
   StrCpy $1 "$INSTDIR\resources\cli"
   ${If} $0 != ""
     WriteRegExpandStr HKCU "Environment" "PATH" "$1;$0"
@@ -93,6 +95,37 @@
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
 
   !insertmacro noteflowRegisterFileTypes
+
+  ; Last: everything above must be in place before the new version starts.
+  !insertmacro noteflowRelaunchAfterUpdate
+!macroend
+
+; ── Relaunch after an in-app update ─────────────────────────────────────────
+; The in-app updater runs this installer with --updated --force-run and quits. electron-builder's
+; own relaunch (StartApp, after customInstall) doesn't start NoteFlow itself: it hands the Start
+; menu shortcut to Explorer (StdUtils ExecShellAsUser → IShellDispatch2, ShellExecute as fallback;
+; it can also give up on a timeout) and the installer exits right after, without waiting. When that
+; hand-off is lost (Explorer busy — perhaps with the association/environment broadcasts just above —
+; or a ShellExecute cut short by our exit) the update installs and nothing comes back: the "it
+; closed and didn't reopen" reports, intermittent and machine-dependent. So start the
+; new version here with a plain CreateProcess, done before this installer can exit. StartApp still
+; runs: of the two launches, whichever arrives second loses the single-instance lock and only brings
+; the window to the front. Unlike StartApp's (Explorer's environment), this one inherits the
+; installer's environment, i.e. the OLD app's (e.g. its PATH as captured when it started) until the
+; next restart. Same condition as StartApp's (an update that should run after finish), and
+; never from an elevated installer (a per-machine install): the app would run elevated — that case
+; keeps StartApp only, which starts it as the unelevated user. --updated, like StartApp: the app
+; brings its window to the front when launched with it (main.ts).
+!macro noteflowRelaunchAfterUpdate
+  ${if} ${isUpdated}
+    ${ifNot} ${Silent}
+    ${orIf} ${isForceRun}
+      System::Call 'shell32::IsUserAnAdmin() i .r0'
+      ${if} $0 == 0
+        Exec '"$appExe" --updated'
+      ${endIf}
+    ${endIf}
+  ${endIf}
 !macroend
 
 !macro customUnInstall

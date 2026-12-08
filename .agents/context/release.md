@@ -338,7 +338,8 @@ por un **feed falso** (`https.get` de `/releases/latest` → `tag_name` del targ
 `…/releases/latest/download/<nombre>` → el fichero de `--to` **solo si el nombre casa exactamente**,
 si no 404), recarga, pulsa el botón (localizado por `title` acabado en ` v<target>`, independiente
 del idioma) y deja que el **código de la versión vieja** descargue e instale. Verifica: Windows →
-versión de `resources/app.asar` instalado = target + relanzamiento por `--force-run`; AppImage →
+versión de `resources/app.asar` instalado = target + relanzamiento por `--force-run` (algún `NoteFlow.exe`
+nuevo **sigue vivo 5 s después de que salga el instalador**; desde 2026-12, antes bastaba con verlo aparecer); AppImage →
 sha256 del fichero = el AppImage target + relanzado; `.deb` → `dpkg-query` = target (con `-`→`~`,
 como hace electron-builder) + relanzado. En Linux "relanzado" = aparece un proceso nuevo de la app
 (no un `sh`/`sudo`/`pkexec`, mirado por `/proc/<pid>/exe`) y **sigue vivo 5 s después**. Después relanza la app instalada aislada y exige
@@ -350,8 +351,13 @@ Lo que **prueba**: que la versión vieja pide el nombre de asset que electron-bu
 nombre mal = 404 → FAIL, nunca enmascarado), que lo instala con su ruta real (NSIS `--updated
 --force-run`, rename atómico del AppImage, `pkexec dpkg -i`) y que relanza la nueva. **No** prueba el
 GitHub real (`/releases/latest`, redirects de descarga): eso queda para los pasos 12–13. Y su `pass`
-en el relanzamiento **no garantizó** el de una instalación real en v2.3.0 (equipo del propietario, 2.2.0 → 2.3.0: instaló pero no reabrió;
-causa sin investigar, apuntado en la nota `NoteFlow Desktop` → Errors). Los fallbacks
+en el relanzamiento **no garantizó** el de una instalación real en v2.3.0 (equipo del propietario, 2.2.0 → 2.3.0:
+instaló pero no reabrió; en su portátil del trabajo pasa en todas las actualizaciones). Diferencias con una
+instalación real: el relanzamiento de electron-builder (`StartApp`) se **delega en Explorer** y el instalador
+sale sin esperar, así que perderlo es intermitente y depende de la máquina — un run verde no lo descarta; la app
+vieja corre con un `--user-data-dir` aislado, así que el relanzado nunca compite por el single-instance lock con
+ella; y hasta 2026-12 contaba un proceso que solo aparecía. Arreglo y detalle en `patterns.md` § "Auto-update
+in-app" (Windows): desde entonces el instalador arranca él mismo la versión nueva. Los fallbacks
 `shell.openExternal`/`openPath` se neutralizan y cuentan como fallo (no abren nada en la máquina).
 
 - **Escenario A** (release anterior → candidata): `--from release:latest --to release`
@@ -378,10 +384,26 @@ Para probar **el binario exacto del draft**: `gh release download vX.Y.Z -D <dir
 
 **Efectos secundarios:** en **Windows** mata todos los `NoteFlow.exe`, instala **encima de la
 instalación per-user real** (`%LOCALAPPDATA%\Programs\noteflow`) y el relanzamiento de
-`--force-run` arranca NoteFlow con el **perfil real** (y probablemente también el dir de notas real: el
-`StartApp` de NSIS hereda el entorno de explorer) unos segundos, hasta que el harness lo mata; si
+`--force-run` arranca NoteFlow con el **perfil real** ~5 s, hasta que el harness lo mata; si
 NoteFlow no estaba instalado lo desinstala al final (`--keep-installed` para no hacerlo); si estaba, queda la
-versión target. **`.deb`** necesita Debian/Ubuntu y **sudo no interactivo** (`sudo -n true`; la app
+versión target.
+
+> **Riesgo en Windows — la sync de tu cuenta real.** El `--user-data-dir` aislado de la app vieja es un
+> argumento y no llega al relanzamiento, pero su entorno sí: el que arranca `customInstall` (casi siempre el
+> que gana el lock) hereda el del instalador, o sea el de la app vieja, con el `NOTEFLOW_NOTES_DIR`
+> **temporal** del harness (el de `StartApp`, si ganara, hereda el de Explorer: dir de notas real). Resultado:
+> una instancia con el **perfil real** (GitHub/Cloud conectados, `settings.json`) apuntando a un dir de notas
+> temporal. Un dir que no es el por defecto y sin registro de origen da `proceed` (`sync.md` § puerta de
+> origen), así que esos ~5 s **sincroniza la cuenta real**: pull de las notas reales a `%TEMP%`, un almacén
+> nuevo en `%APPDATA%\noteflow\sync-bases`, `lastSync`/journal escritos en el `settings.json` real; con "Run en
+> otro equipo" activo podría además recoger tareas. No hay una vía limpia en la app para aislarlo (no lee el
+> user-data-dir ni un "sin sync" del entorno, y Electron resuelve `appData` con la API de carpetas de Windows,
+> no con la variable `APPDATA`), y no se añade una solo para el E2E. **Qué hacer:** en local, lanzar el E2E de
+> Windows con la **cuenta de pruebas** (`docs-ai/cuenta-pruebas.md`) o con la sync **desconectada** en el perfil
+> real; el harness avisa (`WARN`) si ve GitHub o Cloud conectados en `%APPDATA%\noteflow\settings.json`. En CI
+> (runner limpio, sin sync) no aplica.
+
+**`.deb`** necesita Debian/Ubuntu y **sudo no interactivo** (`sudo -n true`; la app
 corre desacoplada del tty, así que un `sudo -v` cacheado no suele bastar): el `pkexec` de la app se
 redirige a `sudo -n` con un shim en el `PATH` del proceso lanzado. **AppImage** trabaja sobre una
 copia temporal; su shim de `pkexec` **siempre falla** (si la versión vieja intenta `dpkg -i` en vez de
@@ -815,28 +837,6 @@ conflicto) con Playwright sobre la app compilada. **Sin verificar:** instalarlo 
 Explorador / Configuración → Aplicaciones predeterminadas; instalar el appx y abrir un archivo con él; macOS (`open-file`, Info.plist) y deb (`MimeType`, `update-desktop-database`). Probar en el siguiente
 release de cada plataforma.
 
-## Web pública (GitHub Pages)
-
-`docs/` es un **proyecto Astro independiente** que se despliega con el workflow **`pages.yml`**:
-cualquier push a `main` que toque `docs/**` (o el propio `pages.yml`) construye el sitio y publica
-`docs/dist` en GitHub Pages vía Actions (no se sirve la carpeta en crudo).
-URL: https://yagoid.github.io/noteflow/.
-
-Todo lo demás (arquitectura del sitio, páginas `/cli` `/ai` `/features`, inventario de
-contenido ↔ fuente de verdad, gotchas de base path/hreflang/redirects, checklist de sincronización
-al cambiar la app) está en **`.agents/context/web.md`** — abrirlo antes de tocar la web o al cerrar
-una feature que la web documente.
-
-## Tareas frecuentes
-
-### Estado de un workflow / release
-```bash
-gh run list --limit 5
-gh run view <run-id> --log-failed
-gh release list
-gh release view vX.Y.Z
-```
-
 ### Icono en la barra de tareas y accesos directos (Windows, NSIS)
 
 El icono del botón de la barra de tareas sale de **la propia ventana** (`icon:` de cada `BrowserWindow`,
@@ -865,6 +865,28 @@ con nuestro AppUserModelID** (`dev.noteflow.notes`, `patterns.md` § "Single ins
   para `NoteFlow.lnk` / `shell:AppsFolder\dev.noteflow.notes` era la página en blanco, mientras un `.lnk`
   nuevo idéntico daba el logo; la macro compila con el makensis de electron-builder y, ejecutada sobre una copia
   del `.lnk` afectado, lo deja con el logo y el AUMID. **Sin verificar:** un ciclo real de actualización NSIS.
+
+## Web pública (GitHub Pages)
+
+`docs/` es un **proyecto Astro independiente** que se despliega con el workflow **`pages.yml`**:
+cualquier push a `main` que toque `docs/**` (o el propio `pages.yml`) construye el sitio y publica
+`docs/dist` en GitHub Pages vía Actions (no se sirve la carpeta en crudo).
+URL: https://yagoid.github.io/noteflow/.
+
+Todo lo demás (arquitectura del sitio, páginas `/cli` `/ai` `/features`, inventario de
+contenido ↔ fuente de verdad, gotchas de base path/hreflang/redirects, checklist de sincronización
+al cambiar la app) está en **`.agents/context/web.md`** — abrirlo antes de tocar la web o al cerrar
+una feature que la web documente.
+
+## Tareas frecuentes
+
+### Estado de un workflow / release
+```bash
+gh run list --limit 5
+gh run view <run-id> --log-failed
+gh release list
+gh release view vX.Y.Z
+```
 
 ### Re-crear un tag si falla el release
 Si el workflow llegó a crear el draft, borrarlo antes (`gh release delete vX.Y.Z`) para no acabar con

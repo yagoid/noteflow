@@ -8,11 +8,16 @@
 // main.ts then schedules ONE relaunch after exit with the args built here, so the click is
 // honoured without two processes ever sharing the notes dir and userData.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.STARTUP_FLAG = void 0;
+exports.UPDATED_FLAG = exports.STARTUP_FLAG = void 0;
 exports.secondInstanceRelaunchArgs = secondInstanceRelaunchArgs;
 exports.restartArgv = restartArgv;
 /** Login autostart flag: starts with the main window hidden in the tray. */
 exports.STARTUP_FLAG = '--noteflow-startup';
+/**
+ * Passed by the Windows installer when it starts NoteFlow after an update (electron-builder's
+ * StartApp and build/nsis-include.nsh): main.ts brings the main window to the front.
+ */
+exports.UPDATED_FLAG = '--updated';
 /**
  * Switches Chromium adds to the argv a second instance reports — not the user's nor the
  * app's (Electron documents `--original-process-start-time`; `--allow-file-access-from-files`

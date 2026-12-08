@@ -19,7 +19,10 @@
 // SIDE EFFECTS (read before running locally):
 //   - win: kills every running NoteFlow.exe, installs over the REAL per-user install
 //     (%LOCALAPPDATA%\Programs\noteflow) and the installer's --force-run relaunch starts
-//     NoteFlow with your REAL profile for a few seconds (the harness kills it).
+//     NoteFlow with your REAL profile for ~5 s (the harness kills it). That instance usually
+//     inherits this run's temp NOTEFLOW_NOTES_DIR: with sync on in your real profile it
+//     syncs your real account into that temp dir. Run it with the test account or with
+//     sync disconnected (the harness warns when it sees sync on).
 //   - linux-deb: needs NON-interactive sudo (`sudo -n true` must succeed; the app runs
 //     detached from your tty, so a cached `sudo -v` is usually not enough). It installs the
 //     `noteflow` package system-wide.
@@ -349,6 +352,22 @@ function winProcesses(exe) {
   } catch { return [] }
 }
 
+/**
+ * Sync backends switched on in the REAL profile (%APPDATA%\noteflow\settings.json; read by
+ * the harness only to warn — the app resolves its own appData, not from this variable).
+ * Same tests as the app: GitHub = token + owner + repo, Cloud = cloudSync.enabled.
+ */
+function winRealProfileSync() {
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA || '', 'noteflow', 'settings.json'), 'utf-8'))
+    const on = []
+    const gh = s.githubSync
+    if (gh && gh.encryptedToken && gh.owner && gh.repo) on.push('GitHub')
+    if (s.cloudSync && s.cloudSync.enabled) on.push('NoteFlow Cloud')
+    return on
+  } catch { return [] }
+}
+
 /** Main processes only (parent is not another NoteFlow.exe). */
 function winRoots(procs) {
   const pids = new Set(procs.map((p) => p.pid))
@@ -655,6 +674,13 @@ async function runScenario(opts) {
         try { ctx.preexisting = readAsarVersion(ctx.asar) } catch { ctx.preexisting = 'unknown' }
         warn(`NoteFlow v${ctx.preexisting} is installed for this user: it will be REPLACED (per-user install at ${installDir})`)
       }
+      const realSync = winRealProfileSync()
+      if (realSync.length) {
+        warn(`your REAL profile has ${realSync.join(' + ')} sync on: the installer's relaunch runs with that profile ` +
+          `(no --user-data-dir reaches it) but inherits this run's temp NOTEFLOW_NOTES_DIR, so for ~5 s it syncs your ` +
+          `real account into a temp dir (and writes lastSync/journal to the real settings.json). Use the test account ` +
+          `or disconnect sync first — release.md § "Test E2E del updater"`)
+      }
       warn('closing every running NoteFlow.exe (taskkill /F /IM NoteFlow.exe)')
       run('taskkill', ['/F', '/T', '/IM', 'NoteFlow.exe'])
       await sleep(1500)
@@ -812,10 +838,17 @@ async function runScenario(opts) {
       if (!done) throw new TestFailure('v' + target.version + ' installed but the installer did not relaunch NoteFlow (--force-run)')
       log(`relaunched by the installer: pid ${done.map((p) => p.pid).join(', ')}`)
       await waitFor(() => !winInstallerRunning(), { timeoutMs: 60000, intervalMs: 1000, label: 'installer exit' })
-      await sleep(2000)
-      // NB: this relaunch uses the REAL profile (no --user-data-dir): kill it right away.
-      winKill(done.map((p) => p.pid))
-      log('killed the relaunched instance')
+      // Like Linux: a process showing up is not enough, one must still be up a few seconds after
+      // the installer is gone (one that loses the single-instance lock or crashes exits). The
+      // installer can start two (build/nsis-include.nsh + electron-builder's StartApp): the
+      // loser forwards to the winner and exits. Re-read the list: the winner may not be in `done`.
+      await sleep(5000)
+      const alive = winRoots(winProcesses(ctx.exe)).filter((p) => !ctx.startedPids.has(p.pid))
+      // NB: this relaunch uses the REAL profile (no --user-data-dir) — with, usually, our temp
+      // notes dir (see winRealProfileSync's warning): kill it right away.
+      winKill([...new Set([...done, ...alive].map((p) => p.pid))])
+      if (!alive.length) throw new TestFailure('v' + target.version + ' installed and relaunched, but NoteFlow did not stay up')
+      log(`killed the relaunched instance (alive: pid ${alive.map((p) => p.pid).join(', ')})`)
     } else if (kind === 'linux-appimage') {
       const ok = await waitFor(() => {
         try { return fs.statSync(ctx.exe).size === fs.statSync(target.file).size && sha256(ctx.exe) === targetSha } catch { return false }

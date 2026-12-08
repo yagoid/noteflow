@@ -6742,11 +6742,35 @@ TitleBar), y luego instala **sin depender de popups del SO**:
   (tras ~1s). **No usa `/S`**: así la **ventana de progreso nativa de NSIS sí se ve**. El flag
   `--updated` activa el `isUpdated` del macro `_CHECK_APP_RUNNING` de electron-builder, que **se
   salta el popup "cierra la aplicación"** y cierra la instancia él solo (el `MessageBox` solo
-  aparece en instalación no-update); `--force-run` la relanza al terminar; al ser instalación
-  **per-user** no hay UAC. **Clave:** el `app.quit()` explícito es imprescindible porque el cierre
-  de ventana hace hide-to-tray (no sale) — sin él, el instalador tendría que force-killear la app
-  tras un retry. Decisión de diseño: se eligió `--updated` (con barra de progreso) sobre `/S`
-  (totalmente silencioso) para dar feedback visual de la instalación.
+  aparece en instalación no-update); al ser instalación **per-user** no hay UAC. **Clave:** el
+  `app.quit()` explícito es imprescindible porque el cierre de ventana hace hide-to-tray (no sale) —
+  sin él, el instalador tendría que force-killear la app tras un retry. Decisión de diseño: se eligió
+  `--updated` (con barra de progreso) sobre `/S` (totalmente silencioso) para dar feedback visual de
+  la instalación.
+  **Relanzamiento — lo hace el instalador de la versión NUEVA**, no el código de la vieja. El de
+  electron-builder (`StartApp`, `installSection.nsh`; corre por ser one-click no silencioso, o por
+  `--force-run` si fuera `/S`) **no arranca la app él mismo**: pasa el acceso directo del menú Inicio a
+  Explorer (`StdUtils::ExecShellAsUser` → `IShellDispatch2`, con `ShellExecute` de reserva y un posible
+  timeout) y sale sin esperar. Ese traspaso se perdía a veces (2.2.0 → 2.3.0 en el equipo del
+  propietario; en su portátil del trabajo, en todas): "se cierra, se instala y no vuelve a abrirse",
+  intermitente y según la máquina, y el E2E no lo veía (ver `release.md` § "Test E2E del updater"). No
+  se pudo reproducir aquí con una instalación real; la causa exacta dentro de Explorer/StdUtils no está
+  confirmada. Arreglo (2026-12): `customInstall` (`build/nsis-include.nsh`, `noteflowRelaunchAfterUpdate`,
+  lo último) arranca él mismo `"$appExe" --updated` con `Exec` (un `CreateProcess` que ocurre antes de que
+  el instalador pueda salir), con la misma condición que `StartApp` (`isUpdated` y no silencioso o
+  `--force-run`) y **nunca si el instalador está elevado** (`IsUserAnAdmin`: per-machine; la app correría
+  como administrador — ahí queda solo `StartApp`, que la arranca como usuario normal). `StartApp` sigue
+  corriendo: de los dos arranques, el que llegue segundo pierde el single-instance lock y solo trae la
+  ventana al frente (no está garantizado cuál; casi siempre gana el nuestro, que sale antes).
+  **Entorno:** el arrancado por `Exec` hereda el del instalador, o sea el de la **app vieja**, no el de
+  Explorer como el de `StartApp` — p. ej. el `PATH` que capturó la versión anterior al arrancar (sin un CLI
+  instalado después, como `claude`, que importa a las tareas con agentes) o un `NOTEFLOW_NOTES_DIR` con el
+  que se lanzara. Dura hasta el siguiente reinicio de la app. (En el E2E esto hace que el relanzado use el
+  dir de notas temporal con el perfil real: riesgo en `release.md` § "Test E2E del updater".) Y la app arrancada con `--updated` (`UPDATED_FLAG` en `relaunchArgs.ts`) muestra la ventana
+  con el rebote de `showWindow()` (always-on-top), porque nadie la ha pulsado y Windows puede negarle el
+  primer plano y dejarla detrás. **Despliegue:** como lo ejecuta el instalador nuevo, ya ayuda en la
+  actualización **a** la primera versión que lo lleve (desde la 2.3.0). Contrato NSIS ↔ `main.ts` en
+  `tests/electron/nsisRelaunch.test.ts`.
 - **Linux deb:** `pkexec dpkg -i` (el diálogo de PolicyKit pidiendo root es esperado e inevitable:
   instalar a nivel de sistema requiere elevación), con fallback a `shell.openPath` si `pkexec` no
   está; al instalar hace `app.relaunch()` + `app.quit()`. (La rama pacman se eliminó: nunca se ha
