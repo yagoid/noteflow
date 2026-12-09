@@ -1212,9 +1212,10 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
             if (!isPaneActive) activateThisPane()
           }}
         >
-          {/* The chat button spans this header's full height at its right end; pr-14 keeps the
-              title clear of it. */}
-          <div className={`relative pl-4 ${aiChatButton ? 'pr-14' : 'pr-4'} pt-3 pb-2 border-b border-border flex-shrink-0 flex items-center gap-2`}>
+          {/* The chat tab sits on this header's right edge, level with the title (its anchor spans the
+              full height, so the chat panel hangs below the header; aiChatTab.css counts on this
+              row's pt-3 and 28 px line); pr-7 keeps the title clear of it, also when it grows on hover. */}
+          <div className={`relative pl-4 ${aiChatButton ? 'pr-7' : 'pr-4'} pt-3 pb-2 border-b border-border flex-shrink-0 flex items-center gap-2`}>
             <span className="flex-1 min-w-0 truncate text-xl font-bold font-mono text-text">
               {note.title || t.common.untitled}
             </span>
@@ -1609,9 +1610,12 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
           </div>
         )}
 
-        {/* Title + date block. The chat button is a full-height strip at its right end (the whole
-            band between the tabs row and the formatting toolbar); pr-10 keeps both rows clear of it. */}
-        <div className={`relative flex-shrink-0${aiChatButton ? ' pr-10' : ''}`}>
+        {/* Title + date block. The chat tab sits on its right edge, level with the title row and its
+            agent queue bar (aiChatTab.css counts on that row's pt-3 and 28 px line). Its anchor spans
+            the whole band between the tabs row and the formatting toolbar, so the chat panel hangs
+            below it; pr-3 plus the rows' own px-4 keeps both rows — the agent queue bar included —
+            clear of the tab, also when it grows on hover. */}
+        <div className={`relative flex-shrink-0${aiChatButton ? ' pr-3' : ''}`}>
         <div className={`px-4 pt-3 pb-1 flex-shrink-0 flex items-center gap-2${agentBar ? ' agent-title-row' : ''}`}>
           <input
             ref={titleRef}

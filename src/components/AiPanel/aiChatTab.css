@@ -1,0 +1,100 @@
+/* ── AI chat tab (AiChatButton.tsx) ───────────────────────────────────────────
+   Variant "A · Tab" of the 2026-12-09 prototype, as the user adjusted it that
+   same day: a thin tab on the right edge of the note header — the edge the chat
+   panel slides out of —, level with the title row and its agent queue bar.
+   Nearly invisible at rest so it never competes with the title; it grows to the
+   left under the pointer or keyboard focus, and stays in the header while the
+   panel (hanging below the header) is open. Theme tokens only (14 themes). */
+
+/* The anchor (stretched over the header's full height by NoteEditor; the panel
+   hangs below it). The tab sits on the title row's center line: both headers'
+   title rows have a 12 px top padding (pt-3) and a 28 px line — the title, and
+   the agent queue bar's 28 px buttons — so that line is 26 px down, and a 32 px
+   tab starts 10 px down. */
+.ai-chat-anchor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding-top: 10px;
+  pointer-events: none;
+}
+
+.ai-chat-tab {
+  --ai-chat-tab-w: 14px;
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ai-chat-tab-w);
+  height: 32px;
+  padding: 0;
+  border: 1px solid rgb(var(--border));
+  border-right: 0;
+  border-radius: 9px 0 0 9px;
+  background: rgb(var(--bg-3));
+  color: rgb(var(--text-muted));
+  outline: none;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: width 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+/* A hit area a bit larger than what shows, mostly to the left: easy to hit, and
+   it doesn't widen the visible tab. */
+.ai-chat-tab::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0 -4px -8px;
+}
+.ai-chat-tab svg { flex: none; display: block; }
+.ai-chat-tab:hover,
+.ai-chat-tab:focus-visible {
+  width: calc(var(--ai-chat-tab-w) + 8px);
+  color: rgb(var(--text));
+}
+
+/* Panel open: a little wider, on the panel's ground, the star filled in the accent. */
+.ai-chat-tab--open {
+  --ai-chat-tab-w: 20px;
+  background: rgb(var(--bg-1));
+}
+.ai-chat-tab--open,
+.ai-chat-tab--open:hover,
+.ai-chat-tab--open:focus-visible {
+  color: rgb(var(--accent));
+}
+
+/* Chat in its own window: a little wider, an ↗ in text colour; brings it to the front. */
+.ai-chat-tab--detached {
+  --ai-chat-tab-w: 20px;
+  color: rgb(var(--text));
+}
+
+/* Replying with the panel folded: a thread in the accent colour along the left edge
+   that pulses, and the star in the accent colour too. (Not --accent-3: it isn't amber
+   in every theme, and in the app it means "today" / "medium priority".) */
+.ai-chat-tab--replying,
+.ai-chat-tab--replying:hover,
+.ai-chat-tab--replying:focus-visible {
+  color: rgb(var(--accent));
+  padding-left: 2px;
+}
+.ai-chat-tab-pulse {
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  border-radius: 1px;
+  background: rgb(var(--accent));
+  animation: ai-chat-tab-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ai-chat-tab-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-chat-tab { transition: none; }
+  .ai-chat-tab-pulse { animation: none; }
+}

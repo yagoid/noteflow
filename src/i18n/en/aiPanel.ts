@@ -100,6 +100,8 @@ export const aiPanel = {
     title: 'Ask your notes',
     open: 'Open AI chat',
     close: 'Close AI chat',
+    // Editor tab while the chat is replying with the panel folded.
+    openReplying: 'Open AI chat (replying…)',
     // Editor button while the chat lives in its own window.
     showWindow: 'Show the chat window',
     resize: 'Drag to resize',

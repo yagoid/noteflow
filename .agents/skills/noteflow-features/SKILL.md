@@ -2176,13 +2176,30 @@ La mitad izquierda de la vista cerebro. Su UI sigue el idioma de la app (EN/ES).
 
 ### Chat en el editor (sidebar flotante)
 
-El mismo chat, **sin salir del editor**: botón con un **bocadillo con robot** (`BotMessageSquare`) a la
-derecha del todo de la cabecera de la nota, justo debajo de los iconos de la barra de pestañas (con el
-editor dividido, solo en el panel de la derecha). Su zona clicable es una franja que ocupa **todo el alto
-de la cabecera** (título + fecha) pegada al borde derecho; desplegado se ve en gris discreto. Abre un **panel flotante** que entra deslizándose desde el
-borde derecho (y sale igual al plegarlo) sobre la parte derecha del editor, sin empujar el texto, con
-ancho ajustable arrastrando su borde izquierdo.
-**Solo se pliega con ese mismo botón** y arranca plegado cada vez que abres la app. Es **la misma
+El mismo chat, **sin salir del editor**: una **lengüeta** fina pegada al borde derecho del editor (por
+donde sale el panel), a la altura de la **fila del título**, en la misma línea que los botones de la
+barra de tareas con agentes (con el editor dividido, solo en el panel de la derecha; también en la
+vista bloqueada de una nota cifrada). Es la variante «A · Pestaña» del prototipo del 2026-12-09, que el
+usuario ajustó ese mismo día tras probarla (lengüeta en la fila del título y panel colgando bajo la
+cabecera): el gesto explica lo que hace.
+- **En reposo:** 14 × 32 px, esquinas izquierdas redondeadas y las derechas rectas, borde fino salvo
+  por la derecha, fondo `surface-3` y una **estrella de cuatro puntas** de 10 px en gris. Casi
+  invisible: no compite con el título.
+- **Al pasar el ratón o con foco de teclado** crece hacia la izquierda 8 px (de 14 a 22 px en reposo) y
+  la estrella pasa al color del texto. La zona clicable es algo mayor que lo que se ve.
+- **Desplegado:** la lengüeta sigue en la cabecera, algo más ancha (20 px), con el fondo del panel y la
+  estrella **rellena en el color de acento**. Pulsarla pliega el panel.
+- **Respondiendo con el panel plegado:** un filete vertical **en el color de acento** dentro de la
+  lengüeta, junto a su borde izquierdo, que late; la estrella en acento. Fijo, sin latir, con movimiento
+  reducido.
+- **Chat en una ventana aparte:** 20 px de ancho y una flechita ↗ en vez de la estrella; la trae al
+  frente.
+
+Abre un **panel flotante** que entra deslizándose desde el borde derecho (y sale igual al plegarlo)
+sobre la parte derecha del editor, sin empujar el texto, con ancho ajustable arrastrando su borde
+izquierdo. Cuelga **justo debajo de la cabecera** de la nota, así que no tapa el título, la fecha, la
+barra de agentes ni la lengüeta.
+**Solo se pliega con la lengüeta** y arranca plegado cada vez que abres la app. Es **la misma
 conversación e historial** que el chat del cerebro, y se mantiene tal cual al cambiar de nota.
 Cabecera sin título visible (solo el icono ✦), selector de modelo y tres botones de
 icono a la vista: **Historial**, **Nuevo chat** y **Abrir en una ventana aparte**. A diferencia del
@@ -2201,7 +2218,7 @@ tras cada respuesta). Sin IA configurada, ofrece ir a **Ajustes → IA**.
   responde) mueve la conversación a una ventana propia
   (con barra de título, ⋯ con *Volver a la ventana principal* / Nuevo chat / Historial, una
   **chincheta** para mantenerla siempre encima y cerrar). Recuerda su tamaño y posición. Mientras está
-  fuera, el botón del editor la trae al frente y el chat del cerebro muestra "El chat está en una
+  fuera, la lengüeta del editor (con ↗) la trae al frente y el chat del cerebro muestra "El chat está en una
   ventana aparte" (*Mostrar ventana* / *Traer aquí*); "Ask AI" de la paleta pregunta en esa ventana.
   Al cerrarla, la conversación vuelve al panel del editor.
 

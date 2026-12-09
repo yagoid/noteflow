@@ -279,8 +279,9 @@ noteflow/
 │   │   │   ├── AiPanel.tsx              #   Contenedor con pestañas Chat / Related / Profile / ⚙ Settings
 │   │   │   ├── ChatView.tsx             #   Chat streaming + selector de modelo + historial + citas + deshacer
 │   │   │   │                            #     (variante compact/renderHeader/contextBar para el chat del editor)
-│   │   │   ├── AiChatButton.tsx         #   Botón del chat en la fila del título (y ancla del sidebar, aiChatAnchor.ts)
-│   │   │   ├── AiChatSidebar.tsx        #   Chat flotante a la derecha del editor (ai.md → Chat en el editor)
+│   │   │   ├── AiChatButton.tsx         #   Lengüeta del chat en la fila del título (su wrapper es el ancla del sidebar, aiChatAnchor.ts)
+│   │   │   ├── AiChatSidebar.tsx        #   Chat flotante a la derecha del editor, bajo la cabecera (ai.md → Chat en el editor)
+│   │   │   ├── aiChatTab.css            #   Estilos de la lengüeta del chat (reposo / abierta / respondiendo / ventana aparte)
 │   │   │   ├── ChatContextBar.tsx       #   Barra "Contexto:" (sección / nota / todas las notas)
 │   │   │   ├── AiChatWindowApp.tsx      #   Ventana de chat despegada (#ai-chat)
 │   │   │   ├── RelatedView.tsx          #   "Related notes" por sección (movido aquí del cerebro)

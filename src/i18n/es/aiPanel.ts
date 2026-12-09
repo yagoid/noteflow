@@ -85,6 +85,7 @@ export const aiPanel: Messages['aiPanel'] = {
     title: 'Pregunta a tus notas',
     open: 'Abrir el chat con IA',
     close: 'Cerrar el chat con IA',
+    openReplying: 'Abrir el chat con IA (respondiendo…)',
     showWindow: 'Mostrar la ventana del chat',
     resize: 'Arrastra para cambiar el ancho',
     moreOptions: 'Más opciones',

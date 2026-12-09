@@ -654,24 +654,35 @@ tests en `tests/lib/chatContext.test.ts`), `AiPanel/AiChatWindowApp.tsx` (ventan
 (menú ⋯ de la ventana despegada; el sidebar ya no lo usa), `AiPanel/useChatEditorTarget.ts`; en main
 `electron/ai/chatContext.ts` y `electron/ai/chatUndo.ts` (puros, tests en
 `tests/electron/chatContext.test.ts` / `chatUndo.test.ts`).
-- **Botón:** icono `BotMessageSquare` de 18 px con trazo fino (`strokeWidth` 1,25) en una **franja de
-  44 px de ancho (`w-11`) y alto completo de la cabecera**, sin redondeo y pegada al borde derecho de
-  `NoteEditor` (prop `aiChatButton`; `App` se lo pasa solo al panel único o al **más a la derecha** del
-  split). Pulsado = gris discreto (`text-text bg-surface-3`, tokens de tema; no el acento). Ocupa **toda la
-  banda entre la fila de pestañas y la toolbar de formato**: un wrapper `relative` envuelve la fila del
-  título + la de fecha (reserva `pr-10`, que con el `px-4` de las filas deja 12 px libres a la izquierda
-  del botón) y el botón es `absolute right-0 top-0 bottom-0`. En la vista bloqueada de una nota cifrada
-  (sin fila de pestañas) la cabecera es `relative` con `pr-14` y el botón se posiciona igual (alto completo
-  hasta el `border-b`). El componente fija solo el ancho; posición y alto los pone el call site
-  (`className`). Abre/pliega el sidebar — es la **única** forma de plegarlo — y, con el chat despegado,
-  enfoca la ventana (`ai:chat-window-focus`). Es también el **ancla** de posición (`aiChatAnchor.ts`,
-  mismo patrón que `sidebarAnchor.ts`).
+- **Botón = lengüeta** (variante «A · Pestaña» del prototipo del 2026-12-09, **ajustada por el usuario ese
+  mismo día** tras probarla: la lengüeta sube a la fila del título y el panel vuelve a colgar bajo la
+  cabecera; aspecto en la skill `noteflow-features` § Chat en el editor, estilos en
+  `AiPanel/aiChatTab.css`, solo tokens de tema). `AiChatButton` pinta un **wrapper ancla**
+  (`.ai-chat-anchor`, `data-ai-chat-anchor` + `aiChatAnchorRef`, `pointer-events: none`) que el call site
+  estira a **toda la cabecera** (`className="absolute right-0 top-0 bottom-0"`): la banda título + fecha
+  entre la fila de pestañas y la toolbar de formato, o la cabecera de la nota cifrada bloqueada hasta su
+  `border-b`. Dentro, pegada a la derecha, la lengüeta `.ai-chat-tab` (14 × 32 px; +8 px en
+  `:hover`/`:focus-visible`, creciendo hacia la izquierda; `::before` invisible amplía la zona de clic sin
+  ensanchar lo visible) va **centrada en la fila del título**, a la altura de la barra de cola de agentes
+  (botones de 28 px): las dos cabeceras tienen `pt-3` y una línea de 28 px en esa fila, así que el
+  `padding-top: 10px` del ancla la centra en 26 px (si cambian ese padding o esa línea, hay que tocarlo).
+  Solo en el panel único o el **más a la derecha** del split (prop `aiChatButton` de `NoteEditor`).
+  Reserva: el wrapper `relative` de las filas título + fecha lleva `pr-3` (+ el `px-4` de las filas =
+  28 px: 14 px libres junto a la lengüeta en reposo, 6 px con hover; la barra de agentes queda fuera); en
+  la nota cifrada la cabecera lleva `pr-7` (mismos 28 px). Estados: `--open` (panel abierto y no
+  despegado: 20 px, fondo `bg-1` = el del panel, estrella **rellena** en acento, `aria-pressed`, label
+  `sidebar.close`; pulsarla pliega — es la **única** forma de plegarlo), `--replying`
+  (`streaming && !sidebarOpen && !detached`: filete `accent` de 2 px que late 1,4 s, estrella en acento,
+  label `sidebar.openReplying`; sin animación con `prefers-reduced-motion`) y `--detached` (20 px,
+  `ArrowUpRight` 11 px, `aria-pressed`; enfoca la ventana con `ai:chat-window-focus`). La lengüeta está
+  siempre visible en la cabecera. Es el **ancla** de posición (`aiChatAnchor.ts`, mismo patrón que
+  `sidebarAnchor.ts`).
 - **Sidebar:** `aside` absoluto en la fila de contenido de `App`, **hermano de `<main>`** (como el sidebar
   flotante de notas: sus drops no llegan al "soltar nota → split"), `z-30`, estilo TOC (`bg-surface-1`,
-  borde, `rounded-xl`, sombra). Cuelga 6 px por debajo del botón (= del borde inferior de la cabecera,
-  porque el botón la ocupa entera, así que nunca queda tapado) con el borde derecho a
-  `max(EDGE, distancia al borde derecho del botón)` — con el botón pegado al borde, `EDGE` = 12 px;
-  bottom 12 px. Re-mide con rAF en `ResizeObserver` de la fila, montaje/
+  borde, `rounded-xl`, sombra). Cuelga 6 px por debajo del ancla (= del borde inferior de la cabecera,
+  porque el ancla la ocupa entera: nunca tapa la lengüeta, el título ni la barra de agentes) con el borde
+  derecho a `max(EDGE, distancia al borde derecho del ancla)` — con el ancla pegada al borde, `EDGE` =
+  12 px; bottom 12 px. Re-mide con rAF en `ResizeObserver` de la fila, montaje/
   desmontaje del ancla, `resize` y un intervalo de 500 ms mientras está visible (la fila del título se
   mueve sin resize: banner de "sección borrada", scroll horizontal del split). Ancho 300–640 px
   arrastrando el borde izquierdo, persistido en `localStorage` (`noteflow-ai-chat-width`). **Animación**
@@ -681,7 +692,7 @@ tests en `tests/lib/chatContext.test.ts`), `AiPanel/AiChatWindowApp.tsx` (ventan
   descendientes). `closing` lo mantiene montado durante la salida y `entered` cambia un frame pintado
   después de montar; ambos se resetean en render al cambiar `shown`, así que reabrir a mitad invierte el
   deslizamiento sin desmontar. Durante la salida la posición queda congelada (el bucle de medida solo
-  corre con `shown` y mide el botón, que no se transforma). Como el sidebar de notas, no trata aparte
+  corre con `shown` y mide el ancla, que no se transforma). Como el sidebar de notas, no trata aparte
   `prefers-reduced-motion`. **Plegado en
   cada arranque** (`aiChatStore.sidebarOpen`, no se persiste). Solo se pinta en la vista de editor (no
   cerebro/overviews) y si el ancla está en pantalla; la conversación vive en el store, así que ocultarlo

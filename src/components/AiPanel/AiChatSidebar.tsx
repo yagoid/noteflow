@@ -35,10 +35,10 @@ interface Box { top: number; right: number; containerWidth: number }
 
 /**
  * The AI chat as a floating panel over the right side of the editor (main window). Opened and
- * folded ONLY by the chat button on the note title row (`aiChatAnchor`), folded on every start,
- * and shown only in the editor view while that button is on screen — the conversation itself
- * lives in aiChatStore, so hiding the panel (or switching notes) never touches it. Shares the
- * history and the active thread with the brain's chat (same store, same ChatView).
+ * folded ONLY by the chat tab on the note title row (AiChatButton; its wrapper is `aiChatAnchor`),
+ * folded on every start, and shown only in the editor view while that tab is on screen — the
+ * conversation itself lives in aiChatStore, so hiding the panel (or switching notes) never touches
+ * it. Shares the history and the active thread with the brain's chat (same store, same ChatView).
  */
 export function AiChatSidebar({ containerRef, active }: { containerRef: RefObject<HTMLElement | null>; active: boolean }) {
   const t = useT()
@@ -68,8 +68,9 @@ export function AiChatSidebar({ containerRef, active }: { containerRef: RefObjec
   const widthRef = useRef(width)
   useEffect(() => { widthRef.current = width }, [width])
 
-  // Hang below the chat button of the rightmost pane (a full-height strip flush with the pane's right
-  // edge, so its bottom is the header's), aligned with its right edge but never closer than EDGE.
+  // Hang below the chat tab's anchor of the rightmost pane (a wrapper over the note header's full
+  // height, flush with the pane's right edge, so its bottom is the header's), aligned with its right
+  // edge but never closer than EDGE.
   const measure = useCallback(() => {
     const container = containerRef.current
     if (!container) return
@@ -156,7 +157,7 @@ export function AiChatSidebar({ containerRef, active }: { containerRef: RefObjec
   }, [])
 
   // While sliding out the position stays frozen: the measuring loop above only runs while shown, and
-  // it measures the BUTTON (never transformed), so the slide doesn't feed back into the position.
+  // it measures the ANCHOR (never transformed), so the slide doesn't feed back into the position.
   if ((!shown && !closing) || !box) return null
 
   const maxWidth = Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, box.containerWidth - 2 * EDGE))
