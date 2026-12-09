@@ -34,6 +34,8 @@ export interface DialogMessages {
   chooseMarkdownFolder: string
   importNotion: string
   importGoogleKeep: string
+  importOneNote: string
+  importOneNoteFolder: string
   addFilesToProfile: string
   attachFilesToChat: string
   // Linked notes (external text files): pick files to link / the new location of one, and
@@ -143,6 +145,8 @@ const en: Messages = {
     chooseMarkdownFolder: 'Choose a folder of Markdown notes',
     importNotion: 'Import Notion export',
     importGoogleKeep: 'Import Google Keep export',
+    importOneNote: 'Import OneNote pages (.mht)',
+    importOneNoteFolder: 'Choose a folder of OneNote .mht files',
     addFilesToProfile: 'Add files to your profile',
     attachFilesToChat: 'Attach files to the chat',
     linkFiles: 'Link files',
@@ -229,6 +233,8 @@ const es: Messages = {
     chooseMarkdownFolder: 'Elegir una carpeta de notas Markdown',
     importNotion: 'Importar exportación de Notion',
     importGoogleKeep: 'Importar exportación de Google Keep',
+    importOneNote: 'Importar páginas de OneNote (.mht)',
+    importOneNoteFolder: 'Elegir una carpeta con archivos .mht de OneNote',
     addFilesToProfile: 'Añadir archivos a tu perfil',
     attachFilesToChat: 'Adjuntar archivos al chat',
     linkFiles: 'Vincular archivos',

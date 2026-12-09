@@ -15,11 +15,15 @@ exports.extractHashTags = extractHashTags;
 const markdownFolder_1 = require("./markdownFolder");
 const notion_1 = require("./notion");
 const googleKeep_1 = require("./googleKeep");
+const oneNote_1 = require("./oneNote");
+/** `srcPath`: one path; OneNote also takes several (.mht files and/or folders). */
 function parseExternalSource(source, srcPath) {
+    const paths = Array.isArray(srcPath) ? srcPath : [srcPath];
     switch (source) {
-        case 'md-folder': return { source, notes: (0, markdownFolder_1.parseMarkdownFolder)(srcPath) };
-        case 'notion': return { source, notes: (0, notion_1.parseNotionZip)(srcPath) };
-        case 'keep': return { source, notes: (0, googleKeep_1.parseKeepZip)(srcPath) };
+        case 'md-folder': return { source, notes: (0, markdownFolder_1.parseMarkdownFolder)(paths[0]) };
+        case 'notion': return { source, notes: (0, notion_1.parseNotionZip)(paths[0]) };
+        case 'keep': return { source, notes: (0, googleKeep_1.parseKeepZip)(paths[0]) };
+        case 'onenote': return { source, notes: (0, oneNote_1.parseOneNote)(paths) };
         default: throw new Error(`Unknown import source: ${source}`);
     }
 }

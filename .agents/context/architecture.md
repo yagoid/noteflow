@@ -600,7 +600,7 @@ propio preload (zoom nativo del "UI text size", ver `patterns.md` → "UI text s
 | `snippets:get` / `snippets:set` | handle | Fragmentos del toolbar → `snippets.json` (dir de notas, se sincroniza). Main sanea en las dos direcciones (`electron/snippetsFile.ts`); `set` hace broadcast **`snippets-updated`** (no `notes-updated`, que recargaría todas las notas) a las demás ventanas + `schedulePush` |
 | `notes:export` | handle | Exporta a `.noteflow`/`.json`/`.md`/`.txt` (diálogo de guardado) |
 | `notes:parse-import-file` | handle | Abre y parsea un archivo de importación (incluye `.md`/`.txt`) |
-| `notes:parse-external-import` | handle | Importa de otras apps (`'md-folder'\|'notion'\|'keep'`): solo IO en main, devuelve `ExternalNote[]` normalizado; la conversión html→md y grupos son del renderer (detalle en `patterns.md` → Importación) |
+| `notes:parse-external-import` | handle | Importa de otras apps (`'md-folder'\|'notion'\|'keep'\|'onenote'`; `opts.folder` = OneNote desde carpeta): solo IO en main, devuelve `ExternalNote[]` normalizado; la conversión html→md y grupos son del renderer (detalle en `patterns.md` → Importación) |
 | `notes:write-imported` | handle | Escribe las notas importadas (filenames saneados) |
 | `alarms:schedule` | on | Registra el set de alarmas en el motor del main; dispara las vencidas |
 | `edit:command` | on | `('cut' \| 'copy' \| 'paste')` → comando de edición de Chromium en la ventana emisora (menú de texto) |

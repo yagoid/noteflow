@@ -301,7 +301,7 @@ export interface ImportPreviewEntry {
 
 // Importing from other note apps. The main process emits this normalized
 // intermediate; the renderer converts it to v2 bundles (see ExportImportModal).
-export type ImportSource = 'md-folder' | 'notion' | 'keep'
+export type ImportSource = 'md-folder' | 'notion' | 'keep' | 'onenote'
 
 export interface ExternalNote {
   title: string
@@ -1088,7 +1088,8 @@ declare global {
       onUpdateInstalling: (callback: () => void) => () => void
       exportNotes: (entries: NoteflowExportEntry[] | PlainExportEntry[], format: string, hint?: string) => Promise<{ ok: boolean; filePath?: string; error?: string; canceled?: boolean }>
       parseImportFile: () => Promise<{ ok: boolean; file?: NoteflowExportFile; error?: string; canceled?: boolean }>
-      parseExternalImport: (source: ImportSource) => Promise<{ ok: boolean; source?: ImportSource; notes?: ExternalNote[]; error?: string; canceled?: boolean }>
+      /** OneNote: `opts.folder` picks a folder (searched recursively) instead of .mht files. */
+      parseExternalImport: (source: ImportSource, opts?: { folder?: boolean }) => Promise<{ ok: boolean; source?: ImportSource; notes?: ExternalNote[]; error?: string; canceled?: boolean }>
       writeImportedNotes: (entries: NoteflowExportEntry[]) => Promise<{ written: string[]; errors: string[] }>
       // GitHub Sync
       getSyncStatus: () => Promise<{ enabled: boolean; connected: boolean; owner?: string; repo?: string; lastSync?: string; error?: string; initialPullStatus: 'pending' | 'ok' | 'failed'; conflictCopies?: ConflictCopiesNotice; unencryptedCopies?: ConflictCopiesNotice; conflictMerges?: ConflictCopiesNotice; originChoice?: { previous: { owner: string; repo: string }; next: { owner: string; repo: string }; stale?: true; staleFrom?: { email?: string } } }>

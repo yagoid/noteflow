@@ -8,7 +8,7 @@
  * converter (htmlToMarkdown needs DOMParser, unavailable in the main process).
  */
 
-export type ImportSource = 'md-folder' | 'notion' | 'keep'
+export type ImportSource = 'md-folder' | 'notion' | 'keep' | 'onenote'
 
 export interface ExternalNote {
   title: string
@@ -31,12 +31,16 @@ export interface ExternalImportResult {
 import { parseMarkdownFolder } from './markdownFolder'
 import { parseNotionZip } from './notion'
 import { parseKeepZip } from './googleKeep'
+import { parseOneNote } from './oneNote'
 
-export function parseExternalSource(source: ImportSource, srcPath: string): ExternalImportResult {
+/** `srcPath`: one path; OneNote also takes several (.mht files and/or folders). */
+export function parseExternalSource(source: ImportSource, srcPath: string | string[]): ExternalImportResult {
+  const paths = Array.isArray(srcPath) ? srcPath : [srcPath]
   switch (source) {
-    case 'md-folder': return { source, notes: parseMarkdownFolder(srcPath) }
-    case 'notion':    return { source, notes: parseNotionZip(srcPath) }
-    case 'keep':      return { source, notes: parseKeepZip(srcPath) }
+    case 'md-folder': return { source, notes: parseMarkdownFolder(paths[0]) }
+    case 'notion':    return { source, notes: parseNotionZip(paths[0]) }
+    case 'keep':      return { source, notes: parseKeepZip(paths[0]) }
+    case 'onenote':   return { source, notes: parseOneNote(paths) }
     default:          throw new Error(`Unknown import source: ${source}`)
   }
 }

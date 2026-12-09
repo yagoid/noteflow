@@ -4297,10 +4297,25 @@ ipcMain.handle('notes:parse-import-file', async () => {
 // Import from other note apps. Main does IO only (unzip / walk dirs) and returns
 // a normalized intermediate; the renderer converts HTML→md, resolves groups and
 // serializes to the v2 folder format (see electron/importers/).
-ipcMain.handle('notes:parse-external-import', async (_event, source: importers.ImportSource) => {
+ipcMain.handle('notes:parse-external-import', async (_event, source: importers.ImportSource, opts?: { folder?: boolean }) => {
   try {
-    let srcPath: string
-    if (source === 'md-folder') {
+    let srcPath: string | string[]
+    if (source === 'onenote') {
+      // One or more .mht files, or (opts.folder) a folder searched recursively: a
+      // native dialog can't pick files and folders at once on Windows/Linux.
+      const result = opts?.folder
+        ? await dialog.showOpenDialog(mainWindow!, {
+          title: mainMessages().dialogs.importOneNoteFolder,
+          properties: ['openDirectory'],
+        })
+        : await dialog.showOpenDialog(mainWindow!, {
+          title: mainMessages().dialogs.importOneNote,
+          filters: [{ name: 'MHT', extensions: ['mht', 'mhtml'] }],
+          properties: ['openFile', 'multiSelections'],
+        })
+      if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true }
+      srcPath = result.filePaths
+    } else if (source === 'md-folder') {
       const result = await dialog.showOpenDialog(mainWindow!, {
         title: mainMessages().dialogs.chooseMarkdownFolder,
         properties: ['openDirectory'],

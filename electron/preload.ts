@@ -288,14 +288,14 @@ const api = {
     ipcRenderer.invoke('notes:export', entries, format, hint),
   parseImportFile: (): Promise<{ ok: boolean; file?: { version: number; exported: string; app: string; notes: Array<{ dir: string; files: Record<string, string> }> }; error?: string; canceled?: boolean }> =>
     ipcRenderer.invoke('notes:parse-import-file'),
-  parseExternalImport: (source: 'md-folder' | 'notion' | 'keep'): Promise<{
+  parseExternalImport: (source: 'md-folder' | 'notion' | 'keep' | 'onenote', opts?: { folder?: boolean }): Promise<{
     ok: boolean
     source?: string
     notes?: Array<{ title: string; format: 'html' | 'md'; body: string; tags?: string[]; created?: string; archived?: boolean; favorited?: boolean; relPath: string[] }>
     error?: string
     canceled?: boolean
   }> =>
-    ipcRenderer.invoke('notes:parse-external-import', source),
+    ipcRenderer.invoke('notes:parse-external-import', source, opts),
   writeImportedNotes: (entries: Array<{ dir: string; files: Record<string, string> }>): Promise<{ written: string[]; errors: string[] }> =>
     ipcRenderer.invoke('notes:write-imported', entries),
 

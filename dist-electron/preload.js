@@ -201,7 +201,7 @@ const api = {
     // .md/.txt exports remain plain { filename, content } files.
     exportNotes: (entries, format, hint) => electron_1.ipcRenderer.invoke('notes:export', entries, format, hint),
     parseImportFile: () => electron_1.ipcRenderer.invoke('notes:parse-import-file'),
-    parseExternalImport: (source) => electron_1.ipcRenderer.invoke('notes:parse-external-import', source),
+    parseExternalImport: (source, opts) => electron_1.ipcRenderer.invoke('notes:parse-external-import', source, opts),
     writeImportedNotes: (entries) => electron_1.ipcRenderer.invoke('notes:write-imported', entries),
     // GitHub Sync
     getSyncStatus: () => electron_1.ipcRenderer.invoke('sync:get-status'),

@@ -1,0 +1,2 @@
+# Real OneNote exports: keep their bytes (CRLF, quoted-printable) exactly as written.
+*.mht -text

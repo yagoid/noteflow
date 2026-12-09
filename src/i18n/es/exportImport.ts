@@ -47,6 +47,19 @@ export const exportImport = {
         'Importa aquí el .zip descargado.',
       ],
     },
+    oneNote: {
+      label: 'OneNote',
+      cta: 'Seleccionar archivos .mht',
+      folderCta: 'Elegir carpeta',
+      steps: [
+        'En OneNote para Windows (la app de escritorio), abre la página o la sección que quieras.',
+        'Ve a Archivo → Exportar.',
+        'En Exportar actual, elige Página o Sección.',
+        'En Seleccionar formato, elige Página web de un solo archivo (*.mht) y haz clic en Exportar.',
+        'Importa aquí uno o varios archivos .mht, o una carpeta que los contenga. Cada sección se convierte en un grupo, y sus páginas en notas.',
+      ],
+      note: 'OneNote para la web y OneNote para Mac no pueden exportar a .mht.',
+    },
   },
 
   picking: 'Abriendo el selector de archivos...',

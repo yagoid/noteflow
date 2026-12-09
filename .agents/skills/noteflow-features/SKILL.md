@@ -3052,12 +3052,18 @@ Settings → Data → Export / Import.
 - También `.md` / `.txt` (una nota → archivo; varias → carpeta destino).
 
 **Importar**: la pestaña Import abre primero un **selector de origen con tutorial in-app** (textos
-en inglés) — cada fuente explica dónde está su botón de exportar y en qué formato:
+i18n EN/ES) — cada fuente explica dónde está su botón de exportar y en qué formato:
 - **NoteFlow file** → `.noteflow` / `.json`, o `.md` / `.txt` sueltos.
 - **Markdown folder** → elige una carpeta de `.md`/`.txt` (p.ej. un vault de Obsidian); las
   **subcarpetas se mapean a grupos/folders**, y se conservan frontmatter YAML y `#tags`.
 - **Notion** → export **HTML** (`.zip`) con *Include subpages* + *Create folders for subpages*.
 - **Google Keep** → export de **Google Takeout** (`.zip`).
+- **OneNote** → páginas o secciones exportadas desde **OneNote de escritorio para Windows** como
+  «Single File Web Page (*.mht)» (Archivo → Exportar). Se eligen **uno o varios `.mht`** («Select .mht
+  files») o **una carpeta** que los contenga («Choose folder», segundo botón del pie); una sección
+  → grupo con sus páginas como notas. El tutorial avisa de que OneNote para web y para Mac no exportan
+  a `.mht`. Las imágenes entran incrustadas y las etiquetas «Tareas pendientes» se convierten en tareas
+  cuando se reconocen.
 
 Tras elegir, muestra la misma **preview** con resolución de conflictos (los imports externos llevan
 ids/dirs frescos → sin conflicto, y muestran el grupo/folder destino):
@@ -3068,7 +3074,7 @@ ids/dirs frescos → sin conflicto, y muestran el grupo/folder destino):
 Detalles de los imports externos: el contenido entra en **modo markdown** (no en modo texto); las notas **sin
 contenido se omiten** (las filas de BD / páginas título-solo de Notion no ensucian); subcarpetas →
 grupos (1er nivel) + folders (anidados, aplanados a 2 niveles); imágenes y `.csv` de Notion no se
-importan (v1). Implementación en `.agents/context/patterns.md` (importadores + IPC).
+importan (v1); las de OneNote sí (incrustadas, con tope de tamaño). Implementación en `.agents/context/patterns.md` (importadores + IPC).
 
 ---
 

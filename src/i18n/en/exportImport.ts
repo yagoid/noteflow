@@ -1,5 +1,5 @@
 // Export / Import modal. Format names (Markdown, JSON, ZIP, .noteflow) and
-// product names (Notion, Google Keep) stay literal; everything else translates.
+// product names (Notion, Google Keep, OneNote) stay literal; everything else translates.
 export const exportImport = {
   export: 'Export',
   import: 'Import',
@@ -50,6 +50,19 @@ export const exportImport = {
         'Create the export and download the .zip.',
         'Import the downloaded .zip here.',
       ],
+    },
+    oneNote: {
+      label: 'OneNote',
+      cta: 'Select .mht files',
+      folderCta: 'Choose folder',
+      steps: [
+        'In OneNote for Windows (the desktop app), open the page or section you want.',
+        'Go to File → Export.',
+        'Under Export Current, pick Page or Section.',
+        'Under Select Format, pick Single File Web Page (*.mht), then click Export.',
+        'Import one or more .mht files here, or a folder that contains them. A section becomes a group, and its pages become notes.',
+      ],
+      note: "OneNote for the web and OneNote for Mac can't export to .mht.",
     },
   },
 
