@@ -1,0 +1,185 @@
+---
+// The /sticky-notes-linux docs page — "Sticky notes for Linux" (both locales render through this
+// component: src/pages/sticky-notes-linux.astro and src/pages/es/sticky-notes-linux.astro). An SEO
+// gap page that answers one search; the full detail of the sticky window stays in /features#sticky,
+// which it links to. Off-rail (like the legal pages): linked from the footers only. Layout + shell
+// behaviour come from DocsShell; all prose lives in src/i18n/docs/sticky-linux.{en,es}.ts.
+import DocsShell from '../../layouts/DocsShell.astro';
+import Term from './Term.astro';
+import FeatureClip from './FeatureClip.astro';
+import StickyMock from './StickyMock.astro';
+import { getStickyLinuxContent } from '../../i18n/docs/sticky-linux';
+import { getRelativeLocaleUrl } from 'astro:i18n';
+import type { Lang } from '../../i18n';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = getStickyLinuxContent(lang);
+
+// Cross-page links (locale-aware) for the %…_URL% placeholders.
+const featuresUrl = `${getRelativeLocaleUrl(lang, '/features')}#sticky`;
+const downloadUrl = `${getRelativeLocaleUrl(lang, '/')}#get`;
+const cliUrl = `${getRelativeLocaleUrl(lang, '/cli')}#install`;
+const fill = (html: string) =>
+  html.replace('%FEATURES_URL%', featuresUrl).replace('%DOWNLOAD_URL%', downloadUrl).replace('%CLI_URL%', cliUrl);
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'TechArticle',
+  headline: t.meta.title,
+  description: t.meta.description,
+  inLanguage: lang,
+  about: {
+    '@type': 'SoftwareApplication',
+    name: 'NoteFlow',
+    applicationCategory: 'ProductivityApplication',
+    operatingSystem: 'Linux',
+  },
+};
+
+// Mono section kicker: "01 / what", numbered from the TOC order.
+const kickerFor = (id: string) => {
+  const i = t.toc.findIndex((item) => item.id === id);
+  return `${String(i + 1).padStart(2, '0')} / ${id.replace(/-/g, ' ')}`;
+};
+---
+
+<DocsShell
+  lang={lang}
+  page="sticky-notes-linux"
+  accent="orange"
+  title={t.meta.title}
+  description={t.meta.description}
+  kicker={t.hero.kicker}
+  h1={t.hero.h1}
+  tagline={t.hero.tagline}
+  toc={t.toc}
+  jsonLd={jsonLd}
+>
+  <!-- ── What you get: prose, then clip | interactive sticky ── -->
+  <section id="what" data-reveal>
+    <div class="nf-sec-head">{kickerFor('what')}</div>
+    <h2>{t.what.title}</h2>
+    {t.what.intro.map((p) => <p class="nf-docs-p" set:html={p} />)}
+    <div class="nf-slx-split">
+      <FeatureClip
+        id="windows"
+        lang={lang}
+        label={t.what.clip.label}
+        caption={t.what.clip.caption}
+        playLabel={t.what.clip.play}
+        pauseLabel={t.what.clip.pause}
+      />
+      <StickyMock
+        winTitle={t.what.mock.winTitle}
+        items={t.what.mock.items}
+        caption={t.what.mock.caption}
+        foldAria={t.what.mock.foldAria}
+        closeAria={t.what.mock.closeAria}
+        switchHint={t.what.mock.switchHint}
+      />
+    </div>
+    <p class="nf-docs-p" set:html={fill(t.what.more)} />
+  </section>
+
+  <!-- ── How to use them ── -->
+  <section id="use" data-reveal>
+    <div class="nf-sec-head">{kickerFor('use')}</div>
+    <h2>{t.use.title}</h2>
+    <ol class="nf-slx-steps">
+      {t.use.steps.map((s, i) => (
+        <li class="nf-slx-step">
+          <span class="nf-slx-step-num" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+          <div>
+            <h3>{s.title}</h3>
+            <p set:html={s.html} />
+          </div>
+        </li>
+      ))}
+    </ol>
+  </section>
+
+  <!-- ── Wayland and X11 ── -->
+  <section id="wayland" data-reveal>
+    <div class="nf-sec-head">{kickerFor('wayland')}</div>
+    <h2>{t.wayland.title}</h2>
+    {t.wayland.intro.map((p) => <p class="nf-docs-p" set:html={p} />)}
+    <h3>{t.wayland.nativeTitle}</h3>
+    <p class="nf-docs-p" set:html={t.wayland.nativeP} />
+  </section>
+
+  <!-- ── Install ── -->
+  <section id="install" data-reveal>
+    <div class="nf-sec-head">{kickerFor('install')}</div>
+    <h2>{t.install.title}</h2>
+    <p class="nf-docs-p" set:html={fill(t.install.intro)} />
+    <table class="nf-ref-table nf-slx-table">
+      <thead><tr><th>{t.install.colPkg}</th><th>{t.install.colFor}</th></tr></thead>
+      <tbody>
+        {t.install.rows.map((r) => (
+          <tr>
+            <td><code>{r.pkg}</code></td>
+            <td>{r.for}<span class="nf-slx-sub">{r.note}</span></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <Term title={t.install.termTitle} lines={t.install.termLines} />
+    <p class="nf-docs-p" set:html={fill(t.install.after)} />
+  </section>
+
+  <!-- ── What it doesn't do ── -->
+  <section id="limits" data-reveal>
+    <div class="nf-sec-head">{kickerFor('limits')}</div>
+    <h2>{t.limits.title}</h2>
+    <ul class="nf-docs-ul">
+      {t.limits.items.map((item) => <li set:html={item} />)}
+    </ul>
+  </section>
+</DocsShell>
+
+<style is:global>
+  /* ── /sticky-notes-linux page-specific styles (shared widgets live in docs.css) ── */
+  .nf-docs-content .nf-docs-p a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--page-accent);
+    text-underline-offset: 3px;
+  }
+
+  /* Clip | interactive sticky (stacked on narrow screens, clip first) */
+  .nf-slx-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; margin: 26px 0 18px; align-items: center; }
+  .nf-slx-split .nf-clip, .nf-slx-split .nf-sticky-scene { margin: 0; }
+  @media (min-width: 760px) {
+    .nf-slx-split { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px; }
+  }
+
+  /* Numbered steps */
+  .nf-slx-steps { margin: 6px 0 8px; padding: 0; list-style: none; max-width: 72ch; }
+  .nf-slx-step { display: flex; gap: 18px; padding: 15px 0; border-bottom: 1px solid var(--line); }
+  .nf-slx-step:last-child { border-bottom: 0; }
+  .nf-slx-step-num {
+    flex: 0 0 auto;
+    padding-top: 2px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    letter-spacing: .1em;
+    color: var(--page-accent);
+  }
+  .nf-slx-step h3 { margin: 0 0 5px; font-size: 15.5px; }
+  .nf-slx-step p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink-dim); }
+  .nf-slx-step kbd { font-size: 11px; padding: 1px 6px; }
+
+  /* Packages: name | distros (+ what it brings) */
+  .nf-slx-table td:first-child { width: 22%; white-space: nowrap; }
+  .nf-slx-sub { display: block; margin-top: 3px; font-size: 13.5px; color: var(--ink-faint); }
+  .nf-slx-table + .nf-term, .nf-slx-table + * { margin-top: 16px; }
+  @media (max-width: 559px) {
+    .nf-slx-table thead { display: none; }
+    .nf-slx-table tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .nf-slx-table td { display: block; width: auto !important; border-bottom: 0; padding: 0 0 6px; }
+  }
+</style>

@@ -685,6 +685,26 @@ párrafo de intro de `/cli#agent-tasks` (placeholder `%AGENTS_URL%` que rellena 
 No cuenta (a propósito, como `/features`) «Run en otro equipo» (pedir a otro PC emparejado que ejecute la
 tarea): cuando esa función salga en un release, valorar una línea en `#agents` o `#limits`.
 
+### `/sticky-notes-linux` — «Sticky notes for Linux»: fuente de verdad **la skill `noteflow-features` (Ventana sticky, Startup settings, System tray), `electron/main.ts` y los artefactos de release**
+Segunda página **de hueco SEO** (2026-12-09), tras `/agents`: responde la búsqueda «sticky notes for Linux» /
+«notas adhesivas para Linux» (`<title>` y H1 con esas palabras delante). Corta; el detalle de la ventana se
+queda en `/features#sticky`, a la que enlaza. **Fuera del rail** (como las legales): el rail mantiene sus
+cinco rayitas; se enlaza solo desde los pies (lista `guidePages` de `DocsShell.astro`, clave
+`footer.stickyLinux` de `common.{en,es}.ts`) y la columna Docs del pie de la landing
+(`t.download.footer.stickyLinuxDocs`). Accent **`orange`** (el de `/features`: es una subpágina de su
+`#sticky`). JSON-LD `TechArticle` con `operatingSystem: 'Linux'`. Dicts `sticky-linux.{en,es}.ts`,
+componente `StickyLinuxPage.astro`. Reutiliza el clip `clips/windows` y `StickyMock` de `/features#sticky`.
+Anclas: `#what` `#use` `#wayland` `#install` `#limits`. Las páginas de hueco van **una cada vez y solo si
+la anterior funciona** (la siguiente candidata: «Google Keep en el escritorio»).
+
+| Sección | Documenta | Sincronizar si cambia |
+|---|---|---|
+| `#what` | La sticky es la misma nota (mismo archivo en `~/.local/share/noteflow-notes`, en directo con la ventana principal, legible por el CLI) + clip `windows` \| `StickyMock` | skill (Ventana sticky); ruta por defecto (igual que la FAQ) |
+| `#use` | 4 pasos con las etiquetas de la app: `Ctrl+S`/`Ctrl+G`/*Open as Sticky Note*; plegar a píldora (se recuerda dónde), chincheta *Always on top*; cambiar de sección; *Settings → Startup* (*Launch on system startup* + *Open as sticky at startup*), vuelve plegada si se dejó plegada | `src/i18n/{en,es}/{noteMenu,sticky,settings}.ts` |
+| `#wayland` | Funciona en Wayland (GNOME, KDE) y X11; por defecto va por XWayland (comprobado por el usuario en Wayland, 2026-12-09). Wayland nativo forzado (`--ozone-platform=wayland` / `ELECTRON_OZONE_PLATFORM_HINT`): arrastre del sistema en la cabecera, botones siempre visibles, la píldora no se arrastra | `needsSystemDrag` (`electron/main.ts`), `patterns.md` § sticky |
+| `#install` | `.deb` (Debian/Ubuntu/Mint, incluye el CLI, se actualiza desde la app) y AppImage (resto de distros, se actualiza en su sitio), x86_64; terminal genérico con comodines; enlace a `/#get` y a `/cli#install`; sync GitHub/Cloud | `release.md` (artefactos), README, FAQ de la landing |
+| `#limits` | Sin Snap/Flatpak/ARM; Arch → AppImage (el `PKGBUILD` no funciona); bandeja en GNOME sin AppIndicator; cifradas en solo lectura y no al arrancar | README (PKGBUILD), skill |
+
 ### `/pricing` — fuente de verdad: **`.agents/context/monetization.md`** (§§ visión / 3 / 4)
 Anclas: `#free` `#plans` `#ai` `#cloud` `#compare` `#privacy`. Accent **pink**. Mensaje central:
 todo lo esencial es gratis y lo seguirá siendo; los planes compran comodidad, no capacidad (ambas

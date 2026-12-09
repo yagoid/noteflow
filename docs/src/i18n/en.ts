@@ -225,6 +225,7 @@ export const en = {
       aiDocs: 'How the AI works',
       featuresDocs: 'Features',
       agentsDocs: 'AI agents',
+      stickyLinuxDocs: 'Sticky notes for Linux',
       pricingDocs: 'Pricing',
       source: 'Source',
       // Legal pages (/privacy, /terms, /legal-notice).

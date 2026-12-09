@@ -24,6 +24,7 @@ export const commonEn = {
     ai: 'AI internals',
     features: 'Features',
     agents: 'AI agents',
+    stickyLinux: 'Sticky notes for Linux',
     pricing: 'Pricing',
     privacy: 'Privacy',
     terms: 'Terms',

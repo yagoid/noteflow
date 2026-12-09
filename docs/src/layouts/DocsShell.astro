@@ -14,7 +14,7 @@ import { getDocsCommon } from '../i18n/docs/common';
 import { legalNoticeReady } from '../i18n/docs/legal-notice.owner';
 import type { Lang } from '../i18n';
 
-type DocsPage = 'cli' | 'ai' | 'features' | 'agents' | 'pricing' | 'privacy' | 'terms' | 'legal-notice' | 'delete-account';
+type DocsPage = 'cli' | 'ai' | 'features' | 'agents' | 'pricing' | 'sticky-notes-linux' | 'privacy' | 'terms' | 'legal-notice' | 'delete-account';
 
 interface TocItem {
   id: string;
@@ -55,6 +55,11 @@ const GITHUB = 'https://github.com/yagoid/noteflow';
 
 // The legal pages: footer-only links (no rail tick). The legal notice is only linked
 // once its owner data is filled in (otherwise the page is not generated).
+// Off-rail guide pages (SEO gap pages that answer one search): footer links only, like the
+// legal pages, so the rail keeps its five ticks.
+const guidePages = [
+  { key: 'sticky-notes-linux' as const, label: c.footer.stickyLinux },
+];
 const legalPages = [
   { key: 'privacy' as const, label: c.footer.privacy },
   { key: 'terms' as const, label: c.footer.terms },
@@ -65,6 +70,9 @@ const footerLinks = [
   ...railPages
     .filter((p) => p.key !== page)
     .map((p) => ({ href: getRelativeLocaleUrl(lang, `/${p.key}`), label: c.footer[p.key] })),
+  ...guidePages
+    .filter((p) => p.key !== page)
+    .map((p) => ({ href: getRelativeLocaleUrl(lang, `/${p.key}`), label: p.label })),
   ...legalPages
     .filter((p) => p.key !== page)
     .map((p) => ({ href: getRelativeLocaleUrl(lang, `/${p.key}`), label: p.label })),

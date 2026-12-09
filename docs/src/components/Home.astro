@@ -22,6 +22,7 @@ const cliHref = getRelativeLocaleUrl(lang, '/cli');
 const aiHref = getRelativeLocaleUrl(lang, '/ai');
 const featuresHref = getRelativeLocaleUrl(lang, '/features');
 const agentsHref = getRelativeLocaleUrl(lang, '/agents');
+const stickyLinuxHref = getRelativeLocaleUrl(lang, '/sticky-notes-linux');
 const pricingHref = getRelativeLocaleUrl(lang, '/pricing');
 // Legal pages (footer-only links, no data-nav — the synapse script doesn't know them).
 const privacyHref = getRelativeLocaleUrl(lang, '/privacy');
@@ -454,6 +455,7 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
               <a href={featuresHref}>{t.download.footer.featuresDocs}</a>
               <a href={agentsHref}>{t.download.footer.agentsDocs}</a>
               <a href={pricingHref}>{t.download.footer.pricingDocs}</a>
+              <a href={stickyLinuxHref}>{t.download.footer.stickyLinuxDocs}</a>
             </div>
             <div class="nf-footer-col">
               <div class="nf-footer-head">{t.download.footer.groups.project}</div>

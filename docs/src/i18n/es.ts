@@ -179,6 +179,7 @@ export const es: Content = {
       aiDocs: 'Cómo funciona la IA',
       featuresDocs: 'Funcionalidades',
       agentsDocs: 'Agentes de IA',
+      stickyLinuxDocs: 'Notas adhesivas para Linux',
       pricingDocs: 'Precios',
       source: 'Código',
       privacy: 'Privacidad',
