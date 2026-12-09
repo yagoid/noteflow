@@ -668,6 +668,37 @@ node scripts/mosaic-capture.cjs --app <dir> [--only id,id] [--theme dark|light|a
   + sombra) sobre una captura fija de la ventana principal, desenfocada y oscurecida.
 - Revisar a ojo con `--samples <dir>` (5 PNG por clip). Mismas reglas de seguridad que los otros dos.
 
+### Clip de la vista de agentes (`scripts/agents-view-capture.cjs`)
+
+Clip de ~10 s (UI en inglés, sin audio) para redes y el equipo de marketing, uno por tema
+(**NoteFlow Dark** / **NoteFlow Light**): la vista de agentes abierta sobre el cerebro con cuatro
+proyectos inventados (Atlas API, Lumen Desktop, Lumen Mobile, Portfolio) y tareas en todos los
+estados (en curso con su %, para revisar, en cola, en espera, fallida, sin encargar); el cursor se
+para en una tarea en curso, abre el detalle de una para revisar y baja por su informe (tabla
+antes/después, un diagrama Mermaid, los ficheros cambiados). Hoy no lo usa la web: sale **fuera del
+repo**.
+
+```bash
+node scripts/agents-view-capture.cjs --app <dir> [--theme dark|light|all] [--out <dir>] [--scale <dpr>]
+                                     [--explore] [--frames <dir>] [--no-gif]
+```
+
+- Salida (`--out`, por defecto `<temp>/noteflow-agents-view`): `agents-view-<dark|light>.mp4` (H.264
+  `crf 18` + `faststart`), `.webm` (VP9), `.webp` (póster: primer fotograma, sin cursor) y `.gif`
+  (720 px, 10 fps, ~7 MB: el cerebro gira todo el rato y cada fotograma cambia). Ventana a 1488×992
+  CSS px (3:2), captura a DPR 1.5 → 1488×992 a 30 fps; el final funde 0,6 s con el primer fotograma.
+- Siembra el cuaderno demo **completo** + las cuatro notas de proyecto con sus líneas `🤖id:estado` y
+  su `agent.md` escrito con el serializador del CLI (`serializeAgentDoc`), con `progress`/`percent`,
+  pregunta, motivo de fallo, rama/commits/`gitFiles` e informes. Máquina `alex-pc`; sin nombre de
+  agente en pantalla (comando `custom`). Las carpetas de proyecto las contesta un handler de captura
+  en main (`agent-run:list-folders` / `get-folder` → `D:\dev\<proyecto>`): una carpeta real enseñaría
+  la ruta del temporal, con el usuario de Windows.
+- Graba la ventana desde main (`startFrameRecording`: el cerebro gira todo el clip). Todo es tiempo
+  real: con la máquina cargada la toma sale a cámara lenta y a tirones; el script lo avisa (toma
+  de más de 11,5 s o menos de 24 fotogramas/s) y hay que repetirla con la máquina libre.
+- `--explore` no graba: siembra, abre la vista y deja capturas PNG (vista, detalle, detalle bajado)
+  en `--out` para revisar el contenido. Mismas reglas de seguridad que los otros scripts.
+
 ### Artefactos
 
 - **Windows:** `NoteFlow-X.Y.Z-Setup.exe` (NSIS) — añade `resources\cli` al PATH del usuario
