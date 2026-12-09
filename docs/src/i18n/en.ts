@@ -79,6 +79,7 @@ export const en = {
       kanban: { caption: '/kanban · drag a card', label: 'A kanban board inside a note, with a card dragged to another column' },
       sticky: { caption: 'Sticky · sections', label: 'A floating sticky note switching section from its title' },
       'section-preview': { caption: 'Hover · section preview', label: "Hovering a note's section map shows a preview of that section" },
+      mobile: { caption: 'Android app', label: 'The NoteFlow Android app: a phone in the middle goes through the tabs of a note — overview, kanban, tasks and a table — with the sidebar and the brain on the phones beside it' },
       themes: { caption: '14 themes', label: 'Switching through several NoteFlow themes' },
     },
   },
@@ -193,6 +194,10 @@ export const en = {
       {
         q: 'Does it run on Linux? And on macOS?',
         a: "On Linux, yes: there's a <code>.deb</code> package and an AppImage. On Windows, an installer or the Microsoft Store. macOS isn't officially supported yet.",
+      },
+      {
+        q: 'Is there a mobile app?',
+        a: `Yes, for Android: <a href="https://play.google.com/store/apps/details?id=com.yagoidz.noteflow" target="_blank" rel="noopener">NoteFlow on Google Play</a>. It syncs with the same GitHub repo or the same NoteFlow Cloud account as the desktop app, so the same notes are on your phone and your computer. There's no iPhone version yet; it will come later.`,
       },
     ],
   },

@@ -339,7 +339,7 @@ interactivo y `#themes` con el vídeo; se fusionaron y el mock se eliminó. `#no
 anclas vacías dentro de `#what` para no romper enlaces viejos). Kicker + `h2` + párrafo (`t.intro`) + línea «Best for / Recomendado para» (`intro.bestForLabel` +
 `intro.bestFor`, frase del usuario: documentación y progreso de proyectos en tiempo real) y un
 **escenario + tablero**: un escenario grande reproduce **un** clip casi a su resolución nativa, recto y
-"elevado" (sombra profunda, z-index por encima), y los 9 clips (el activo incluido) quedan pinchados
+"elevado" (sombra profunda, z-index por encima), y los 10 clips (el activo incluido) quedan pinchados
 alrededor como **miniaturas-póster** con giros/offsets de pinboard y chip colgando; las miniaturas son el
 selector y el orden de la rotación. Es la estrella visual (marketing reutiliza los mismos clips).
 (Hasta 2026-11 era un pinboard de 9 vídeos a la vez en un grid de 12 columnas que los pintaba a 30-50 %
@@ -350,11 +350,13 @@ de su tamaño → texto de la app ilegible; por eso el rediseño.)
   toma por idioma de la página (`<id>.{en,es}.*`, igual en claro y oscuro). Orden (= orden DOM y de
   rotación): `demo` (`public/video/demo-{dark,light}.*`, 1280×820, ~33 s, theme) · `agent-tasks`
   (`public/mosaic/agent-tasks.{en,es}.*`, 960×600, ~27 s, lang; termina en la vista de agentes del cerebro) · `sections-tab` 720×540 · `temp-note`
-  720×540 · `kanban` 800×500 · `agents` (`public/mosaic/agents.{en,es}.*`, 960×600, ~9,5 s, lang) ·
-  `sticky` 576×720 · `section-preview` 800×500 (todos theme) · `themes`
-  720×720 (single: ya va cambiando de tema). `agent-tasks` y `agents` son copias de los clips del tour
-  "What's new" (`src/assets/whats-new/<id>.<lang>.webm`; mp4 H.264 CRF 26 + faststart y póster webp del
-  fotograma de 12,5 s y 9 s respectivamente, generados con ffmpeg): si se regraban allí, recopiarlos. Copy por clip en `t.intro.clips[id]`: `caption` (chip mono
+  720×540 · `mobile` (`public/mosaic/mobile.*`, 960×600, 10 s, single: la app de Android en tres móviles,
+  el central recorriendo las pestañas de una nota demo) · `kanban` 800×500 · `agents` (`public/mosaic/agents.{en,es}.*`, 960×600, ~9,5 s, lang) ·
+  `sticky` 576×720 · `section-preview` 800×500 (todos theme salvo los indicados) · `themes` 720×720 (single: ya va cambiando de tema). Lados: los 5 primeros a la izquierda y los 5
+  últimos a la derecha. `agent-tasks`, `agents` y `mobile` son copias de los clips del tour
+  "What's new" (`src/assets/whats-new/<id>.<lang>.webm` y `mobile.webm`; el webm se copia tal cual, el mp4
+  es H.264 CRF 26 yuv420p + faststart y el póster webp sale del fotograma de 12,5 s y 9 s respectivamente
+  —el de `mobile`, de `mobile.png` del tour—, generados con ffmpeg): si se regraban allí, recopiarlos. Copy por clip en `t.intro.clips[id]`: `caption` (chip mono
   corto de la miniatura y del escenario — en miniaturas de ~120-140 px parte en dos líneas) y `label`
   (aria-label de la miniatura y del vídeo del escenario). El chip de `themes` cita el nº de temas
   (**14**, igual que `/features#personalize`). Si cambia la UI que enseña un clip, regrabarlo (dark y
@@ -364,14 +366,14 @@ de su tamaño → texto de la app ilegible; por eso el rediseño.)
   `agents`; sus ficheros también se borraron (el script de captura aún sabe grabarlo).
 - **Layout** (CSS en `<style is:global>` de `Home.astro`, `.nf-mosaic`/`.nf-stage*`/`.nf-thumb*`):
   escritorio = grid `miniaturas | escenario | miniaturas` (columnas laterales `clamp(118px, 9.7vw, 140px)`,
-  4 miniaturas a la izquierda y 5 a la derecha repartidas con `space-around` sobre la altura del escenario,
-  así los lados se intercalan). El escenario tiene marco fijo `aspect-ratio: 1280/820` (~890 px de ancho a
+  5 miniaturas a cada lado repartidas con `space-around` sobre la altura del escenario; hasta 2026-12 eran
+  4 + 5 y los lados se intercalaban). El escenario tiene marco fijo `aspect-ratio: 1280/820` (~890 px de ancho a
   1440 px → demo al 70 %, el resto ≥ 80 % de su resolución) para que no salte el layout: vídeo en
   `object-fit: contain` sobre el póster del mismo clip (nítido, `.nf-stage-still`) y, detrás, el póster
   desenfocado y atenuado (`.nf-stage-backdrop`), así los 1:1 / 4:5 no dejan bandas. Pósters como
   **fondos CSS** (`--poster-dark`/`--poster-light` inline + regla `[data-theme='light']`): solo se descarga
   el del tema actual y el cambio de tema no necesita script. Miniaturas 16:10 recortadas desde arriba.
-  ≤1179px: escenario a todo el ancho y miniaturas debajo en filas centradas de 5 + 4 (`.nf-thumbs-col` pasa
+  ≤1179px: escenario a todo el ancho y miniaturas debajo en filas centradas de 5 + 5 (`.nf-thumbs-col` pasa
   a `display: contents`); ≤639px: sin giros, el escenario sangra hasta 8 px del borde y las miniaturas son
   una **tira con scroll horizontal propio** (también sangrada; la página no hace scroll lateral) con el
   caption como pie. La "soltura" va en `--r --dx --dy` inline × `--k` (1 / .6 / 0).
@@ -438,7 +440,7 @@ y enseñan `noteflow task start/finish <id>`. No sustituirlos por un lema sin co
 - Si cambian los estados, el formato del marcador o las claves de `agent.md`, revisar esta sección.
 
 **`#faq` — preguntas frecuentes** (`src/components/FaqSection.astro`, montado desde `Home.astro` entre
-`#agents` y `#get`; copy en `t.faq` de `en.ts`/`es.ts`: `kicker`, `h2` y 5 `items` `{ q, a }`). Kicker (raya
+`#agents` y `#get`; copy en `t.faq` de `en.ts`/`es.ts`: `kicker`, `h2` y 6 `items` `{ q, a }`). Kicker (raya
 `--orange`) + `h2` y una **lista de desplegables nativos** (`<details class="nf-qa-item">`, todos cerrados al
 cargar) en una sola columna de máx. 860 px alineada con el `h2` (dos columnas se descompensaban al abrir una),
 filas separadas por la raya `--line`, sin tarjetas ni color de marca. Toda la fila (`<summary>`, sin marcador
@@ -451,8 +453,9 @@ un `@supports` y rompe el build; un navegador sin `::details-content` descarta e
 cerrar es del navegador. **No afecta al SEO:** las respuestas siguen en el HTML servido (Google indexa el
 contenido plegado de `<details>` y la búsqueda en página lo abre), y el JSON-LD sale del mismo texto (abajo).
 Cada fila lleva `data-reveal` escalonado (`i × 60` ms). `<code>` con el estilo de `.nf-ag-cli code`.
-**Una sola copia del texto:** `a` es el HTML visible (`<code>` y, en «Is it free?», un
-`<a href="{pricing}">` que `Home.astro` sustituye por la URL de `/pricing` del idioma); `Home.astro` deriva de
+**Una sola copia del texto:** `a` es el HTML visible (`<code>` y enlaces: en «Is it free?», un
+`<a href="{pricing}">` que `Home.astro` sustituye por la URL de `/pricing` del idioma; en «Is there a mobile
+app?», el enlace externo a Google Play con `target="_blank" rel="noopener"`); `Home.astro` deriva de
 él (quitando etiquetas) el texto plano del JSON-LD **`FAQPage`** (`inLanguage` = idioma, un `Question` con
 `acceptedAnswer` por par), que va junto al `SoftwareApplication` en el array `jsonLd`. Así lo declarado y lo
 visible no se desincronizan — no escribir el plano a mano. Cada respuesta repite hechos que tienen su fuente
@@ -468,6 +471,9 @@ de verdad en otro sitio; **si cambian, tocar la FAQ (EN y ES)**:
   (`src/i18n/docs/pricing.*` / `monetization.md`).
 - «Does it run on Linux? And on macOS?» — artefactos publicados (`.deb` + AppImage, instalador de Windows +
   Store; `release.md`) y macOS sin soporte oficial.
+- «Is there a mobile app?» — Android en Google Play (`com.yagoidz.noteflow`), sync con el mismo repo de
+  GitHub o la misma cuenta de NoteFlow Cloud; iOS aún no (sin fecha). Fuente: `CLAUDE.md` y
+  `docs/project/{sync,release}.md` de `noteflow-mobile`. Si sale la versión de iPhone, cambiar la respuesta.
 
 **Botón de descarga del hero** (`data-hero-dl`): rótulo según el SO del visitante ("Download for Windows" /
 "… for Linux", reutiliza `download.windows`/`download.linux` por `data-label-*`). Lo pone un `<script is:inline>`
