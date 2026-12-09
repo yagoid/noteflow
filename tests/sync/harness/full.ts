@@ -35,7 +35,7 @@ export interface FullOptions {
 
 export function generateFull(seed: number, opts: FullOptions = {}): Omit<Scenario, 'backend'> {
   const rng = new Prng((seed ^ 0x2f6e2b1) >>> 0)
-  const phone = opts.phone ?? 'old'
+  const phone = opts.phone ?? 'new'
   const devices = phone === 'none'
     ? rng.weighted<Dev[]>([[['A', 'B'], 9], [['A'], 1]])
     : rng.weighted<Dev[]>([[['A', 'M'], 4], [['A', 'B'], 3], [['A', 'B', 'M'], 2], [['A'], 1]])

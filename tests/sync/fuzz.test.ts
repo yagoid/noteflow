@@ -12,9 +12,9 @@
 //   $env:SYNC_FUZZ_SHRINK = 2         # failures shrunk per signature and backend (default 1; 0 = none)
 //   $env:SYNC_FUZZ_OUT = '<file>'     # report (default: <tmp>/noteflow-sync-harness/fuzz-<seed>-<n>.txt)
 //   $env:SYNC_FUZZ_GEN = 'full'       # classic | full: the shape of the scenarios (default full)
-//   $env:SYNC_FUZZ_PHONE = 'none'     # old | new | none: today's phone, one with the new engine, no phone
-//                                     # (default: old and new, half and half by seed). 'none' and 'new' are the strict criterion:
-//                                     # signatures ending in phone-model say what TODAY's phone does.
+//   $env:SYNC_FUZZ_PHONE = 'none'     # new | old | mix | none: today's phone (the desktop's engine, default), the one it had
+//                                     # before (legacy), half and half by seed, no phone. 'none' and 'new' are the strict criterion:
+//                                     # signatures ending in phone-old say what the OLD phone did.
 //   $env:SYNC_FUZZ_STRICT = 1         # fail the test when anything is violated or GitHub ≠ Cloud (inv7) (phase 2: must be 0)
 //   npx vitest run tests/sync/fuzz.test.ts
 import { describe, it, expect } from 'vitest'
@@ -31,7 +31,7 @@ const FIRST = Number(process.env.SYNC_FUZZ_SEED || 1)
 const BACKENDS = (process.env.SYNC_FUZZ_BACKENDS || 'github,cloud').split(',') as Backend[]
 const GEN: GenOptions = {
   gen: process.env.SYNC_FUZZ_GEN === 'classic' ? 'classic' : 'full',
-  phone: (['old', 'new', 'none'] as const).find((p) => p === process.env.SYNC_FUZZ_PHONE) ?? 'mix',
+  phone: (['old', 'new', 'mix', 'none'] as const).find((p) => p === process.env.SYNC_FUZZ_PHONE) ?? 'new',
 }
 const OUT_DIR = path.join(os.tmpdir(), 'noteflow-sync-harness')
 
@@ -56,12 +56,12 @@ describe('sync fuzz — short (fixed seeds)', () => {
   }
 })
 
-// SYNC_FUZZ_PIN=1,2,3 (with SYNC_FUZZ_GEN / SYNC_FUZZ_PHONE; unset = classic, old): writes what fuzz.known.ts should say for those seeds (run twice: it must not change).
+// SYNC_FUZZ_PIN=1,2,3 (with SYNC_FUZZ_GEN / SYNC_FUZZ_PHONE; unset = classic, new): writes what fuzz.known.ts should say for those seeds (run twice: it must not change).
 describe('sync fuzz — pin (SYNC_FUZZ_PIN)', () => {
   it.skipIf(!process.env.SYNC_FUZZ_PIN)('writes the signatures of the given seeds', async () => {
     const lines: string[] = []
     const full = process.env.SYNC_FUZZ_GEN === 'full'
-    const pinned: GenOptions = full ? GEN : { gen: 'classic', phone: GEN.phone === 'mix' ? 'old' : GEN.phone }
+    const pinned: GenOptions = full ? GEN : { gen: 'classic', phone: GEN.phone === 'mix' ? 'new' : GEN.phone }
     for (const seed of String(process.env.SYNC_FUZZ_PIN).split(',').map(Number)) {
       const row: Record<string, string[]> = {}
       for (const backend of ['github', 'cloud'] as Backend[]) row[backend] = signatures(await runScenario({ ...generate(seed, pinned), backend }))

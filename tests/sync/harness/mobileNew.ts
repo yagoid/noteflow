@@ -1,7 +1,10 @@
-// MODEL of a phone WITH THE NEW ENGINE: what the report to noteflow-mobile asks
-// for (docs-ai/auditoria-sync/partes/movil.md § 6). Not its code, nor a port of
+// MODEL of the phone WITH THE NEW ENGINE — today's noteflow-mobile, which ported
+// it in ca61aa9 (2026-12-02): what the report to that repo asked for
+// (docs-ai/auditoria-sync/partes/movil.md § 6). The default phone of a scenario
+// (Mobile, mobile.ts, is the old engine, legacy). Not its code, nor a port of
 // the desktop's: an independent, small implementation of the design, so that
-// the invariants of the whole system can be measured with a phone in it.
+// the invariants of the whole system can be measured with a phone in it. (Its
+// section merge IS the phone's: mergeDifferential.test.ts checks they agree.)
 //
 //   - a base per file (version + CONTENT, both backends), moved only when this
 //     disk holds that version or a descendant of it;

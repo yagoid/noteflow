@@ -857,10 +857,15 @@ el disco bajo el lock de la nota sin pisar lo que la app escribió entretanto. C
   (`note-format.md` § `claim`); con CLIs viejos no hay dos agentes, pero esa identidad no sirve.
 - Casos sin estado o compartidos aplazados por decisión del usuario: configuración de solo lectura,
   contenedor sin estado, dir de notas en red, dos usuarios del sistema sobre el mismo dir.
-- **El móvil** (`yagoid/noteflow-mobile`) sigue con su motor (fusión por líneas, sin bases compartidas):
-  lo que firma con él el arnés cuenta aparte (`phone-model`). Lo que tendrá que portar: `sectionMerge` (con
-  los vectores), `mergeAgentDoc` con la regla «de dos claims, uno entero», `agentDocWithLineStates` al
-  terminar sus fusiones de carpeta y la regla de los borrados.
+- **El móvil** (`yagoid/noteflow-mobile`) portó el motor nuevo en `ca61aa9` (2026-12-02): fusión por ítems
+  (`sectionMerge`/`anchorMerge` literales; `mergeDifferential.test.ts` comprueba que su `mergeSectionText` da
+  lo mismo que la de la app) en Cloud y GitHub; en GitHub fusiona fichero a fichero en vez de la copia de
+  nota entera (con base por sha; sin base, copia solo si la fusión perdería un campo local); `note.md` campo a
+  campo; `keepAliveSections` y marcas `revived` persistidas; subidas retenidas; borra la sección antes que
+  el `note.md` que la quita; no borra ni resube secciones en claro junto a un cifrado hecho en otro
+  dispositivo; y alinea `agent.md` tras cada fusión (paso 3b). Las bases compartidas por disco no le
+  aplican (no tiene un CLI al lado). Móviles sin actualizar siguen con el motor viejo
+  (fusión por líneas, copia de nota entera en GitHub, `note.md` antes que el borrado del fichero).
 - No probado: la app Electron real con procesos reales del CLI y el lock ocupado (los tests lo simulan en
   el mismo proceso), y la prueba real con la cuenta de pruebas tras P1–P3.
 
@@ -868,7 +873,10 @@ el disco bajo el lock de la nota sin pisar lo que la app escribió entretanto. C
 
 - **Qué es:** procesos simulados con su disco, reloj y red (compuertas y fallos por petición, cortes de
   disco), GitHub y Cloud simulados, un PC = el motor real de la app + el CLI real por `main()` sobre el
-  mismo disco, y dos modelos del móvil (el de hoy y «con el motor nuevo»). Un oráculo comprueba tras cada
+  mismo disco, y dos modelos del móvil: `MobileNew` (`harness/mobileNew.ts`, el móvil de hoy, con el motor
+  del escritorio; **por defecto**) y `Mobile` (`harness/mobile.ts`, el motor viejo, solo donde un test pide
+  `phone: 'old'` para reproducir un móvil sin actualizar y su orden de escrituras). Las firmas de marcas o
+  copias de conflicto que deja el móvil acaban en `phone-new` o `phone-old`. Un oráculo comprueba tras cada
   secuencia que nada que nadie borró a propósito se pierde, que no hay resurrecciones, duplicados,
   secciones sin listar, «Synced» falsos ni pendientes en reposo, y que GitHub y Cloud acaban igual.
 - **Corto** (con `npm test`): casos fijos (`cases.test.ts`, `fullCases.test.ts` con su `KNOWN`: al
@@ -876,8 +884,9 @@ el disco bajo el lock de la nota sin pisar lo que la app escribió entretanto. C
   (`cliProcesses.test.ts`, contra un servidor local), coste del pull (`pullCost.test.ts`), almacén de bases
   (`baseStore.test.ts`, `sharedBases*.test.ts`, también con estados reales de versiones anteriores).
 - **Largo:** `npm run test:sync:long -- --seeds N --from S --jobs 8 [--gen classic|full]
-  [--phone old|new|none] [--strict]` (`scripts/sync-fuzz.cjs`; informe en el temporal). `--strict` falla
-  también con una diferencia entre GitHub y Cloud.
+  [--phone new|old|mix|none] [--strict]` (`scripts/sync-fuzz.cjs`; informe en el temporal; `--phone` por
+  defecto `new`, `mix` = viejo y nuevo a medias por semilla). `--strict` falla también con una diferencia
+  entre GitHub y Cloud.
 
 #### Límites conocidos (auditoría de sync, diseño B, diciembre de 2026)
 
@@ -902,7 +911,7 @@ Esta sección resume lo que la auditoría midió y **decidió no arreglar**. El 
   - **Falla esa lectura por red.** El cifrado sube igual y la sección solo se recupera en el pull siguiente. En GitHub, `getRemoteFile` se traga el error; en Cloud, la lectura devuelve `[]`.
   - **Se pierde la respuesta de la subida cifrada.** Lo leído se descarta.
 - **GitHub: `noteflow push` deshace un cifrado de la app que aún no ha subido** si el `note.md` remoto cambió, aunque solo sea el título. Escribe en disco la versión en claro y manda el cifrado a una copia de conflicto. El guardián de `noteflow pull` no cubre `push`. Cloud no lo hace. No se pierde texto, pero la nota queda en claro hasta que se vuelve a cifrar. Viabilidad media-baja: hace falta un `noteflow push` justo en la ventana entre cifrar y subir.
-- **Móvil:** si el cifrado le llega antes que su propio `note.md`, el móvil puede borrar del remoto una sección suya ya subida antes de que quien cifra la recupere. El móvil no debe borrar en el remoto secciones en claro junto a un cifrado que no hizo él.
+- **Móvil sin actualizar:** si el cifrado le llega antes que su propio `note.md`, un móvil anterior a `ca61aa9` puede borrar del remoto una sección suya ya subida antes de que quien cifra la recupere. El móvil de hoy ya no borra en el remoto secciones en claro junto a un cifrado que no hizo él.
 
 **Tareas de agentes y mensajes del CLI (cosmético o de contabilidad)**
 - **`report` y `ask` concurrentes en el mismo PC sobre la misma tarea:** uno de los dos puede pisar al otro.
@@ -912,13 +921,15 @@ Esta sección resume lo que la auditoría midió y **decidió no arreglar**. El 
 - **CLI de Cloud:** tras un borrado de nota rechazado, vuelve a subir ficheros sin cambios (versiones de más).
 - **Lo que la app deja pendiente** solo lo termina `noteflow push`. Una nota con un borrado pendiente de la app queda oculta en el CLI hasta abrir la app.
 
-**Móvil (requisitos para la app móvil, no límites del escritorio)**
-El modelo del móvil nuevo del arnés reproduce fallos que el móvil real evitará si implementa lo mismo que el escritorio:
-- `keepAliveSections`, `revived` y `ownSectionDeletions`;
-- el paso 3b (alinear `agent.md` con los marcadores);
-- claim con `agentClaimId` confirmado leyendo el remoto;
-- fusión por ítems;
-- no volver a subir en claro una sección junto a una nota cifrada.
+**Móvil**
+Lo que el arnés pedía a la app móvil (`keepAliveSections`, `revived` y `ownSectionDeletions`; el paso 3b; la
+fusión por ítems con `mergeAgentDoc`/`agentClaimId`; no volver a subir en claro una sección junto a una nota
+cifrada) lo portó el móvil en `ca61aa9` (ver «El móvil» arriba). El arnés lo modela por defecto
+(`MobileNew`); los fallos que solo daba el motor viejo quedan para móviles sin actualizar. Ojo: `MobileNew` es
+un modelo propio y pequeño del diseño, no el código del móvil, y se queda corto respecto a lo portado: no tiene
+`keepAliveSections` ni marcas `revived`, ni el paso 3b (`agentDocWithLineStates`). Una firma `phone-new` en
+torno a borrados de sección o a `agent.md` puede ser un límite del modelo; antes de darla por fallo del móvil
+real, contrástala con su código.
 
 **Medida (campaña de 10.000 semillas, generador `full`, sobre el código final)**
 - Cuántas secuencias violan algún invariante: 0,7–1,4 % según backend y móvil.
@@ -926,7 +937,8 @@ El modelo del móvil nuevo del arnés reproduce fallos que el móvil real evitar
 - Lo que solo convergía con `pull`+`push` manual bajó de 150–470 a 19–43 secuencias por variante.
 - No todas las firmas de la última campaña están clasificadas.
 
-Para medirlo de nuevo: § «Pruebas: el arnés de sync» (`npm run test:sync:long -- --gen full --phone none|new`).
+Para medirlo de nuevo: § «Pruebas: el arnés de sync» (`npm run test:sync:long -- --gen full --phone none|new`;
+`new` es el móvil de hoy y el valor por defecto).
 
 ### Catch-up en vivo de cambios externos (el CLI con la app abierta)
 

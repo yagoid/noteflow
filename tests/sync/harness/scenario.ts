@@ -103,7 +103,7 @@ export interface Scenario {
   devices: Dev[]
   init: { s1: string; s2: string }
   steps: Step[]
-  /** Which phone M is (default: today's). */
+  /** Which phone M is: 'new' (default) = today's noteflow-mobile, with the desktop's engine; 'old' = the engine it had before (legacy). */
   phone?: 'old' | 'new'
   /** Full scenario: the starting notes (`init` is then unused). */
   notes?: NoteInit[]
@@ -333,7 +333,7 @@ class Runner {
     if (this.full) await sim.seedFile('groups.json', JSON.stringify(INITIAL_GROUPS, null, 2), T0)
     for (const dev of sc.devices) {
       if (dev === 'M') {
-        this.mobile = sc.phone === 'new' ? new MobileNew(sim) : new Mobile(sim)
+        this.mobile = sc.phone === 'old' ? new Mobile(sim) : new MobileNew(sim)
         await this.mobile.sync()
       } else {
         const pc = sim.newPc(dev)
@@ -1602,7 +1602,7 @@ class Runner {
     const all = [...remote].map(([rel, text]) => (rel.endsWith('/note.md') ? `${text}\n${cipherText(text)}` : text)).join('\n')
     // (agent.md repeats the text of its tasks: it does not keep a lost line alive.)
     const notesText = [...remote].filter(([rel]) => !rel.endsWith('/agent.md')).map(([rel, text]) => (rel.endsWith('/note.md') ? cipherText(text) : text)).join('\n')
-    const phone = this.sc.phone === 'new' ? 'phone-new' : 'phone-model'
+    const phone = this.sc.phone === 'old' ? 'phone-old' : 'phone-new'
 
     // inv1: every word a user typed is somewhere (unless it was deleted on purpose by who had it in front).
     const deleted = new Set(this.intents.filter((i) => i.attr === 'exist' && i.key !== null).map((i) => `${i.note}/${i.sec as Sec}/${i.key as string}`))
@@ -1944,7 +1944,7 @@ class Runner {
   private report(compatible: boolean, cause: string, remote: Map<string, string>): string {
     const { sc } = this
     const out: string[] = []
-    out.push(`backend ${sc.backend} · seed ${sc.seed} · devices ${sc.devices.join(',')}${sc.devices.includes('M') ? ` · phone ${sc.phone ?? 'old'}` : ''}${this.full ? ' · full' : ''}`)
+    out.push(`backend ${sc.backend} · seed ${sc.seed} · devices ${sc.devices.join(',')}${sc.devices.includes('M') ? ` · phone ${sc.phone ?? 'new'}` : ''}${this.full ? ' · full' : ''}`)
     out.push(`oracle: ${compatible ? 'all operations compatible' : 'true conflict possible'} (${cause})`)
     out.push('VIOLATIONS:', ...(this.violations.length ? this.violations.map((v) => `  ${v.inv} ${v.kind}: ${v.detail}`) : ['  none']))
     out.push('STEPS (as executed):', ...this.log.map((l) => `  ${l}`))
@@ -2095,5 +2095,5 @@ export function formatStep(step: Step, withDuring = true): string {
 }
 
 export function formatScenario(sc: Scenario): string {
-  return [`backend ${sc.backend}, seed ${sc.seed}, devices ${sc.devices.join(',')}${sc.devices.includes('M') ? `, phone ${sc.phone ?? 'old'}` : ''}${sc.notes ? ', full' : ''}`, ...sc.steps.map((s) => `  ${formatStep(s)}`)].join('\n')
+  return [`backend ${sc.backend}, seed ${sc.seed}, devices ${sc.devices.join(',')}${sc.devices.includes('M') ? `, phone ${sc.phone ?? 'new'}` : ''}${sc.notes ? ', full' : ''}`, ...sc.steps.map((s) => `  ${formatStep(s)}`)].join('\n')
 }

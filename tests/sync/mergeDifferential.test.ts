@@ -3,10 +3,8 @@
 //   app    electron/sectionMerge.ts  mergeSectionText
 //   CLI    cli/noteflow.js           mergeSectionText (generated from it)
 //   phone  noteflow-mobile/src/core/cloudSyncLogic.ts (read by path; skipped
-//          when that checkout is not next to this one): still the line merge the
-//          desktop had, lib/legacyLineMerge.ts — when it is ported, it must give
-//          what the app gives (tests/sync/vectors/section-merge.json) and the
-//          phone of the sync harness must use the new one
+//          when that checkout is not next to this one): ported from the app
+//          (noteflow-mobile ca61aa9), so it must give what the app gives
 // — and, with the model of tests/sync/lib/mergeModel.ts (which KNOWS which
 // lines each side touched), against the truth:
 //   false conflict   the sides touched disjoint lines and gaps, and there is a ⚠️ block
@@ -26,7 +24,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mergeSectionText as appMerge } from '../../electron/cloudSyncLogic'
-import { legacyLineMerge } from './lib/legacyLineMerge'
 import { genCase, caseTruth, shrinkCase, formatCase, markerIdsIn, splitText, type MergeCase, type CaseTruth } from './lib/mergeModel'
 
 const require = createRequire(import.meta.url)
@@ -97,7 +94,7 @@ describe('section merge — app, CLI and phone on the same seeded inputs', () =>
     expect(diverged, `app and CLI merge differently on seeds ${diverged.slice(0, 20).join(' ')}`).toEqual([])
   }, 120_000)
 
-  it.skipIf(!MOBILE)(`phone = the line merge before this one, on ${N} seeded triples (noteflow-mobile read by path)`, async () => {
+  it.skipIf(!MOBILE)(`phone = app on ${N} seeded triples (noteflow-mobile read by path)`, async () => {
     vi.doMock(path.join(MOBILE as string, 'node_modules/expo-crypto/build/Crypto.js'), () => ({
       getRandomValues: <T extends Uint8Array>(a: T) => globalThis.crypto.getRandomValues(a),
     }))
@@ -106,13 +103,13 @@ describe('section merge — app, CLI and phone on the same seeded inputs', () =>
     for (let seed = FIRST; seed < FIRST + N; seed++) {
       const t = caseTruth(genCase(seed))
       for (const base of [t.base, null]) {
-        const a = legacyLineMerge(base, t.local, t.remote, LABELS)
+        const a = appMerge(base, t.local, t.remote, LABELS)
         const p = mob.mergeSectionText(base, t.local, t.remote, LABELS)
         if (a.content !== p.content || a.conflicts !== p.conflicts) diverged.push(seed)
       }
     }
     expect(diverged, `the phone merges differently on seeds ${diverged.slice(0, 20).join(' ')}`).toEqual([])
-  })
+  }, 120_000)
 
   it(`against the truth: ${N} seeded triples (pinned counts)`, () => {
     const found: Record<MergeProblem, number[]> = { falseConflict: [], silentDuplicate: [], lostLine: [], resurrected: [] }

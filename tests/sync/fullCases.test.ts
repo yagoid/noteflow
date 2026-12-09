@@ -96,7 +96,7 @@ interface Case {
   notes?: NoteInit[]
   /** It converges on its own, without the manual `noteflow pull` + `push` the harness tries last. */
   settles?: true
-  /** Which phone M is (default: today's). */
+  /** Which phone M is (default 'new': today's; 'old': the engine it had before). */
   phone?: 'old' | 'new'
   /** Only on this backend (a held request whose number is the other one's on the other). */
   only?: Backend
@@ -552,14 +552,17 @@ const CASES: Record<string, Case> = {
     devices: ['A', 'B'],
     steps: [{ t: 'noteDel', dev: 'A', via: 'cli', note: 'plan', net: { faults: { 3: 'cut', 4: 'cut' } } }],
   },
-  // Review of P2: a deletion that uploads note.md BEFORE deleting the file (today's phone,
-  // `noteflow push`, earlier apps) seen half way: the unchanged section must not be kept.
-  ...Object.fromEntries([2, 3, 4].map((h): [string, Case] => [`old-phone-section-delete-seen-half-way-${h}`, {
-    why: 'both: the phone of today deletes a section (note.md first, the file after); another device that syncs in between kept the unchanged section listed: listed without its file once the file goes',
+  // Review of P2: a deletion that uploads note.md BEFORE deleting the file (the old phone, still on
+  // devices not updated, `noteflow push`, earlier apps) seen half way: the unchanged section must not be kept.
+  // The old phone stays here as the producer of that legacy order; the new-phone runs are today's.
+  ...Object.fromEntries(([2, 3, 4] as const).flatMap((h) => (['old', 'new'] as const).map((phone): [string, Case] => [`${phone}-phone-section-delete-seen-half-way-${h}`, {
+    why: phone === 'old'
+      ? 'both: the old phone deletes a section (note.md first, the file after); another device that syncs in between kept the unchanged section listed: listed without its file once the file goes'
+      : 'both: the same deletion by the phone of today (it deletes the file before the note.md that drops it): nothing is left half way',
     devices: ['A', 'B', 'M'],
-    phone: 'old',
+    phone,
     steps: [{ t: 'secDel', dev: 'M', via: 'app', note: 'plan', sec: 's2' }, { t: 'sync', dev: 'M', net: { hold: h, during: [{ t: 'sync', dev: 'B' }] } }],
-  }])),
+  }]))),
   ...Object.fromEntries([1, 4, 6].map((h): [string, Case] => [`push-after-an-offline-section-delete-${h}`, {
     why: 'both: `section delete` without network, then `noteflow push`: Cloud uploaded the note.md without the section and never deleted it; GitHub uploaded note.md first',
     devices: ['A', 'B'],
@@ -607,11 +610,12 @@ const CASES: Record<string, Case> = {
   },
   // Third review of P2 (R3-1): B writes s2 back over A's deletion (revived mark); the
   // phone deletes s2 again later. B's mark must be settled by its own note.md listing s2,
-  // or B keeps s2 alive against that later, legitimate deletion.
-  ...Object.fromEntries([3, 4, 'restart'].map((h): [string, Case] => [`revived-section-deleted-again-later-${h}`, {
+  // or B keeps s2 alive against that later, legitimate deletion. The old phone (note.md
+  // first) is what makes B see the deletion half way; `-new-phone`: the same with today's.
+  ...Object.fromEntries(([3, 4, 'restart'] as const).flatMap((h) => (['old', 'new'] as const).map((phone): [string, Case] => [`revived-section-deleted-again-later-${h}${phone === 'new' ? '-new-phone' : ''}`, {
     why: 'GitHub: the revived mark of B was cleared only by a reconcile, never by its own note.md listing s2: a later deletion of s2 seen half way by B was undone',
     devices: ['A', 'B', 'M'],
-    phone: 'old',
+    phone,
     steps: [
       { t: 'edit', dev: 'B', via: 'app', note: 'plan', sec: 's2', e: { k: 'text', key: 'k14', word: 'w1' }, dt: 500 },
       { t: 'fire', dev: 'B', net: { faults: OFFLINE } },
@@ -622,7 +626,7 @@ const CASES: Record<string, Case> = {
       { t: 'secDel', dev: 'M', via: 'app', note: 'plan', sec: 's2' },
       { t: 'sync', dev: 'M', net: { hold: h === 'restart' ? 3 : h, during: [{ t: 'sync', dev: 'B' }] } },
     ],
-  }])),
+  }]))),
   // Third review of P2: B keeps its edit of s2 over A's deletion (tombstone base, upload
   // journaled) and loses the app's sync state before that upload goes: the catch-up must send it.
   ...Object.fromEntries([1, 8].map((h): [string, Case] => [`edit-kept-over-a-deletion-then-app-state-lost-${h}`, {
@@ -671,14 +675,14 @@ const KNOWN: Record<string, { github: string[]; cloud: string[] }> = {
   'note-put-back-by-a-cli-edit-while-it-is-deleted': { github: [], cloud: [] },
   'encrypted-while-a-section-is-edited': { github: [], cloud: [] },
   'cli-note-delete-cut': { github: [], cloud: [] },
-  ...Object.fromEntries([2, 3, 4].map((h) => [`old-phone-section-delete-seen-half-way-${h}`, { github: [], cloud: [] }])),
+  ...Object.fromEntries([2, 3, 4].flatMap((h) => ['old', 'new'].map((p) => [`${p}-phone-section-delete-seen-half-way-${h}`, { github: [], cloud: [] }]))),
   ...Object.fromEntries([1, 4, 6].map((h) => [`push-after-an-offline-section-delete-${h}`, { github: [], cloud: [] }])),
   'section-delete-refused-then-note-deleted': { github: [], cloud: [] },
   'note-put-back-while-deleted-with-an-unsent-edit': { github: [], cloud: [] },
   'section-deleted-then-note-deleted-by-the-cli-offline': { github: [], cloud: [] },
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((h) => [`edit-over-a-deletion-crossing-its-note-md-${h}`, { github: [], cloud: [] }])),
   'cli-deleted-note-edited-elsewhere': { github: [], cloud: [] },
-  ...Object.fromEntries([3, 4, 'restart'].map((h) => [`revived-section-deleted-again-later-${h}`, { github: [], cloud: [] }])),
+  ...Object.fromEntries([3, 4, 'restart'].flatMap((h) => ['', '-new-phone'].map((p) => [`revived-section-deleted-again-later-${h}${p}`, { github: [], cloud: [] }]))),
   ...Object.fromEntries([1, 8].map((h) => [`edit-kept-over-a-deletion-then-app-state-lost-${h}`, { github: [], cloud: [] }])),
   'cli-settle-over-an-app-move': { github: [], cloud: [] }, // fixed (F2, C1-P7): settledPatchText
   'table-two-way-without-a-base': { github: [], cloud: ['falseConflict/markers-by-app', 'inv6/broken-table'] },

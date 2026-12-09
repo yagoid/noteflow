@@ -1,6 +1,9 @@
-// MODEL of the phone (noteflow-mobile) — not its code. It follows the "model
-// client" written down by the audit of that repo (docs-ai/auditoria-sync/
-// partes/movil.md § 7), reduced to what a scenario exercises:
+// MODEL of the OLD phone engine (noteflow-mobile before ca61aa9, 2026-12-02) —
+// not its code. LEGACY: today's phone has the desktop's engine and is modelled by
+// MobileNew (mobileNew.ts), the default of a scenario; this one runs only where a
+// test asks for `phone: 'old'` (a phone not updated yet, a legacy write order).
+// It follows the "model client" written down by the audit of that repo
+// (docs-ai/auditoria-sync/partes/movil.md § 7), reduced to what a scenario exercises:
 //
 //   edit     note.md is ALWAYS rewritten (updated = now, the phone's clock) and
 //            the WHOLE section is rewritten; one journaled, debounced push per
@@ -24,7 +27,7 @@
 //
 // The Cloud section merge is the line merge the desktop had before
 // electron/sectionMerge.ts (lib/legacyLineMerge.ts): the phone's copy was measured
-// identical on 30.000 seeded inputs (movil.md § 3.2) and it is not ported yet.
+// identical on 30.000 seeded inputs (movil.md § 3.2) before the phone ported sectionMerge.
 // `merge` can be replaced (e.g. by the new one) through the options.
 import { NetFault, type ArmOptions, type NetResponse, type Op, type Proc, type World } from './world'
 import { OWNER, REPO, gitBlobSha } from './github'
@@ -34,7 +37,7 @@ import { legacyLineMerge } from '../lib/legacyLineMerge'
 import { unwrapKey, generateNoteKey, derivePathKeyHmac } from '../../../electron/cloudCrypto'
 import type { CloudRow } from './cloud'
 
-/** What a scenario needs of a phone (Mobile here: today's; MobileNew: with the new engine). */
+/** What a scenario needs of a phone (MobileNew: today's, the default; Mobile here: the old engine). */
 export interface Phone {
   readonly proc: Proc
   readonly files: Map<string, string>

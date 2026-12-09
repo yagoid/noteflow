@@ -25,16 +25,16 @@ export interface GenOptions {
   net?: boolean
   /** The shape of the scenarios (default: classic, as the pinned seeds were made). */
   gen?: 'classic' | 'full'
-  /** Which phone: today's, one with the new engine, half and half by seed, or none (another PC instead). Default: old. */
+  /** Which phone: the old engine (legacy), today's (the new engine), half and half by seed, or none (another PC instead). Default: new. */
   phone?: 'old' | 'new' | 'mix' | 'none'
 }
 
 /** The scenario of a seed: a pure function of the seed and the options. */
 export function generate(seed: number, opts: GenOptions = {}): Omit<Scenario, 'backend'> {
-  const phone = opts.phone === 'mix' ? (new Prng((seed ^ 0x5bd1e995) >>> 0).chance(0.5) ? 'old' : 'new') : opts.phone ?? 'old'
+  const phone = opts.phone === 'mix' ? (new Prng((seed ^ 0x5bd1e995) >>> 0).chance(0.5) ? 'old' : 'new') : opts.phone ?? 'new'
   if (opts.gen === 'full') return generateFull(seed, { ...opts, phone })
   const sc = generateClassic(seed, { ...opts, phone })
-  return phone === 'new' && sc.devices.includes('M') ? { ...sc, phone } : sc
+  return phone === 'old' && sc.devices.includes('M') ? { ...sc, phone } : sc
 }
 
 type Sec = 's1' | 's2'
@@ -352,14 +352,14 @@ export interface CampaignResult {
 }
 
 /**
- * inv7: may GitHub and Cloud be asked for the same final text? Not with today's phone (it works differently
+ * inv7: may GitHub and Cloud be asked for the same final text? Not with the old phone (it worked differently
  * on each, by design), nor with faults of single requests (the n-th request is not the same thing on both).
  * No network at all (offline) is; and a held request only changes the order, which compatible scenarios do
  * not depend on.
  */
 const offlinePlan = (faults: Record<number, Decision>) => Object.keys(faults).length >= 10 && Object.values(faults).every((d) => d === 'cut')
 const netComparable = (s: Step): boolean => !s.net || ((!s.net.faults || offlinePlan(s.net.faults)) && !s.net.kill && (s.net.during ?? []).every(netComparable))
-const comparable = (sc: Omit<Scenario, 'backend'>) => (!sc.devices.includes('M') || sc.phone === 'new') && sc.steps.every(netComparable)
+const comparable = (sc: Omit<Scenario, 'backend'>) => (!sc.devices.includes('M') || sc.phone !== 'old') && sc.steps.every(netComparable)
 const held = (sc: Omit<Scenario, 'backend'>) => JSON.stringify(sc.steps).includes('"hold"')
 
 /**
