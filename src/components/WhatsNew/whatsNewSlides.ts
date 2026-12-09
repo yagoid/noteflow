@@ -22,6 +22,7 @@ import {
   PenTool,
   PanelsTopLeft,
   Rows3,
+  Smartphone,
   Sparkles,
   SquareArrowOutUpRight,
   SquareTerminal,
@@ -65,6 +66,14 @@ export interface SlideExtra {
   accent: SlideAccent
 }
 
+/** A link out of the app under the slide text (SlideLink.tsx), opened in the browser. */
+export interface SlideLinkRef {
+  /** Its label: i18n `whatsNew.links.<id>`. */
+  id: keyof Messages['whatsNew']['links']
+  /** https only (app:open-url refuses anything else). */
+  url: string
+}
+
 export interface WhatsNewSlide extends TourSlideRef {
   i18nKey: keyof Messages['whatsNew']['slides']
   icon: LucideIcon
@@ -74,6 +83,8 @@ export interface WhatsNewSlide extends TourSlideRef {
   extras?: SlideExtra[]
   /** A question answered right on the slide: a big switch that turns the feature on (AskSwitch.tsx). */
   ask?: 'agentTasks'
+  /** A link out (a store page, a download…) under the text: SlideLink.tsx. */
+  link?: SlideLinkRef
 }
 
 export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
@@ -127,6 +138,10 @@ export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
       { id: 'checkedToBottom', icon: ListEnd, accent: 'accent-3' },
       { id: 'taskProgress', icon: ChartBarIncreasing, accent: 'cyan' },
     ],
+  },
+  {
+    id: 'mobile', since: '2.4.0', i18nKey: 'mobile', icon: Smartphone, accent: 'purple', keys: [],
+    link: { id: 'googlePlay', url: 'https://play.google.com/store/apps/details?id=com.yagoidz.noteflow' },
   },
   {
     id: 'more', since: '2.2.0', i18nKey: 'more', icon: Wand2, accent: 'accent-2', keys: [],

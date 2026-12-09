@@ -210,7 +210,7 @@ describe('the deck (whatsNewSlides.ts)', () => {
   it('keeps the fixed ids (stored in settings.json and used by the clip capture script)', () => {
     expect(WHATS_NEW_SLIDES.map((s) => s.id)).toEqual([
       'sections', 'brain', 'links-palette', 'quick-capture', 'windows', 'kanban', 'ai', 'agents', 'sync',
-      'section-map', 'snippets', 'agent-tasks', 'linked-files', 'drawings', 'release-2-3-0', 'more',
+      'section-map', 'snippets', 'agent-tasks', 'linked-files', 'drawings', 'release-2-3-0', 'mobile', 'more',
     ])
     expect(sanitizeSeenIds(WHATS_NEW_SLIDES.map((s) => s.id))).toHaveLength(WHATS_NEW_SLIDES.length)
   })
@@ -223,6 +223,15 @@ describe('the deck (whatsNewSlides.ts)', () => {
       expect(recap.extras?.length ?? 0, recap.id).toBeGreaterThan(0)
     }
     expect(WHATS_NEW_SLIDES[WHATS_NEW_SLIDES.length - 1].release).toBeFalsy()
+  })
+
+  it('links out: https, with a label in EN and ES', () => {
+    const links = WHATS_NEW_SLIDES.flatMap((s) => (s.link ? [s.link] : []))
+    expect(links.length).toBeGreaterThan(0)
+    for (const link of links) {
+      expect(new URL(link.url).protocol, link.url).toBe('https:')
+      for (const dict of [en, es]) expect(dict.whatsNew.links[link.id].trim(), link.id).not.toBe('')
+    }
   })
 
   it('a chip appears on one slide only', () => {

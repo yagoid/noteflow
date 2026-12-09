@@ -75,6 +75,10 @@ export const whatsNew: Messages['whatsNew'] = {
       title: 'Dibuja dentro de tus notas',
       body: 'Escribe /draw para abrir un lienzo y esbozar con formas, flechas y texto; pulsa Hecho y el dibujo queda en la nota, guardado como texto plano que sincroniza como todo lo demás. Los diagramas escritos en Mermaid —por ti, por la IA o por el CLI— también se dibujan, y puedes seguir editándolos a mano.',
     },
+    mobile: {
+      title: 'NoteFlow en tu bolsillo',
+      body: 'La app de NoteFlow para Android ya está en Google Play. Conéctala al mismo repo de GitHub o a la misma cuenta de NoteFlow Cloud y tus notas se sincronizan en los dos sentidos, igual que en tu ordenador. La versión para iPhone llegará más adelante.',
+    },
     'release-2-3-0': {
       title: 'También nuevo en la v2.3',
       body: 'Mejoras más pequeñas que llegan con esta versión. Pulsa una para ver qué hace y dónde está.',
@@ -127,6 +131,10 @@ export const whatsNew: Messages['whatsNew'] = {
     on: 'Tareas con agentes activadas',
     hintOff: 'Se sincroniza entre tus dispositivos. Puedes cambiarlo luego en Ajustes → Tareas con agentes.',
     hintOn: 'Busca el robot junto a cualquier tarea de una checklist.',
+  },
+
+  links: {
+    googlePlay: 'Descárgala en Google Play',
   },
 
   settings: {

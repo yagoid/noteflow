@@ -10,10 +10,12 @@ import { WHATS_NEW_SLIDES, accentVars, slideKeyMap, type WhatsNewSlide } from '.
 import { hasClip } from './whatsNewMedia'
 import { ExtrasGrid, KeyCombo, SlideClip, SlideFrame, TextWithKeys } from './SlideVisual'
 import { AskSwitch } from './AskSwitch'
+import { SlideLink } from './SlideLink'
 
 // The "What's new" tour: a large modal over the main window, one slide at a time
 // (clip in an app-window frame + title + body + shortcut chips, and on some slides a
-// question with a switch that turns the feature on: AskSwitch.tsx). Opened by
+// question with a switch that turns the feature on: AskSwitch.tsx, or a link out of
+// the app: SlideLink.tsx). Opened by
 // WhatsNewHost (startup popup) or by hand (Settings → Tutorial, command palette).
 // Seen bookkeeping: each slide is marked seen as soon as it is shown (a crash
 // halfway keeps the progress); closing a startup tour marks the whole batch seen.
@@ -250,6 +252,11 @@ export function WhatsNewTour({ tour }: { tour: OpenTour }) {
           {s.ask && (
             <div className="wn-reveal" style={{ '--i': 3 } as CSSProperties}>
               <AskSwitch ask={s.ask} />
+            </div>
+          )}
+          {s.link && (
+            <div className="wn-reveal" style={{ '--i': 3 } as CSSProperties}>
+              <SlideLink link={s.link} />
             </div>
           )}
         </div>

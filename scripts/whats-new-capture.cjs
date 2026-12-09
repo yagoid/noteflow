@@ -91,8 +91,9 @@ function parseArgs(argv) {
   return o
 }
 
-// Plus the release recaps (whatsNewSlides.ts, `release: true`): chips only, no clip to record.
-const WHATS_NEW_SEEN = [...CLIP_IDS, 'release-2-3-0']
+// Plus the slides with no clip to record: the release recaps (whatsNewSlides.ts,
+// `release: true`, chips only) and `mobile` (animated fallback + a Google Play link).
+const WHATS_NEW_SEEN = [...CLIP_IDS, 'release-2-3-0', 'mobile']
 
 function seedProfile(profileDir, lang, extra = {}) {
   const settings = {

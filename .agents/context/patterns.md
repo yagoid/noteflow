@@ -5335,6 +5335,16 @@ diapositivas que este dispositivo no ha visto. Piezas:
   cargan los ajustes o se escribe el cambio usa `aria-disabled` (no `disabled`, por la regla del foco
   de arriba); Enter/Espacio lo pulsan como a cualquier botón que no sea el principal. Para otra
   pregunta: un valor nuevo de `ask` y su rama en `AskSwitch`.
+- **Enlaces fuera de la app** (`link` en `WhatsNewSlide` = `{id, url}` → `SlideLink.tsx`): una línea
+  bajo el texto que abre una URL en el navegador por `window.noteflow.openUrl` (`app:open-url` →
+  `shell.openExternal`; solo comprueba que sea `https:`, sin lista de hosts). Hoy solo `mobile`
+  (v2.4.0, sin clip: fallback animado), que anuncia la app de Android y enlaza a su ficha de Google
+  Play. Etiqueta en `whatsNew.links.<id>` (EN/ES; el test comprueba que existe y que la URL es https).
+  Aspecto: es secundaria al «Next», así que sin caja ni relleno: el texto subrayado en el color de la
+  diapositiva con una flecha ↗ y, al lado y en gris, el host al que lleva (para que se vea que sale de
+  la app). Es un `<button>` (no `<a>`) para que lo cubran el Tab-trap y la regla de Enter del tour.
+  Las diapositivas sin clip, como esta, van también en `WHATS_NEW_SEEN` de
+  `scripts/whats-new-capture.cjs` (no en `CLIP_IDS`).
 - **Animación** (`index.css` § "What's new" tour, clases `.wn-*`): entrada del modal con easing
   spring + blur; fondo "aurora" (blobs difuminados con `--wn-c` = color de la diapositiva y el
   acento del tema; el cambio de color entre diapositivas se anima porque los elementos transicionan

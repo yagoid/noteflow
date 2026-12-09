@@ -79,6 +79,10 @@ export const whatsNew = {
       title: 'Draw inside your notes',
       body: 'Type /draw to open a canvas and sketch with shapes, arrows and text; press Done and the drawing sits in the note, stored as plain text that syncs like everything else. Diagrams written as Mermaid — by you, the AI or the CLI — are drawn too, and you can keep editing them by hand.',
     },
+    mobile: {
+      title: 'NoteFlow in your pocket',
+      body: 'The NoteFlow app for Android is out on Google Play. Connect it to the same GitHub repo or NoteFlow Cloud account and your notes sync both ways, just like on your computer. An iPhone version will come later.',
+    },
     // Release recap: the smaller changes of v2.3.0 as chips (see `extras`). Only
     // shown to users updating from an older version.
     'release-2-3-0': {
@@ -141,6 +145,12 @@ export const whatsNew = {
     on: 'Agent tasks are on',
     hintOff: 'It syncs across your devices. You can change it later in Settings → Agent tasks.',
     hintOn: 'Look for the robot next to any task of a checklist.',
+  },
+
+  // Links out of the app under a slide's text (`link` in whatsNewSlides.ts): the label of
+  // the button that opens it in the browser.
+  links: {
+    googlePlay: 'Get it on Google Play',
   },
 
   // Settings → Tutorial.

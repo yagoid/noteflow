@@ -2460,7 +2460,10 @@ Settings → Startup:
   curso, el tick al acabar y su informe; bajo el texto pregunta «Do you use coding agents like Claude
   Code or Codex?» con un interruptor grande que la activa ahí mismo —el mismo ajuste (sincronizado) que Ajustes →
   Agent tasks, así que también la apaga y muestra su estado real—), los archivos vinculados (v2.3.0: editar un `.md` o cualquier archivo de texto externo en su sitio, vincularlo desde el `+` o abrirlo desde el sistema), los dibujos (v2.3.0: `/draw` y Mermaid),
-  **"Also new in v2.3"** (diapositiva de versión, ver abajo) y "And much more"
+  **"Also new in v2.3"** (diapositiva de versión, ver abajo), la app móvil (v2.4.0, "NoteFlow in your
+  pocket": la app de Android ya está en Google Play y se sincroniza por GitHub o NoteFlow Cloud; iPhone
+  más adelante; bajo el texto, el enlace **Get it on Google Play** abre su ficha en el navegador) y
+  "And much more"
   (rejilla: notas cifradas, plantillas, temas y acentos, tareas con alarma, vista dividida
   `Ctrl+Click`, CLI, importar de Notion y Keep; cada chip se pulsa y despliega 1–2 frases de qué
   hace y dónde se encuentra, uno abierto a la vez). Los clips pueden estar grabados por idioma de la UI.

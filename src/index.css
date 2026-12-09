@@ -4305,6 +4305,49 @@ body.task-dragging * { cursor: grabbing !important; user-select: none; }
   color: rgb(var(--text-muted));
 }
 
+/* A link out of the app under a slide's text (SlideLink.tsx): secondary to Next, so
+   just text in the slide colour + the host it goes to, muted. No box, no fill; the
+   arrow nudges out on hover. */
+.wn-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 2px;
+  margin-top: 2px;
+}
+.wn-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -4px;
+  padding: 3px 4px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(var(--wn-c));
+  outline: none;
+}
+.wn-link-label {
+  text-decoration: underline;
+  text-decoration-color: rgb(var(--wn-c) / 0.35);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  transition: text-decoration-color 160ms ease;
+}
+.wn-link:hover .wn-link-label { text-decoration-color: rgb(var(--wn-c)); }
+.wn-link:focus-visible { box-shadow: 0 0 0 1.5px rgb(var(--wn-c)); }
+.wn-link-arrow { flex-shrink: 0; transition: transform 200ms ease; }
+.wn-link:hover .wn-link-arrow { transform: translate(2px, -2px); }
+.wn-link-host {
+  font-size: 11px;
+  color: rgb(var(--text-muted));
+}
+@media (prefers-reduced-motion: reduce) {
+  .wn-link-label, .wn-link-arrow { transition: none; }
+  .wn-link:hover .wn-link-arrow { transform: none; }
+}
+
 /* ── Window frame around the clip ─────────────────────────────────────────── */
 .wn-frame {
   position: relative;
