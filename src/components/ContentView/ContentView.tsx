@@ -126,6 +126,10 @@ export function ContentView({ place, onClose }: ContentViewProps) {
   const [columnWidths, setColumnWidths] = useState<ColumnWidths>(readColumnWidths)
   const [sort, setSort] = useState<ContentSort>(readSort)
   const [resizing, setResizing] = useState(false)
+  // The note last edited in the preview, under the search it was edited with: it stays listed
+  // while it's the selected one and the search is the same, even if the edit makes it stop
+  // matching — else the edit would drop it from the list and close the preview mid-typing.
+  const [editKeep, setEditKeep] = useState<{ noteId: string; query: string } | null>(null)
   // Day boundaries of the date blocks: refreshed when the date changes, not every render.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -145,9 +149,10 @@ export function ContentView({ place, onClose }: ContentViewProps) {
   const parsed = useMemo(() => parseSearchQuery(query), [query])
   const hasQuery = parsed.textQuery.length > 0 || parsed.sectionFilter !== null
   const highlight = parsed.sectionFilter ?? parsed.textQuery
+  const keptId = editKeep && editKeep.query === query && editKeep.noteId === selection?.noteId ? editKeep.noteId : null
   const listed = useMemo(
-    () => (hasQuery ? placeNotes.filter((n) => noteMatchesQuery(n, parsed)) : placeNotes),
-    [placeNotes, hasQuery, parsed],
+    () => (hasQuery ? placeNotes.filter((n) => n.id === keptId || noteMatchesQuery(n, parsed)) : placeNotes),
+    [placeNotes, hasQuery, parsed, keptId],
   )
   // Column 2's sections in the chosen order; arrows, shift-click and the default selection
   // follow the same visual order (`noteListOrder`).
@@ -564,6 +569,9 @@ export function ContentView({ place, onClose }: ContentViewProps) {
   useEffect(() => {
     const snapshot = () => {
       overlayAtKeyDownRef.current = menuOpenRef.current || hasOpenOverlay(document, moreMenuRef.current)
+        // The editable preview's own popups (the / menu, a task's date picker, an agent report, an
+        // AI suggestion): their Escape closes them — never the preview.
+        || document.querySelector('.slash-menu, [role="dialog"], .cv-pv-edit .nf-ai-ghost') !== null
     }
     window.addEventListener('keydown', snapshot, true)
     return () => window.removeEventListener('keydown', snapshot, true)
@@ -574,6 +582,17 @@ export function ContentView({ place, onClose }: ContentViewProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (confirmDelete || overlayAtKeyDownRef.current || ownsKeys(e.target)) return
+      // In the editable preview, Escape only leaves the text for the list (the next one goes on
+      // as usual). Not from a field of a block (a kanban card, a board): that Escape is the
+      // block's. ProseMirror prevents the default of every Escape, so that can't tell.
+      if (e.key === 'Escape' && e.target instanceof HTMLElement && e.target.closest('.cv-pv-edit, .cv-pv-text')) {
+        if (e.target.matches('.cv-pv-edit .ProseMirror, .cv-pv-text')) {
+          e.preventDefault()
+          e.target.blur()
+          listRef.current?.focus({ preventScroll: true })
+        }
+        return
+      }
       if (e.key === 'Escape') {
         e.preventDefault()
         if (menuOpen) setMenuOpen(false)
@@ -1018,6 +1037,7 @@ export function ContentView({ place, onClose }: ContentViewProps) {
           sectionTagColors={sectionTagColors}
           onClose={() => { setPreviewOpen(false); focusList() }}
           onOpenInEditor={() => { if (current) openInEditor(current.noteId, current.sectionId) }}
+          onEdit={(noteId) => setEditKeep((prev) => (prev?.noteId === noteId && prev.query === query ? prev : { noteId, query }))}
         />
       </div>
 

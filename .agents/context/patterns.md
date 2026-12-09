@@ -81,7 +81,7 @@ Dep nueva: `adm-zip` (JS puro, sin binario nativo → no toca `asarUnpack`/posti
 ### Vista de contenido unificada (`ContentView/`, `lib/contentView.ts`)
 Sustituye a la antigua vista de grupo (`GroupOverview`) y a "All content" (`AllContentOverview`), y con
 ellas a `OverviewNoteCard` (borrados). Una sola vista full-area con cabecera y tres columnas: **lugares**
-(`PlacesRail`), **notas** (`NoteTimeline`; por fecha o "In order", el orden del sidebar) y **vista previa** (`SectionPreviewPane`), montadas por
+(`PlacesRail`), **notas** (`NoteTimeline`; por fecha o "In order", el orden del sidebar) y **vista previa editable** (`SectionPreviewPane` + `SectionPaneEditor`), montadas por
 `ContentView.tsx`; estilos `.cv-*` al final de `index.css`. Lógica pura en `src/lib/contentView.ts` con
 tests en `tests/lib/contentView.test.ts`. Sin IPC nuevo.
 - **Estado (`notesStore`):** `contentPlace: ContentPlace | null` (null = cerrada) + `setContentView(place)`,
@@ -279,20 +279,57 @@ tests en `tests/lib/contentView.test.ts`. Sin IPC nuevo.
   cuadradito de color + `Section n of m · stats · edited …` (`sectionCardStats`, `formatNoteDate`; la hora
   es la de la **sección** — `sectionEditedDate`: su `updated` o, si no tiene, `note.updated`; ver
   `note-format.md` "`updated` por sección"; sin fecha válida se omite "· edited …") + el
-  contenido real: `sectionPreviewHtml(md, 40 000)` (ver "Vista previa" de la vista de nota) dentro de `.note-preview >
+  contenido de la sección, **editable** (ver "Edición en la columna 3" abajo). Solo lectura queda donde el
+  editor tampoco podría escribir —nota vinculada cuyo archivo no se puede escribir (`isLinkedReadOnly`),
+  nota cifrada sin su contraseña en esta sesión— y mientras la columna se cierra (`open=false`): ahí
+  `sectionPreviewHtml(md, 40 000)` (ver "Vista previa" de la vista de nota) dentro de `.note-preview >
   .prose-editor > .ProseMirror` con `--prose-font-family = proseFontStack(...)` (como la vista de nota); raw →
   `<pre>` con `rawPreviewText` (imágenes pegadas como `[image]`); cifrada bloqueada → el aviso de la vista de nota (`overview.noteEncrypted`). Solo se
   renderiza el markdown de esta sección (memo por contenido). "Open in the editor" usa el baile
   `pendingInitialSectionId` + `noteflow:request-section` diferido (`setTimeout(0)`) tras `setOpenNoteIds([id])`
   + `setActiveNote(id)`. La X la cierra (`previewOpen=false`) y **no** se reabre al cambiar de lugar ni con la
   lista; sí al elegir nota o sección (clic o flechas).
+- **Edición en la columna 3 (`SectionPaneEditor.tsx`):** se edita la sección en su sitio con las **mismas
+  piezas y guardados que el editor**, sin API nueva. Modo markdown = el `Editor` real (TipTap: mismo esquema,
+  round-trip, extensiones, controles de tabla, `/`, dibujos, kanban, autocompletado de IA con las mismas
+  condiciones que el editor), con `hideToolbar`, `autoFocus={false}` (elegir con flechas no le quita el foco
+  a la lista), `persistHistory` (el Ctrl+Z de la sección sigue en el editor y vuelve aquí) y un
+  `caretScrollGap` pequeño; guarda con `updateSection(..., { ...save, section })` como `NoteEditor`
+  (debounce 400 ms registrado en `pendingEdits`, `updated` por sección, sync, re-cifrado). Modo texto
+  (`sectionShowsRaw`) = textarea que guarda como el de `NoteEditor` (600 ms, `needsSave`/`recordSave`,
+  `resolveExternalContent` con el caret mapeado, versión restaurada con `pendingForcedRestore`, aplazado
+  durante una composición IME); muestra las imágenes como `[image]` (`rawSectionDisplayText`) y al editar
+  les devuelve su data URI con `rawContentFromDisplay` (`lib/sectionClipboard.ts`, extraído de `NoteEditor`,
+  que lo usa también; tests en `sectionClipboard.test.ts`); un archivo vinculado de texto plano va byte a
+  byte. Ctrl+Z del textarea = el nativo (como en las sticky; no comparte `rawUndoHistory`). No acepta
+  archivos ni una nota arrastrada (pegaría su ruta / su id); las imágenes se pegan en el editor.
+  - **Montaje:** solo con la columna abierta, `key` = nota + sección + modo: cambiar de sección o nota,
+    cerrar la columna (X/Esc), cerrar la vista, "Open in the editor" o cambiar de modo desde otra ventana
+    **desmonta** el editor y su `flush` escribe lo pendiente en la sección a la que pertenece. El editor
+    principal no está montado mientras la vista está abierta (`App` la renderiza en su lugar), así que no hay
+    un editor oculto que reescriba texto viejo; los demás (ventanas de sección, stickies, sync, CLI) llegan
+    como contenido externo y se aplican o se fusionan como en el editor.
+  - **Búsqueda activa:** si la edición hace que la nota deje de coincidir, no sale de la lista (y la
+    columna no se cierra a mitad de escribir): `onEdit` (justo antes de cada guardado) apunta
+    `editKeep = { noteId, query }` y `listed` la mantiene mientras sea la elegida y la búsqueda no cambie.
+  - **Estilo:** `.cv-pv-body` sin `.note-preview` (el caret del preview es transparente); `.cv-pv-edit` /
+    `.cv-pv-text` sangran 14 px fuera del padding de la columna (el texto sigue alineado con el título y los
+    asas de tarea tienen su hueco), padding propio que gana a la reserva del sidebar flotante, tinte del 3 %
+    con el foco dentro; el textarea crece con su texto (`field-sizing: content`) y la columna hace scroll
+    entera.
 - **Teclado:** en la lista (`onKeyDown`), ↑/↓ nota (`stepNote`, conserva la sección si es la misma nota), ←/→
   sección (`stepSection`), Enter abre (con la vista previa visible); las flechas hacen `scrollIntoView
   ({block:'nearest'})` de la fila (`scroll-margin-top` libra la cabecera sticky). `Esc` (listener de `window`
   en burbuja): menú ⋯ → multiselección → vista previa → cerrar la vista. No actúa con cualquier overlay
   abierto al empezar la pulsación (`hasOpenOverlay(except = su menú ⋯)`: Ajustes, la paleta, menús
-  contextuales, modales; snapshot en captura, igual que la vista de nota), con el
-  `ConfirmModal` propio ni en campos `data-own-keys` (los inputs inline paran su Esc). En el buscador, el
+  contextuales, modales; snapshot en captura, igual que la vista de nota; el snapshot cuenta además
+  `.slash-menu`, cualquier `[role="dialog"]` —selector de fecha de una tarea, informe de agente— y una
+  sugerencia de IA en el editor de la columna 3, cuyo Esc es suyo), con el
+  `ConfirmModal` propio ni en campos `data-own-keys` (los inputs inline paran su Esc). **Esc dentro del
+  editor de la columna 3** (la raíz `.ProseMirror` o el textarea) solo devuelve el foco a la lista (el
+  siguiente sigue la cascada); desde un campo de un bloque (tarjeta de kanban…) no hace nada aquí. No se
+  puede usar `defaultPrevented`: ProseMirror hace `preventDefault` de **todo** Esc (`captureKeyDown`).
+  Ctrl/Cmd+A y las flechas no le afectan (guarda de contentEditable/TEXTAREA; las flechas son de la lista). En el buscador, el
   primer Esc lo vacía y ↓ baja a la lista. La lista recibe el foco al abrir. Con ratón, el botón ✕
   (`X`, `.cv-btn is-square`, `contentView.closeView`) a la derecha del ⋯ de la cabecera llama al mismo
   `onClose` que el último Esc (en cualquier lugar, no solo "All content").
@@ -5683,7 +5720,8 @@ de texto es texto plano**:
   (`notMarkdown`), `nflinked:` y `linked:asset-data-uri` si la nota registrada no es Markdown.
 - **Previews** (hover, vista de nota, panel de la vista de contenido, tarjeta del cerebro): como está en Modo
   texto, `SectionCardContent` / `SectionPreviewPane` lo muestran en `<pre>` (texto de React, escapado: nada del
-  archivo se interpreta como HTML ni como Markdown).
+  archivo se interpreta como HTML ni como Markdown). El panel de la vista de contenido, con el archivo
+  escribible, lo edita en su textarea (`SectionPaneEditor`: byte a byte, monoespaciada).
 - **Título por defecto** = nombre del archivo **con** su extensión (`config.json`); en Markdown, sin ella.
 - **Icono** por tipo (`LinkedFileIcon`): `FileSymlink` para Markdown, `FileCode` para el resto (barra lateral,
   cabecera y barra compacta de la sticky).

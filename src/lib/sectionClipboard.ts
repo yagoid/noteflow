@@ -9,6 +9,21 @@ export function rawSectionDisplayText(content: string): string {
   return content.replace(/!\[([^\]]*)\]\(data:[^)]+\)/g, (_, alt) => `![${alt}]([image])`)
 }
 
+/**
+ * The section content behind an edit of its text-mode display (rawSectionDisplayText): each
+ * `![alt]([image])` placeholder gets back, in order, the data URI it stood for in `previous`.
+ * A placeholder with no image left to stand for (typed by hand) stays as written.
+ */
+export function rawContentFromDisplay(previous: string, display: string): string {
+  const sources: string[] = []
+  previous.replace(/!\[[^\]]*\]\((data:[^)]+)\)/g, (_, src: string) => { sources.push(src); return '' })
+  let index = 0
+  return display.replace(/(!\[[^\]]*\])\(\[image\]\)/g, (_, prefix: string) => {
+    const src = sources[index++]
+    return src ? `${prefix}(${src})` : `${prefix}([image])`
+  })
+}
+
 type TextEditor = Pick<TiptapEditor, 'getText'>
 
 // Every paragraph boundary is a line break in the editor. An empty paragraph

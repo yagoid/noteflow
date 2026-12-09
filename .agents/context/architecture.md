@@ -259,7 +259,8 @@ noteflow/
 │   │   │   ├── ContentView.tsx          #   Cabecera (buscador + selector de orden, `noteflow:content-view-sort`) + estado (lugar, selección, multiselección, teclado, anchos de columna)
 │   │   │   ├── PlacesRail.tsx           #   Columna 1: All / Favorites / grupos+carpetas / Ungrouped (+ Group; carpeta nueva desde el menú del grupo; rename, drop)
 │   │   │   ├── NoteTimeline.tsx         #   Columna 2: notas (filas memo; solo la elegida despliega sus secciones en columna): por bloques de fecha o "In order" (cabeceras de grupo y subcabeceras de carpeta)
-│   │   │   └── SectionPreviewPane.tsx   #   Columna 3: contenido real de la sección (solo lectura) + "Open in the editor"
+│   │   │   ├── SectionPreviewPane.tsx   #   Columna 3: contenido real de la sección, editable (solo lectura donde el editor tampoco escribe) + "Open in the editor"
+│   │   │   └── SectionPaneEditor.tsx    #   Editor de la columna 3: el `Editor` real sin barra (markdown) o textarea (modo texto), mismos guardados que NoteEditor
 │   │   ├── SelectionBar.tsx             # Barra flotante de acciones por lotes sobre notas (vista de contenido)
 │   │   ├── TextContextMenu.tsx          # Menú de botón derecho sobre texto, en todas las ventanas (main.tsx)
 │   │   ├── GroupContextMenu.tsx         # Menú contextual de grupo (sidebar + columna de lugares de la vista de contenido)

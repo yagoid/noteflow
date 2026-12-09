@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { schemaExtensions } from '../../src/components/Editor/editorExtensions'
 import { htmlFromMarkdown } from '../../src/lib/markdownHtml'
-import { rawSectionDisplayText, sectionTextForClipboard, wholeEditorTextForClipboard } from '../../src/lib/sectionClipboard'
+import { rawContentFromDisplay, rawSectionDisplayText, sectionTextForClipboard, wholeEditorTextForClipboard } from '../../src/lib/sectionClipboard'
 
 const editors: Editor[] = []
 
@@ -71,5 +71,29 @@ describe('whole editor clipboard text', () => {
     const editor = editorFor(`Before\n\n${board}\n\n${drawing}\n\nAfter`)
 
     expect(wholeEditorTextForClipboard(editor.state.doc)).toBe(`Before\n${board}\n${source}\nAfter`)
+  })
+})
+
+describe('text-mode display back to content', () => {
+  const a = 'data:image/png;base64,AAAA'
+  const b = 'data:image/jpeg;base64,BBBB'
+
+  it('gives each placeholder back its data URI, in order', () => {
+    const content = `Intro\n\n![one](${a})\n\n![two](${b})`
+    const display = rawSectionDisplayText(content)
+    expect(display).toBe('Intro\n\n![one]([image])\n\n![two]([image])')
+    expect(rawContentFromDisplay(content, display)).toBe(content)
+    // Text typed around the images keeps them.
+    expect(rawContentFromDisplay(content, `New ${display} end`)).toBe(`New ${content} end`)
+  })
+
+  it('keeps an extra placeholder typed by hand as written, and leaves other links alone', () => {
+    const content = `![one](${a})`
+    const display = `${rawSectionDisplayText(content)}\n![x]([image]) [link](https://example.com)`
+    expect(rawContentFromDisplay(content, display)).toBe(`![one](${a})\n![x]([image]) [link](https://example.com)`)
+  })
+
+  it('is the identity for text without images', () => {
+    expect(rawContentFromDisplay('plain', 'plain edited')).toBe('plain edited')
   })
 })

@@ -4,10 +4,12 @@ import { ExternalLink, Lock, X } from 'lucide-react'
 import { FolderIcon } from '../Sidebar/NoteFolderHeader'
 import { formatNoteDate } from '../Sidebar/rowText'
 import { rawPreviewText, sectionCardStats, sectionPreviewHtml } from '../../lib/noteOverviewGrid'
-import { linkedPreviewOptions, sectionShowsRaw } from '../../lib/linkedNotes'
+import { isLinkedReadOnly, linkedPreviewOptions, sectionShowsRaw } from '../../lib/linkedNotes'
 import { colorChannels, resolveGroupColor, type TagColorMap } from '../../lib/tagColors'
 import { sectionEditedDate } from '../../lib/dateUtils'
 import { useEditorSettingsStore, proseFontStack } from '../../stores/editorSettingsStore'
+import { useNotesStore } from '../../stores/notesStore'
+import { SectionPaneEditor } from './SectionPaneEditor'
 import { useT } from '../../i18n/useT'
 import { plural, tf } from '../../i18n/format'
 import type { Note } from '../../types'
@@ -30,22 +32,31 @@ interface SectionPreviewPaneProps {
   sectionTagColors: TagColorMap
   onClose: () => void
   onOpenInEditor: () => void
+  /** A local edit of the shown section is being saved (SectionPaneEditor). */
+  onEdit: (noteId: string) => void
 }
 
 /**
- * Column 3 of the content view: route, name, size and the real content of the selected
- * section, read-only (htmlFromMarkdown inside `.prose-editor`, like the note overview), with
- * "Open in the editor". The X closes it and the list takes the width (animated in CSS). Its
- * width is hand-set with the handle on its left edge (ContentView) and capped in CSS.
+ * Column 3 of the content view: route, name, size and the content of the selected section,
+ * EDITABLE in place while the pane is open (SectionPaneEditor: the real editor in Markdown
+ * mode, a textarea in text mode; same saves as the editor), with "Open in the editor". Shown
+ * read-only (htmlFromMarkdown inside `.prose-editor`, like the note overview) where the editor
+ * couldn't write either: a linked file that can't be written now, an encrypted note without
+ * its password in this session — and while the pane closes. The X closes it and the list
+ * takes the width (animated in CSS). Its width is hand-set with the handle on its left edge
+ * (ContentView) and capped in CSS.
  */
 export function SectionPreviewPane({
-  paneRef, open, note, sectionId, groupName, groupChannels, folderName, folderIcon, sectionTagColors, onClose, onOpenInEditor,
+  paneRef, open, note, sectionId, groupName, groupChannels, folderName, folderIcon, sectionTagColors, onClose, onOpenInEditor, onEdit,
 }: SectionPreviewPaneProps) {
   const t = useT()
   const proseFont = proseFontStack(useEditorSettingsStore((s) => s.fontFamily))
   const index = note && sectionId ? note.sections.findIndex((s) => s.id === sectionId) : -1
   const section = index === -1 || !note ? null : note.sections[index]
   const locked = Boolean(note?.encryption && note.sections.length === 0)
+  // Unlocked in this session (NoteEditor's rule: the store re-encrypts what is saved).
+  const hasPassword = useNotesStore((s) => (note ? !!s.sessionPasswords[note.id] : false))
+  const editable = open && !!note && !!section && !locked && (!note.encryption || hasPassword) && !isLinkedReadOnly(note)
   // Text mode (also a plain-text linked file): preformatted text, never rendered Markdown.
   const raw = sectionShowsRaw(note, section)
   const content = section?.content ?? ''
@@ -55,8 +66,8 @@ export function SectionPreviewPane({
 
   // Only this section's markdown is rendered, and only when it changes.
   const html = useMemo(
-    () => (hasContent && !raw ? sectionPreviewHtml(content, PREVIEW_PANE_MAX_CHARS, linkedPreviewOptions(linkedId)) : ''),
-    [content, hasContent, raw, linkedId],
+    () => (hasContent && !raw && !editable ? sectionPreviewHtml(content, PREVIEW_PANE_MAX_CHARS, linkedPreviewOptions(linkedId)) : ''),
+    [content, hasContent, raw, editable, linkedId],
   )
   const stats = useMemo(() => sectionCardStats(content), [content])
   const statLabel = stats.kind === 'empty'
@@ -109,17 +120,24 @@ export function SectionPreviewPane({
                   {' · '}{statLabel}
                   {edited && <>{' · '}{tf(t.contentView.editedAt, { date: formatNoteDate(edited.toISOString(), t) })}</>}
                 </div>
-                <div className="cv-pv-body note-preview" style={{ '--prose-font-family': proseFont } as CSSProperties}>
-                  {!hasContent ? (
-                    <p className="cv-pv-sub">{t.overview.emptySection}</p>
-                  ) : raw ? (
-                    <pre className="cv-pv-raw">{rawPreviewText(content, PREVIEW_PANE_MAX_CHARS)}</pre>
-                  ) : (
-                    <div className="prose-editor">
-                      <div className="ProseMirror" dangerouslySetInnerHTML={{ __html: html }} />
-                    </div>
-                  )}
-                </div>
+                {editable ? (
+                  <div className="cv-pv-body" style={{ '--prose-font-family': proseFont } as CSSProperties}>
+                    {/* Remounted per note, section and mode: the switch flushes the pending save. */}
+                    <SectionPaneEditor key={`${note.id}:${section.id}:${raw ? 'raw' : 'md'}`} note={note} section={section} onEdit={onEdit} />
+                  </div>
+                ) : (
+                  <div className="cv-pv-body note-preview" style={{ '--prose-font-family': proseFont } as CSSProperties}>
+                    {!hasContent ? (
+                      <p className="cv-pv-sub">{t.overview.emptySection}</p>
+                    ) : raw ? (
+                      <pre className="cv-pv-raw">{rawPreviewText(content, PREVIEW_PANE_MAX_CHARS)}</pre>
+                    ) : (
+                      <div className="prose-editor">
+                        <div className="ProseMirror" dangerouslySetInnerHTML={{ __html: html }} />
+                      </div>
+                    )}
+                  </div>
+                )}
               </>
             ) : (
               <p className="cv-pv-sub">{t.overview.noSections}</p>

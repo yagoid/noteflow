@@ -5358,7 +5358,7 @@ html[data-color-scheme="light"] .cv-menu { box-shadow: 0 0 0 1px rgb(var(--borde
 .cv-pv-title > span { min-width: 0; overflow-wrap: anywhere; }
 .cv-pv-title > i { flex: none; width: 12px; height: 12px; border-radius: 3px; background: rgb(var(--c)); }
 .cv-pv-meta { font-size: 11px; line-height: 1.4; color: rgb(var(--text-muted) / 0.65); font-variant-numeric: tabular-nums; }
-/* The section's real content, read-only, at reading size (integer px: see .note-grid-body). */
+/* The section's real content, at reading size — read-only or editable (integer px: see .note-grid-body). */
 .cv-pv-body .prose-editor .ProseMirror { font-size: 13px; line-height: 1.65; color: rgb(var(--text) / 0.86); }
 .cv-pv-body .prose-editor .ProseMirror h1 { margin: 14px 0 6px; font-size: 18px; }
 .cv-pv-body .prose-editor .ProseMirror h2 { margin: 12px 0 5px; font-size: 16px; }
@@ -5369,6 +5369,28 @@ html[data-color-scheme="light"] .cv-menu { box-shadow: 0 0 0 1px rgb(var(--borde
   margin: 0; font-family: var(--prose-font-family, 'JetBrains Mono', monospace); font-size: 12px; line-height: 1.6;
   color: rgb(var(--text) / 0.8); white-space: pre-wrap; overflow-wrap: anywhere;
 }
+/* The section, editable (SectionPaneEditor): the real editor without its toolbar (the sizes
+   above apply to it too) or, in text mode, a textarea that grows with its text — the pane
+   scrolls as a whole. Both bleed 14px past the pane's padding: the text still lines up with
+   the title, the task drag handles get their gutter on the left, and a faint tint shows
+   where the focus is. Selectors beat the floating sidebar's left reserve for real editors. */
+.cv-pv-edit { margin: -6px -14px 0; border-radius: 8px; transition: background-color 150ms; }
+.cv-pv .cv-pv-edit .editor-scroll > .prose-editor .ProseMirror {
+  --pm-pad-l: 14px;
+  --pm-pad-r: 14px;
+  min-height: 4.5em;
+  padding: 6px var(--pm-pad-r) 12px var(--pm-pad-l);
+}
+.cv-pv-edit .prose-editor .ProseMirror > :first-child { margin-top: 0; }
+.cv-pv-text {
+  display: block; box-sizing: border-box; width: calc(100% + 28px); min-height: 6.5em; margin: -6px -14px 0; padding: 6px 14px 12px;
+  field-sizing: content; resize: none; border: 0; border-radius: 8px; outline: none; background: transparent;
+  font-family: var(--prose-font-family, 'JetBrains Mono', monospace); font-size: 12px; line-height: 1.6;
+  color: rgb(var(--text) / 0.86); caret-color: rgb(var(--accent)); white-space: pre-wrap; overflow-wrap: anywhere;
+  transition: background-color 150ms;
+}
+.cv-pv-text::placeholder { color: rgb(var(--text-muted) / 0.45); }
+.cv-pv-edit:focus-within, .cv-pv-text:focus { background: rgb(var(--text) / 0.03); }
 .cv-pv-sub { margin: 0; font-size: 12px; color: rgb(var(--text-muted) / 0.75); }
 .cv-pv-locked { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 0; font-size: 13px; color: rgb(var(--text-muted)); }
 .cv-pv-locked p { margin: 0; }
@@ -5386,7 +5408,7 @@ html[data-color-scheme="light"] .cv-menu { box-shadow: 0 0 0 1px rgb(var(--borde
 
 @media (prefers-reduced-motion: reduce) {
   .cv-head, .cv-body, .cv-menu, .cv-pv-card, .cv-secs { animation: none; }
-  .cv-ri, .cv-row, .cv-time-label, .cv-tick, .cv-pv, .cv-pv-in, .cv-btn, .cv-seg-opt { transition: none !important; }
+  .cv-ri, .cv-row, .cv-time-label, .cv-tick, .cv-pv, .cv-pv-in, .cv-btn, .cv-seg-opt, .cv-pv-edit, .cv-pv-text { transition: none !important; }
 }
 
 /* ── Title bar: the brain button while an agent works (TitleBar → useRunningAgentTaskCount) ──

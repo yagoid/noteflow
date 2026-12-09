@@ -421,8 +421,8 @@ cambie fuera de NoteFlow aparece en la nota. Diseño e invariantes técnicos: `p
   plano**: se abre **siempre en Modo texto** (textarea en monoespaciada, byte a byte, un `---` inicial de un
   `.yaml` se ve tal cual) y no hay forma de pasarlo a Modo markdown (sin opción en el menú ⋯ ni en la vista
   de nota; `Ctrl+M` no hace nada), ni barra de formato, menú `/` o fragmentos; no admite imágenes; sus `#`
-  no son etiquetas; los previews (hover, vista de nota, vista de contenido, cerebro) lo muestran como texto
-  preformateado. Su título por defecto **conserva la extensión** (`config.json`) y en el sidebar lleva un
+  no son etiquetas; los previews (hover, vista de nota, cerebro) lo muestran como texto
+  preformateado y la columna 3 de la vista de contenido, en su área de texto monoespaciada. Su título por defecto **conserva la extensión** (`config.json`) y en el sidebar lleva un
   icono de archivo de código en vez del de vínculo Markdown. Sin resaltado de sintaxis.
 - **Una nota = una sección**: el archivo entero es su única sección, con el nombre del archivo; no se
   pueden añadir, duplicar, renombrar, borrar ni reordenar secciones (sin `+` en el mapa de secciones ni en
@@ -721,14 +721,20 @@ elegido lleva fondo neutro y una barra de 3 px de su color a la izquierda.
 nombre de la sección con su cuadradito de color, `Section n of m · X words · edited …` (la hora de la
 **última edición de esa sección** —contenido o nombre—; en secciones anteriores a esta función, notas
 vinculadas o editadas desde el móvil, la de la nota) y el **contenido
-real** de la sección en solo lectura (mismo render que el editor, con su fuente; en modo texto, tal
-cual). Notas cifradas bloqueadas: aviso "This note is encrypted". Botón **"Open in the editor"**
-(`Intro`). La **X** la cierra y la lista gana el ancho; no se reabre sola hasta que eliges otra sección
-o nota.
+real** de la sección, **editable ahí mismo**: es el editor de verdad sin su barra (mismo render, fuente,
+`/`, tablas, checklists, dibujos, kanban, Ctrl+Z), o un área de texto en modo texto (imágenes como
+`[image]`). Se guarda solo, como en el editor, y lo pendiente se escribe al cambiar de sección o de nota,
+al cerrar la columna o la vista. Elegir con flechas no mete el foco en el texto: hay que hacer clic; un
+tinte suave marca que se está escribiendo. Con una búsqueda activa, la nota que editas no desaparece de
+la lista aunque deje de coincidir. Solo lectura donde el editor tampoco escribiría (archivo vinculado que
+no se puede escribir, nota cifrada sin desbloquear en esta sesión); cifrada bloqueada: aviso "This note
+is encrypted". Botón **"Open in the editor"** (`Intro`). La **X** la cierra y la lista gana el ancho; no
+se reabre sola hasta que eliges otra sección o nota.
 
 **Teclado** (con el foco en la lista, que lo recibe al abrir): `↑ ↓` nota, `← →` sección, `Intro` abre
 en el editor. Sin nota elegida, `↓` elige la primera y `↑` la última (`← →` e `Intro` no hacen nada). `Esc`, por orden: cierra el menú ⋯, limpia la selección múltiple, cierra la vista previa
-y, si no queda nada, cierra la vista. Un pie recuerda los atajos. Con ratón, la **✕** a la derecha del
+y, si no queda nada, cierra la vista. Escribiendo en la columna 3, `Esc` primero devuelve el foco a la
+lista (y antes cierra el menú `/` o el selector abierto); `Ctrl+A` selecciona el texto, no las notas. Un pie recuerda los atajos. Con ratón, la **✕** a la derecha del
 ⋯ de la cabecera ("Close the view (Esc)") sale de la vista directamente.
 
 **Volver desde la vista de nota:** si abres la vista de nota desde aquí (clic derecho en una sección →
@@ -1684,8 +1690,9 @@ modelo, carpeta de cada nota, *Other computers*…) siguen siendo de cada equipo
   alrededor de un bloque de código `mermaid` (el texto) o `excalidraw` (la escena, un elemento por
   línea). Si ese texto se rompe (p. ej. un conflicto de sync dentro), deja de ser un dibujo y se ve como
   texto y código normales, con todo su contenido; al arreglarlo vuelve a ser un dibujo.
-- **Dónde se puede editar:** ventana principal y ventana de sección. En las **sticky** y en las vistas de
-  solo lectura (vista de nota, tarjeta de vista previa, vista de contenido, historial de versiones, chat)
+- **Dónde se puede editar:** ventana principal, ventana de sección y la columna 3 de la vista de
+  contenido (es el mismo editor). En las **sticky** y en las vistas de
+  solo lectura (vista de nota, tarjeta de vista previa, historial de versiones, chat)
   el dibujo se muestra como su **texto** (etiquetas y conexiones «A → B», o el Mermaid), sin imagen. En
   notas vinculadas (Markdown plano) el bloque es texto y código, como cualquier otra sintaxis propia.
 - **Búsqueda:** un dibujo se busca por lo que dice (sus etiquetas y conexiones, o el texto Mermaid), en la

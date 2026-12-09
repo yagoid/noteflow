@@ -38,7 +38,7 @@ import { pendingForcedRestore } from '../../lib/sectionRestore'
 import {
   createContentSync, mapOffsetThroughChange, needsSave, recordSave, resolveExternalContent, type ContentSync, type SectionSave,
 } from '../../lib/externalContentSync'
-import { rawSectionDisplayText, sectionTextForClipboard } from '../../lib/sectionClipboard'
+import { rawContentFromDisplay, rawSectionDisplayText, sectionTextForClipboard } from '../../lib/sectionClipboard'
 import { isLinkedNote, isLinkedReadOnly, isPlainTextLinked, sectionShowsRaw } from '../../lib/linkedNotes'
 import { autocompleteNoteContext } from '../../lib/aiAutocomplete'
 import { LinkedNoteHeader } from '../LinkedNote/LinkedNoteHeader'
@@ -1164,13 +1164,7 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton = 
     }
 
     // Restore base64 data URIs from original rawContent (matched in order)
-    const origSrcs: string[] = []
-    rawContent.replace(/!\[[^\]]*\]\((data:[^)]+)\)/g, (_, src) => { origSrcs.push(src); return '' })
-    let idx = 0
-    const newContent = newDisplay.replace(/(!\[[^\]]*\])\(\[image\]\)/g, (_, prefix) => {
-      const src = origSrcs[idx++]
-      return src ? `${prefix}(${src})` : `${prefix}([image])`
-    })
+    const newContent = rawContentFromDisplay(rawContent, newDisplay)
 
     recordRawUndo(rawContent, newContent)
     setRawContent(newContent)
