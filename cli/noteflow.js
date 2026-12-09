@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict'
-// v2.31.0 — human-readable version marker (keep in sync with CLI_VERSION below)
+// v2.32.0 — human-readable version marker (keep in sync with CLI_VERSION below)
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -14,7 +14,7 @@ const readline = require('node:readline')
 
 // ⚠️ keep in sync with the "// v" header comment above (informational marker;
 // self-update compares full file contents, not this version).
-const CLI_VERSION = '2.31.0'
+const CLI_VERSION = '2.32.0'
 
 const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR'
 const DEFAULT_REPO = 'noteflow-notes'
@@ -16335,9 +16335,86 @@ function parseAgentPercent(value) {
   return n <= 100 ? n : null
 }
 
-/** Pure: any value as the one line a header key holds. */
+// The history of what the agent said while it worked — the optional
+// `progressLog` key, out of AGENT_META_KEYS like `percent` (older versions and
+// the app keep it after the known keys, as read). One line, one entry per
+// `task report`, oldest first, separated by '; ':
+//   <ISO time> <percent | '-'> <text>
+// '-' = a report without --percent; the text may be missing (a report with
+// --percent alone). In the text '%' → '%25' and ';' → '%3B', so the separator
+// never appears in it. Only this attempt's entries are kept (a claim clears the
+// key; an entry older than startedAt is dropped when one is added), the last
+// AGENT_PROGRESS_LOG_MAX of them, each text cut at AGENT_PROGRESS_LOG_TEXT_MAX
+// characters. The same reading as the app's (agentProgressLog in
+// src/lib/agentTaskUi.ts).
+// Not `task ask`: its question goes when the task is closed (finish / fail), and
+// a key of it that stays there would set apart the block a finish of this
+// computer writes here from the one it sends, when it is done again over a
+// remote without the ask's block — the ask held at that moment is then refused
+// with its line already up (sync harness, fullCases 'ask-up-whole-then-finished-here').
+const AGENT_PROGRESS_LOG_MAX = 40
+const AGENT_PROGRESS_LOG_TEXT_MAX = 280
+const AGENT_PROGRESS_LOG_ENTRY_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z) (\d{1,3}|-)(?: (.*))?$/
+
+/**
+ * Pure: the entries of a `progressLog` value, oldest first —
+ * [{ at (ISO), percent (number | null), text ('' with none) }].
+ * Tolerant: an entry that does not read (or a percent over 100) is skipped.
+ */
+function parseAgentProgressLog(value) {
+  const entries = []
+  for (const raw of String(value ?? '').split(';')) {
+    const m = AGENT_PROGRESS_LOG_ENTRY_RE.exec(raw.trim())
+    if (!m || !Number.isFinite(Date.parse(m[1]))) continue
+    const percent = m[2] === '-' ? null : Number(m[2])
+    if (percent !== null && percent > 100) continue
+    const text = (m[3] || '').replace(/%(?:25|3[Bb])/g, s => (s === '%25' ? '%' : ';')).trim()
+    entries.push({ at: m[1], percent, text })
+  }
+  return entries
+}
+
+/**
+ * Pure: a report's text as its entry keeps it — one line (agentOneLine: also
+ * without U+2028 / U+2029) cut at AGENT_PROGRESS_LOG_TEXT_MAX characters with
+ * '…'. The app clips `progress` the same way to tell it from the log's last
+ * entry (agentProgressLogText in src/lib/agentTaskUi.ts).
+ */
+function agentProgressLogText(text) {
+  const chars = Array.from(agentOneLine(text))
+  return chars.length > AGENT_PROGRESS_LOG_TEXT_MAX ? `${chars.slice(0, AGENT_PROGRESS_LOG_TEXT_MAX - 1).join('').trimEnd()}…` : chars.join('')
+}
+
+/** Pure: entries (as parseAgentProgressLog gives them) → the `progressLog` value ('' with none). */
+function serializeAgentProgressLog(entries) {
+  return entries.map(e => {
+    const mark = e.percent === null || e.percent === undefined ? '-' : String(e.percent)
+    const text = String(e.text || '').replace(/[%;]/g, c => (c === '%' ? '%25' : '%3B'))
+    return text ? `${e.at} ${mark} ${text}` : `${e.at} ${mark}`
+  }).join('; ')
+}
+
+/**
+ * Pure: `meta` with one more entry in its `progressLog` — what a `task report`
+ * just said (`percent`, `text`), at `at` (ISO). Entries from before the task's
+ * startedAt (an earlier attempt that an older CLI's claim left there) go, and
+ * only the last AGENT_PROGRESS_LOG_MAX stay.
+ */
+function appendAgentProgressLog(meta, { at, percent = null, text = '' }) {
+  const started = Date.parse(meta.startedAt || '')
+  const kept = parseAgentProgressLog(meta.progressLog)
+    .filter(e => !Number.isFinite(started) || Date.parse(e.at) >= started)
+  kept.push({ at, percent, text: agentProgressLogText(text) })
+  meta.progressLog = serializeAgentProgressLog(kept.slice(-AGENT_PROGRESS_LOG_MAX))
+  return meta
+}
+
+/**
+ * Pure: any value as the one line a header key holds. U+2028 / U+2029 break a
+ * line too: AGENT_META_RE (its `.`) would not read a header line holding one.
+ */
 function agentOneLine(value) {
-  return String(value ?? '').replace(/\s*[\r\n]+\s*/g, ' ').trim()
+  return String(value ?? '').replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim()
 }
 
 /**
@@ -18627,7 +18704,7 @@ function claimAgentTasks(ctx, ids, opts) {
   // Started here: a pending request to run them on another computer (and its refusal) is moot.
   for (const t of tasks) for (const key of [...AGENT_REQUEST_KEYS, ...AGENT_REJECT_KEYS]) delete t.block.meta[key]
   const block = setAgentTaskState(ctx, first, 'running')
-  for (const key of ['finishedAt', 'progress', 'percent', 'question', 'failReason', 'gitBranch', 'gitStartHead', 'gitEndHead', 'gitCommits', 'gitFilesChanged', 'gitFiles', 'agent', 'model', 'effort', 'run', 'desktopSession', 'usage']) {
+  for (const key of ['finishedAt', 'progress', 'percent', 'progressLog', 'question', 'askedAt', 'failReason', 'gitBranch', 'gitStartHead', 'gitEndHead', 'gitCommits', 'gitFilesChanged', 'gitFiles', 'agent', 'model', 'effort', 'run', 'desktopSession', 'usage']) {
     delete block.meta[key]
   }
   const cwd = process.cwd()
@@ -18686,7 +18763,9 @@ async function cmdTaskReport(id, text, opts) {
     if (progress) block.meta.progress = progress
     if (percent !== null) block.meta.percent = String(percent)
     block.meta.lastSignal = new Date().toISOString()
+    appendAgentProgressLog(block.meta, { at: block.meta.lastSignal, percent, text: progress })
     delete block.meta.question
+    delete block.meta.askedAt
     applyAgentUsage(block, usage)
   })
   await syncAgentWrite(pushes, {
@@ -18711,6 +18790,8 @@ async function cmdTaskAsk(id, text, opts) {
     const block = setAgentTaskState(ctx, t, 'waiting')
     block.meta.question = question
     block.meta.lastSignal = new Date().toISOString()
+    // When it asked (the optional `askedAt` key): lastSignal moves on with the heartbeat of a run.
+    block.meta.askedAt = block.meta.lastSignal
     applyAgentUsage(block, usage)
   })
   await syncAgentWrite(pushes, {
@@ -18835,6 +18916,7 @@ function finishAgentTask(ctx, t, report, gitEnd = null) {
   block.meta.finishedAt = nowIso
   block.meta.lastSignal = nowIso
   delete block.meta.question
+  delete block.meta.askedAt
   delete block.meta.failReason
   for (const key of ['gitEndHead', 'gitCommits', 'gitFilesChanged', 'gitFiles']) delete block.meta[key]
   if (gitEnd && gitEnd.startHead === String(block.meta.gitStartHead || '')) Object.assign(block.meta, gitEnd.facts)
@@ -18877,6 +18959,7 @@ function failAgentTask(ctx, t, reason) {
   block.meta.finishedAt = nowIso
   block.meta.lastSignal = nowIso
   delete block.meta.question
+  delete block.meta.askedAt
   delete block.meta.run
 }
 
@@ -18894,7 +18977,7 @@ function cmdTaskShow(id, opts) {
     jsonOut({
       id, state, markerState: lineHere ? t.state : null, checked: lineHere ? t.task.checked : null,
       note: t.note.title, dirname: t.note.dirname, section, text, percent: parseAgentPercent(meta.percent), ...agentUsageJson(meta),
-      files: parseAgentGitFiles(meta.gitFiles), meta, report,
+      progressLog: parseAgentProgressLog(meta.progressLog), files: parseAgentGitFiles(meta.gitFiles), meta, report,
       remote: (() => {
         const r = t.state === 'queued' ? agentRequestStatus(meta, remoteHostNames()) : null
         return r ? { kind: r.kind, host: r.host, hostId: r.hostId, at: r.at, ...(r.kind === 'rejected' ? { code: r.code } : {}) } : null
@@ -18907,14 +18990,27 @@ function cmdTaskShow(id, opts) {
     `  ${t.note.title}${section ? ` › ${section}` : ''}: ${text}`,
     ...(remote && t.state === 'queued' ? [`  → ${agentRequestStatusLine(remote, Date.now())}`] : []), '']
   for (const key of [...AGENT_META_KEYS, ...Object.keys(meta).filter(k => !AGENT_META_KEYS.includes(k))]) {
-    if (key === 'title' || key === 'section' || key === 'state' || key === 'gitFiles' || !meta[key]) continue
+    if (key === 'title' || key === 'section' || key === 'state' || key === 'gitFiles' || key === 'progressLog' || !meta[key]) continue
     lines.push(`  ${key}: ${meta[key]}`)
   }
+  const said = agentProgressLogLines(meta)
+  if (said.length > 0) lines.push('', ...said)
   const files = agentChangedFilesLines(meta)
   lines.push('', report ? agentReportForTerminal(report) : '  (no report yet)')
   if (files.length > 0) lines.push('', ...files)
   lines.push('')
   console.log(lines.join('\n'))
+}
+
+/**
+ * Pure: what the agent reported while it worked (`progressLog`), for `task
+ * show` — a heading, then one row per report: its time (ISO, as stored), its
+ * percent and its text — or [] when there is none.
+ */
+function agentProgressLogLines(meta) {
+  const entries = parseAgentProgressLog(meta && meta.progressLog)
+  if (entries.length === 0) return []
+  return ['  Progress', ...entries.map(e => `    ${e.at}  ${(e.percent !== null ? `${e.percent}%` : '').padEnd(4)}  ${e.text}`.trimEnd())]
 }
 
 /**
@@ -20254,6 +20350,7 @@ async function closeRunBatch(ids, lang, notices = [], { unattended = false } = {
           const block = setAgentTaskState(fresh, t, 'interrupted')
           block.meta.lastSignal = new Date().toISOString()
           delete block.meta.question
+          delete block.meta.askedAt
           delete block.meta.run
         }
       }
@@ -22884,8 +22981,10 @@ function cmdHelp(topic) {
              with commit on, its subagent is told NOT to commit (the main
              agent commits once they are all done). Inside a 'noteflow run
              --parallel' a lone 'task start <id>' knows it without the flag.
-    report   One line of progress (overwrites the previous one); the signal
-             that the agent is alive. Brings a waiting task back to running.
+    report   One line of progress (replaces the previous one as what the
+             agent is doing; each one is also kept, with its time, in the
+             task's timeline: 'show' lists them); the signal that the agent
+             is alive. Brings a waiting task back to running.
              --percent <0-100>: your estimate of how much of the whole task
              is done (40 or 40%; any other value → exit 1, nothing changes);
              the app shows it as a bar while the task runs. The text or
@@ -22929,8 +23028,9 @@ function cmdHelp(topic) {
              note, dirname, section, text, lastSignal, machine, agent,
              progress, percent, question — and usage { tokens, usd, models, … }
              when it is known).
-    show     A task's metadata and its report (--json: … percent, usage, meta,
-             report).
+    show     A task's metadata, what the agent reported while it worked
+             (each 'report', with its time) and its report (--json: …
+             percent, usage, progressLog, meta, report).
     dismiss  Removes the marker and the report; the checkbox is not touched.
     request  Asks another computer to run the tasks ('noteflow help devices'):
              signs a request in each task's report block for the paired
@@ -23586,7 +23686,7 @@ if (require.main === module) {
     AGENT_MD, AGENT_TASK_STATES, AGENT_MARKER_RE, parseAgentTaskLine, agentTaskText, withAgentMarker,
     withAgentTaskChecked, agentTaskLines, agentTaskContinues, agentTaskChildren, agentDisplayState, parseAgentDoc, serializeAgentDoc,
     claimIdOf, claimRefusedThere, claimInFlight, CLAIM_IN_FLIGHT_MS, CLAIM_CLOCK_SLACK_MS, agentClaimToken,
-    maintainAgentBlocks, reconcileAgentBlocks, agentIdsIn, agentDocWithLineStates, AGENT_DESKTOP_SESSION_RE, agentDesktopSession, parseAgentPercent, parseAgentUsage, serializeAgentUsage, parseAgentGitFiles, serializeAgentGitFiles, agentChangedFilesLines, embedAgentReportFiles, agentReportForTerminal, agentReportExcalidrawBody, AGENT_REPORT_FILES_MAX, agentClaudeCost, agentOpenaiCost, agentTaskIdsInCommand, measureClaudeUsage, measureCodexUsage, cmdTask, cmdRun, kanbanCheckedCardMove, agentInKanbanBoard, agentTaskMoreCount,
+    maintainAgentBlocks, reconcileAgentBlocks, agentIdsIn, agentDocWithLineStates, AGENT_DESKTOP_SESSION_RE, agentDesktopSession, parseAgentPercent, parseAgentProgressLog, serializeAgentProgressLog, appendAgentProgressLog, agentProgressLogText, agentOneLine, agentProgressLogLines, AGENT_PROGRESS_LOG_MAX, AGENT_PROGRESS_LOG_TEXT_MAX, parseAgentUsage, serializeAgentUsage, parseAgentGitFiles, serializeAgentGitFiles, agentChangedFilesLines, embedAgentReportFiles, agentReportForTerminal, agentReportExcalidrawBody, AGENT_REPORT_FILES_MAX, agentClaudeCost, agentOpenaiCost, agentTaskIdsInCommand, measureClaudeUsage, measureCodexUsage, cmdTask, cmdRun, kanbanCheckedCardMove, agentInKanbanBoard, agentTaskMoreCount,
     // noteflow run: the prompt, the agent to launch and how (pure / filesystem only)
     AGENT_RUN_PRESETS, AGENT_RUN_MODEL_FLAGS, AGENT_MODEL_RE, AGENT_RUN_EFFORT_FLAGS, AGENT_EFFORT_LEVELS, AGENT_RUN_PROMPT_TEXT, buildRunPrompt, agentPromptTitle, agentPromptTaskList,
     splitCommandTemplate, resolveRunAgent, withRunModel, withRunEffort, runWith,

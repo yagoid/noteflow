@@ -1198,7 +1198,9 @@ modelo, carpeta de cada nota, *Other computers*…) siguen siendo de cada equipo
   estimación a precio oficial de API: con una suscripción no se paga aparte. Con qué agente y modelo se
   hizo solo sale cuando ya no trabaja (para revisar, hecha, fallida, interrumpida), detrás del importe
   (`… · ≈ 0,84 US$ · claude (Opus 5.5 · esfuerzo alto)`), o solo en esa línea si no hay gasto. Debajo una **línea de tiempo** con lo que
-  consta: cuándo empezó (y en qué rama), qué está haciendo ahora, su **pregunta** si te necesita (se le
+  consta: cuándo empezó (y en qué rama), **cada aviso que fue dando el agente con su hora** (qué estaba
+  haciendo en cada paso; también con la tarea ya terminada; si son muchos, los anteriores se pliegan en
+  *Show N earlier updates*), su **pregunta** si te necesita (se le
   responde **en su terminal** —o en Claude Desktop—, no en la app), por qué falló, cuándo terminó (con commits y ficheros) o
   que lleva sin señal. Luego el **informe que escribió**, con formato, plegado: *Read the full report* lo
   despliega. Si la tarea era de diseño o había algo difícil de explicar, el informe puede traer

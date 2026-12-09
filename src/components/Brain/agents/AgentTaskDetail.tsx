@@ -14,6 +14,7 @@ import {
   agentFacts,
   agentPercent,
   agentThread,
+  foldAgentThread,
   formatAgentDuration,
   type AgentThreadEvent,
 } from '../../../lib/agentTaskUi'
@@ -86,7 +87,9 @@ import '../../Editor/agentTasks.css'
 //   6. its brief (the continuation lines of the task), rendered; a press turns
 //      it into a field, written when left (a kanban card has none: one line);
 //   7. the timeline of what the agent's block records (lib/agentTaskUi.ts →
-//      agentThread: no event or hour is made up);
+//      agentThread: no event or hour is made up) — each report of the agent
+//      at its time (`progressLog`), the earlier ones folded in a long one
+//      (foldAgentThread);
 //   8. to review / done: the agent's report;
 //   9. the files it changed, when `task finish` recorded them (AgentChangedFiles;
 //      after the report, as they can be dozens).
@@ -100,10 +103,8 @@ import '../../Editor/agentTasks.css'
 // a twin added above it elsewhere would take its key. Then nothing is written,
 // a notice says so and the next press acts on the task shown.
 //
-// Not in it (the prototype showed them, the app has no source for them): the
-// list of changed files with their +N −M — the block only counts the files —
-// and the hours of a question or of the progress (the block keeps the text,
-// not when it came).
+// Without a time in the timeline: a progress line written by a CLI before 2.32.0
+// (it kept the text, not when it came: no `progressLog`).
 
 export function AgentTaskDetail({ projects, onOpenNote }: {
   projects: readonly AgentViewProject[]
@@ -162,6 +163,8 @@ function DetailBody({ project, task, projects, onOpenNote }: {
   const color = useProjectColor(project.group)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  // The agent's earlier updates, folded in a long timeline.
+  const [threadOpen, setThreadOpen] = useState(false)
   // "Run on another computer": the paired computers, the foot turned into the choice of one (2 or more), the one being asked.
   const remoteHosts = useAgentRemoteHosts()
   const [picking, setPicking] = useState(false)
@@ -305,6 +308,15 @@ function DetailBody({ project, task, projects, onOpenNote }: {
       case 'noSignal': return a.states.noSignal
     }
   }
+  const fold = thread ? foldAgentThread(thread.events, threadOpen) : null
+  const threadEvent = (e: AgentThreadEvent, i: number) => (
+    <li key={i} className={e.now ? 'is-now' : undefined}>
+      {e.at !== null
+        ? <time dateTime={new Date(e.at).toISOString()} title={formatDate(e.at, a.dateFormat)}>{when(e.at)}</time>
+        : <span className="av-d-tl-time"><CornerDownRight size={11} aria-hidden /></span>}
+      <span>{eventText(e)}</span>
+    </li>
+  )
   const showReport = state === 'review' || state === 'done'
   const reportBody = showReport && meta ? block?.body ?? '' : ''
   const reportHtml = useMemo(() => (reportBody ? htmlFromMarkdown(reportBody, { columnWidths: false }) : ''), [reportBody])
@@ -461,18 +473,20 @@ function DetailBody({ project, task, projects, onOpenNote }: {
 
         <DetailBrief task={task} content={content} stillChosen={stillChosen} onWritten={() => setRepin(true)} />
 
-        {thread && thread.events.length > 0 && (
+        {fold && thread && thread.events.length > 0 && (
           <div>
             <div className="av-d-lbl">{s.detail.timeline}</div>
             <ol className="av-d-tl">
-              {thread.events.map((e) => (
-                <li key={e.kind} className={e.now ? 'is-now' : undefined}>
-                  {e.at !== null
-                    ? <time dateTime={new Date(e.at).toISOString()} title={formatDate(e.at, a.dateFormat)}>{when(e.at)}</time>
-                    : <span className="av-d-tl-time"><CornerDownRight size={11} aria-hidden /></span>}
-                  <span>{eventText(e)}</span>
+              {fold.before.map((e, i) => threadEvent(e, i))}
+              {fold.foldable && (
+                <li>
+                  <span aria-hidden />
+                  <button type="button" className="agent-thread-more" aria-expanded={threadOpen} onClick={() => setThreadOpen((v) => !v)}>
+                    {threadOpen ? a.thread.showFewer : plural(a.thread.showEarlier, fold.hidden)}
+                  </button>
                 </li>
-              ))}
+              )}
+              {fold.after.map((e, i) => threadEvent(e, fold.afterFrom + i))}
             </ol>
           </div>
         )}

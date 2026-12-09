@@ -354,6 +354,9 @@ export const editor = {
       replyHint: 'Reply in its terminal.',
       // The same, for an agent working in Claude Desktop.
       replyHintDesktop: 'Reply in Claude Desktop.',
+      // A long timeline folds the agent's earlier updates (its progress reports).
+      showEarlier: { one: 'Show {count} earlier update', other: 'Show {count} earlier updates' },
+      showFewer: 'Show fewer updates',
     },
     // {when} = how long ago, e.g. "2h 05m".
     noSignalHint: 'Nothing heard from the agent for {when}. It may have stopped: check its terminal, or put the task back in the queue.',

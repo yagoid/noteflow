@@ -275,6 +275,8 @@ export const editor = {
       question: 'El agente te pregunta algo',
       replyHint: 'Contéstale en su terminal.',
       replyHintDesktop: 'Contéstale en Claude Desktop.',
+      showEarlier: { one: 'Ver {count} aviso anterior', other: 'Ver {count} avisos anteriores' },
+      showFewer: 'Ver menos avisos',
     },
     noSignalHint: 'No se sabe nada del agente desde hace {when}. Puede que se haya parado: mira su terminal o devuelve la tarea a la cola.',
     noSignalUnknown: 'No se sabe nada del agente. Puede que se haya parado: mira su terminal o devuelve la tarea a la cola.',

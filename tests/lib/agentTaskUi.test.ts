@@ -19,12 +19,16 @@ import {
   agentMaintenanceDue,
   agentPercent,
   agentPrimaryAction,
+  agentProgressLog,
+  agentProgressLogText,
+  AGENT_PROGRESS_LOG_TEXT_MAX,
   agentReportActions,
   agentShortPaths,
   agentStateTone,
   agentThread,
   agentUsage,
   confirmedAgentDiscards,
+  foldAgentThread,
   formatAgentDuration,
   formatAgentTokens,
   formatAgentUsd,
@@ -301,6 +305,182 @@ describe('agentThread (the report’s timeline)', () => {
     expect(kinds(thread({ startedAt: started, progress: 'old' }, 'no-signal'))).toEqual(['started', 'noSignal*'])
     expect(kinds(thread({ progress: 'old' }, 'interrupted'))).toEqual(['interrupted*'])
     expect(thread({}, 'paused-by-app').events).toEqual([])
+  })
+
+  // The history of the attempt (`progressLog`, CLI 2.32.0): every report at its time.
+  const at1 = '2026-11-20T10:05:00.000Z'
+  const at2 = '2026-11-20T10:20:00.000Z'
+  const at3 = '2026-11-20T10:40:00.000Z'
+  const log = `${at1} 10 Reading the code; ${at2} - Keep the old cookie%3B 100%25 sure; ${at3} 60 Writing the tests`
+
+  it('running: the whole history at its times, the latest report is now; the current line is not repeated', () => {
+    const t = thread({ startedAt: started, progress: 'Writing the tests', lastSignal: at3, progressLog: log }, 'running')
+    expect(kinds(t)).toEqual(['started', 'progress', 'progress', 'progress*'])
+    expect(t.events.slice(1).map((e) => [e.at, e.text])).toEqual([
+      [Date.parse(at1), 'Reading the code'],
+      [Date.parse(at2), 'Keep the old cookie; 100% sure'],
+      [Date.parse(at3), 'Writing the tests'],
+    ])
+  })
+
+  it('a report with --percent alone is no event; the line it kept is not repeated', () => {
+    const later = '2026-11-20T10:50:00.000Z'
+    const t = thread({ startedAt: started, progress: 'Writing the tests', lastSignal: later, progressLog: `${log}; ${later} 80` }, 'running')
+    expect(kinds(t)).toEqual(['started', 'progress', 'progress', 'progress*'])
+  })
+
+  it('waiting: the history, then the question at the time of the ask (askedAt — not lastSignal, which a run\'s heartbeat moves on)', () => {
+    const asked = '2026-11-20T10:45:00.000Z'
+    const beat = '2026-11-20T10:55:00.000Z'
+    const t = thread({ startedAt: started, progress: 'Writing the tests', question: 'Which branch?', askedAt: asked, lastSignal: beat, progressLog: log }, 'waiting')
+    expect(kinds(t)).toEqual(['started', 'progress', 'progress', 'progress', 'question*'])
+    expect(t.events[4]).toMatchObject({ at: Date.parse(asked), text: 'Which branch?' })
+    // No askedAt (a CLI before 2.32.0), or one from before the start (an earlier attempt's): no time.
+    expect(thread({ startedAt: started, question: 'Q?', lastSignal: beat }, 'waiting').events[1]).toMatchObject({ kind: 'question', at: null })
+    expect(thread({ startedAt: started, question: 'Q?', askedAt: '2026-11-20T09:00:00.000Z' }, 'waiting').events[1]).toMatchObject({ kind: 'question', at: null })
+  })
+
+  it('a heartbeat after a report cut in the log: the line is not repeated without a time', () => {
+    const long = `Writing ${'the tests '.repeat(40)}`.trim()
+    const cut = Array.from(long).slice(0, 279).join('').trimEnd() + '…'
+    const beat = '2026-11-20T10:55:00.000Z'
+    const t = thread({ startedAt: started, progress: long, lastSignal: beat, progressLog: `${at1} 10 Reading the code; ${at3} 60 ${cut}` }, 'running')
+    expect(kinds(t)).toEqual(['started', 'progress', 'progress*'])
+    expect(t.events[2]).toMatchObject({ at: Date.parse(at3), text: cut })
+  })
+
+  it('an earlier attempt\'s reports are no work in progress: queued shows none, and a report is "now" only while it runs', () => {
+    const meta = { startedAt: started, progress: 'Writing the tests', lastSignal: at3, progressLog: log }
+    // Put back in the queue (retry / requeue keep the block): nothing of the attempt but its start, nothing now.
+    expect(kinds(thread(meta, 'queued'))).toEqual(['started'])
+    expect(kinds(thread(meta, 'paused-by-app'))).toEqual(['started'])
+    // To review without a finish time: the history, none of it now.
+    expect(kinds(thread(meta, 'review'))).toEqual(['started', 'progress', 'progress', 'progress'])
+    expect(kinds(thread(meta, 'running'))).toEqual(['started', 'progress', 'progress', 'progress*'])
+  })
+
+  it('a report of an older CLI after the log (newer signal): its line goes last, with no time', () => {
+    const later = '2026-11-20T10:50:00.000Z'
+    const t = thread({ startedAt: started, progress: 'Fixing the lint', lastSignal: later, progressLog: log }, 'running')
+    expect(kinds(t)).toEqual(['started', 'progress', 'progress', 'progress', 'progress*'])
+    expect(t.events[4]).toMatchObject({ at: null, text: 'Fixing the lint' })
+  })
+
+  it('finished: the history stays, before the end', () => {
+    const t = thread({ startedAt: started, finishedAt: finished, progress: 'Writing the tests', progressLog: log }, 'review')
+    expect(kinds(t)).toEqual(['started', 'progress', 'progress', 'progress', 'finished*'])
+    expect(kinds(thread({ startedAt: started, finishedAt: finished, failReason: 'Red', progressLog: log }, 'failed')))
+      .toEqual(['started', 'progress', 'progress', 'progress', 'failed*'])
+  })
+
+  it('entries from before the start are an earlier attempt\'s: left out', () => {
+    const restarted = '2026-11-20T10:30:00.000Z'
+    const t = thread({ startedAt: restarted, lastSignal: at3, progressLog: log }, 'running')
+    expect(t.events.map((e) => e.text)).toEqual([null, 'Writing the tests'])
+  })
+})
+
+describe('agentProgressLog (the block’s `progressLog`)', () => {
+  it('reads each entry: time, percent or -, text decoded; skips what does not read', () => {
+    expect(agentProgressLog({ progressLog: '2026-11-20T10:05:00.000Z 40 50%25 done%3B next; 2026-11-20T10:06:00Z - Plain; 2026-11-20T10:08:00.000Z 90' }))
+      .toEqual([
+        { at: '2026-11-20T10:05:00.000Z', percent: 40, text: '50% done; next' },
+        { at: '2026-11-20T10:06:00Z', percent: null, text: 'Plain' },
+        { at: '2026-11-20T10:08:00.000Z', percent: 90, text: '' },
+      ])
+    const bad = ['', 'junk', '2026-11-20 10:05 40 x', '2026-11-20T10:05:00.000Z 101 x', '2026-11-20T10:05:00.000Z x text', '2026-11-20T10:05:00.000Z ? Why?', '2026-13-45T10:05:00.000Z - x']
+    for (const v of bad) expect(agentProgressLog({ progressLog: v }), v).toEqual([])
+    expect(agentProgressLog({})).toEqual([])
+    expect(agentProgressLog(null)).toEqual([])
+  })
+
+  it('the same reading as the CLI, and the CLI writes what it reads', async () => {
+    const { createRequire } = await import('node:module')
+    const cli = createRequire(import.meta.url)('../../cli/noteflow.js') as {
+      parseAgentProgressLog: (v: unknown) => unknown
+      appendAgentProgressLog: (meta: Record<string, string>, e: Record<string, unknown>) => Record<string, string>
+      AGENT_PROGRESS_LOG_MAX: number
+      AGENT_PROGRESS_LOG_TEXT_MAX: number
+    }
+    const values = [
+      '2026-11-20T10:05:00.000Z 40 50%25 done%3B next; junk; 2026-11-20T10:07:00.000Z ? Why?',
+      '2026-11-20T10:05:00.000Z 101 x; 2026-11-20T10:06:00Z - ok %2 raw',
+      '', ';;', '2026-11-20T10:08:00.000Z 90',
+    ]
+    for (const v of values) expect(agentProgressLog({ progressLog: v }), v).toEqual(cli.parseAgentProgressLog(v))
+    // Written by the CLI → read by the app as written: '%' and ';' survive, the separator never breaks an entry.
+    const meta: Record<string, string> = { startedAt: '2026-11-20T10:00:00.000Z' }
+    cli.appendAgentProgressLog(meta, { at: '2026-11-20T10:05:00.000Z', percent: 30, text: '30%; then\nthe rest' })
+    cli.appendAgentProgressLog(meta, { at: '2026-11-20T10:06:00.000Z', text: 'A or B' })
+    cli.appendAgentProgressLog(meta, { at: '2026-11-20T10:07:00.000Z', percent: 50 })
+    expect(agentProgressLog(meta)).toEqual([
+      { at: '2026-11-20T10:05:00.000Z', percent: 30, text: '30%; then the rest' },
+      { at: '2026-11-20T10:06:00.000Z', percent: null, text: 'A or B' },
+      { at: '2026-11-20T10:07:00.000Z', percent: 50, text: '' },
+    ])
+    // Capped: the last MAX entries, each text cut at TEXT_MAX characters.
+    const long: Record<string, string> = { startedAt: '2026-11-20T10:00:00.000Z' }
+    for (let i = 0; i < cli.AGENT_PROGRESS_LOG_MAX + 5; i++) {
+      cli.appendAgentProgressLog(long, { at: new Date(Date.parse('2026-11-20T10:00:00.000Z') + i * 1000).toISOString(), text: `step ${i} ${'x'.repeat(400)}` })
+    }
+    const kept = agentProgressLog(long)
+    expect(kept).toHaveLength(cli.AGENT_PROGRESS_LOG_MAX)
+    expect(kept[0].text.startsWith('step 5 ')).toBe(true)
+    expect(Array.from(kept[0].text)).toHaveLength(cli.AGENT_PROGRESS_LOG_TEXT_MAX)
+    expect(kept[0].text.endsWith('…')).toBe(true)
+    // An earlier attempt's entries go when one is added after a new start.
+    const again: Record<string, string> = { startedAt: '2026-11-20T11:00:00.000Z', progressLog: '2026-11-20T10:05:00.000Z - old' }
+    cli.appendAgentProgressLog(again, { at: '2026-11-20T11:01:00.000Z', text: 'new' })
+    expect(again.progressLog).toBe('2026-11-20T11:01:00.000Z - new')
+  })
+
+  it('U+2028 / U+2029 in a report: one space, so the header line still reads; the app clips as the CLI does', async () => {
+    const { createRequire } = await import('node:module')
+    const cli = createRequire(import.meta.url)('../../cli/noteflow.js') as {
+      appendAgentProgressLog: (meta: Record<string, string>, e: Record<string, unknown>) => Record<string, string>
+      agentProgressLogText: (v: unknown) => string
+      agentOneLine: (v: unknown) => string
+      parseAgentDoc: (text: string) => { id: string; meta: Record<string, string>; body: string }[]
+      serializeAgentDoc: (blocks: { id: string; meta: Record<string, string>; body: string }[]) => string
+      AGENT_PROGRESS_LOG_TEXT_MAX: number
+    }
+    const LS = String.fromCharCode(0x2028)
+    const PS = String.fromCharCode(0x2029)
+    const meta: Record<string, string> = { startedAt: '2026-11-20T10:00:00.000Z', progress: cli.agentOneLine(`one${LS}two ${PS} three`) }
+    expect(meta.progress).toBe('one two three')
+    cli.appendAgentProgressLog(meta, { at: '2026-11-20T10:05:00.000Z', text: `first${LS}line` })
+    cli.appendAgentProgressLog(meta, { at: '2026-11-20T10:06:00.000Z', text: `second${PS}line` })
+    // Through agent.md and back: the key is still there, with both entries.
+    const [back] = cli.parseAgentDoc(cli.serializeAgentDoc([{ id: 'k3f9a', meta: { title: 'T', ...meta }, body: '' }]))
+    expect(back.meta.progress).toBe('one two three')
+    expect(agentProgressLog(back.meta).map((e) => e.text)).toEqual(['first line', 'second line'])
+    // The clip of the app = the CLI's.
+    expect(AGENT_PROGRESS_LOG_TEXT_MAX).toBe(cli.AGENT_PROGRESS_LOG_TEXT_MAX)
+    for (const v of ['short', `a${LS}b`, ` x \n y `, 'é'.repeat(300), `${'word '.repeat(70)}`, '🙂'.repeat(290)]) {
+      expect(agentProgressLogText(v), v.slice(0, 20)).toBe(cli.agentProgressLogText(v))
+    }
+  })
+})
+
+describe('foldAgentThread (a long timeline folds the earlier updates)', () => {
+  const ev = (kind: 'started' | 'progress' | 'question' | 'finished', n: number) => ({ kind, at: n, text: kind === 'started' || kind === 'finished' ? null : `#${n}`, now: false })
+  const events = [ev('started', 0), ...Array.from({ length: 12 }, (_, i) => ev(i === 3 ? 'question' : 'progress', i + 1)), ev('finished', 13)]
+
+  it('up to the limit nothing folds', () => {
+    const short = events.slice(0, 9).concat(ev('finished', 13)) // 8 updates
+    expect(foldAgentThread(short, false)).toMatchObject({ foldable: false, before: short, hidden: 0, after: [] })
+  })
+
+  it('above it, the start, the fold, then the last five updates and the end; open, all of them after the fold', () => {
+    const closed = foldAgentThread(events, false)
+    expect(closed.foldable).toBe(true)
+    expect(closed.before.map((e) => e.at)).toEqual([0])
+    expect(closed.hidden).toBe(7)
+    expect(closed.after.map((e) => e.at)).toEqual([8, 9, 10, 11, 12, 13])
+    expect(closed.afterFrom).toBe(8)
+    const open = foldAgentThread(events, true)
+    expect(open).toMatchObject({ foldable: true, hidden: 0, afterFrom: 1 })
+    expect(open.after).toHaveLength(13)
   })
 })
 

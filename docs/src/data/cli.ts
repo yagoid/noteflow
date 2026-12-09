@@ -1,5 +1,5 @@
 // Structural reference data for the /cli page — NoteFlow CLI v2.26.0: the v2.7.0 reference plus `history` (v2.13.0), `origin` / `--merge` (v2.14.0),
-// `sections --json` / same-titled notes addressed by folder name (v2.15.0) and the agent tasks group — `task …` (v2.17.0) and `run` (v2.18.x; `--parallel` v2.19.0, `--model` v2.20.0; `task start` records a Claude Desktop session, v2.21.0; `task report --percent`, v2.22.0; `run --effort`, v2.23.0; repeatable `--tag`, `group create --color` validated (name or hex), v2.24.2; `--on-finish` defaults to `review`, v2.25.0; the task commands record tokens and estimated cost (`usage`), v2.26.0).
+// `sections --json` / same-titled notes addressed by folder name (v2.15.0) and the agent tasks group — `task …` (v2.17.0) and `run` (v2.18.x; `--parallel` v2.19.0, `--model` v2.20.0; `task start` records a Claude Desktop session, v2.21.0; `task report --percent`, v2.22.0; `run --effort`, v2.23.0; repeatable `--tag`, `group create --color` validated (name or hex), v2.24.2; `--on-finish` defaults to `review`, v2.25.0; the task commands record tokens and estimated cost (`usage`), v2.26.0; `report` keeps a timed history, `progressLog`, v2.32.0).
 // Language-neutral fields (usage, flags, examples, colour tokens) live here once;
 // the short bilingual descriptions are inline per row (the table is ~30 rows with
 // 80% identical structure — two mirror files would drift apart).
@@ -475,8 +475,8 @@ export const cliGroups: CliGroup[] = [
         id: 'task-report',
         usage: 'noteflow task report <id> "<what you are doing>" [--percent <0-100>]',
         desc: {
-          en: 'One line of progress (it overwrites the previous one) — and the signal that the agent is alive. Brings a waiting task back to running.',
-          es: 'Una línea de progreso (sustituye a la anterior) — y la señal de que el agente sigue vivo. Devuelve a «en curso» una tarea que esperaba respuesta.',
+          en: 'One line of progress (it replaces the previous one as what the agent is doing, and each one is kept with its time in the task’s timeline) — and the signal that the agent is alive. Brings a waiting task back to running.',
+          es: 'Una línea de progreso (sustituye a la anterior como lo que hace el agente, y cada una queda con su hora en la línea de tiempo de la tarea) — y la señal de que el agente sigue vivo. Devuelve a «en curso» una tarea que esperaba respuesta.',
         },
         flags: [
           { flag: '--percent <0-100>', desc: { en: 'The agent’s estimate of how much of the whole task is done (<code>40</code> or <code>40%</code>; any other value → exit 1, nothing changes). The app shows it as a bar in the task’s report while the agent works. The text or <code>--percent</code> may go alone: the other keeps its last value.', es: 'La estimación del agente de cuánto lleva de la tarea entera (<code>40</code> o <code>40%</code>; otro valor → exit 1, no cambia nada). La app la enseña como una barra en el informe de la tarea mientras el agente trabaja. El texto o <code>--percent</code> pueden ir solos: el otro conserva su último valor.' } },
@@ -529,8 +529,8 @@ export const cliGroups: CliGroup[] = [
         id: 'task-show',
         usage: 'noteflow task show <id> [--json]',
         desc: {
-          en: 'A task’s metadata and its report (<code>--json</code> adds <code>percent</code>, <code>usage</code> when it is known, <code>meta</code> and <code>report</code>).',
-          es: 'Los metadatos de una tarea y su informe (<code>--json</code> añade <code>percent</code>, <code>usage</code> si se conoce, <code>meta</code> y <code>report</code>).',
+          en: 'A task’s metadata, what the agent reported while it worked (each report, with its time) and its report (<code>--json</code> adds <code>percent</code>, <code>usage</code> when it is known, <code>progressLog</code>, <code>meta</code> and <code>report</code>).',
+          es: 'Los metadatos de una tarea, lo que el agente fue informando (cada aviso, con su hora) y su informe (<code>--json</code> añade <code>percent</code>, <code>usage</code> si se conoce, <code>progressLog</code>, <code>meta</code> y <code>report</code>).',
         },
       },
       {

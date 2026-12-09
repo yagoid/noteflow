@@ -2258,11 +2258,24 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
     suscripción no se paga aparte) y, mientras el agente no ha cerrado (en vivo o sin señal), que está
     medido en su último aviso. Una línea que no se parte: se recorta con puntos suspensivos si no cabe.
   - **Línea de tiempo** (`agentThread`, puro, con test): **solo lo que dice el bloque**, sin inventar
-    eventos ni horas — *Started* (`startedAt`, con la rama), lo que hace ahora (`progress`, solo si está
-    vivo; sin hora: el bloque no la guarda), la pregunta de `waiting` (en `--accent-3`, con *Reply in its
-    terminal.*; sin texto, *The agent is asking something*), el motivo de `failed` (en rojo, a la hora de
+    eventos ni horas — *Started* (`startedAt`, con la rama), **todo lo que el agente fue informando en
+    este intento**, cada `report` **a su hora** (`progressLog`, CLI 2.32.0, tarea ho4ff 2026-12-09;
+    mientras trabaja, sin señal o ya cerrada —`review`/`done`/`failed`/`interrupted`—, pero **no** en
+    `queued` ni en un estado desconocido: reencolada, el bloque conserva el intento anterior, que no es
+    trabajo en curso; un report con `--percent` solo no es evento; un report solo es «ahora» mientras
+    corre), lo que hace ahora si el histórico no lo dice (un `progress` que no es el último texto del
+    histórico, comparados con el mismo recorte que hace el CLI —`agentProgressLogText`—: lo escribió un
+    CLI anterior a 2.32; sin hora y solo si está vivo; **no** se deduce de `lastSignal`, que el latido de
+    `noteflow run` mueve), la pregunta de `waiting` (en `--accent-3`, con *Reply in its terminal.*, a la
+    hora de `askedAt`, la del `ask` que la puso —sin esa clave, sin hora—; sin texto, *The agent is
+    asking something*; las preguntas ya contestadas no quedan: `ask` no escribe en el histórico, ver
+    `note-format.md`), el motivo de `failed` (en rojo, a la hora de
     `finishedAt`), *Finished* (`finishedAt` + commits y ficheros), *Interrupted* y *No signal* (cuánto
-    hace de la última señal). **No hay evento "encargada"**: el bloque no tiene esa hora (`createdAt` es
+    hace de la última señal). Las entradas anteriores al `startedAt` son de otro intento y no salen.
+    **Pliegue** (`foldAgentThread`, puro, con test): con más de 8 avisos, se ven los 5 últimos y, justo bajo
+    *Started*, un botón de texto discreto (`.agent-thread-more` en `agentTasks.css`, sin punto en la
+    línea) *Show N earlier updates* / *Show fewer updates* que despliega y pliega en su sitio; igual en
+    el informe del editor y en la ficha de la vista de agentes. **No hay evento "encargada"**: el bloque no tiene esa hora (`createdAt` es
     cuando el CLI escribió el bloque por primera vez, a menudo al empezar). El evento actual lleva el punto
     relleno del color del estado (el inicio solo es "ahora" mientras corre sin nada más que decir). Hora
     `HH:mm` si es de hoy, día (`Nov 19`) si no; la fecha completa en el tooltip.
@@ -7275,6 +7288,15 @@ hace hoy la app) en `note-format.md` § "Tareas para agentes"; aquí, los comand
   `--percent <0-100>`, sin placeholder traducido). `task list` lo enseña en la línea de progreso
   (`… 40% · texto`) y `list`/`show --json` traen `percent` (número o `null`). Lo borra el `start` que
   reclama, con `progress`.
+- **Histórico de avisos (v2.32.0, `appendAgentProgressLog`; tarea ho4ff):** cada `report` añade además
+  una entrada con su hora (la de su `lastSignal`), su `--percent` y su texto a la clave `progressLog` del
+  bloque (formato y límites en `note-format.md`; `ask` no, por una carrera con `finish` que explica ahí).
+  Así la línea de tiempo de la app es completa, no solo el último `progress`. `task show` la lista bajo
+  *Progress* (en vez de la clave en crudo) y `show --json` trae `progressLog` ya leído (`[{ at, percent,
+  text }]`). La borra el `start` que reclama, con `progress`. `ask` graba aparte la hora de su pregunta
+  (`askedAt`, que se borra con `question`; `note-format.md`). `agentOneLine` pasa también U+2028 / U+2029
+  a un espacio: con uno de ellos, la línea de la clave no se leía y se perdía entera (`progress`,
+  `question`, `progressLog`…).
 - **Uso y coste (v2.26.0, `agentUsageFor` / `applyAgentUsage`): cuánto ha gastado la tarea.** `report`,
   `ask`, `finish` y `fail` miden solos los tokens del agente en **esa** tarea y los guardan en la clave
   `usage` (`note-format.md`); el agente no hace nada. Se mide **antes** del lock (en el `pickDirs` de la

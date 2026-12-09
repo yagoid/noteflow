@@ -628,6 +628,50 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     expect(cli.parseAgentPercent(undefined)).toBeNull()
   })
 
+  it('report: each one is kept, at its time, in progressLog (ask is not); show lists them; a new start clears it', () => {
+    const id = queue('login')
+    ok(['task', 'start', id])
+    ok(['task', 'report', id, 'reading; the code', '--percent', '10'])
+    ok(['task', 'ask', id, 'Keep it?'])
+    // The ask keeps its time apart (askedAt: a run's heartbeat moves lastSignal on); the next report clears it.
+    expect(block(id).meta.askedAt).toBe(block(id).meta.lastSignal)
+    ok(['task', 'report', id, 'writing 100% of the fix'])
+    expect(block(id).meta).not.toHaveProperty('askedAt')
+    ok(['task', 'ask', id, 'Really?'])
+    ok(['task', 'report', id, '--percent', '60'])
+    expect(block(id).meta).not.toHaveProperty('askedAt')
+    ok(['task', 'report', id, '--percent', '70'])
+    const meta = block(id).meta
+    const entries = cli.parseAgentProgressLog(meta.progressLog) as { at: string; percent: number | null; text: string }[]
+    expect(entries.map(({ at, ...e }) => e)).toEqual([
+      { percent: 10, text: 'reading; the code' },
+      { percent: null, text: 'writing 100% of the fix' },
+      { percent: 60, text: '' },
+      { percent: 70, text: '' },
+    ])
+    // Each at the signal it gave; one line, out of AGENT_META_KEYS (after the known keys).
+    expect(entries[3].at).toBe(meta.lastSignal)
+    expect(meta.progressLog).not.toMatch(/[;%] (?!\d{4}-)/) // ';' and '%' of the texts are encoded
+    const header = read(AGENT_MD).split(/\r?\n/)
+    expect(header.findIndex((l) => l.startsWith('progressLog: '))).toBeGreaterThan(header.findIndex((l) => l.startsWith('cwd: ')))
+    // show: the history after the metadata, not the raw key; --json parses it.
+    const shown = ok(['task', 'show', id]).stdout
+    expect(shown).not.toContain('progressLog:')
+    expect(shown).toMatch(/ {2}Progress\r?\n {4}\S+Z {2}10% {3}reading; the code\r?\n {4}\S+Z {8}writing 100% of the fix\r?\n {4}\S+Z {2}60%\r?\n {4}\S+Z {2}70%\r?\n/)
+    expect(JSON.parse(ok(['task', 'show', id, '--json']).stdout).progressLog).toEqual(entries)
+    // finish keeps it (the app shows the history with the finished task) and clears a question's time with the question.
+    ok(['task', 'ask', id, 'Last one?'])
+    ok(['task', 'finish', id, '--summary', 'Done'])
+    expect(block(id).meta).not.toHaveProperty('askedAt')
+    expect(block(id).meta.progressLog).toBe(meta.progressLog)
+    // A new start clears it, with the progress.
+    const other = queue('docs')
+    ok(['task', 'start', other])
+    ok(['task', 'report', other, 'first try'])
+    ok(['task', 'start', other, '--force'])
+    expect(block(other).meta).not.toHaveProperty('progressLog')
+  })
+
   it('finish needs a report; on-finish check → done and the box checked', () => {
     const id = queue('login')
     ok(['task', 'start', id])

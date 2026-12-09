@@ -288,6 +288,56 @@ export function agentPercent(meta: Readonly<Record<string, string>> | null | und
   return n <= 100 ? n : null
 }
 
+// What the agent reported while it worked ─ the block's optional `progressLog` line.
+
+/** The longest text an entry keeps (the CLI's AGENT_PROGRESS_LOG_TEXT_MAX). */
+export const AGENT_PROGRESS_LOG_TEXT_MAX = 280
+
+/**
+ * A report's text as its `progressLog` entry keeps it — one line (line breaks,
+ * U+2028 / U+2029 included, and the blanks around them as one space), cut at
+ * AGENT_PROGRESS_LOG_TEXT_MAX characters with '…'. The same rule as the CLI's
+ * (agentProgressLogText): how the timeline tells `progress` from the log's last entry.
+ */
+export function agentProgressLogText(value: string): string {
+  const chars = Array.from(value.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim())
+  return chars.length > AGENT_PROGRESS_LOG_TEXT_MAX ? `${chars.slice(0, AGENT_PROGRESS_LOG_TEXT_MAX - 1).join('').trimEnd()}…` : chars.join('')
+}
+
+/** The states whose timeline shows the reports of the attempt: at work, silent, or through with it. */
+const AGENT_THREAD_HISTORY_STATES: readonly string[] = [...AGENT_LIVE_STATES, AGENT_NO_SIGNAL, 'review', 'done', 'failed', 'interrupted']
+
+export interface AgentProgressEntry {
+  /** As stored (ISO). */
+  at: string
+  /** The report's --percent; null without one. */
+  percent: number | null
+  /** '' for a report with --percent alone. */
+  text: string
+}
+
+const AGENT_PROGRESS_LOG_ENTRY_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z) (\d{1,3}|-)(?: (.*))?$/
+
+/**
+ * The entries of a block's `progressLog` (CLI 2.32.0; one per `task report`,
+ * oldest first, '; ' between them: `<ISO> <percent | -> <text>`, '%' and ';'
+ * of the text as %25 / %3B) — [] without one. Tolerant:
+ * an entry that does not read is skipped. The same reading as the CLI's
+ * (parseAgentProgressLog); format in note-format.md.
+ */
+export function agentProgressLog(meta: Readonly<Record<string, string>> | null | undefined): AgentProgressEntry[] {
+  const entries: AgentProgressEntry[] = []
+  for (const raw of (meta?.progressLog ?? '').split(';')) {
+    const m = AGENT_PROGRESS_LOG_ENTRY_RE.exec(raw.trim())
+    if (!m || !Number.isFinite(Date.parse(m[1]))) continue
+    const percent = m[2] === '-' ? null : Number(m[2])
+    if (percent !== null && percent > 100) continue
+    const text = (m[3] ?? '').replace(/%(?:25|3[Bb])/g, (s) => (s === '%25' ? '%' : ';')).trim()
+    entries.push({ at: m[1], percent, text })
+  }
+  return entries
+}
+
 // What a task has spent ─ the block's optional `usage` line.
 
 export interface AgentModelUsage {
@@ -499,7 +549,8 @@ export function agentShortPaths(paths: readonly string[]): string[] {
 /**
  * One event of the report's timeline. Only what the block says — no event or
  * hour is made up: `at` is null when the block has no time for it (a progress
- * line, a question: the block keeps the text, not when it came).
+ * line that is not in `progressLog`: written by a CLI before 2.32.0, which kept
+ * the text, not when it came).
  */
 export interface AgentThreadEvent {
   kind: 'started' | 'progress' | 'question' | 'failed' | 'finished' | 'interrupted' | 'noSignal'
@@ -519,17 +570,43 @@ export interface AgentThread {
 
 /**
  * The report's timeline for a task in `displayState`: started (with its
- * branch), what the agent is doing (while it is live), its question
- * (waiting), why it failed, finished (with commits and files), interrupted,
- * no signal. There is no "queued at" event: the block has no time for that
- * (`createdAt` is when the CLI first wrote the block, often at the start).
+ * branch), everything the agent reported in this attempt — each report of
+ * `progressLog`, at its time — while it works or once it is through with it
+ * (not queued again, nor in a state this version does not know: that is an
+ * earlier attempt's), what it is doing now if the log does not say it (a CLI
+ * before 2.32.0: without a time, only while it is live), its question (waiting:
+ * at `askedAt`, the time of its `task ask`; none from a CLI before 2.32.0), why
+ * it failed, finished (with commits and files), interrupted, no signal. There
+ * is no "queued at" event: the block has no time for that (`createdAt` is when
+ * the CLI first wrote the block, often at the start). Log entries from before
+ * `startedAt` are an earlier attempt's (an older CLI's claim does not clear the
+ * key): left out. A report is "now" only while the agent runs.
  */
 export function agentThread(meta: Readonly<Record<string, string>>, displayState: string, facts: AgentFacts): AgentThread {
   const events: AgentThreadEvent[] = []
   const text = (v: string | undefined) => v?.trim() || null
+  const since = (ms: number) => facts.startedAt === null || ms >= facts.startedAt
   if (facts.startedAt !== null) events.push({ kind: 'started', at: facts.startedAt, text: null, now: false })
-  if (agentIsLive(displayState) && text(meta.progress)) events.push({ kind: 'progress', at: null, text: text(meta.progress), now: false })
-  if (displayState === 'waiting') events.push({ kind: 'question', at: null, text: text(meta.question), now: false })
+  let lastSaid: string | null = null
+  if (AGENT_THREAD_HISTORY_STATES.includes(displayState)) {
+    for (const entry of agentProgressLog(meta)) {
+      const at = Date.parse(entry.at)
+      if (!since(at) || !entry.text) continue
+      events.push({ kind: 'progress', at, text: entry.text, now: false })
+      lastSaid = entry.text
+    }
+  }
+  // The log says what the agent is doing, unless its line is another one (a report of a CLI
+  // before 2.32.0, which does not log): then that line, with no time. Told apart as the CLI
+  // clips the line it logs — never by lastSignal, which the heartbeat of a run moves on.
+  const progress = text(meta.progress)
+  if (agentIsLive(displayState) && progress && agentProgressLogText(progress) !== lastSaid) {
+    events.push({ kind: 'progress', at: null, text: progress, now: false })
+  }
+  if (displayState === 'waiting') {
+    const asked = Date.parse(meta.askedAt ?? '')
+    events.push({ kind: 'question', at: Number.isFinite(asked) && since(asked) ? asked : null, text: text(meta.question), now: false })
+  }
   if (displayState === 'failed') events.push({ kind: 'failed', at: facts.finishedAt, text: text(meta.failReason), now: false })
   if ((displayState === 'done' || displayState === 'review') && facts.finishedAt !== null) {
     events.push({ kind: 'finished', at: facts.finishedAt, text: null, now: false })
@@ -537,8 +614,8 @@ export function agentThread(meta: Readonly<Record<string, string>>, displayState
   if (displayState === 'interrupted') events.push({ kind: 'interrupted', at: facts.finishedAt, text: null, now: false })
   if (displayState === AGENT_NO_SIGNAL) events.push({ kind: 'noSignal', at: null, text: null, now: false })
   const last = events[events.length - 1]
-  // The start is "now" only while the agent runs with nothing newer to say.
-  if (last && (last.kind !== 'started' || displayState === 'running')) last.now = true
+  // The start, or a report, is "now" only while the agent runs (with nothing newer to say).
+  if (last && ((last.kind !== 'started' && last.kind !== 'progress') || displayState === 'running')) last.now = true
   const started = events.some((e) => e.kind === 'started')
   const finished = events.some((e) => e.kind === 'finished')
   return {
@@ -549,6 +626,40 @@ export function agentThread(meta: Readonly<Record<string, string>>, displayState
       filesChanged: finished ? null : facts.filesChanged,
     },
   }
+}
+
+/** More reports (and a question) than this in a timeline → the earlier ones fold. */
+export const AGENT_THREAD_FOLD_AFTER = 8
+/** …and these many, the latest, stay in sight. */
+export const AGENT_THREAD_FOLD_KEEP = 5
+
+export interface AgentThreadFold {
+  /** Whether there is a fold to open or close; without one, everything is in `before`. */
+  foldable: boolean
+  /** What comes before the reports and questions (the start). */
+  before: AgentThreadEvent[]
+  /** How many of them the fold hides (0 when open). */
+  hidden: number
+  /** What follows the fold, and where it starts in `events` (for stable keys). */
+  after: AgentThreadEvent[]
+  afterFrom: number
+}
+
+/**
+ * A timeline with its earlier reports and questions folded (unless `open`):
+ * `before`, then the place of the fold (its button stays there, open or
+ * closed), then `after` (the latest reports and questions — all of them when
+ * open — and every event that follows). Folds only above
+ * AGENT_THREAD_FOLD_AFTER of them, keeping the last AGENT_THREAD_FOLD_KEEP.
+ */
+export function foldAgentThread(events: readonly AgentThreadEvent[], open: boolean): AgentThreadFold {
+  const said = (e: AgentThreadEvent) => e.kind === 'progress' || e.kind === 'question'
+  const count = events.filter(said).length
+  if (count <= AGENT_THREAD_FOLD_AFTER) return { foldable: false, before: [...events], hidden: 0, after: [], afterFrom: events.length }
+  // They come one after the other, right after the start (agentThread).
+  const first = events.findIndex(said)
+  const hidden = open ? 0 : count - AGENT_THREAD_FOLD_KEEP
+  return { foldable: true, before: events.slice(0, first), hidden, after: events.slice(first + hidden), afterFrom: first + hidden }
 }
 
 /** Is there anything in `facts` worth a grid? */

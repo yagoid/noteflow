@@ -21,6 +21,7 @@ import {
   agentStateTone,
   agentThread,
   agentUsage,
+  foldAgentThread,
   formatAgentDuration,
   formatAgentTokens,
   formatAgentUsd,
@@ -158,6 +159,8 @@ export function AgentReportPopover({
   const display = useAgentDisplayState(agentId, agentState, encrypted) ?? agentState
   const [confirming, setConfirming] = useState(false)
   const [copied, setCopied] = useState(false)
+  // The agent's earlier updates, folded in a long timeline (foldAgentThread).
+  const [threadOpen, setThreadOpen] = useState(false)
   const [promptFeedback, setPromptFeedback] = useState<'copied' | 'failed' | null>(null)
   const runVisible = useAgentRunVisible()
   // "Run on another computer": the computers this one can ask, and what the block says of a request.
@@ -588,7 +591,8 @@ export function AgentReportPopover({
         return (
           <>
             <span className="agent-report-ask">{e.text ?? s.thread.question}</span>
-            <span className="agent-report-hint">{desktop ? s.thread.replyHintDesktop : s.thread.replyHint}</span>
+            {/* Only the one it waits on: an earlier question was answered. */}
+            {e.now && <span className="agent-report-hint">{desktop ? s.thread.replyHintDesktop : s.thread.replyHint}</span>}
           </>
         )
       case 'failed':
@@ -607,6 +611,16 @@ export function AgentReportPopover({
           : desktop ? s.noSignalUnknownDesktop : s.noSignalUnknown
     }
   }
+
+  const fold = foldAgentThread(thread.events, threadOpen)
+  const threadEvent = (e: AgentThreadEvent, i: number) => (
+    <li key={i} className={`agent-report-ev agent-report-ev--${e.kind}${e.now ? ' is-now' : ''}`}>
+      {e.at !== null
+        ? <time dateTime={new Date(e.at).toISOString()} title={formatDate(e.at, s.dateFormat)}>{when(e.at)}</time>
+        : <span className="agent-report-ev-time" />}
+      <p>{eventText(e)}</p>
+    </li>
+  )
 
   const strip = [
     thread.leftover.branch,
@@ -685,14 +699,16 @@ export function AgentReportPopover({
       <div className="agent-report-scroll">
         {thread.events.length > 0 && (
           <ol className="agent-report-thread">
-            {thread.events.map((e) => (
-              <li key={e.kind} className={`agent-report-ev agent-report-ev--${e.kind}${e.now ? ' is-now' : ''}`}>
-                {e.at !== null
-                  ? <time dateTime={new Date(e.at).toISOString()} title={formatDate(e.at, s.dateFormat)}>{when(e.at)}</time>
-                  : <span className="agent-report-ev-time" />}
-                <p>{eventText(e)}</p>
+            {fold.before.map((e, i) => threadEvent(e, i))}
+            {fold.foldable && (
+              <li className="agent-report-ev agent-report-ev--fold">
+                <span className="agent-report-ev-time" />
+                <button type="button" className="agent-thread-more" aria-expanded={threadOpen} onClick={() => setThreadOpen((v) => !v)}>
+                  {threadOpen ? s.thread.showFewer : plural(s.thread.showEarlier, fold.hidden)}
+                </button>
               </li>
-            ))}
+            )}
+            {fold.after.map((e, i) => threadEvent(e, fold.afterFrom + i))}
           </ol>
         )}
 

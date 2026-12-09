@@ -412,10 +412,10 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     varios ids y de él sale el `Next:` de `finish`/`fail`; **`noteflow run --parallel` no lo graba y borra el
     que hubiera** en las tareas del run, para que el `finish` de un subagente nunca mande a otro a por la
     tarea de un tercero), `progress` (una línea, se
-    sobrescribe; su porcentaje, `percent`, va aparte: abajo), `question`, `failReason`, `gitBranch`, `gitStartHead`, `gitEndHead`, `gitCommits`,
+    sobrescribe; su porcentaje, `percent`, y el histórico de todas, `progressLog`, van aparte: abajo), `question`, `failReason`, `gitBranch`, `gitStartHead`, `gitEndHead`, `gitCommits`,
     `gitFilesChanged`, `orphanedAt`. Timestamps ISO. Las claves vacías no se escriben; las desconocidas se
     conservan (detrás de las conocidas). Fuera de esa lista (detrás, en el mismo sitio en todas las
-    versiones) van `run`, `model`, `effort` y `claim` (abajo), además de `percent`, `usage`, `gitFiles`,
+    versiones) van `run`, `model`, `effort` y `claim` (abajo), además de `percent`, `progressLog`, `askedAt`, `usage`, `gitFiles`,
     `desktopSession` y las de una petición a otro equipo (`runOn`, `runVia`, `runAt`, `runSig`,
     `runRejected`, `runRejectedAt`, `runRejectedBy`).
   - **`claim`** (CLI 2.27.0, pasada de producción P3): el token del claim que tiene la tarea —
@@ -479,6 +479,41 @@ móvil aún no lo conoce. Dos piezas, las dos sincronizadas:
     (`parseAgentUsage` del CLI = `agentUsage` de `src/lib/agentTaskUi.ts`, hay test que los compara): un
     grupo o un valor que no se lee se salta. La app la enseña en el informe. **Fuera de
     `AGENT_META_KEYS`**, como `percent`.
+  - **`progressLog`** (CLI v2.32.0, opcional; tarea ho4ff, 2026-12-09): el **histórico** de lo que el
+    agente fue informando en este intento — `progress` solo guarda el último texto, y sin hora. **Una
+    sola línea** (una clave: la fusión de bloques la toma entera, del lado con la señal más reciente, como
+    `progress`), una entrada por `task report`, de la más vieja a la más nueva, separadas por `; `:
+    `progressLog: 2026-12-09T10:05:00.000Z 10 Leyendo el código; 2026-12-09T10:40:00.000Z - Escribiendo los tests; 2026-12-09T10:50:00.000Z 80`.
+    Cada entrada: la hora ISO (la misma que el `lastSignal` que escribe ese `report`), luego su
+    `--percent` (`0`–`100`) o `-` (sin `--percent`), y el texto (falta en un report con `--percent`
+    solo); en el texto, `%` → `%25` y `;` → `%3B` (al leer solo se decodifican esos dos), así el
+    separador nunca aparece dentro. El texto va en una línea (`agentOneLine`: los saltos, también U+2028 /
+    U+2029, que el `.` de `AGENT_META_RE` no lee y harían que la clave entera se ignorase, pasan a un
+    espacio) y **cortado a 280 caracteres** con `…` (`agentProgressLogText`; la app recorta igual,
+    `agentProgressLogText` de `agentTaskUi.ts`, con test que los compara). **40 entradas como mucho** (las
+    últimas), para que `agent.md` no crezca sin límite en cada sync.
+    La escribe **solo `report`** (`appendAgentProgressLog`). **`ask` no** (a propósito): `finish`/`fail`
+    borran su `question`, pero una entrada suya se quedaría, y un `finish` de este equipo que se rehace
+    sobre un remoto sin el bloque del `ask` (aún sin subir) escribiría aquí un bloque distinto del que sube:
+    el `ask` retenido en ese momento se rechaza con su línea ya arriba (`inv10/failed-but-applied`, caso
+    `ask-up-whole-then-finished-here` de `tests/sync/fullCases.test.ts`). La hora de la pregunta va en
+    `askedAt` (abajo). La borra el `task start` que reclama
+    (con `progress`; no la reimpresión del `start` dentro de un run); `finish`/`fail` la conservan. Al
+    añadir una entrada se quitan las anteriores al `startedAt` del bloque: un CLI anterior a 2.32 no conoce
+    la clave y su claim no la borra. Lectura tolerante e idéntica en los dos lados
+    (`parseAgentProgressLog` del CLI = `agentProgressLog` de `src/lib/agentTaskUi.ts`, hay test que los
+    compara): una entrada que no se lee se salta. La app la enseña en la línea de tiempo del informe y de la
+    ficha de la vista de agentes (`patterns.md` § "Tareas con agentes: interfaz") y `task show` la lista
+    (`Progress`; en `--json`, `progressLog` ya leído). **Fuera de `AGENT_META_KEYS`**, como `percent`: la
+    app (que no la escribe) y versiones anteriores la conservan detrás de las conocidas.
+  - **`askedAt`** (CLI v2.32.0, opcional; tarea ho4ff): la hora ISO del `task ask` que puso la pregunta
+    (`question`). No sirve `lastSignal`: el latido de `noteflow run` (`startRunHeartbeat` → `withSignal`)
+    lo mueve en los bloques `running` **y `waiting`**. La borran, con `question`, `report`, `finish`,
+    `fail`, el cierre `interrupted` de un run y el `task start` que reclama: como `question`, nunca
+    sobrevive al cierre de la tarea, así que no reabre la carrera de `ask-up-whole-then-finished-here`
+    (comprobado con `tests/sync/fullCases.test.ts` completo). La app la usa como hora de la pregunta en
+    `waiting` si no es anterior al `startedAt` (un CLI anterior no la borra al reclamar); sin ella, la
+    pregunta sale sin hora. **Fuera de `AGENT_META_KEYS`**, como `percent`.
   - **`gitFiles`** (CLI v2.28.0, opcional): los ficheros que cambió la tarea, con sus líneas. La escribe
     **solo `task finish`** ejecutado en el mismo repo git que el `start` (junto a `gitFilesChanged`, del
     mismo conjunto de ficheros; cómo se calcula: `patterns.md` § CLI "Hechos git"); la borran el `task
