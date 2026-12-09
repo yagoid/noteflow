@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - 'docs/**'
+      # The /cli page prints CLI_VERSION, read from the CLI script at build time.
+      - 'cli/noteflow.js'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

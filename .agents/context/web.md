@@ -572,9 +572,13 @@ y verifica", "ofrécete a activar el sync") — la web solo enlaza a la skill. A
   la ayuda del CLI.
 - Prosa (instalación, formato v2, avisos PowerShell/app-abierta, troubleshooting): `cli.{en,es}.ts`.
 - **Si cambia el CLI** (`cli/noteflow.js` + su `noteflow help`): reflejar comandos/flags nuevos en
-  `data/cli.ts` y la prosa afectada. La versión del CLI que cita la página vive en la meta description del
-  dict (`cli.{en,es}.ts` → `meta.description`) y en el comentario de cabecera de `data/cli.ts`; el hero no
-  tiene badge de versión.
+  `data/cli.ts` y la prosa afectada. La versión del CLI que cita la página (meta description del dict,
+  `cli.{en,es}.ts` → `meta.description`, que acaba también en og/twitter y el JSON-LD) **no se escribe a
+  mano**: el dict lleva `%CLI_VERSION%` y `getCliContent` (`i18n/docs/cli.ts`) lo sustituye en build por
+  `CLI_VERSION` de `cli/noteflow.js`, leído con `?raw` en `src/lib/cliVersion.ts` (si no lo encuentra, el
+  build falla). Por eso `pages.yml` también se dispara con cambios en `cli/noteflow.js`. El comentario de
+  cabecera de `data/cli.ts` dice hasta qué versión cubre la tabla de comandos (a mano, no se publica); el
+  hero no tiene badge de versión.
 
 ### `/ai` — fuente de verdad: **el código de `electron/ai/` + `electron/main.ts`** (y `.agents/context/ai.md`)
 Anclas: `#providers` `#embeddings` `#relations` `#rag` `#profile` `#agent` `#privacy`.
@@ -716,7 +720,7 @@ revisar esos textos y su fecha.
 
 1. ¿Es visible para el usuario? → skill `noteflow-features` (ya obligatorio) **y** revisar si toca
    alguna sección de `/features` o algún clip del mosaico de la landing (`#what`).
-2. ¿Toca el CLI? → `noteflow help` (`cmdHelp`) con el detalle, la SKILL.md del CLI solo si cambia algo que el CLI no avisa (y siempre con la **misma versión** que `CLI_VERSION`, ver `patterns.md`) **y** `/cli` (`data/cli.ts` + prosa + versión del hero).
+2. ¿Toca el CLI? → `noteflow help` (`cmdHelp`) con el detalle, la SKILL.md del CLI solo si cambia algo que el CLI no avisa (y siempre con la **misma versión** que `CLI_VERSION`, ver `patterns.md`) **y** `/cli` (`data/cli.ts` + prosa; la versión sale sola de `CLI_VERSION`).
 3. ¿Toca IA (presets, tools, umbrales, prompts, cuestionario)? → `/ai` (tabla de arriba).
 4. ¿Atajos o temas nuevos? → `/features#shortcuts` / `#personalize`.
 5. ¿Toca las tareas con agentes (estados y sus palabras, marcador `🤖`, claves de `agent.md`)? → landing
