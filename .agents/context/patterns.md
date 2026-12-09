@@ -5308,7 +5308,8 @@ diapositivas que este dispositivo no ha visto. Piezas:
   estado vive en el componente: cambiar de diapositiva o cerrar el tour lo remonta plegado. Enter/
   Espacio sobre un chip lo pulsan (el `keydown` del tour deja Enter a cualquier botón que no sea el
   principal) y el Tab-trap los incluye. Los clips los graba `scripts/whats-new-capture.cjs` desde la
-  app real (detalle en `release.md` § "Clips del tour What's new"). El de **`agents`** es el único
+  app real (detalle en `release.md` § "Clips del tour What's new"), salvo el de **`mobile`**, que
+  compone capturas reales de la app de Android (`scripts/whats-new-mobile-clip.cjs`, mismo §). El de **`agents`** es el único
   que no abre en NoteFlow: un terminal falso con un agente de IA genérico (una página HTML en una
   ventana extra del Electron lanzado, sin nombre ni estética de ningún producto real) recibe una
   petición en lenguaje natural, "ejecuta" `noteflow sections` / `noteflow add` (salida copiada de los
@@ -5338,13 +5339,14 @@ diapositivas que este dispositivo no ha visto. Piezas:
 - **Enlaces fuera de la app** (`link` en `WhatsNewSlide` = `{id, url}` → `SlideLink.tsx`): una línea
   bajo el texto que abre una URL en el navegador por `window.noteflow.openUrl` (`app:open-url` →
   `shell.openExternal`; solo comprueba que sea `https:`, sin lista de hosts). Hoy solo `mobile`
-  (v2.4.0, sin clip: fallback animado), que anuncia la app de Android y enlaza a su ficha de Google
+  (v2.4.0), que anuncia la app de Android y enlaza a su ficha de Google
   Play. Etiqueta en `whatsNew.links.<id>` (EN/ES; el test comprueba que existe y que la URL es https).
   Aspecto: es secundaria al «Next», así que sin caja ni relleno: el texto subrayado en el color de la
   diapositiva con una flecha ↗ y, al lado y en gris, el host al que lleva (para que se vea que sale de
   la app). Es un `<button>` (no `<a>`) para que lo cubran el Tab-trap y la regla de Enter del tour.
-  Las diapositivas sin clip, como esta, van también en `WHATS_NEW_SEEN` de
-  `scripts/whats-new-capture.cjs` (no en `CLIP_IDS`).
+  Su clip (`mobile.webm`, neutro) no sale de la app de escritorio, así que esta diapositiva va en
+  `WHATS_NEW_SEEN` de `scripts/whats-new-capture.cjs` pero no en `CLIP_IDS` (lo mismo que las
+  diapositivas sin clip).
 - **Animación** (`index.css` § "What's new" tour, clases `.wn-*`): entrada del modal con easing
   spring + blur; fondo "aurora" (blobs difuminados con `--wn-c` = color de la diapositiva y el
   acento del tema; el cambio de color entre diapositivas se anima porque los elementos transicionan

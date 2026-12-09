@@ -562,6 +562,18 @@ node scripts/whats-new-capture.cjs --app <dir> [--only brain,ai] [--lang en|es|a
   la vista cerebro salga llena. Las notas extra viven en Engineering y en los grupos Personal /
   Learning / Business, así que el grupo Work de la sidebar conserva sus filas. Sin la opción, el
   cuaderno es el de siempre (14 notas): **el tour What's new no la usa** y sus clips no cambian.
+- **`mobile` va aparte** (`scripts/whats-new-mobile-clip.cjs`): no graba la app de escritorio, sino que
+  compone una escena (tres móviles sobre fondo oscuro: el central pasa por las cuatro pestañas de la nota
+  demo «Atlas 2.0 Launch» con un deslizamiento y una yema que lo guía; a los lados, la barra lateral y el
+  cerebro, girados y flotando) a partir de las capturas reales de la app de Android del repo móvil
+  (`store-assets/play/raw/*.png`, 1080×2400: `overview`, `kanban`, `tasks`, `table`, `drawer`,
+  `brain-focus`). Las capturas **no** se copian a este repo; solo salen `src/assets/whats-new/mobile.webm`
+  + `mobile.png` (neutros: las capturas están en inglés). La animación va por tiempo explícito en una
+  `BrowserWindow` offscreen, fotograma a fotograma a 2× → secuencia numerada → 960×600, 30 fps, VP9
+  (crf 34), 10 s en bucle sin costura (todo movimiento tiene periodo 10 s, sin fundidos; póster = el
+  fotograma 0). Regenerarlo si cambian esas capturas:
+  `unset ELECTRON_RUN_AS_NODE; npx electron scripts/whats-new-mobile-clip.cjs [--mobile <checkout de noteflow-mobile>] [--out <dir>] [--frames <dir>]`
+  (por defecto `--mobile ../noteflow-mobile` y `--out src/assets/whats-new`; ~1,5 min, sin ventanas en pantalla).
 
 ### Vídeo de la landing + GIF del README (`scripts/demo-capture.cjs`)
 
