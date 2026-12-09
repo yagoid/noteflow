@@ -244,8 +244,8 @@ consumidores** (related ✅, grafo ✅, chat ✅).
       `setPixelRatio` del renderer y del composer, `uPx`/`uRes`/`uScale`, `sizePost`). El redibujado
       síncrono del `ResizeObserver` (evita el parpadeo al redimensionar) fuerza el paso aunque el ritmo
       sea `calm` (`step(true)`); en `still` dibuja por `needsRender`. Las sinapsis de la vista
-      (`AgentSynapses`) siguen al cerebro al momento y limitan su propia animación a ~30 fps (~15 con
-      la ficha abierta) (`patterns.md` § Sinapsis). Con la ficha abierta el desenfoque del cerebro tras
+      (`AgentSynapses`) siguen al cerebro al momento y limitan su propia animación a ~30 fps (~24 con
+      la ficha abierta, al paso del glifo de «En curso») (`patterns.md` § Sinapsis). Con la ficha abierta el desenfoque del cerebro tras
       el velo es un `filter` sobre su envoltorio en `BrainView`, no un `backdrop-filter` (`patterns.md`
       § vista de agentes, «Sin `backdrop-filter` con la ficha abierta»).
       Marcas `performance.measure`: `brain:mesh`, `brain:data`, `brain:scene`.

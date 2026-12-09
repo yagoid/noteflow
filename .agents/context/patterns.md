@@ -3814,7 +3814,10 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   necesita, morada para revisar, roja **cortada al 70 % con anillo** si falló —naranja si se
   interrumpió—, gris quieta sin señal —no está en curso—, verde tenue hecha), sección → «+ task» (punteada gris;
   ámbar discontinua mientras se escribe) y tarjeta elegida → ficha (gris). Con ficha abierta bajan de
-  intensidad; las de las tareas no elegidas, al 45 %; al pasar por una sección, las ajenas al 25 %. (Las
+  intensidad, y **las del cerebro** (nodo → ganglio, núcleo → proyecto en curso, el anillo del núcleo y
+  el de un proyecto que te necesita) **se apagan del todo** al ritmo del velo (no en estrecho, que no
+  tiene velo): el cerebro queda desenfocado y quieto detrás, y una línea animada hacia él solo era ruido
+  (2026-12-09); las de las tareas no elegidas, al 45 %; al pasar por una sección, las ajenas al 25 %. (Las
   **tarjetas** no elegidas, con `.av-fan.has-sel`, solo bajan al 78 % —al 50 % se leían mal, 2026-12-03—
   y vuelven al 100 % al pasar el puntero; la elegida se distingue por su borde ámbar con brillo; las de
   una sección ajena a la señalada, al 30 %.) Una
@@ -3840,9 +3843,13 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
     con la ventana oculta (`visibilitychange` + `onWindowVisibility`, como `BrainScene`). Un fotograma en el
     que algo se movió (el cerebro —que bajo la vista ya dibuja a ~30 fps, ritmo `calm`—, el DOM) se dibuja
     al momento, para que las líneas no se separen de los nodos; la animación propia de las líneas
-    (impulsos, crecer, latir) solo a **~30 fps** (`ANIM_MIN_GAP_MS`, 29 ms), y a **~15 fps** con la ficha
-    abierta una vez que sus líneas han bajado de intensidad (`DETAIL_ANIM_MIN_GAP_MS`, 66 ms; mientras
-    bajan, al ritmo normal: esa transición avanza por dibujo).
+    (impulsos, crecer, latir) solo a **~30 fps** (`ANIM_MIN_GAP_MS`, 29 ms), y con la ficha
+    abierta, una vez que sus líneas han bajado de intensidad, **al paso del giro del glifo «En curso»**
+    (`DETAIL_ANIM_STEP_MS` = 900/22 ms, el `steps(22)` de 0,9 s de `.agent-g-spin`, ~24 fps; mientras
+    bajan, al ritmo normal: esa transición avanza por dibujo). Va por reloj (un dibujo por cada paso de
+    `floor(ms / paso)`), no por hueco mínimo, para dar los mismos ~24 cambios por segundo que el CSS en
+    una pantalla de 60 Hz (un hueco de 41 ms se redondearía a 3 fotogramas = 20 fps). Hasta 2026-12-09
+    era ~15 fps y los impulsos se veían a tirones junto al glifo.
 - **Animaciones** (SPEC § 10, todas apagadas con `prefers-reduced-motion`): FLIP al cambiar de sitio
   (`agents/useFlip.ts`, 0,38 s: tarjetas, nombres de sección y ganglios; lee `offsetTop`, así que ni el
   scroll, ni un FLIP en curso, ni el `translate` del arco cuentan; un resize relee sin animar); tarjetas

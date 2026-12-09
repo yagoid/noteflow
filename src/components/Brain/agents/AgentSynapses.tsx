@@ -34,8 +34,10 @@ import { useAgentsScene } from './sceneContext'
 // A new section → task line grows from the section (0.5 s; 45 ms apart when the
 // project changes). With the detail open the lines step back; pointing at a
 // section steps the other sections' lines back (their cards carry `is-dim`).
-// Narrow: only the brain's lines, to the ganglia strip. 2D brain (no scene
-// handle): no lines from the brain.
+// With the detail open (not narrow) the brain's lines fade out: the brain is
+// blurred and still behind the veil, a line into it reads as noise. Narrow:
+// only the brain's lines, to the ganglia strip. 2D brain (no scene handle): no
+// lines from the brain.
 //
 // The same loop moves each card along the arc (`translate`, and `--dx` on it /
 // `--dxm` on the column, which the dotted lead of the state label reads so the
@@ -48,7 +50,8 @@ import { useAgentsScene } from './sceneContext'
 // A frame where something moved (the brain — which itself draws at ~30 fps
 // under this view —, the DOM) is drawn at once, so the lines stay on the
 // nodes; the lines' own animation (impulses, growing, beating) only at ~30 fps
-// (~15 with a task's detail open, once its lines have stepped back).
+// (with a task's detail open, once its lines have stepped back, at the rhythm
+// of the running glyph's spinner: one frame per step of its `steps()`).
 // The loop stops while the window is hidden.
 
 /** What the loop needs of each project, by its note id. */
@@ -69,8 +72,13 @@ const LIVE_MS = 700
 const SAFETY_FRAMES = 30
 /** The lines' own animation draws at ~30 fps: a little under 1000 / 30 ms, so rAF jitter does not skip a third frame at 60 Hz. */
 const ANIM_MIN_GAP_MS = 29
-/** …and at ~15 fps with a task's detail open (once the lines have stepped back): the brain is still behind the veil then. */
-const DETAIL_ANIM_MIN_GAP_MS = 66
+/**
+ * …and with a task's detail open (once the lines have stepped back), one frame per step of the
+ * running glyph's spinner (`.agent-g-spin`, 0.9 s / 22 steps in agentTasks.css, ~24 fps): the
+ * impulses then move like the spinner beside them. On a clock, not a gap, so a 60 Hz display shows
+ * the same ~24 changes a second the CSS `steps()` does (a gap would round down to 20).
+ */
+const DETAIL_ANIM_STEP_MS = 900 / 22
 const GROW_S = 0.5
 const GROW_STAGGER_S = 0.045
 /** Past this many, the lines of a project just focused grow together (a long column does not keep them waiting). */
@@ -375,6 +383,7 @@ export function AgentSynapses({ viewRef, info }: { viewRef: RefObject<HTMLDivEle
     const coreOut: BrainNodeScreen = { x: 0, y: 0, front: false }
     let lastSum = NaN
     let lastDrawMs = -Infinity
+    let lastDrawStep = -1
 
     const inClip = (p: SynPoint, narrow: boolean): boolean => {
       if (gangClip && (p[0] < gangClip.left - 8 || p[0] > gangClip.right + 8 || p[1] < gangClip.top - 8 || p[1] > gangClip.bottom + 8)) return false
@@ -401,9 +410,12 @@ export function AgentSynapses({ viewRef, info }: { viewRef: RefObject<HTMLDivEle
         fresh = true
       }
 
-      // The brain → the ganglia, and the core → the projects an agent works on.
+      // The brain → the ganglia, and the core → the projects an agent works on. With the
+      // detail open the brain is blurred and still behind the veil (not in narrow): its
+      // lines fade out with it, impulses and rings too.
       const handle = scene.current
-      if (handle && brainEl) {
+      const brainA = narrow ? 1 : 1 - detA
+      if (handle && brainEl && brainA > 0.01) {
         const c = handle.projectCore(coreOut)
         const core: SynPoint | null = c ? [c.x + brainX, c.y + brainY] : null
         let anyRunning = false
@@ -421,23 +433,23 @@ export function AgentSynapses({ viewRef, info }: { viewRef: RefObject<HTMLDivEle
           const live = p.running
           const ph = (jitterOf(`N${chip.noteId}`)[0] + 1) / 2
           if (live) anyRunning = true
-          if (live && core) syn(pathOf(`L${chip.noteId}`, core, a, 'h', 'h'), color['--cyan'], 0.55 * (1 - detA * 0.7), t, { flow: true, ph })
-          const alpha = (f ? 0.85 : 0.38) * (front ? 1 : 0.55) * (1 - detA * (f ? 0.35 : 0.7))
+          if (live && core) syn(pathOf(`L${chip.noteId}`, core, a, 'h', 'h'), color['--cyan'], 0.55 * (1 - detA * 0.7) * brainA, t, { flow: true, ph })
+          const alpha = (f ? 0.85 : 0.38) * (front ? 1 : 0.55) * (1 - detA * (f ? 0.35 : 0.7)) * brainA
           const tan: SynTangent = narrow ? 'v' : 'h'
           syn(pathOf(`N${chip.noteId}`, a, b, tan, tan), live ? color['--cyan'] : chip.rgb, alpha, t, { flow: live, n: 2, ph })
-          dot(a, chip.rgb, f ? 3.6 : 2.6, 1)
+          dot(a, chip.rgb, f ? 3.6 : 2.6, brainA)
           if (p.waiting) {
             const g = reduced ? 0.5 : (t * 0.7) % 1
             if (!reduced) animated = true
-            ring(a, color['--accent-3'], 4 + g * 12, 0.85 * (1 - g), 1.2)
+            ring(a, color['--accent-3'], 4 + g * 12, 0.85 * (1 - g) * brainA, 1.2)
           }
-          dot(b, chip.rgb, f ? 2.6 : 2, f ? 1 : 0.7)
+          dot(b, chip.rgb, f ? 2.6 : 2, (f ? 1 : 0.7) * brainA)
         }
         if (core && anyRunning) {
-          dot(core, color['--cyan'], 3.4, 1)
+          dot(core, color['--cyan'], 3.4, brainA)
           const g = reduced ? 0.4 : (t * 0.6) % 1
           if (!reduced) animated = true
-          ring(core, color['--cyan'], 4 + g * 14, 0.6 * (1 - g), 1)
+          ring(core, color['--cyan'], 4 + g * 14, 0.6 * (1 - g) * brainA, 1)
         }
       }
 
@@ -528,9 +540,11 @@ export function AgentSynapses({ viewRef, info }: { viewRef: RefObject<HTMLDivEle
         const sum = brainSum()
         if (Math.abs(sum - lastSum) > 0.05 || Number.isNaN(lastSum) !== Number.isNaN(sum)) changed = true
         lastSum = sum
-        const gap = hasDetail && detA === 1 ? DETAIL_ANIM_MIN_GAP_MS : ANIM_MIN_GAP_MS
-        if (changed || (animated && ms - lastDrawMs >= gap)) {
+        const step = Math.floor(ms / DETAIL_ANIM_STEP_MS)
+        const due = hasDetail && detA === 1 ? step !== lastDrawStep : ms - lastDrawMs >= ANIM_MIN_GAP_MS
+        if (changed || (animated && due)) {
           lastDrawMs = ms
+          lastDrawStep = step
           draw(ms / 1000)
         }
       } finally {
