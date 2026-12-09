@@ -46,6 +46,18 @@ export function withActiveProvider(cfg: LlmConfigStored, next: string): LlmConfi
   return out
 }
 
+/**
+ * Turns the assistant off or back on. Everything else is kept as it is — the active provider,
+ * each preset's key/model/URL, lastByoProvider — so turning it back on restores the assistant
+ * exactly as it was. `false` drops the field instead of storing it.
+ */
+export function withAssistantDisabled(cfg: LlmConfigStored, disabled: boolean): LlmConfigStored {
+  const out: LlmConfigStored = { ...cfg }
+  if (disabled) out.disabled = true
+  else delete out.disabled
+  return out
+}
+
 /** Provider to fall back to when `noteflow` stops being usable: the last BYO one
  *  the user had active (if it is still a known preset), else the default. */
 export function byoFallbackProvider(cfg: LlmConfigStored): string {
@@ -222,6 +234,7 @@ export function toPublic(cfg: LlmConfigStored): LlmConfigPublic {
     ...(cfg.lastByoProvider && byoFallbackProvider(cfg) === cfg.lastByoProvider
       ? { lastByoProvider: cfg.lastByoProvider }
       : {}),
+    ...(cfg.disabled ? { disabled: true } : {}),
   }
 }
 
@@ -243,12 +256,13 @@ export function asActivePreset(cfg: LlmConfigStored, presetId: string): LlmConfi
 }
 
 /** toPublic for any preset. For the active one it IS toPublic; for another one it is that
- *  preset's own view (`active` = that preset's id) WITHOUT lastByoProvider, which only
- *  describes the active configuration. */
+ *  preset's own view (`active` = that preset's id) WITHOUT lastByoProvider and `disabled`,
+ *  which only describe the active configuration. */
 export function toPublicFor(cfg: LlmConfigStored, presetId: string): LlmConfigPublic {
   if (presetId === cfg.active) return toPublic(cfg)
   const view = toPublic(asActivePreset(cfg, presetId))
   delete view.lastByoProvider
+  delete view.disabled
   return view
 }
 

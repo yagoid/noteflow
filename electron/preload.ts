@@ -630,7 +630,7 @@ const api = {
     ipcRenderer.on('ai:llm-presets-changed', wrapper)
     return () => ipcRenderer.removeListener('ai:llm-presets-changed', wrapper)
   },
-  aiLlmSetConfig: (patch: { active?: string; model?: string; baseUrl?: string; apiKey?: string; clearKey?: boolean; preset?: string }) =>
+  aiLlmSetConfig: (patch: { active?: string; model?: string; baseUrl?: string; apiKey?: string; clearKey?: boolean; preset?: string; disabled?: boolean }) =>
     ipcRenderer.invoke('ai:llm-set-config', patch),
   aiLlmListModels: (preset?: string) => ipcRenderer.invoke('ai:llm-list-models', preset),
   aiLlmTest: (preset?: string) => ipcRenderer.invoke('ai:llm-test', preset),

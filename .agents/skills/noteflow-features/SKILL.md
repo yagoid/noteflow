@@ -2155,10 +2155,24 @@ La mitad izquierda de la vista cerebro. Su UI sigue el idioma de la app (EN/ES).
     "Detect" lo pide al proveedor) y pruebas la conexión. **Cada proveedor recuerda su propia
     key/modelo/URL** — cambiar de proveedor no las mezcla, y editar uno que no está en uso no toca el
     que usa el chat. Las claves se guardan cifradas y nunca salen de tu máquina.
+  - **Off / Desactivado (ocultar la IA):** quinta y última fila (icono de apagado). Al elegirla, un pie
+    discontinuo explica qué se oculta y ofrece **"Turn off"**. Con el asistente apagado desaparecen
+    **el botón del chat del editor** (y su panel flotante; si el chat estaba en una ventana aparte, se
+    cierra y la conversación vuelve a la principal), **las pestañas Chat y Profile del panel de IA del
+    Cerebro** (quedan solo **Related** y el ⚙ de ajustes), **los comandos de la paleta** *Chat with AI*,
+    *Ask AI a question…* y *AI profile*, y la fila **Profile** ("Redo questionnaire") de Ajustes → IA.
+    **No se pierde nada:** el proveedor en uso y la clave/modelo/URL de cada uno se conservan; la fila
+    Off lleva la pastilla neutra **"Assistant off"**, el resumen de la sección dice **"Off"** y su pie
+    ofrece **"Use <proveedor>"** para volver a encenderlo con el de antes (también vale el "Use …" de
+    cualquier otra fila). Siguen como estaban: la **IA local** (Related, conexiones del cerebro), el
+    **autocompletado** (tiene su propio interruptor y no usa este proveedor), las **tareas con agentes**
+    y el historial de chats guardado. Es un ajuste **de este dispositivo** (no se sincroniza). Iniciar
+    sesión o suscribirte a NoteFlow AI **no** lo vuelve a encender.
 
 > **Dos interruptores independientes:** la **IA local** (embeddings, se activa en el cerebro) da
 > contexto RAG y conexiones de contenido; el **proveedor LLM** (Ajustes) da el chat. El chat funciona
-> sin la IA local, pero entonces responde **sin contexto de tus notas**.
+> sin la IA local, pero entonces responde **sin contexto de tus notas**. Elegir **Off** como proveedor
+> oculta el chat sin tocar la IA local.
 
 ### Chat en el editor (sidebar flotante)
 
@@ -2209,7 +2223,8 @@ tras cada respuesta). Sin IA configurada, ofrece ir a **Ajustes → IA**.
   de IA: **Open Brain** (grafo 3D), **Chat with AI** (abre el cerebro en la pestaña Chat),
   **Find related notes** (pestaña Related), **AI profile** (segundo cerebro) y **AI provider
   settings** (configurar modelo/clave). Todos abren la brain view y enrutan el `AiPanel` a la
-  pestaña pedida.
+  pestaña pedida. Con el asistente en **Off**, *Chat with AI*, *Ask AI a question…* y *AI profile*
+  no aparecen.
 - **Ask AI a question…** es un sub-modo inline (como "Create group"): escribes la pregunta en la
   propia paleta y Enter abre el cerebro + chat y la envía directamente (en un chat nuevo). Si no
   hay proveedor LLM configurado, la pregunta queda en cola y se envía en cuanto configuras uno.

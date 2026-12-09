@@ -53,6 +53,8 @@ function NotesAndAiSection({ onClose }: { onClose: () => void }) {
   const indexable = useNotesStore((s) => s.notes.filter((n) => !n.encryption).length)
   const setBrainView = useNotesStore((s) => s.setBrainView)
   const openAiPanel = useAiChatStore((s) => s.openAiPanel)
+  // The profile is written by the assistant: no questionnaire while it is turned off.
+  const assistantOff = useAiChatStore((s) => s.assistantOff)
   const [exposeSkill, setExposeSkill] = useState(true)
   // null until known, so the skill row doesn't flash the toggle in the Store build
   // (which ships no CLI, hence no skill to expose).
@@ -102,12 +104,14 @@ function NotesAndAiSection({ onClose }: { onClose: () => void }) {
         </div>
       </NotesRow>
 
-      <NotesRow label={t.settings.ai.profile} description={t.settings.ai.profileHint}>
-        <button type="button" onClick={openProfile} className={SMALL_BUTTON}>
-          <Sparkles size={11} />
-          {t.settings.ai.redoQuestionnaire}
-        </button>
-      </NotesRow>
+      {!assistantOff && (
+        <NotesRow label={t.settings.ai.profile} description={t.settings.ai.profileHint}>
+          <button type="button" onClick={openProfile} className={SMALL_BUTTON}>
+            <Sparkles size={11} />
+            {t.settings.ai.redoQuestionnaire}
+          </button>
+        </NotesRow>
+      )}
 
       <AutocompleteRow />
 

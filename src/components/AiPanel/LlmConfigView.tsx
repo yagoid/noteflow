@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Check, ChevronDown, Cpu, KeyRound, Loader2, RefreshCw, Sparkles, UserRound } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Cpu, KeyRound, Loader2, PowerOff, RefreshCw, Sparkles, UserRound } from 'lucide-react'
 import { useAiChatStore } from '../../stores/aiChatStore'
 import { useT } from '../../i18n/useT'
 import { tf } from '../../i18n/format'
@@ -8,7 +8,7 @@ import type { AccountStatus, AiUsage, LlmConfigPublic, LlmPreset } from '../../t
 import { hasKnownEntitlement, isPlanUnknown } from '../../lib/subscriptionPlans'
 import {
   byoPresetFor, fitsSource, initialSource, modelDisplayName, modelOptions, quotaChipTone, sourceOfPreset, usagePercent,
-  usageResetDate, type ByoSource, type LlmSource,
+  usageResetDate, type AssistantRow, type ByoSource,
 } from '../../lib/llmSources'
 import { clearLlmVerified, isLlmVerified, markLlmVerified } from '../../lib/llmVerified'
 import { FIELD_INPUT } from './ui'
@@ -34,6 +34,9 @@ const SMALL_BUTTON = `px-2.5 py-1 rounded-md text-[11px] font-mono ${settingsBut
  * read or fill in a source without switching to it. Every field is shown before activating: edits go
  * to THAT preset's own config (`preset` on the ai:llm-* IPC — main never touches `active` then), and
  * a dashed footer offers "Use <provider>" while the picked provider is not the one in use.
+ *
+ * A fifth row, "Off", turns the assistant off (llmConfig.disabled): main keeps the active provider
+ * and every preset's config, and "Use <provider>" on any source turns it back on.
  */
 export function LlmConfigView({
   embedded = false,
@@ -61,7 +64,7 @@ export function LlmConfigView({
   // first time the config is available, and never moves on its own afterwards — a later change of
   // the active provider (subscribing activates NoteFlow AI from main, for instance) must not yank
   // the user out of the row they are reading. Same contract as `view` in SyncPanel.
-  const [view, setView] = useState<LlmSource | undefined>(() => {
+  const [view, setView] = useState<AssistantRow | undefined>(() => {
     const s = useAiChatStore.getState()
     return initialSource(s.llmConfig, s.presets, !!initialOffer)
   })
@@ -145,11 +148,16 @@ export function LlmConfigView({
   const showPlanDetail = planOpen && view === 'noteflow' && noPlan
 
   // The source in use — only when it is set up (a fresh install sits on Anthropic without a
-  // key, which is no source). Its pill says "In use" only once it is KNOWN to answer (a Test
-  // passed or a chat reply arrived: lib/llmVerified.ts); until then "Not tested".
-  const inUseSource = llmConfig.configured ? sourceOfPreset(llmConfig.active, presets) : null
+  // key, which is no source) and the assistant is on (when off, the "Off" row carries the pill).
+  // Its pill says "In use" only once it is KNOWN to answer (a Test passed or a chat reply
+  // arrived: lib/llmVerified.ts); until then "Not tested".
+  const assistantOff = !!llmConfig.disabled
+  const inUseRow: AssistantRow | null = assistantOff ? 'off'
+    : llmConfig.configured ? sourceOfPreset(llmConfig.active, presets) : null
   const inUseVerified = isLlmVerified(llmConfig)
-  const inUseBadge = inUseVerified
+  const inUseBadge = assistantOff
+    ? <StatusBadge tone="neutral" dot>{t.aiPanel.provider.offBadge}</StatusBadge>
+    : inUseVerified
     ? <StatusBadge tone="ok" dot>{tf(t.aiPanel.provider.inUse, { provider: presetLabel(activePreset) })}</StatusBadge>
     : (
       <span title={t.aiPanel.provider.inUseUntestedHint} className="inline-flex">
@@ -157,7 +165,7 @@ export function LlmConfigView({
       </span>
     )
 
-  const pickSource = (source: LlmSource) => setView(source)
+  const pickSource = (row: AssistantRow) => setView(row)
   const activate = (id: string) => void setLlmConfig({ active: id })
 
   // Field edits of ONE preset (active or not) — never a provider switch.
@@ -230,11 +238,12 @@ export function LlmConfigView({
     )
   }
 
-  // Dashed footer of a picked provider that is not the one in use. "Use …" only once that
-  // provider can answer (its key, if it needs one, and a model); until then the footer says
-  // what is missing and the button stays disabled.
+  // Dashed footer of a picked provider that is not the one in use (or of any provider while the
+  // assistant is off: "Use …" turns it back on). "Use …" only once that provider can answer (its
+  // key, if it needs one, and a model); until then the footer says what is missing and the
+  // button stays disabled.
   const activateFooter = (id: string, label: string) => {
-    if (id === llmConfig.active) return null
+    if (id === llmConfig.active && !assistantOff) return null
     const cfg = cfgOf(id)
     const needsKey = !!presetById(id)?.needsKey && !cfg?.hasKey
     const needsModel = !cfg?.model
@@ -249,7 +258,8 @@ export function LlmConfigView({
         <span className="text-[11px] font-mono text-text-muted leading-relaxed">
           {missing
             ? tf(missing, { provider: label })
-            : llmConfig.configured ? tf(t.aiPanel.provider.chatUses, { provider: presetLabel(activePreset) }) : t.aiPanel.provider.chatHasNoModel}
+            : assistantOff ? t.aiPanel.provider.assistantIsOff
+              : llmConfig.configured ? tf(t.aiPanel.provider.chatUses, { provider: presetLabel(activePreset) }) : t.aiPanel.provider.chatHasNoModel}
         </span>
         <button type="button" onClick={() => activate(id)} disabled={!ready} className={PRIMARY_BUTTON}>
           {tf(t.aiPanel.provider.useProvider, { provider: label })}
@@ -388,6 +398,25 @@ export function LlmConfigView({
     )
   }
 
+  // ── Off ── Turning it off keeps everything; while off, "Use <provider in use>" is the
+  // shortcut back (any other source's own footer does the same).
+  const offForm = (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border px-3 py-2">
+      <span className="flex-1 min-w-[180px] text-[11px] font-mono text-text-muted leading-relaxed">
+        {assistantOff ? t.aiPanel.provider.offActiveHint : t.aiPanel.provider.offHint}
+      </span>
+      {!assistantOff ? (
+        <button type="button" onClick={() => void setLlmConfig({ disabled: true })} className={PRIMARY_BUTTON}>
+          {t.aiPanel.provider.turnOff}
+        </button>
+      ) : llmConfig.configured && (
+        <button type="button" onClick={() => activate(llmConfig.active)} className={PRIMARY_BUTTON}>
+          {tf(t.aiPanel.provider.useProvider, { provider: presetLabel(activePreset) })}
+        </button>
+      )}
+    </div>
+  )
+
   if (showPlanDetail && account) {
     return (
       <div className={`flex flex-col gap-4 text-[13px] font-mono ${embedded ? '' : 'p-3 overflow-y-auto'}`}>
@@ -404,11 +433,12 @@ export function LlmConfigView({
     )
   }
 
-  const rows: { id: LlmSource; icon: ReactNode; title: string; desc: string; tag: string | null; form: () => ReactNode }[] = [
+  const rows: { id: AssistantRow; icon: ReactNode; title: string; desc: string; tag: string | null; form: () => ReactNode }[] = [
     { id: 'noteflow', icon: <Sparkles size={14} />, title: 'NoteFlow AI', desc: t.aiPanel.provider.noteflowCard.subtitle, tag: aiTag, form: () => noteflowForm },
     { id: 'key', icon: <KeyRound size={14} />, title: t.aiPanel.provider.keyCard.title, desc: t.aiPanel.provider.keyCard.subtitle, tag: t.settings.plans.free, form: () => byoForm('key') },
     { id: 'subscription', icon: <UserRound size={14} />, title: t.aiPanel.provider.subscription.title, desc: t.aiPanel.provider.subscription.subtitle, tag: null, form: () => byoForm('subscription') },
     { id: 'local', icon: <Cpu size={14} />, title: t.aiPanel.provider.localCard.title, desc: t.aiPanel.provider.localCard.subtitle, tag: t.settings.plans.free, form: () => byoForm('local') },
+    { id: 'off', icon: <PowerOff size={14} />, title: t.aiPanel.provider.offCard.title, desc: t.aiPanel.provider.offCard.subtitle, tag: null, form: () => offForm },
   ]
 
   return (
@@ -416,7 +446,8 @@ export function LlmConfigView({
       <SettingsListSection
         title={t.aiPanel.provider.assistantTitle}
         summary={
-          llmConfig.configured
+          assistantOff ? t.aiPanel.provider.summaryOff
+          : llmConfig.configured
             ? tf(inUseVerified ? t.aiPanel.provider.summaryReady : t.aiPanel.provider.summaryUntested, { model: modelDisplayName(llmConfig.model) })
             : t.aiPanel.provider.summaryNotSetUp
         }
@@ -444,9 +475,9 @@ export function LlmConfigView({
                     </span>
                     <span className="block text-[11px] text-text-muted leading-normal mt-0.5">{row.desc}</span>
                     {/* Narrow panel: the pill goes under the description (no room on the right). */}
-                    {!embedded && inUseSource === row.id && <span className="block mt-1.5">{inUseBadge}</span>}
+                    {!embedded && inUseRow === row.id && <span className="block mt-1.5">{inUseBadge}</span>}
                   </span>
-                  {embedded && inUseSource === row.id && inUseBadge}
+                  {embedded && inUseRow === row.id && inUseBadge}
                 </button>
                 {picked && (
                   <div className={`flex flex-col gap-2.5 pb-3.5 pr-3.5 ${embedded ? 'pl-[86px]' : 'pl-3.5'}`}>{row.form()}</div>

@@ -429,6 +429,9 @@ export interface LlmConfigPublic {
   // Last BYO provider active before NoteFlow AI (known presets only) — what the
   // "Your provider" card preselects while the managed plan is active.
   lastByoProvider?: string
+  // The user turned the assistant off (Settings → AI → "Off"): chat, profile and their buttons
+  // are hidden; `active` and every preset's config are kept. Independent of `configured`.
+  disabled?: boolean
 }
 
 export interface ChatMessage {
@@ -1221,7 +1224,7 @@ declare global {
       // Fired when NoteFlow AI's model catalog (the managed preset's suggestedModels/modelMeta)
       // changes after main downloads it from the proxy — re-pull aiLlmPresets/aiLlmGetConfig
       onAiLlmPresetsChanged: (cb: () => void) => () => void
-      aiLlmSetConfig: (patch: { active?: string; model?: string; baseUrl?: string; apiKey?: string; clearKey?: boolean; preset?: string }) => Promise<LlmConfigPublic>
+      aiLlmSetConfig: (patch: { active?: string; model?: string; baseUrl?: string; apiKey?: string; clearKey?: boolean; preset?: string; disabled?: boolean }) => Promise<LlmConfigPublic>
       aiLlmListModels: (preset?: string) => Promise<{ ok: boolean; models: string[]; error?: string }>
       aiLlmTest: (preset?: string) => Promise<{ ok: boolean; error?: string }>
       // NoteFlow AI managed plan: monthly consumption (null on any failure). Abstract units —

@@ -11,7 +11,9 @@ vi.mock('electron', () => ({
   },
 }))
 
-const { isKnownPreset, asActivePreset, toPublicFor, toPublic, withPresetFields, resolveConfig } = await import(
+const {
+  isKnownPreset, asActivePreset, toPublicFor, toPublic, withPresetFields, resolveConfig, withAssistantDisabled, withActiveProvider,
+} = await import(
   '../../electron/ai/llm'
 )
 const { NOTEFLOW_AI_MODELS } = await import('../../electron/ai/llm/presets')
@@ -92,5 +94,29 @@ describe('toPublicFor', () => {
     const view = toPublicFor(cfg, 'anthropic')
     expect(view.hasKey).toBe(false)
     expect(view.configured).toBe(false)
+  })
+})
+
+// Settings → AI → "Off": the assistant is hidden without forgetting its configuration.
+describe('withAssistantDisabled', () => {
+  const byo: LlmConfigStored = { active: 'ollama', byPreset: { ollama: { model: 'llama3' } }, lastByoProvider: 'deepseek' }
+
+  it('turns it off keeping the provider in use and every preset config', () => {
+    const off = withAssistantDisabled(byo, true)
+    expect(off).toEqual({ ...byo, disabled: true })
+    expect(byo.disabled).toBeUndefined() // the input is not mutated
+    expect(toPublic(off)).toMatchObject({ active: 'ollama', model: 'llama3', configured: true, disabled: true })
+  })
+
+  it('turns it back on dropping the field, so the stored config is the one from before', () => {
+    expect(withAssistantDisabled(withAssistantDisabled(byo, true), false)).toEqual(byo)
+    expect(toPublic(byo).disabled).toBeUndefined()
+  })
+
+  it('is only reported on the active view, and survives the automatic provider switches', () => {
+    const off = withAssistantDisabled(byo, true)
+    expect(toPublicFor(off, 'anthropic').disabled).toBeUndefined()
+    // Account transitions (sign-in activates NoteFlow AI) go through withActiveProvider: still off.
+    expect(withActiveProvider(off, 'noteflow').disabled).toBe(true)
   })
 })

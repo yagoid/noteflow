@@ -299,6 +299,7 @@ consumidores** (related ✅, grafo ✅, chat ✅).
 Capa de **LLM** sobre el índice, independiente del flag de embeddings. **Dos interruptores:**
 (1) `settings.ai.enabled` (embeddings) habilita RAG + aristas de contenido; (2) `settings.aiLlm`
 (proveedor configurado) habilita chat/generación. El chat funciona sin (1) pero **sin contexto**.
+`settings.aiLlm.disabled` apaga (2) entero sin tocar (1) — ver § «Asistente desactivado» abajo.
 
 - **El LLM corre en el proceso main**, NO en el `aiWorker` (que sigue solo embeddings+SQLite). La
   API key se cifra por proveedor con `safeStorage` y **nunca llega al renderer** (solo `hasKey`).
@@ -384,9 +385,10 @@ Capa de **LLM** sobre el índice, independiente del flag de embeddings. **Dos in
   cambiar modelo o URL lo invalida por huella. `noteflow` cuenta siempre como verificado si está
   `configured` (no hay clave del usuario que pueda fallar). Es solo una pista de la etiqueta: no bloquea
   el chat, y la app **no hace llamadas propias con la clave** para comprobarla. Debajo, **un solo
-  bloque con borde y cuatro filas con radio** (`role="radiogroup"`): **NoteFlow AI** (etiqueta de precio
+  bloque con borde y cinco filas con radio** (`role="radiogroup"`): **NoteFlow AI** (etiqueta de precio
   `useOfferTag`: "€5.99/month", "In your plan" o "Add to your plan"), **Your API key** (presets con
-  `needsKey`; "Free"), **Your subscription** y **Local model** (presets sin clave: Ollama, Custom; "Free"). Dos estados
+  `needsKey`; "Free"), **Your subscription**, **Local model** (presets sin clave: Ollama, Custom; "Free")
+  y **Off** (apaga el asistente; § «Asistente desactivado»). Dos estados
   **independientes**: la fila **elegida** (`view`, estado de vista) se despliega dentro de sí misma con
   un **formulario etiqueta + control** (`FormRow`: rejilla `112px | control` en Ajustes; en el panel
   estrecho del cerebro —sin `embedded`— la etiqueta va encima del control), y la fuente **en uso**
@@ -432,12 +434,13 @@ Capa de **LLM** sobre el índice, independiente del flag de embeddings. **Dos in
     catálogo como defensa en profundidad: `ai:llm-set-config` descarta un `model` que
     `llm.acceptsModel()` rechace.
   - **Connection:** botón "Test" + resultado en línea ("✓ Responds" o el error).
-  - `view` (`'noteflow' | 'key' | 'local'`) es **estado de vista**, no el proveedor activo: se resuelve
-    **una vez** (`initialSource`) cuando la config está disponible (lazy init desde
+  - `view` (`AssistantRow` = `'noteflow' | 'key' | 'subscription' | 'local' | 'off'`) es **estado de
+    vista**, no el proveedor activo: se resuelve **una vez** (`initialSource`) cuando la config está disponible (lazy init desde
     `useAiChatStore.getState()`, o una suscripción al store si aún no ha cargado) y **no se mueve solo**
     — que main active NoteFlow AI tras suscribirse no debe sacar al usuario de la fila en la que está
-    (como `view` en `SyncPanel`). Activo `noteflow`, `initialOffer` o **nada configurado** → NoteFlow
-    AI; si no, la fila del preset activo (`needsKey` → `'key'`, si no → `'local'`). Cada fila BYO
+    (como `view` en `SyncPanel`). `initialOffer` → NoteFlow AI; asistente apagado → `'off'`; activo
+    `noteflow` o **nada configurado** (salvo una suscripción) → NoteFlow AI; si no, la fila del preset
+    activo (suscripción → `'subscription'`, `needsKey` → `'key'`, si no → `'local'`). Cada fila BYO
     apunta a un preset (`byoIds`, `byoPresetFor`): el activo si pertenece a la fila, si no
     `lastByoProvider` si pertenece, y si no el de la fila (**Anthropic** / **Ollama**). Helpers puros en
     `src/lib/llmSources.ts` (tests: `tests/lib/llmSources.test.ts`; los de main en
@@ -450,6 +453,37 @@ Capa de **LLM** sobre el índice, independiente del flag de embeddings. **Dos in
     Store, el texto explicativo sin toggle). Local AI, Profile y CLI skill antes vivían en Ajustes →
     General. Las tareas con agentes ya no están aquí: tienen su panel, Ajustes → Agent tasks
     (`patterns.md` § "Tareas con agentes: interfaz").
+- **Asistente desactivado (`settings.aiLlm.disabled`, local por dispositivo):** fila **Off** de la lista
+  de fuentes (`LlmConfigView`, icono `PowerOff`). Su pie discontinuo ofrece "Turn off"
+  (`setLlmConfig({ disabled: true })`); apagado, la fila lleva la pastilla neutra "Assistant off" (ninguna
+  fuente lleva "In use"), el resumen de la sección dice "Off" y el pie ofrece "Use <proveedor activo>".
+  **No se olvida nada:** `active`, `byPreset` y `lastByoProvider` se quedan como estaban
+  (`llm.withAssistantDisabled`, que al encender **borra** el campo). En `ai:llm-set-config`, `disabled`
+  lo pone o lo quita, y **cualquier `active`** ("Use …" en cualquier fila, también la del preset ya
+  activo: con el asistente apagado `activateFooter` se pinta también para él) lo **quita**. Los cambios
+  automáticos de proveedor de las transiciones de cuenta (`withActiveProvider` en `main.ts`: iniciar
+  sesión/suscribirse activa NoteFlow AI, perder el plan vuelve al BYO) **no** lo tocan: el asistente sigue
+  apagado. `toPublic` lo expone como `disabled: true` (`toPublicFor` de un preset no activo lo quita),
+  **independiente de `configured`** — así los "Use …" siguen sabiendo si cada fuente puede responder.
+  Al cambiar, main (`onAssistantToggled`) emite `ai:llm-presets-changed` a todas las ventanas (recargan la
+  config) y, al apagar, **cierra la ventana del chat despegado** por el camino normal de cierre (la
+  conversación vuelve a la principal). **Defensa en profundidad:** `ai:chat` responde con
+  `ai:chat-error` `chatErrors.assistantOff` (`electron/i18n.ts`), `ai:profile-generate` con `{ok:false}`
+  y el mismo texto, y `ai:chat-window-open` con `{ok:false}`. "Test", "Load list" y la edición de
+  campos siguen funcionando (son ajustes). **Renderer:** `aiChatStore.assistantOff` (=
+  `llmConfig.disabled`; antes de cargar la config, el último valor conocido en
+  `localStorage['noteflow.assistantOff']`, para que el botón del editor no aparezca y desaparezca al
+  arrancar); toda escritura de `llmConfig` pasa por `applyConfig`, que al apagar pliega el sidebar del
+  chat, cancela una respuesta en curso y vacía `activeSources` (el cerebro deja de iluminar las notas
+  citadas por la última respuesta). Con `assistantOff` se ocultan: el `AiChatButton` del editor
+  (`NoteEditor`) y el `AiChatSidebar` (`App`), las pestañas **Chat** y **Profile** del `AiPanel` del
+  cerebro (quedan **Related** y ⚙; la pestaña elegida se conserva y se muestra Related en su lugar,
+  sin auto-enrutar a ⚙ por no estar configurado), los comandos de paleta `ai-chat`, `ai-ask` y
+  `ai-profile`, y la fila **Profile** de Ajustes → IA; `openAiPanel('chat'|'profile')` enruta a
+  `related`. **No** dependen de este ajuste: la IA local (Related, aristas del cerebro), el
+  **autocompletado** (va por el plan NoteFlow AI con su propio interruptor, no por `settings.aiLlm`),
+  las tareas con agentes y `ai-chats.json`. Tests: `tests/electron/llmPresetEdit.test.ts`
+  (`withAssistantDisabled`) y `tests/lib/llmSources.test.ts` (`initialSource` → `'off'`).
 - **RAG (`ai:chat` en main):** embebe la pregunta vía `aiIndex.search` (híbrido) → expande vecinos
   con `aiIndex.graph` → lee secciones de disco (`noteFormat.parseNoteDir`) → monta system prompt con
   contexto → stream. Emite `ai:chat-sources` (notas usadas) antes de los deltas. **Privacidad:** solo

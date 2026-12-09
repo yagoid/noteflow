@@ -41,6 +41,21 @@ export interface ProfileDraft {
 
 const EMPTY_PROFILE_DRAFT: ProfileDraft = { values: {}, files: [], urls: [], urlInput: '' }
 
+// Last known "assistant turned off" (settings.aiLlm.disabled lives in main). Mirrored here so the
+// editor's chat button doesn't flash in and out while the config loads at boot.
+const ASSISTANT_OFF_KEY = 'noteflow.assistantOff'
+
+function readAssistantOffHint(): boolean {
+  try { return localStorage.getItem(ASSISTANT_OFF_KEY) === '1' } catch { return false }
+}
+
+function writeAssistantOffHint(off: boolean): void {
+  try {
+    if (off) localStorage.setItem(ASSISTANT_OFF_KEY, '1')
+    else localStorage.removeItem(ASSISTANT_OFF_KEY)
+  } catch { /* storage unavailable: the hint is only cosmetic */ }
+}
+
 interface LlmConfigPatch {
   active?: string
   model?: string
@@ -49,6 +64,8 @@ interface LlmConfigPatch {
   clearKey?: boolean
   /** Edit THIS preset's own fields instead of the active one's (never switches the provider). */
   preset?: string
+  /** Turn the assistant off (true) or back on (false), keeping every provider's config. */
+  disabled?: boolean
 }
 
 interface AiChatState {
@@ -56,6 +73,9 @@ interface AiChatState {
   llmConfig: LlmConfigPublic | null
   presets: LlmPreset[]
   configLoaded: boolean
+  // The user turned the assistant off (Settings → AI → "Off"): chat, profile and the buttons that
+  // lead to them are hidden. llmConfig.disabled once loaded; the last known value before that.
+  assistantOff: boolean
   models: string[] // fetched models for the active provider (merged with suggested in the UI)
   modelsLoading: boolean
   loadConfig: () => Promise<void>
@@ -163,10 +183,27 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
   let modelRequest = 0
   let configRequest = 0
 
+  // Every write of the active config goes through here: it keeps `assistantOff` (and its hint)
+  // in step, and when the assistant gets turned off, cancels a reply still streaming here, folds
+  // the editor's chat sidebar and drops the cited notes the brain lights up (the conversation
+  // itself is kept).
+  const applyConfig = (cfg: LlmConfigPublic, extra: Partial<AiChatState> = {}) => {
+    const off = !!cfg.disabled
+    const turnedOff = off && !get().assistantOff
+    writeAssistantOffHint(off)
+    set({
+      llmConfig: cfg, assistantOff: off, ...extra,
+      ...(off ? { sidebarOpen: false } : {}),
+      ...(turnedOff ? { activeSources: [] } : {}),
+    })
+    if (turnedOff && get().streaming) get().cancel()
+  }
+
   return {
   llmConfig: null,
   presets: [],
   configLoaded: false,
+  assistantOff: readAssistantOffHint(),
   models: [],
   modelsLoading: false,
 
@@ -181,7 +218,7 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
       const sessionChanged = prev?.active === cfg.active && prev.subscriptionRevision !== cfg.subscriptionRevision
       const switched = !!prev && (prev.active !== cfg.active || sessionChanged)
       if (switched) modelRequest++
-      set({ llmConfig: cfg, presets, configLoaded: true, ...(switched ? { models: [], modelsLoading: false } : {}) })
+      applyConfig(cfg, { presets, configLoaded: true, ...(switched ? { models: [], modelsLoading: false } : {}) })
       if (sessionChanged && cfg.configured) void get().refreshModels()
     } catch (err) {
       console.error('Failed to load LLM config:', err)
@@ -198,7 +235,7 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
       const view = await window.noteflow.aiLlmSetConfig(patch)
       if (patch.preset === get().llmConfig?.active) {
         const cfg = await window.noteflow.aiLlmGetConfig()
-        set({ llmConfig: cfg })
+        applyConfig(cfg)
         if (patch.apiKey && cfg.configured) void get().refreshModels()
       }
       return view
@@ -206,7 +243,7 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
     const switching = patch.active !== undefined && patch.active !== get().llmConfig?.active
     const cfg = await window.noteflow.aiLlmSetConfig(patch)
     if (switching) { modelRequest++; configRequest++ }
-    set({ llmConfig: cfg, ...(switching ? { models: [], modelsLoading: false } : {}) })
+    applyConfig(cfg, switching ? { models: [], modelsLoading: false } : {})
     // Saving an API key (or switching to a configured provider) — load the provider's
     // models automatically so the user doesn't have to hit the refresh button.
     if ((patch.apiKey || switching) && cfg.configured) void get().refreshModels()
@@ -418,6 +455,11 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
   resetProfileDraft: () => set({ profileDraft: EMPTY_PROFILE_DRAFT }),
 
   openAiPanel: (tab, prompt) => {
+    // Assistant off: no chat nor profile to land on (the brain panel shows Related instead).
+    if (get().assistantOff && (tab === 'chat' || tab === 'profile')) {
+      set({ panelTab: 'related' })
+      return
+    }
     const trimmed = prompt?.trim()
     // The conversation lives in the detached chat window: ask there (it starts a new chat).
     if (trimmed && get().detached) {

@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DEFAULT_LLM_CONFIG = exports.effectiveManagedCatalog = exports.getCachedManagedCatalog = exports.setCachedManagedCatalog = exports.sameManagedCatalog = exports.toStoredManagedCatalog = exports.parseStoredManagedCatalog = exports.sanitizeManagedCatalog = exports.decryptSecret = exports.encryptSecret = exports.PRESETS = exports.isSubscription = void 0;
 exports.withActiveProvider = withActiveProvider;
+exports.withAssistantDisabled = withAssistantDisabled;
 exports.byoFallbackProvider = byoFallbackProvider;
 exports.listPresets = listPresets;
 exports.acceptsModel = acceptsModel;
@@ -58,6 +59,19 @@ function withActiveProvider(cfg, next) {
     const out = { ...cfg, active: next };
     if (next === 'noteflow' && cfg.active !== 'noteflow')
         out.lastByoProvider = cfg.active;
+    return out;
+}
+/**
+ * Turns the assistant off or back on. Everything else is kept as it is — the active provider,
+ * each preset's key/model/URL, lastByoProvider — so turning it back on restores the assistant
+ * exactly as it was. `false` drops the field instead of storing it.
+ */
+function withAssistantDisabled(cfg, disabled) {
+    const out = { ...cfg };
+    if (disabled)
+        out.disabled = true;
+    else
+        delete out.disabled;
     return out;
 }
 /** Provider to fall back to when `noteflow` stops being usable: the last BYO one
@@ -228,6 +242,7 @@ function toPublic(cfg) {
         ...(cfg.lastByoProvider && byoFallbackProvider(cfg) === cfg.lastByoProvider
             ? { lastByoProvider: cfg.lastByoProvider }
             : {}),
+        ...(cfg.disabled ? { disabled: true } : {}),
     };
 }
 // ── Editing a preset that is NOT the active one ──────────────────────────────
@@ -245,13 +260,14 @@ function asActivePreset(cfg, presetId) {
     return { ...cfg, active: presetId };
 }
 /** toPublic for any preset. For the active one it IS toPublic; for another one it is that
- *  preset's own view (`active` = that preset's id) WITHOUT lastByoProvider, which only
- *  describes the active configuration. */
+ *  preset's own view (`active` = that preset's id) WITHOUT lastByoProvider and `disabled`,
+ *  which only describe the active configuration. */
 function toPublicFor(cfg, presetId) {
     if (presetId === cfg.active)
         return toPublic(cfg);
     const view = toPublic(asActivePreset(cfg, presetId));
     delete view.lastByoProvider;
+    delete view.disabled;
     return view;
 }
 /**

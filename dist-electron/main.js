@@ -2058,6 +2058,8 @@ const isMainWindowSender = (sender) => !!mainWindow && !mainWindow.isDestroyed()
 electron_1.ipcMain.handle('ai:chat-window-open', (event, handoff) => {
     if (!isMainWindowSender(event.sender))
         return { ok: false };
+    if (readLlmSettings().disabled)
+        return { ok: false }; // the assistant is turned off
     if (chatWindow && !chatWindow.isDestroyed()) {
         focusChatWindow();
         return { ok: true };
@@ -5105,17 +5107,35 @@ electron_1.ipcMain.handle('ai:llm-set-config', (_event, patch) => {
     // withActiveProvider remembers the BYO provider being left behind when the
     // managed plan takes over — a later sign-out reverts to it. Picking a provider
     // by hand is also an explicit decision that overrules a pending restore.
+    const wasDisabled = !!cfg.disabled;
     if (patch.active !== undefined) {
         cfg = llm.withActiveProvider(cfg, patch.active);
         dropRestoreSurface('ai');
+    }
+    // "Off" in Settings → AI turns the assistant off without forgetting anything; choosing a
+    // provider ("Use …") is what turns it back on. The automatic switches of account
+    // transitions don't go through here, so they never turn it back on by themselves.
+    if (patch.disabled !== undefined || patch.active !== undefined) {
+        cfg = llm.withAssistantDisabled(cfg, patch.active !== undefined ? false : patch.disabled === true);
     }
     // Without `preset`, field edits apply to the ACTIVE preset (each provider keeps its own
     // key/model/baseUrl). withPresetFields drops a model outside a curated catalog and a base
     // URL on a pinned preset (see llm.acceptsModel / llm.acceptsBaseUrl).
     cfg = llm.withPresetFields(cfg, cfg.active, patch);
     writeLlmSettings(cfg);
+    if (wasDisabled !== !!cfg.disabled)
+        onAssistantToggled(!!cfg.disabled);
     return llm.toPublic(cfg);
 });
+/** The assistant was turned off or back on: every window re-pulls the config (their chat
+ *  buttons follow; a reply still streaming is cancelled by the renderer that owns it), and the
+ *  detached chat window closes — its conversation goes back to the main window through the
+ *  usual return path, so nothing is lost. */
+function onAssistantToggled(disabled) {
+    if (disabled && chatWindow && !chatWindow.isDestroyed())
+        chatWindow.close();
+    electron_1.BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('ai:llm-presets-changed'));
+}
 /** Config to list models of / test: the active one, or — with a known `preset` id — that
  *  preset's own config seen as active (in memory only, never persisted). */
 function llmConfigFor(preset) {
@@ -5496,6 +5516,10 @@ electron_1.ipcMain.handle('ai:chat', async (event, req) => {
     const send = (channel, payload) => { if (!sender.isDestroyed())
         sender.send(channel, payload); };
     const stored = readLlmSettings();
+    if (stored.disabled) {
+        send('ai:chat-error', { requestId, error: mainMessages().chatErrors.assistantOff });
+        return;
+    }
     const pub = llm.toPublic(stored);
     if (!pub.configured) {
         send('ai:chat-error', { requestId, error: llm.notConfiguredMessage(stored, currentTrayLang()) });
@@ -6167,6 +6191,8 @@ electron_1.ipcMain.handle('ai:chat-remove-file', (_event, id) => {
 });
 electron_1.ipcMain.handle('ai:profile-generate', async (_event, req) => {
     const stored = readLlmSettings();
+    if (stored.disabled)
+        return { ok: false, error: mainMessages().chatErrors.assistantOff };
     const signal = subscriptionSessions_1.subscriptionSessions.signal(stored.active);
     if (!llm.toPublic(stored).configured)
         return { ok: false, error: llm.notConfiguredMessage(stored, currentTrayLang()) };

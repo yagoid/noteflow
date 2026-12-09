@@ -7,6 +7,8 @@ import type { LlmConfigPublic, LlmPreset } from '../types'
  */
 export type LlmSource = 'noteflow' | 'key' | 'local' | 'subscription'
 export type ByoSource = Exclude<LlmSource, 'noteflow'>
+/** A row of the Assistant list: one of the sources, or "Off" (the assistant turned off). */
+export type AssistantRow = LlmSource | 'off'
 
 /** Provider preselected in each BYO source when neither the active provider nor the remembered
  *  lastByoProvider belongs to it (main's presetOf() falls back to 'anthropic' for unknown ids too). */
@@ -24,18 +26,20 @@ export const sourceOfPreset = (id: string, presets: LlmPreset[]): LlmSource =>
   id === 'noteflow' ? 'noteflow' : sourceOf(presets.find((p) => p.id === id))
 
 /**
- * Source unfolded when the section opens: the one in use, or NoteFlow AI when nothing usable is
- * configured (a fresh install sits on Anthropic without a key) or when the panel was opened on the
- * managed plan's offer. `undefined` while the config has not landed yet (spinner — never a
- * fallback, or the first paint would unfold the wrong row).
+ * Row unfolded when the section opens: "Off" while the assistant is turned off, else the source in
+ * use, or NoteFlow AI when nothing usable is configured (a fresh install sits on Anthropic without
+ * a key) or when the panel was opened on the managed plan's offer. `undefined` while the config has
+ * not landed yet (spinner — never a fallback, or the first paint would unfold the wrong row).
  */
 export function initialSource(
   cfg: LlmConfigPublic | null,
   presets: LlmPreset[],
   openOnOffer = false,
-): LlmSource | undefined {
+): AssistantRow | undefined {
   if (!cfg) return undefined
-  if (openOnOffer || cfg.active === 'noteflow') return 'noteflow'
+  if (openOnOffer) return 'noteflow'
+  if (cfg.disabled) return 'off'
+  if (cfg.active === 'noteflow') return 'noteflow'
   if (!cfg.configured && sourceOfPreset(cfg.active, presets) !== 'subscription') return 'noteflow'
   return sourceOfPreset(cfg.active, presets)
 }

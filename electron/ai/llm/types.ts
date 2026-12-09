@@ -26,6 +26,14 @@ export interface LlmConfigStored {
    * provider the user actually had, instead of the generic default.
    */
   lastByoProvider?: string
+  /**
+   * The user turned the assistant off (Settings → AI → "Off"): the chat, the profile generator
+   * and every button that leads to them are hidden, and main refuses ai:chat / ai:profile-generate.
+   * `active` and every preset's own config are KEPT, so turning it back on restores them as they
+   * were. Only an explicit choice clears it (ai:llm-set-config with `active` or `disabled: false`);
+   * the automatic switches of account transitions (withActiveProvider) leave it alone.
+   */
+  disabled?: boolean
 }
 
 /** What kinds of attachments the active provider can ingest natively (no local processing). */
@@ -51,6 +59,8 @@ export interface LlmConfigPublic {
    * MIRROR: LlmConfigPublic in src/types/index.ts.
    */
   lastByoProvider?: string
+  /** The assistant is turned off (LlmConfigStored.disabled). Independent of `configured`. */
+  disabled?: boolean
 }
 
 /** Resolved config handed to a provider (key in clear; in-memory only). */

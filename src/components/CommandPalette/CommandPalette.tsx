@@ -68,6 +68,8 @@ export function CommandPalette() {
   const createGroup = useGroupsStore((s) => s.createGroup)
   const setBrainView = useNotesStore((s) => s.setBrainView)
   const openAiPanel = useAiChatStore((s) => s.openAiPanel)
+  // Assistant turned off (Settings → AI → "Off"): no chat, "Ask AI" nor profile commands.
+  const assistantOff = useAiChatStore((s) => s.assistantOff)
   const openFullTour = useWhatsNewStore((s) => s.openFullTour)
   // Section of the active pane — what "Open section in new window" acts on (primitive
   // selectors: the target object itself is rebuilt on every call).
@@ -168,24 +170,26 @@ export function CommandPalette() {
       action: () => { setBrainView(true); setCommandPaletteOpen(false) },
       category: 'navigate',
     },
-    {
-      id: 'ai-chat',
-      label: cmd.aiChat.label,
-      description: cmd.aiChat.description,
-      keywords: 'chat ai assistant ask',
-      icon: <MessageSquare size={ICON_SIZE} className={ICON_CLS} />,
-      action: () => { setBrainView(true); openAiPanel('chat'); setCommandPaletteOpen(false) },
-      category: 'navigate',
-    },
-    {
-      id: 'ai-ask',
-      label: cmd.aiAsk.label,
-      description: cmd.aiAsk.description,
-      keywords: 'ask ai question',
-      icon: <Sparkles size={ICON_SIZE} className={ICON_CLS} />,
-      action: () => { setMode('ask-ai'); setQuery('') },
-      category: 'navigate',
-    },
+    ...(assistantOff ? [] : [
+      {
+        id: 'ai-chat',
+        label: cmd.aiChat.label,
+        description: cmd.aiChat.description,
+        keywords: 'chat ai assistant ask',
+        icon: <MessageSquare size={ICON_SIZE} className={ICON_CLS} />,
+        action: () => { setBrainView(true); openAiPanel('chat'); setCommandPaletteOpen(false) },
+        category: 'navigate' as const,
+      },
+      {
+        id: 'ai-ask',
+        label: cmd.aiAsk.label,
+        description: cmd.aiAsk.description,
+        keywords: 'ask ai question',
+        icon: <Sparkles size={ICON_SIZE} className={ICON_CLS} />,
+        action: () => { setMode('ask-ai'); setQuery('') },
+        category: 'navigate' as const,
+      },
+    ]),
     {
       id: 'ai-related',
       label: cmd.aiRelated.label,
@@ -195,15 +199,15 @@ export function CommandPalette() {
       action: () => { setBrainView(true); openAiPanel('related'); setCommandPaletteOpen(false) },
       category: 'navigate',
     },
-    {
+    ...(assistantOff ? [] : [{
       id: 'ai-profile',
       label: cmd.aiProfile.label,
       description: cmd.aiProfile.description,
       keywords: 'ai profile second brain',
       icon: <Sparkles size={ICON_SIZE} className={ICON_CLS} />,
       action: () => { setBrainView(true); openAiPanel('profile'); setCommandPaletteOpen(false) },
-      category: 'navigate',
-    },
+      category: 'navigate' as const,
+    }]),
     {
       id: 'ai-settings',
       label: cmd.aiSettings.label,

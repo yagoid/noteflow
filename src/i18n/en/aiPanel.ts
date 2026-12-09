@@ -167,8 +167,8 @@ export const aiPanel = {
 
   provider: {
     // Settings → AI "Assistant" section (also the brain panel's settings tab): one bordered
-    // list with four sources (NoteFlow AI, API key, subscription, local model). The picked row
-    // unfolds into a label + control form; the source in use carries the "In use" pill.
+    // list with four sources (NoteFlow AI, API key, subscription, local model) plus "Off". The
+    // picked row unfolds into a label + control form; the source in use carries the "In use" pill.
     assistantTitle: 'Assistant (AI chat)',
     // Summary on the right of the section title: the model that answers, or not set up.
     summaryReady: 'Answers with {model}',
@@ -222,6 +222,23 @@ export const aiPanel = {
       title: 'Local model',
       subtitle: 'Runs on your computer with Ollama — private, no account.',
     },
+    // Last row: the assistant turned off (settings.aiLlm.disabled). Hides the chat, the profile
+    // questionnaire and the buttons that open them; every provider keeps its settings.
+    offCard: {
+      title: 'Off',
+      subtitle: 'No AI assistant: hides the chat and every button that opens it.',
+    },
+    // Pill on the "Off" row while the assistant is off (in place of "In use").
+    offBadge: 'Assistant off',
+    // Section summary while the assistant is off.
+    summaryOff: 'Off',
+    // Form of the "Off" row while the assistant is on, next to the "Turn off" button.
+    offHint: 'Hides the AI chat, the profile questionnaire and the buttons that open them. Related notes and local AI keep working, and every provider keeps its settings.',
+    turnOff: 'Turn off',
+    // Form of the "Off" row while the assistant is off ("Use {provider}" turns it back on).
+    offActiveHint: 'The assistant is off. Every provider keeps its settings: choose one and use it to turn the assistant back on.',
+    // Footer of a source while the assistant is off, next to its "Use …" button.
+    assistantIsOff: 'The assistant is off.',
     // Labels of the form rows.
     quota: 'Quota',
     plan: 'Plan',

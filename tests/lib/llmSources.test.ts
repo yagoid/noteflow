@@ -43,6 +43,12 @@ describe('initialSource', () => {
     expect(initialSource(cfg('anthropic', false), presets)).toBe('noteflow')
     expect(initialSource(cfg('ollama', true), presets, true)).toBe('noteflow')
   })
+
+  it('unfolds "Off" while the assistant is turned off, except on the offer', () => {
+    expect(initialSource(cfg('deepseek', true, { disabled: true }), presets)).toBe('off')
+    expect(initialSource(cfg('anthropic', false, { disabled: true }), presets)).toBe('off')
+    expect(initialSource(cfg('deepseek', true, { disabled: true }), presets, true)).toBe('noteflow')
+  })
 })
 
 describe('byoPresetFor', () => {

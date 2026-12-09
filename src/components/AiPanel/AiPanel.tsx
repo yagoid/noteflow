@@ -19,6 +19,8 @@ export function AiPanel({ onOpenNote, onCollapse }: { onOpenNote: (noteId: strin
   const chatDetached = useAiChatStore((s) => s.detached)
   const configLoaded = useAiChatStore((s) => s.configLoaded)
   const panelTab = useAiChatStore((s) => s.panelTab)
+  // Assistant turned off (Settings → AI → "Off"): only Related and the settings tab remain.
+  const assistantOff = useAiChatStore((s) => s.assistantOff)
   const t = useT()
 
   // Notes + groups are synced across machines; the local settings flag is not. So we treat the
@@ -59,12 +61,13 @@ export function AiPanel({ onOpenNote, onCollapse }: { onOpenNote: (noteId: strin
 
   // First-time routing once the LLM config is known: with no provider configured we land on
   // settings (onboarding); otherwise we stay on chat. The profile wizard is never auto-opened —
-  // the user reaches it by clicking the "Profile" tab (or from the command palette).
+  // the user reaches it by clicking the "Profile" tab (or from the command palette). With the
+  // assistant off there is nothing to onboard: the panel opens on Related (see `shown`).
   useEffect(() => {
     if (autoRouted || !configLoaded) return
     setAutoRouted(true)
-    if (!llmConfig?.configured) setTab('settings')
-  }, [autoRouted, configLoaded, llmConfig?.configured])
+    if (!llmConfig?.configured && !llmConfig?.disabled) setTab('settings')
+  }, [autoRouted, configLoaded, llmConfig?.configured, llmConfig?.disabled])
 
   // Explicit routing from the command palette wins over the first-time auto-routing above.
   useEffect(() => {
@@ -75,11 +78,16 @@ export function AiPanel({ onOpenNote, onCollapse }: { onOpenNote: (noteId: strin
     useAiChatStore.setState({ panelTab: null })
   }, [panelTab])
 
-  const TABS: { id: Tab; icon: ReactNode; label: string }[] = [
-    { id: 'chat', icon: <MessageSquare size={13} />, label: t.aiPanel.tabs.chat },
-    { id: 'related', icon: <Link2 size={13} />, label: t.aiPanel.tabs.related },
-    { id: 'profile', icon: <Sparkles size={13} />, label: t.aiPanel.tabs.profile },
-  ]
+  const TABS: { id: Tab; icon: ReactNode; label: string }[] = assistantOff
+    ? [{ id: 'related', icon: <Link2 size={13} />, label: t.aiPanel.tabs.related }]
+    : [
+        { id: 'chat', icon: <MessageSquare size={13} />, label: t.aiPanel.tabs.chat },
+        { id: 'related', icon: <Link2 size={13} />, label: t.aiPanel.tabs.related },
+        { id: 'profile', icon: <Sparkles size={13} />, label: t.aiPanel.tabs.profile },
+      ]
+  // The tab on screen: chat and profile need the assistant, so while it is off they show Related
+  // (the chosen tab is kept, and comes back when the assistant is turned back on).
+  const shown: Tab = assistantOff && (tab === 'chat' || tab === 'profile') ? 'related' : tab
 
   return (
     <div className="flex flex-col h-full min-h-0 border-r border-border" style={{ background: 'rgb(var(--bg-1))' }}>
@@ -90,7 +98,7 @@ export function AiPanel({ onOpenNote, onCollapse }: { onOpenNote: (noteId: strin
             key={item.id}
             onClick={() => setTab(item.id)}
             className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[12px] font-mono transition-colors ${
-              tab === item.id ? 'bg-accent/15 text-accent' : 'text-text-muted hover:text-text hover:bg-surface-2'
+              shown === item.id ? 'bg-accent/15 text-accent' : 'text-text-muted hover:text-text hover:bg-surface-2'
             }`}
           >
             {item.icon}
@@ -101,7 +109,7 @@ export function AiPanel({ onOpenNote, onCollapse }: { onOpenNote: (noteId: strin
           onClick={() => setTab('settings')}
           title={t.aiPanel.providerTooltip}
           className={`ml-auto flex items-center justify-center w-7 h-7 rounded-lg transition-colors ${
-            tab === 'settings' ? 'bg-accent/15 text-accent' : 'text-text-muted hover:text-text hover:bg-surface-2'
+            shown === 'settings' ? 'bg-accent/15 text-accent' : 'text-text-muted hover:text-text hover:bg-surface-2'
           }`}
         >
           <Settings size={13} />
@@ -119,7 +127,7 @@ export function AiPanel({ onOpenNote, onCollapse }: { onOpenNote: (noteId: strin
 
       {/* Body */}
       <div className="flex-1 min-h-0">
-        {tab === 'chat' && (chatDetached ? (
+        {shown === 'chat' && (chatDetached ? (
           // The conversation lives in the detached chat window: only one window may own it.
           <div className="flex items-center justify-center h-full p-5">
             <Card className="flex flex-col items-center gap-3 p-6 max-w-[260px] text-center">
@@ -146,8 +154,8 @@ export function AiPanel({ onOpenNote, onCollapse }: { onOpenNote: (noteId: strin
         ) : (
           <ChatView onOpenNote={onOpenNote} onConfigure={() => setTab('settings')} />
         ))}
-        {tab === 'related' && <RelatedView onOpenNote={onOpenNote} />}
-        {tab === 'profile' && (
+        {shown === 'related' && <RelatedView onOpenNote={onOpenNote} />}
+        {shown === 'profile' && (
           profileDone && profileNoteId && !profileEditing ? (
             <ProfileSummary
               noteId={profileNoteId}
@@ -166,7 +174,7 @@ export function AiPanel({ onOpenNote, onCollapse }: { onOpenNote: (noteId: strin
             />
           )
         )}
-        {tab === 'settings' && <LlmConfigView />}
+        {shown === 'settings' && <LlmConfigView />}
       </div>
     </div>
   )

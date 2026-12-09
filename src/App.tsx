@@ -217,7 +217,8 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
     // a handoff (the window didn't answer) our copy is the one frozen at detach time: the turns
     // made in the window are on disk, so the saved session wins (lib/chatHandoff).
     const offReturned = window.noteflow.onAiChatWindowReturned((handoff) => {
-      useAiChatStore.setState({ detached: false, sidebarOpen: true })
+      // Closed because the assistant was turned off: the conversation comes back, folded.
+      useAiChatStore.setState({ detached: false, sidebarOpen: !useAiChatStore.getState().assistantOff })
       void (async () => {
         const store = useAiChatStore.getState()
         await store.loadSessions()
@@ -638,6 +639,8 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
   const sidebarDocked = brainViewOpen ? brainSidebarVisible : sidebarPinned
   // The AI chat sidebar only floats over the plain editor (not the brain / overviews).
   const editorViewShown = !contentPlace && !brainViewOpen && !noteViewId
+  // …and never with the assistant turned off (Settings → AI → "Off").
+  const assistantOff = useAiChatStore((s) => s.assistantOff)
 
   if (isSticky) {
     return (
@@ -877,7 +880,7 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
 
         {/* AI chat floating over the right of the editor — sibling of <main>, like the floating
             notes sidebar, so its drops never reach the "drop a note in the editor" handler. */}
-        <AiChatSidebar containerRef={contentRowRef} active={editorViewShown} />
+        <AiChatSidebar containerRef={contentRowRef} active={editorViewShown && !assistantOff} />
       </div>
 
       <CommandPalette />

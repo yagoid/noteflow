@@ -31,6 +31,7 @@ import { sidebarAnchorRef } from '../Sidebar/sidebarAnchor'
 import { TempNoteExpiryMenu } from './TempNoteExpiryMenu'
 import { SectionMap } from './SectionMap'
 import { AiChatButton } from '../AiPanel/AiChatButton'
+import { useAiChatStore } from '../../stores/aiChatStore'
 import { createDebouncedSave } from '../../lib/pendingEdits'
 import { isRawHistoryOf, recordRawEdit, recordRawStep, redoRaw, undoRaw } from '../../lib/undoHistoryCache'
 import { rawUndoHistory } from './undoHistory'
@@ -76,14 +77,16 @@ interface NoteEditorProps {
   paneId?: string
   /** Rendered in a section window (no main-window shell): hides actions that need it. */
   standalone?: boolean
-  /** Show the AI chat button on the title row (main window, rightmost pane only). */
+  /** Show the AI chat button on the title row (main window, rightmost pane only) — unless the
+   *  assistant is turned off (Settings → AI → "Off"). */
   aiChatButton?: boolean
 }
 
 // ---------------------------------------------------------------------------
 // NoteEditor
 // ---------------------------------------------------------------------------
-export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton = false }: NoteEditorProps) {
+export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: aiChatButtonWanted = false }: NoteEditorProps) {
+  const aiChatButton = useAiChatStore((s) => aiChatButtonWanted && !s.assistantOff)
   const globalActiveNoteId = useNotesStore((s) => s.activeNoteId)
   const activePaneId = useNotesStore((s) => s.activePaneId)
   const resolvedNoteId = noteId ?? globalActiveNoteId

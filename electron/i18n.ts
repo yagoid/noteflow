@@ -81,6 +81,8 @@ export interface ChatErrorMessages {
   managedOffline: string
   managedKeychainLocked: string
   managedServiceUnavailable: string
+  // The user turned the assistant off (Settings → AI → "Off"): chat and profile refuse to run.
+  assistantOff: string
 }
 
 export interface SyncMessages {
@@ -181,6 +183,7 @@ const en: Messages = {
     managedOffline: "Couldn't reach NoteFlow AI. Check your internet connection and try again.",
     managedKeychainLocked: "Couldn't unlock your saved NoteFlow session — your system keychain may be locked. Unlock it and try again.",
     managedServiceUnavailable: 'The NoteFlow account service is temporarily unavailable. Please try again in a moment.',
+    assistantOff: 'The AI assistant is turned off. Turn it back on in Settings → AI.',
   },
   sync: {
     conflictCopy: 'conflict copy',
@@ -266,6 +269,7 @@ const es: Messages = {
     managedOffline: 'No se pudo conectar con NoteFlow AI. Comprueba tu conexión a internet e inténtalo de nuevo.',
     managedKeychainLocked: 'No se pudo desbloquear tu sesión de NoteFlow guardada — puede que el llavero del sistema esté bloqueado. Desbloquéalo e inténtalo de nuevo.',
     managedServiceUnavailable: 'El servicio de cuentas de NoteFlow no está disponible en este momento. Inténtalo de nuevo en un momento.',
+    assistantOff: 'El asistente de IA está desactivado. Vuelve a activarlo en Ajustes → IA.',
   },
   sync: {
     conflictCopy: 'copia en conflicto',
