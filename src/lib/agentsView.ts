@@ -92,8 +92,8 @@ export interface AgentViewProject {
   hasMarkers: boolean
   /**
    * The sections the view shows: those with a task an agent has (a 🤖 marker,
-   * any state) — or the one the user revealed — that have something to show
-   * (agentProjects).
+   * any state — also when all of them are done and hidden) and the one the user
+   * revealed when it has something to show (agentProjects).
    */
   sections: AgentViewSection[]
   /**
@@ -311,10 +311,12 @@ export interface AgentProjectsOptions {
  * updates — an agent writing its state — never make the ganglia jump). Of each
  * one, only the sections with a task an agent has (a 🤖 marker, in any state,
  * done too) count — and the one revealed (`revealed`); a section with plain
- * checklists only is left out, its tasks too (nor in the counts). Of those, a
- * section shows when it has something to show (with the done ones hidden, one
- * with only done tasks does not); inside it every task shows, those without a
- * marker as not handed over yet.
+ * checklists only is left out, its tasks too (nor in the counts). A section
+ * with a task an agent has always shows — with only done tasks while they are
+ * hidden too, with no task but its «N done» and its + (it was used for agents:
+ * more can go there); a revealed one, only when it has something to show.
+ * Inside a section every task shows, those without a marker as not handed
+ * over yet.
  */
 export function agentProjects(
   notes: readonly AgentViewNote[],
@@ -339,7 +341,9 @@ export function agentProjects(
       if (!hasAgentTasks && !revealed) continue
       tasks.push(...all)
       const shown = options.showDone ? all : all.filter((t) => t.state !== 'done' || t.key === options.keepKey)
-      if (shown.length === 0) continue
+      // A section that has had tasks for agents stays even with all of them done and hidden: more
+      // can go there. A revealed one with nothing yet shows only while its new task field is open.
+      if (shown.length === 0 && !hasAgentTasks) continue
       const doneCount = all.filter((t) => t.state === 'done').length
       sections.push({ id: section.id, name: section.name, tasks: shown, openCount: all.length - doneCount, doneCount })
     }

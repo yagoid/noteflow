@@ -3584,8 +3584,11 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   (una línea con marcador 🤖, en cualquier estado, también `done`): una con checklists normales y ninguna
   con agente no se enseña (ni en el ganglio ni en la columna) **ni cuenta** (sus tareas no entran en
   `project.tasks`, así que tampoco en recuentos, señales, sinapsis ni Run). Dentro de una sección que sí
-  aparece, las tareas sin marcador salen como «Not handed over» (se pueden encolar). Encima de eso, con las
-  hechas ocultas, una sección que se queda sin nada visible tampoco sale. `allSections` lista todas las
+  aparece, las tareas sin marcador salen como «Not handed over» (se pueden encolar). Con las hechas
+  ocultas, una sección con tareas con agente **todas hechas sigue saliendo** (2026-12-09, petición del
+  usuario: ya se usó para agentes y debe poder recibir más): en la columna, su cabecera sin tareas, su
+  «N done» y su «+ task in <sección>»; en el ganglio, su fila con «+». Solo una sección **revelada** que
+  se queda sin nada visible no sale (la muestra su alta abierta). `allSections` lista todas las
   secciones de la nota con `hasAgentTasks`.
 - **Secciones sin tareas con agente** (las que no aparecen): al final de las secciones del ganglio
   enfocado, la fila discreta **«+ task in another section»** («+ task in a section» si no se ve ninguna)
@@ -3596,7 +3599,8 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   ocultarse (una vacía, además, solo se ve mientras su alta está abierta). Un proyecto sin ninguna sección
   visible (solo carpeta, o recién creado y sin tareas) muestra en la columna 2 «No tasks for agents here
   yet» con un «+ task in <sección>» por cada sección de la nota (cada uno la revela); si todas sus tareas
-  están hechas y ocultas, lo dice y ofrece «N done». El destino del prompt (`en [Proyecto ▾] / [Sección
+  están hechas y ocultas (ya solo pasa con una sección revelada sin tareas con agente: las que sí las
+  tienen salen aunque estén todas hechas), lo dice y ofrece «N done». El destino del prompt (`en [Proyecto ▾] / [Sección
   ▾]`) sigue listando todas las secciones.
 - **Estados** (`agentViewTaskState`): `open` (sin marcador, «Not handed over»), los del editor y
   `no-signal` derivado del bloque. `interrupted` y `no-signal` (sin diseño en el SPEC): la casilla y el

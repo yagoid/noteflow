@@ -326,7 +326,8 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
       </header>
       <div ref={fanRef} className={`av-fan${selectedKey ? ' has-sel' : ''}`}>
         {groups.length === 0 && (
-          // Nothing to show: every task done while they are hidden — or no task for agents yet, and
+          // Nothing to show: every task of a revealed section done while they are hidden (a section
+          // with tasks for agents shows even then) — or no task for agents yet, and
           // the sections of the note to start in.
           <div className="av-grp av-start">
             {project.counts.done > 0 && project.tasks.length === project.counts.done ? (

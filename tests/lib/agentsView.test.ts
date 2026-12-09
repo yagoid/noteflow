@@ -170,11 +170,19 @@ describe('the projects of the view', () => {
     expect(projects[0].hasMarkers).toBe(false)
   })
 
-  it('only a section with a task for agents shows; one with only done tasks not while they are hidden', () => {
+  it('only a section with a task for agents shows; one with only done tasks too, empty, while they are hidden', () => {
     const [, zeta] = agentProjects(notes, asWritten, { folderNoteIds, showDone: false })
-    expect(zeta.sections.map((s) => s.name)).toEqual(['Agents'])
+    expect(zeta.sections.map((s) => s.name)).toEqual(['Agents', 'Only done'])
     expect(zeta.sections[0].tasks.map((t) => t.title)).toEqual(['one', 'three'])
     expect(zeta.sections[0]).toMatchObject({ openCount: 2, doneCount: 1 })
+    // Used for agents and all done: it stays, to add more there, with its «N done».
+    expect(zeta.sections[1]).toMatchObject({ tasks: [], openCount: 0, doneCount: 1 })
+  })
+
+  it('a revealed section with nothing to show is left to its new task field', () => {
+    const revealed = { noteId: 'zeta', sectionId: 'zeta-s1' }
+    const [, zeta] = agentProjects(notes, asWritten, { folderNoteIds, showDone: false, revealed })
+    expect(zeta.sections.map((s) => s.name)).toEqual(['Agents', 'Only done'])
   })
 
   it('a section of plain checklists is left out, its tasks too — also of a project with a folder only', () => {
