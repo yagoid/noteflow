@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/check-docs.mjs --hook",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/check-docs.mjs\" --hook",
             "timeout": 30
           }
         ]
