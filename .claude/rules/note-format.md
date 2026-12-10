@@ -1,0 +1,1 @@
+../../.agents/rules/note-format.md
