@@ -145,7 +145,7 @@ vite.config.ts.timestamp-*
 .electron-dev/
 
 # electron-builder output
-release/
+/release/
 
 # Local-only AI handoff/notes (not part of the repo)
 docs-ai/
