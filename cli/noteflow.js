@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict'
-// v2.32.0 — human-readable version marker (keep in sync with CLI_VERSION below)
+// v2.32.1 — human-readable version marker (keep in sync with CLI_VERSION below)
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -14,7 +14,7 @@ const readline = require('node:readline')
 
 // ⚠️ keep in sync with the "// v" header comment above (informational marker;
 // self-update compares full file contents, not this version).
-const CLI_VERSION = '2.32.0'
+const CLI_VERSION = '2.32.1'
 
 const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR'
 const DEFAULT_REPO = 'noteflow-notes'
@@ -7933,7 +7933,7 @@ function createNoteFolder(dirname, note, opts = {}) {
 /**
  * Applies `edit` ({ name?, content? }) to a section and stamps its `updated`
  * (ISO `now`) only when the name or the content really changes — the
- * per-section "last edited" time (note-format.md "`updated` por sección").
+ * per-section "last edited" time (`.agents/context/note-format.md` § "`updated` por sección").
  */
 function editSection(sec, edit, now = new Date().toISOString()) {
   let changed = false
@@ -15929,7 +15929,7 @@ async function cmdMove(titleQuery, opts) {
 // it and is repaired on the next write (reconcileAgentBlocks). Agents never
 // edit either by hand — every transition is a `noteflow task` command.
 // 'no-signal' is derived (running / waiting whose lastSignal is too old) and
-// never written. Docs: .agents/context/note-format.md "Tareas para agentes".
+// never written. Docs: `.agents/context/agent-tasks/format.md`.
 
 const AGENT_TASK_STATES = ['queued', 'running', 'waiting', 'review', 'done', 'failed', 'interrupted']
 const AGENT_LIVE_STATES = ['running', 'waiting']
@@ -18069,7 +18069,8 @@ async function resolveAgentReport(id, opts) {
 //     with the file as a data: URI: the note format keeps no image files, every
 //     picture travels inline in the .md (as one pasted in the editor);
 //   - `![](sketch.excalidraw)` or `![](flow.mmd)` on a line of its own → a
-//     NoteFlow drawing block (note-format.md "Bloque de dibujo"): the Excalidraw
+//     NoteFlow drawing block (`.agents/context/editor/drawing.md` § "Bloque de dibujo: formato
+//     en disco (cuerpo de sección)"): the Excalidraw
 //     document on one line in an `excalidraw` fence, or the Mermaid source.
 // A link (http:, data:…) is left as it is, and nothing inside code (fences,
 // code spans) is touched. The files may weigh AGENT_REPORT_FILES_MAX in all:
@@ -19119,7 +19120,7 @@ async function cmdTask(positional, opts) {
 //   noteflow-run-request/1 \n hostId \n pairId \n noteId \n taskId \n runAt \n sha256hex(brief)
 // where the brief is agentRequestText. Mirror of electron/agentRemote.ts (the
 // host checks it there) — parity in tests/cli/agentRemote.test.ts.
-// Docs: .agents/context/patterns.md "Tareas con agentes: ejecutar desde otro dispositivo".
+// Docs: `.agents/context/agent-tasks/remote.md`.
 
 const AGENT_REMOTE_CODE_PREFIX = 'nfrun1'
 const AGENT_REQUEST_SIGNING_TAG = 'noteflow-run-request/1'
@@ -19501,7 +19502,7 @@ function unattendedRunTemplate(preset, permissions, { session = 'NoteFlow', mode
 // launches the agent CLI as an interactive child (inherited stdio), keeps the
 // tasks' lastSignal alive while the child lives and, when it exits, settles
 // what is still running — the ONLY writer of the state 'interrupted'.
-// Docs: .agents/context/patterns.md § CLI "noteflow run".
+// Docs: `.agents/context/agent-tasks/cli-run.md`.
 
 // How each agent CLI starts an INTERACTIVE session with an initial prompt
 // ([command, …args]; '{prompt}' = the prompt, one argument). Each one checked
