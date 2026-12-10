@@ -150,7 +150,6 @@ html[data-color-scheme="light"] .agents-view {
 .av-tlist-head-name { display: inline-flex; align-items: center; gap: 6px; color: rgb(var(--c)); }
 /* The same groups (AgentsTaskGroups) in the title bar's hover list (.agents-hover, AgentsHoverList.tsx). */
 :is(.av-tlist, .agents-hover) .agent-tasklist-group:not(.agent-tone--waiting) .av-tlist-head-name { color: rgb(var(--text-muted)); }
-:is(.av-tlist, .agents-hover) .agent-tasklist-group:not(.agent-tone--waiting) .av-tlist-head-name svg { color: rgb(var(--c)); }
 :is(.av-tlist, .agents-hover) .agent-tasklist-aside { opacity: 0.75; }
 .av-tlist-empty { margin: 0; padding: 12px 14px 6px; color: rgb(var(--text-muted)); }
 

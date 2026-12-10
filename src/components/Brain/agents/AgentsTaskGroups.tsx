@@ -1,6 +1,5 @@
 import { useT } from '../../../i18n/useT'
 import type { AgentViewListRow, agentViewListGroups } from '../../../lib/agentsView'
-import { AgentStateGlyph } from '../../Editor/AgentGlyphs'
 import { AgentTaskListRow } from '../../Editor/AgentTaskList'
 import { agentStateLabel } from '../../Editor/useAgentTask'
 import './agentsView.css'
@@ -25,10 +24,7 @@ export function AgentsTaskGroups({ groups, onPick }: {
       {groups.map((group) => (
         <div key={group.state} className={`agent-tasklist-group agent-tone--${group.state}`} role="group" aria-label={agentStateLabel(t, group.state)}>
           <div className="agent-tasklist-head av-tlist-head">
-            <span className="av-tlist-head-name">
-              <AgentStateGlyph tone={group.state} size={13} />
-              {agentStateLabel(t, group.state)}
-            </span>
+            <span className="av-tlist-head-name">{agentStateLabel(t, group.state)}</span>
             <span className="agent-tasklist-count">{group.rows.length}</span>
           </div>
           <ul className="agent-tasklist-rows">
