@@ -6,10 +6,9 @@
 // GitHub Sync and NoteFlow Cloud are MUTUALLY EXCLUSIVE *as routing targets*:
 // when cloudSync is enabled it takes priority and no write ROUTED THROUGH HERE
 // reaches GitHub (its connection settings are untouched). That is not the same
-// as "GitHub never writes": a manual GitHub pull (`sync:pull`, Settings → Sync →
-// GitHub) still runs inside githubSync and its catch-up (flushPendingLocalChanges)
-// pushes note files to the repo without passing through this router — by design,
-// it is what keeps the paused GitHub mirror from going stale (see
+// as "GitHub never writes": the manual GitHub pull (`sync:pull`) is refused with
+// 'cloud-enabled' while Cloud is on, but "Mirror to GitHub" writes the paused repo
+// without passing through this router (see
 // `.agents/context/sync/provider.md` § "Interfaz `SyncProvider` y backend activo").
 // The Settings UI enforcement of "pick one" arrives in phase 4.2 stage 4 — until
 // then getActiveSyncProvider() is the single source of truth for which backend

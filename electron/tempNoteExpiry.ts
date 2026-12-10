@@ -19,9 +19,10 @@
 // from sleep and long-running devices with no extra state: nothing runs until
 // the next complete pull.
 // Known gap (Cloud, preexisting, see `.agents/context/desktop/platform.md` § "Cuándo caducan:
-// solo tras un pull completo"): a row that fails to decrypt makes
-// THAT pull report an error, but the cursor may still move past it, so later
-// pulls are "complete" without ever applying it.
+// solo tras un pull completo"): a row that fails to decrypt or to apply goes into
+// cloudSync's pullRetry set and every pull asks for it again, but it is given up
+// after 5 attempts (50 if it fails to apply); from then on pulls are "complete"
+// without ever applying it.
 //
 // Consequence (intended): while pulls keep failing or coming back incomplete
 // (offline, locked Cloud keys, a persistent per-folder error) temporary notes
