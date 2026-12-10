@@ -1,7 +1,8 @@
 // Validador de la documentación para agentes (AGENTS.md, .agents/, la skill del CLI y los
 // envoltorios de .codex/). Lo mecánico de `.agents/rules/docs-authoring.md` vive aquí: tamaños,
-// índice, encabezados, anclas, rutas citadas, referencias «§», mapa de AGENTS.md, versión del CLI,
-// roles y enlaces de .claude/. Cada error dice cómo arreglarlo.
+// índice, encabezados, anclas, rutas citadas, referencias «§», mapa de AGENTS.md, referencias de las
+// skills, registros de decisión, `paths:` de las reglas, rutas a la documentación citadas desde el
+// código, versión del CLI, roles y enlaces de .claude/. Cada error dice cómo arreglarlo.
 //
 //   node scripts/check-docs.mjs          → imprime los errores agrupados; sale con 1 si hay alguno
 //   node scripts/check-docs.mjs --hook   → hook PostToolUse de Claude Code (lee el JSON de stdin)
@@ -15,11 +16,18 @@ import { fileURLToPath } from 'node:url'
 
 // ── Presupuestos ────────────────────────────────────────────────────────────────────────────────
 
+// El primero que casa gana: los específicos van antes que los genéricos.
 const BUDGETS = [
   { test: (f) => f === 'AGENTS.md', maxLines: 200, maxBytes: 24000 },
   // También en subcarpetas: trocear un tema en `.agents/context/<tema>/` no lo saca del presupuesto.
   { test: (f) => /^\.agents\/context\/.+\.md$/.test(f), maxLines: 500, maxBytes: 50000 },
-  { test: (f) => /(^|\/)SKILL\.md$/.test(f), maxLines: 500 },
+  // La skill del CLI es un solo fichero que la app y `noteflow self-update` copian a los directorios de
+  // skills del usuario: no puede repartirse en `references/`, así que tiene más bytes que las demás.
+  { test: (f) => f === 'cli/noteflow-cli/SKILL.md', maxLines: 500, maxBytes: 40000 },
+  // ≈ 5.000 tokens: lo que se carga entero al activar la skill; el detalle va en sus `references/`.
+  { test: (f) => /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(f), maxLines: 500, maxBytes: 22000 },
+  { test: (f) => /^\.agents\/skills\/[^/]+\/references\/[^/]+\.md$/.test(f), maxLines: 500, maxBytes: 50000 },
+  { test: (f) => /^\.agents\/decisions\/.+\.md$/.test(f), maxLines: 40, maxBytes: 4000 },
   { test: (f) => /^\.agents\/roles\/[^/]+\.md$/.test(f), maxLines: 150 },
   { test: (f) => /^\.agents\/rules\/[^/]+\.md$/.test(f), maxLines: 60 },
 ]
@@ -55,10 +63,21 @@ const SECTION_REF_DIRS = ['.agents/context', '.agents/roles', '.agents/rules', '
 // Regla `paths`: salidas de build y directorios locales ignorados por git. Existen o no según la
 // máquina (un checkout limpio, como el de la CI, no los tiene), así que citarlos no se comprueba.
 const GENERATED_PREFIXES = ['dist', 'docs/dist', 'release', '.electron-dev', '.claude/worktrees']
-// Regla `paths`: documentos que describen otro proyecto del repo con rutas relativas a él. web.md
-// documenta el sitio Astro de `docs/` y cita sus ficheros como `src/…` y `public/…` (relativos a
-// `docs/`), así que sus rutas también se prueban desde ahí; siguen debiendo existir.
-const DOC_BASE_DIRS = { '.agents/context/web.md': ['docs'] }
+// Regla `paths`: documentos que describen otro proyecto del repo con rutas relativas a él. La
+// documentación de la web (web.md y sus hojas de `web/`, como el inventario) describe el sitio Astro de
+// `docs/` y cita sus ficheros como `src/…` y `public/…` (relativos a `docs/`), así que sus rutas también
+// se prueban desde ahí; siguen debiendo existir.
+const docBaseDirs = (rel) => (rel === '.agents/context/web.md' || rel.startsWith('.agents/context/web/') ? ['docs'] : [])
+
+// Regla `code-refs`: dónde se buscan rutas a la documentación citadas desde el código.
+const CODE_DIRS = ['src', 'electron', 'cli', 'scripts', 'docs/src', '.github', 'tests']
+const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.cjs', '.mjs', '.astro', '.yml', '.yaml', '.json', '.md', '.sh', '.ps1', '.cmd'])
+// Llevan rutas de ejemplo a propósito (el validador y sus tests) o son su configuración: la lista de
+// excepciones nombra ficheros de la documentación y ya la vigila la regla `exceptions`.
+const CODE_SKIP = ['tests/docs/', 'scripts/check-docs.mjs', EXCEPTIONS_FILE]
+// `~/.agents/skills/…` es el directorio de skills del usuario y `otro-repo/.agents/…` es de otro repo:
+// solo cuenta una ruta que no va pegada a un nombre de directorio.
+const CODE_REF_RE = /(?<![\w~-]\/)\.agents\/(?:context|decisions|skills|rules)\/[\w./-]*?\.md(?![\w-])/g
 
 const GUIDE = '`.agents/rules/docs-authoring.md`'
 
@@ -189,14 +208,19 @@ function parseMarkdown(text) {
     counts.set(base, seen + 1)
     headings.push({ n, level: h[1].length, text: h[2], slug: seen ? `${base}-${seen}` : base })
   }
-  // Etiquetas en negrita al principio de una viñeta o de un párrafo: `- **Etiqueta…**`.
+  return { lines, start, frontmatter, body, headings }
+}
+
+/** Etiquetas en negrita al principio de una viñeta o de un párrafo (`- **Etiqueta…**`). Una «§» no
+ *  puede apuntar a ellas; solo sirven para sugerir que se conviertan en encabezado. */
+function boldLabels(doc) {
   const labels = []
-  for (const { text: line } of body) {
+  for (const { text: line } of doc.body) {
     // La negrita puede seguir en la línea siguiente: entonces vale el resto de la línea.
     const b = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?\*\*(.+?)(?:\*\*|$)/.exec(line)
     if (b) labels.push(b[1])
   }
-  return { lines, start, frontmatter, body, headings, labels }
+  return labels
 }
 
 function frontmatterValue(fmLines, key) {
@@ -279,10 +303,13 @@ export function checkDocs({ root, frozenExceptions = FROZEN_EXCEPTIONS }) {
   // ── Excepciones ──
   const exceptions = loadExceptions(root, err)
   const facts = new Map() // fichero → { budgetOk, tocOk, headingsOk, lines, bytes }
+  const texts = new Map() // fichero cubierto → su texto
+  const links = new Map() // fichero cubierto → rutas (relativas a la raíz) a las que enlaza
 
   for (const rel of files) {
     const abs = path.join(root, rel)
     const raw = readText(abs)
+    texts.set(rel, raw)
     const lines = countLines(raw)
     const bytes = Buffer.byteLength(raw, 'utf8')
     const exc = exceptions.get(rel)
@@ -347,6 +374,8 @@ export function checkDocs({ root, frozenExceptions = FROZEN_EXCEPTIONS }) {
 
     // anchors
     const slugs = new Set(doc.headings.map((h) => h.slug))
+    const linked = new Set()
+    links.set(rel, linked)
     for (const { n, text: line } of doc.body) {
       const clean = stripInlineCode(line)
       for (const m of clean.matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)) {
@@ -363,6 +392,7 @@ export function checkDocs({ root, frozenExceptions = FROZEN_EXCEPTIONS }) {
         const filePart = safeDecode(target.split('#')[0].split('?')[0])
         if (!filePart) continue
         const resolved = filePart.startsWith('/') ? path.join(root, filePart) : path.join(path.dirname(path.join(root, rel)), filePart)
+        linked.add(toPosix(path.relative(root, resolved)))
         if (!exists(resolved)) {
           err('anchors', rel, n,
             `el enlace relativo "${target}" no resuelve a ningún fichero (relativo a ${toPosix(path.dirname(rel)) || '.'}/): corrige la ruta o quita el enlace.`)
@@ -376,7 +406,7 @@ export function checkDocs({ root, frozenExceptions = FROZEN_EXCEPTIONS }) {
         const span = m[2].trim()
         const target = citedPath(span, topDirs, rootFiles)
         if (!target || isGenerated(target)) continue
-        const bases = ['', path.dirname(rel), ...(DOC_BASE_DIRS[rel] ?? [])]
+        const bases = ['', path.dirname(rel), ...docBaseDirs(rel)]
         if (bases.some((b) => exists(path.join(root, b, target)))) continue
         err('paths', rel, n,
           `la ruta citada \`${span}\` no existe: corrígela a la ruta actual, o reescribe la cita sin comillas invertidas si nombra algo que ya no existe o es de otro repo.`)
@@ -389,6 +419,10 @@ export function checkDocs({ root, frozenExceptions = FROZEN_EXCEPTIONS }) {
 
   checkExceptionsShrink(exceptions, facts, frozenExceptions, err)
   checkMap(root, loadDoc, err)
+  checkReferences(root, loadDoc, err)
+  checkDecisions(root, files, texts, links, loadDoc, err)
+  checkRulePaths(root, loadDoc, err)
+  checkCodeRefs(root, new Set(files), loadDoc, err)
   checkCliVersion(root, err)
   checkRoles(root, err)
   checkClaudeLinks(root, err)
@@ -573,14 +607,26 @@ function readSectionRef(rest, nextLine) {
   return text.trim().split(/\s+/).slice(0, 6).join(' ')
 }
 
-/** ¿Hay en `dest` un encabezado o una etiqueta en negrita que case con la referencia? */
-function sectionExists(dest, refText) {
+/** ¿Casa la referencia con alguno de los títulos `texts`? */
+function refMatches(texts, refText) {
   const needle = normRef(refText)
-  const texts = [...dest.headings.map((h) => normRef(plainInline(h.text))), ...dest.labels.map(normRef)]
+  const norm = texts.map(normRef)
   const num = /^(\d+)(?:[–-]\d+)?$/.exec(needle)
   // `§ 4` (o `§ 2–8`): la sección numerada que empieza por ese número, no cualquier título con un 4.
-  if (num) return texts.some((t) => new RegExp(`^${num[1]}(?!\\d)`).test(t))
-  return texts.some((t) => t.includes(needle))
+  if (num) return norm.some((t) => new RegExp(`^${num[1]}(?!\\d)`).test(t))
+  return norm.some((t) => t.includes(needle))
+}
+
+/** ¿Hay en `dest` un encabezado que case con la referencia? */
+const sectionExists = (dest, refText) => refMatches(dest.headings.map((h) => plainInline(h.text)), refText)
+
+/** Cómo arreglar una referencia § que no casa con ningún encabezado de los destinos `[ruta, doc]`. */
+function sectionRefFix(dests, refText, otherwise) {
+  const label = dests.find(([, d]) => refMatches(boldLabels(d), refText))
+  if (label) {
+    return `en ${label[0]} es una etiqueta en negrita, no un encabezado, y «§» solo apunta a encabezados: convierte esa etiqueta en encabezado \`###\` (o del nivel que le toque bajo su sección).`
+  }
+  return otherwise
 }
 
 function checkSectionRefs(root, rel, doc, loadDoc, err) {
@@ -627,10 +673,11 @@ function checkSectionRefs(root, rel, doc, loadDoc, err) {
       }
       prevTargets = skip ? SKIP : resolved
       if (skip || !resolved.length) continue
-      const dests = resolved.map(loadDoc).filter(Boolean)
-      if (!dests.length || dests.some((d) => sectionExists(d, refText))) continue
+      const dests = resolved.map((r) => [r, loadDoc(r)]).filter(([, d]) => d)
+      if (!dests.length || dests.some(([, d]) => sectionExists(d, refText))) continue
       err('section-refs', rel, n,
-        `la referencia § "${refText}" no coincide con ningún encabezado de ${resolved[0]}: corrígela al encabezado actual (o nombra el documento correcto antes del §); si la sección se movió o se partió, apunta a su nuevo sitio.`)
+        `la referencia § "${refText}" no coincide con ningún encabezado de ${resolved[0]}: ${sectionRefFix(dests, refText,
+          'corrígela al encabezado actual (o nombra el documento correcto antes del §); si la sección se movió o se partió, apunta a su nuevo sitio.')}`)
     }
   }
 }
@@ -654,7 +701,9 @@ function checkMap(root, loadDoc, err) {
     // Solo rutas (con `/`): un nombre suelto como `agent.md` describe un fichero, no lo enlaza.
     for (const m of text.matchAll(/`([^`\s]*\/[^`\s]*\.md)`/g)) {
       cited.add(m[1])
-      if (!exists(path.join(root, m[1]))) {
+      if (m[1].startsWith('.agents/decisions/')) {
+        err('map', 'AGENTS.md', n, `el mapa cita el registro de decisión \`${m[1]}\`: los registros no van en el mapa; quítalo de la fila y cítalo desde el documento de contexto de su área.`)
+      } else if (!exists(path.join(root, m[1]))) {
         err('map', 'AGENTS.md', n, `el mapa cita \`${m[1]}\`, que no existe: corrige la ruta o quita la fila.`)
       }
     }
@@ -670,6 +719,155 @@ function checkMap(root, loadDoc, err) {
     if (!doc.text.includes(f)) {
       err('map', 'AGENTS.md', null, `\`${f}\` no se cita en AGENTS.md: añade una línea que diga cuándo leerla y cite \`${f}\`.`)
     }
+  }
+}
+
+// ── Referencias de las skills ──
+
+function checkReferences(root, loadDoc, err) {
+  for (const skill of names(root, '.agents/skills', '', 'dir')) {
+    const dir = `.agents/skills/${skill}/references`
+    const skillRel = `.agents/skills/${skill}/SKILL.md`
+    const entries = listDir(path.join(root, dir))
+    if (!entries.length) continue
+    // Enlaces Markdown a `references/<x>.md` (con o sin `./` y `#ancla`), fuera de código.
+    const linked = new Set()
+    const doc = loadDoc(skillRel)
+    for (const { text: line } of doc?.body ?? []) {
+      for (const m of stripInlineCode(line).matchAll(/\]\(\s*<?(?:\.\/)?references\/([^)\s#>/]+)(?:#[^)\s>]*)?>?(?:\s+"[^"]*")?\s*\)/g)) {
+        linked.add(safeDecode(m[1]))
+      }
+    }
+    for (const ent of entries) {
+      const rel = `${dir}/${ent.name}`
+      if (ent.isDirectory()) {
+        err('references', rel, null,
+          `\`${rel}/\` es una subcarpeta: las referencias de una skill van en un solo nivel; mueve sus ficheros a \`${dir}/\` y enlázalos desde ${skillRel}.`)
+      } else if (!ent.name.endsWith('.md')) {
+        err('references', rel, null,
+          `\`${rel}\` no es Markdown: en \`${dir}/\` solo van ficheros .md; conviértelo o sácalo de la skill.`)
+      } else if (!linked.has(ent.name)) {
+        err('references', rel, null,
+          `\`${rel}\` no está enlazada desde ${skillRel}: añade en ${skillRel} un enlace [Tema](references/${ent.name}) que diga cuándo leerla, o bórrala si ya no hace falta.`)
+      }
+    }
+  }
+}
+
+// ── Registros de decisión ──
+
+const DECISION_HEADINGS = ['Decisión', 'Motivo']
+
+function checkDecisions(root, files, texts, links, loadDoc, err) {
+  for (const rel of files) {
+    if (!rel.startsWith('.agents/decisions/') || !rel.endsWith('.md')) continue
+    const doc = loadDoc(rel)
+    const h2 = new Set(doc.headings.filter((h) => h.level === 2).map((h) => normRef(plainInline(h.text))))
+    for (const name of DECISION_HEADINGS) {
+      if (!h2.has(normRef(name))) {
+        err('decisions', rel, null,
+          `${rel} no tiene el encabezado "## ${name}": un registro de decisión lleva "## Decisión" (qué se decidió) y "## Motivo" (por qué); añade el que falta.`)
+      }
+    }
+    const cited = files.some((f) => f !== rel && (texts.get(f).includes(rel) || links.get(f)?.has(rel)))
+    if (!cited) {
+      err('decisions', rel, null,
+        `${rel} no se cita desde ningún otro documento, así que nadie lo encuentra: cita \`${rel}\` desde el documento de contexto de su área (no desde el mapa de AGENTS.md), o bórralo si ya no rige.`)
+    }
+  }
+}
+
+// ── `paths:` de las reglas ──
+
+/** Valores de una clave de frontmatter que es lista YAML (`- "x"`, `["x", "y"]`) o cadena con comas,
+ *  con su número de línea en el fichero. */
+function frontmatterList(fmLines, key) {
+  if (!fmLines) return []
+  const out = []
+  const unquote = (s) => s.trim().replace(/^(["'])(.*)\1$/, '$2').trim()
+  // Parte por comas salvo dentro de llaves: `src/*.{ts,tsx}` es un solo patrón.
+  const push = (s, n) => {
+    for (const v of s.split(/,(?![^{]*\})/)) if (unquote(v)) out.push({ value: unquote(v), n })
+  }
+  const i = fmLines.findIndex((l) => new RegExp(`^${key}:`).test(l))
+  if (i < 0) return out
+  const inline = fmLines[i].slice(key.length + 1).trim()
+  if (inline) {
+    const flow = /^\[(.*)\]$/.exec(inline)
+    push(flow ? flow[1] : unquote(inline), i + 2)
+    return out
+  }
+  for (let j = i + 1; j < fmLines.length; j++) {
+    const item = /^\s+-\s+(.*)$/.exec(fmLines[j])
+    if (item) push(unquote(item[1]), j + 2)
+    else if (/^\S/.test(fmLines[j])) break
+  }
+  return out
+}
+
+function checkRulePaths(root, loadDoc, err) {
+  for (const name of names(root, '.agents/rules', '.md')) {
+    const rel = `.agents/rules/${name}.md`
+    const doc = loadDoc(rel)
+    for (const { value, n } of frontmatterList(doc?.frontmatter, 'paths')) {
+      const pattern = value.replace(/^\.\//, '')
+      const wild = pattern.search(/[*?{[]/)
+      const prefix = wild < 0 ? pattern : pattern.slice(0, pattern.lastIndexOf('/', wild) + 1)
+      if (!prefix || isGenerated(prefix) || exists(path.join(root, prefix))) continue
+      err('rule-paths', rel, n,
+        `el patrón "${value}" de paths: no casa con nada porque \`${prefix}\` no existe: corrígelo a la ruta actual o, si esa parte del repo ya no existe, quita el patrón (o la regla entera, si se queda sin ninguno).`)
+    }
+  }
+}
+
+// ── Rutas a la documentación citadas desde el código ──
+
+function walkCode(root, relDir, out) {
+  for (const ent of listDir(path.join(root, relDir))) {
+    if (ent.name === 'node_modules') continue
+    const rel = `${relDir}/${ent.name}`
+    if (ent.isDirectory()) {
+      if (!CODE_SKIP.includes(`${rel}/`)) walkCode(root, rel, out)
+    } else if (ent.isFile() && CODE_EXTS.has(path.extname(ent.name)) && !CODE_SKIP.includes(rel)) {
+      out.push(rel)
+    }
+  }
+}
+
+/** Quita el marcador de comentario del principio de una línea de código (`//`, ` * `, `#`, `<!--`). */
+const stripCommentLead = (line) => line.replace(/^\s*(?:\/\/+|\/?\*+|#+|<!--|--|rem\b|::)?\s*/i, '')
+
+function checkCodeRefs(root, covered, loadDoc, err) {
+  const files = []
+  for (const dir of CODE_DIRS) walkCode(root, dir, files)
+  const moved = 'apunta el comentario a su nuevo sitio (la tabla del mapa de AGENTS.md dice qué fichero cubre cada tema).'
+  for (const rel of files) {
+    if (covered.has(rel)) continue // los documentos cubiertos ya pasan por `paths` y `section-refs`
+    const raw = fs.readFileSync(path.join(root, rel), 'utf8')
+    if (!raw.includes('.agents/')) continue
+    const lines = normalizeEol(raw).split('\n')
+    lines.forEach((line, i) => {
+      if (!line.includes('.agents/')) return
+      for (const m of line.matchAll(CODE_REF_RE)) {
+        const target = m[0]
+        const dest = loadDoc(target)
+        if (!dest) {
+          err('code-refs', rel, i + 1, `cita \`${target}\`, que no existe: ${moved}`)
+          continue
+        }
+        const after = /^[`'"]?\s*§(?!§)\s*/.exec(line.slice(m.index + target.length))
+        if (!after) continue
+        let rest = line.slice(m.index + target.length + after[0].length)
+        const next = stripCommentLead(lines[i + 1] ?? '')
+        const sameLine = Boolean(rest)
+        if (!rest) rest = next
+        const refText = readSectionRef(rest, sameLine ? next : '')
+        if (!refText || !normRef(refText) || sectionExists(dest, refText)) continue
+        err('code-refs', rel, i + 1,
+          `la referencia \`${target}\` § "${refText}" no coincide con ningún encabezado de ese fichero: ${sectionRefFix([[target, dest]], refText,
+            `corrígela al encabezado actual; si la sección se movió o se partió, ${moved}`)}`)
+      }
+    })
   }
 }
 

@@ -34,6 +34,18 @@ describe('documentación para agentes (scripts/check-docs.mjs)', () => {
   it('map: el mapa de AGENTS.md cubre .agents/context/ y .agents/rules/ y solo cita ficheros que existen', () => {
     expect(of('map')).toEqual([])
   })
+  it('references: cada referencia de una skill está en references/ (un nivel) y enlazada desde su SKILL.md', () => {
+    expect(of('references')).toEqual([])
+  })
+  it('decisions: cada registro de decisión tiene "## Decisión" y "## Motivo" y se cita desde otro documento', () => {
+    expect(of('decisions')).toEqual([])
+  })
+  it('rule-paths: los patrones paths: de las reglas apuntan a rutas que existen', () => {
+    expect(of('rule-paths')).toEqual([])
+  })
+  it('code-refs: las rutas a la documentación (y sus §) citadas desde el código existen', () => {
+    expect(of('code-refs')).toEqual([])
+  })
   it('cli-version: la cabecera // v, CLI_VERSION y el version: de la skill del CLI son iguales', () => {
     expect(of('cli-version')).toEqual([])
   })
@@ -47,8 +59,8 @@ describe('documentación para agentes (scripts/check-docs.mjs)', () => {
     expect(of('exceptions')).toEqual([])
   })
   it('no hay errores de reglas sin test propio', () => {
-    const known = ['budget', 'toc', 'headings', 'anchors', 'paths', 'section-refs', 'map', 'cli-version',
-      'role-description', 'claude-links', 'exceptions']
+    const known = ['budget', 'toc', 'headings', 'anchors', 'paths', 'section-refs', 'map', 'references', 'decisions',
+      'rule-paths', 'code-refs', 'cli-version', 'role-description', 'claude-links', 'exceptions']
     expect(errors.filter((e) => !known.includes(e.rule))).toEqual([])
   })
 })

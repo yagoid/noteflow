@@ -102,6 +102,34 @@ describe('checkDocs sobre un repo de fixture', () => {
     expect(ofRule(errors, 'budget').map((e) => e.file)).toEqual(['.agents/roles/implementer.md'])
   })
 
+  it('budget: las skills de .agents/ tienen 22.000 bytes; la del CLI, 40.000 (gana a la genérica)', () => {
+    const padded = (base: string, bytes: number) => base + `${'x'.repeat(100)}\n`.repeat(Math.ceil((bytes - base.length) / 101))
+    const fits = check(repo({ 'cli/noteflow-cli/SKILL.md': padded(BASE['cli/noteflow-cli/SKILL.md'], 30000) }))
+    expect(ofRule(fits, 'budget')).toEqual([])
+    const errors = check(repo({
+      '.agents/skills/noteflow-features/SKILL.md': padded(BASE['.agents/skills/noteflow-features/SKILL.md'], 23000),
+      'cli/noteflow-cli/SKILL.md': padded(BASE['cli/noteflow-cli/SKILL.md'], 41000),
+    }))
+    const budget = ofRule(errors, 'budget')
+    expect(budget.map((e) => e.file)).toEqual(['.agents/skills/noteflow-features/SKILL.md', 'cli/noteflow-cli/SKILL.md'])
+    expect(budget[0].message).toMatch(/el presupuesto es 500 líneas y 22000 bytes/)
+    expect(budget[1].message).toMatch(/el presupuesto es 500 líneas y 40000 bytes/)
+  })
+
+  it('budget: las referencias de una skill y los registros de decisión tienen su propio techo', () => {
+    const decision = ['# Decisión larga', '', '## Decisión', '', '## Motivo', '', ...Array.from({ length: 40 }, (_, i) => `l${i}`)].join('\n') + '\n'
+    const errors = check(repo({
+      '.agents/skills/noteflow-features/SKILL.md': BASE['.agents/skills/noteflow-features/SKILL.md'] + '\nVer [Editor](references/editor.md).\n',
+      '.agents/skills/noteflow-features/references/editor.md': longDoc(501, 'Editor'),
+      '.agents/decisions/sync-larga.md': decision,
+      '.agents/context/architecture.md': BASE['.agents/context/architecture.md'] + '\nMotivo en `.agents/decisions/sync-larga.md`.\n',
+    }))
+    expect(ofRule(errors, 'budget').map((e) => `${e.file} ${/presupuesto es ([^.]*)\./.exec(e.message)?.[1]}`)).toEqual([
+      '.agents/decisions/sync-larga.md 40 líneas y 4000 bytes',
+      '.agents/skills/noteflow-features/references/editor.md 500 líneas y 50000 bytes',
+    ])
+  })
+
   describe('exceptions', () => {
     const frozen: Frozen = { '.agents/context/big.md': { maxLines: 520, maxBytes: 20000, rules: ['budget'] } }
     const big = (lines: number, entry: object) => repo({
@@ -158,6 +186,18 @@ describe('checkDocs sobre un repo de fixture', () => {
       }
     })
 
+    it('con la foto congelada y el JSON vacíos, todo fichero responde a su presupuesto', () => {
+      const root = repo({
+        'AGENTS.md': withMapRow('| Grande | `.agents/context/big.md` |'),
+        '.agents/context/big.md': longDoc(501),
+        'scripts/docs-exceptions.json': '{ "files": {} }\n',
+      })
+      const errors = checkDocs({ root, frozenExceptions: {} })
+      expect(errors.map((e: DocError) => e.rule)).toEqual(['budget'])
+      const fixed = repo({ 'AGENTS.md': withMapRow('| Grande | `.agents/context/big.md` |'), '.agents/context/big.md': longDoc(400) })
+      expect(checkDocs({ root: fixed, frozenExceptions: {} })).toEqual([])
+    })
+
     it('el techo efectivo es el menor entre el congelado y el JSON: el JSON no puede subirlo', () => {
       const above = check(big(530, { maxLines: 9999, maxBytes: 999999, rules: ['budget'] }), frozen)
       const messages = ofRule(above, 'exceptions').map((e) => e.message).join('\n')
@@ -211,12 +251,25 @@ describe('checkDocs sobre un repo de fixture', () => {
   it('section-refs: § sin documento apunta al propio fichero; § de otro repo o de un fichero no Markdown se salta', () => {
     const errors = check(repo({
       '.agents/context/architecture.md': BASE['.agents/context/architecture.md'] +
-        '\nVer § Capas, § «Etiqueta en negrita» y § "No existe aquí".\n' +
+        '\nVer § Capas, y § "No existe aquí".\n' +
         'En el móvil, `roadmap.md` § "Lo que sea"; el test `tests/x.test.ts` § "describe del test".\n',
     }))
     expect(ofRule(errors, 'section-refs').map((e) => e.message)).toEqual([
-      expect.stringMatching(/§ "No existe aquí" no coincide con ningún encabezado de \.agents\/context\/architecture\.md/),
+      expect.stringMatching(/§ "No existe aquí" no coincide con ningún encabezado de \.agents\/context\/architecture\.md: corrígela al encabezado actual/),
     ])
+  })
+
+  it('section-refs: una § a una etiqueta en negrita pide convertirla en encabezado', () => {
+    const errors = check(repo({
+      '.agents/context/architecture.md': BASE['.agents/context/architecture.md'] + '\nVer § «Etiqueta en negrita».\n',
+      '.agents/rules/docs-authoring.md': BASE['.agents/rules/docs-authoring.md'] + '\nVer `architecture.md` § "Etiqueta en negrita".\n',
+    }))
+    const refs = ofRule(errors, 'section-refs')
+    expect(refs.map((e) => e.file)).toEqual(['.agents/context/architecture.md', '.agents/rules/docs-authoring.md'])
+    for (const e of refs) expect(e.message).toMatch(/es una etiqueta en negrita.*convierte esa etiqueta en encabezado `###`/)
+    // Como encabezado, la misma referencia resuelve.
+    const fixed = BASE['.agents/context/architecture.md'].replace('- **Etiqueta en negrita:** vale como destino.', '### Etiqueta en negrita')
+    expect(check(repo({ '.agents/context/architecture.md': fixed + '\nVer § «Etiqueta en negrita».\n' }))).toEqual([])
   })
 
   it('paths: una ruta citada que no existe', () => {
@@ -227,6 +280,20 @@ describe('checkDocs sobre un repo de fixture', () => {
     const [e] = ofRule(errors, 'paths')
     expect(ofRule(errors, 'paths')).toHaveLength(1)
     expect(e.message).toMatch(/`src\/ipc\.ts:12` no existe: corrígela a la ruta actual/)
+  })
+
+  it('paths: la documentación de la web (web.md y web/**) prueba sus rutas también desde docs/', () => {
+    const cite = '# Inventario\n\nLa landing está en `src/pages/index.astro`.\n'
+    const row = '| Web | `.agents/context/web.md` `.agents/context/web/inventario/landing.md` |'
+    const base = {
+      'AGENTS.md': withMapRow(row),
+      'docs/src/pages/index.astro': '---\n---\n',
+      '.agents/context/web.md': cite,
+      '.agents/context/web/inventario/landing.md': cite,
+    }
+    expect(check(repo(base))).toEqual([])
+    const errors = check(repo({ ...base, 'AGENTS.md': withMapRow(`${row}\n| Otro | \`.agents/context/otro.md\` |`), '.agents/context/otro.md': cite }))
+    expect(ofRule(errors, 'paths').map((e) => e.file)).toEqual(['.agents/context/otro.md'])
   })
 
   it('paths: no mira dentro de bloques de código', () => {
@@ -274,6 +341,117 @@ describe('checkDocs sobre un repo de fixture', () => {
     expect(check(repo({ 'AGENTS.md': withMapRow('| Largo | `.agents/context/largo.md` |'), '.agents/context/largo.md': longDoc(120) }))).toEqual([])
   })
 
+  describe('references', () => {
+    const SKILL = '.agents/skills/noteflow-features/SKILL.md'
+    const REF = '.agents/skills/noteflow-features/references'
+
+    it('las referencias enlazadas desde SKILL.md (con o sin ancla) no dan errores', () => {
+      expect(check(repo({
+        [SKILL]: BASE[SKILL] + '\n- [Editor](references/editor.md): atajos.\n- [Tablas](references/tablas.md#columnas).\n',
+        [`${REF}/editor.md`]: '# Editor\n',
+        [`${REF}/tablas.md`]: '# Tablas\n\n## Columnas\n',
+      }))).toEqual([])
+    })
+
+    it('una referencia sin enlazar (o citada solo en código) y una subcarpeta', () => {
+      const errors = check(repo({
+        [SKILL]: BASE[SKILL] + '\nLa de tablas: `[x](references/tablas.md)`.\n',
+        [`${REF}/tablas.md`]: '# Tablas\n',
+        [`${REF}/extra/otra.md`]: '# Otra\n',
+      }))
+      const refs = ofRule(errors, 'references')
+      expect(refs.map((e) => e.file)).toEqual([`${REF}/extra`, `${REF}/tablas.md`])
+      expect(refs[0].message).toMatch(/es una subcarpeta: las referencias de una skill van en un solo nivel; mueve sus ficheros/)
+      expect(refs[1].message).toMatch(/no está enlazada desde .*SKILL\.md: añade en .*un enlace \[Tema\]\(references\/tablas\.md\)/)
+    })
+  })
+
+  describe('decisions', () => {
+    const DEC = '.agents/decisions/sync-fusion.md'
+    const record = '# Fusión por ítems\n\n## Decisión\n\nSe fusiona por ítems.\n\n## Motivo\n\nNo se pierden ediciones.\n'
+    const citedFrom = (cite: string) => ({ '.agents/context/architecture.md': BASE['.agents/context/architecture.md'] + `\n${cite}\n` })
+
+    it('un registro completo citado por su ruta, o enlazado, no da errores', () => {
+      expect(check(repo({ [DEC]: record, ...citedFrom(`Motivo en \`${DEC}\`.`) }))).toEqual([])
+      expect(check(repo({ [DEC]: record, ...citedFrom('Ver [la decisión](../decisions/sync-fusion.md).') }))).toEqual([])
+    })
+
+    it('un registro sin "## Decisión" o "## Motivo", y uno huérfano', () => {
+      const errors = check(repo({ [DEC]: '# Fusión por ítems\n\n## Decisión\n\nSe fusiona.\n' }))
+      expect(ofRule(errors, 'decisions').map((e) => e.message)).toEqual([
+        expect.stringMatching(/no tiene el encabezado "## Motivo": un registro de decisión lleva/),
+        expect.stringMatching(/no se cita desde ningún otro documento.*: cita `\.agents\/decisions\/sync-fusion\.md` desde el documento de contexto de su área/),
+      ])
+    })
+
+    it('un registro no va en el mapa de AGENTS.md', () => {
+      const errors = check(repo({ [DEC]: record, 'AGENTS.md': withMapRow(`| Fusión | \`${DEC}\` |`) }))
+      expect(ofRule(errors, 'map').map((e) => e.message)).toEqual([
+        expect.stringMatching(/cita el registro de decisión .*: los registros no van en el mapa/),
+      ])
+      expect(ofRule(errors, 'decisions')).toEqual([])
+    })
+  })
+
+  describe('rule-paths', () => {
+    const RULE = '.agents/rules/docs-authoring.md'
+    const withPaths = (fm: string) => `---\n${fm}\n---\n\n# Guía de autoría\n\nTexto breve.\n`
+
+    it('patrones cuyo prefijo literal existe (lista, cadena con comas, llaves, comodín inicial) no dan errores', () => {
+      expect(check(repo({ [RULE]: withPaths('paths:\n  - "AGENTS.md"\n  - ".agents/**/*.md"\n  - src/**/*.{ts,tsx}\n  - "**/*.test.ts"') }))).toEqual([])
+      expect(check(repo({ [RULE]: withPaths('paths: "src/*.ts, cli/noteflow-cli/SKILL.md"') }))).toEqual([])
+    })
+
+    it('un patrón que apunta a una carpeta o un fichero que no existe', () => {
+      const errors = check(repo({ [RULE]: withPaths('paths:\n  - "src/**/*.ts"\n  - "src/borrada/**/*.tsx"\n  - "NOEXISTE.md"') }))
+      const rp = ofRule(errors, 'rule-paths')
+      expect(rp.map((e) => `${e.file}:${e.line}`)).toEqual([`${RULE}:4`, `${RULE}:5`])
+      expect(rp[0].message).toMatch(/"src\/borrada\/\*\*\/\*\.tsx" de paths: no casa con nada porque `src\/borrada\/` no existe: corrígelo a la ruta actual/)
+      expect(rp[1].message).toMatch(/`NOEXISTE\.md` no existe/)
+    })
+  })
+
+  describe('code-refs', () => {
+    const code = (body: string) => ({ 'src/lib/x.ts': body })
+
+    it('rutas a la documentación que existen, con § a un encabezado que existe, no dan errores', () => {
+      expect(check(repo(code([
+        '// Docs: .agents/context/architecture.md § "Capas".',
+        '// Ver `.agents/context/architecture.md` § Capas, y .agents/skills/noteflow-features/SKILL.md.',
+        '// Docs: .agents/context/architecture.md §',
+        '//   "Capas".',
+        '// La skill del CLI se copia en ~/.agents/skills/noteflow-cli/SKILL.md; otro repo: mobile/.agents/context/x.md.',
+        '// Plantillas: .agents/context/<tema>.md y .agents/context/*.md.',
+        'export {}',
+      ].join('\n'))))).toEqual([])
+    })
+
+    it('una ruta a un fichero borrado y una § que no existe', () => {
+      const errors = check(repo({
+        ...code('// Docs: .agents/context/patterns.md\n/* Ver .agents/context/architecture.md § "Sección vieja" */\nexport {}\n'),
+        'electron/y.ts': '// .agents/context/architecture.md § «Etiqueta en negrita»\n',
+      }))
+      const refs = ofRule(errors, 'code-refs')
+      expect(refs.map((e) => `${e.file}:${e.line}`)).toEqual(['src/lib/x.ts:1', 'src/lib/x.ts:2', 'electron/y.ts:1'])
+      expect(refs[0].message).toMatch(/cita `\.agents\/context\/patterns\.md`, que no existe: apunta el comentario a su nuevo sitio \(la tabla del mapa de AGENTS\.md dice qué fichero cubre cada tema\)/)
+      expect(refs[1].message).toMatch(/§ "Sección vieja" no coincide con ningún encabezado.*corrígela al encabezado actual/)
+      expect(refs[2].message).toMatch(/convierte esa etiqueta en encabezado `###`/)
+    })
+
+    it('no mira tests/docs/, el propio validador, node_modules ni extensiones fuera de la lista', () => {
+      const stale = '// .agents/context/borrado.md\n'
+      expect(check(repo({
+        'tests/docs/fixture.ts': stale,
+        'scripts/check-docs.mjs': stale,
+        'src/node_modules/pkg/index.js': stale,
+        'src/notas.txt': stale,
+        'docs/public/x.js': stale,
+      }))).toEqual([])
+      const errors = check(repo({ 'scripts/a.cjs': stale, 'docs/src/b.astro': stale, '.github/workflows/c.yml': `# ${stale}` }))
+      expect(ofRule(errors, 'code-refs').map((e) => e.file)).toEqual(['scripts/a.cjs', 'docs/src/b.astro', '.github/workflows/c.yml'])
+    })
+  })
+
   it('cli-version: versiones desiguales entre la cabecera, CLI_VERSION y la skill', () => {
     const errors = check(repo({ 'cli/noteflow-cli/SKILL.md': BASE['cli/noteflow-cli/SKILL.md'].replace('1.2.3', '1.2.4') }))
     const [e] = ofRule(errors, 'cli-version')
@@ -309,7 +487,10 @@ describe('checkDocs sobre un repo de fixture', () => {
 describe('isWatchedPath (modo --hook)', () => {
   it('reconoce los ficheros cubiertos y los que alimentan reglas', () => {
     for (const p of ['AGENTS.md', '.agents/context/sync.md', '.agents/skills/noteflow-features/SKILL.md', 'cli/noteflow.js',
-      'cli/noteflow-cli/SKILL.md', '.codex/agents/reviewer.toml', 'scripts/docs-exceptions.json', '.claude/agents/reviewer.md']) {
+      'cli/noteflow-cli/SKILL.md', '.codex/agents/reviewer.toml', 'scripts/docs-exceptions.json', '.claude/agents/reviewer.md',
+      '.agents/context/sync/github.md', '.agents/decisions/sync-item-merge.md', '.agents/rules/electron.md',
+      '.agents/skills/noteflow-features/references/editor.md', '.claude/skills/noteflow-features/references/editor.md',
+      '.claude/rules/electron.md']) {
       expect(isWatchedPath(p), p).toBe(true)
     }
     for (const p of ['src/main.ts', 'README.md', 'docs/index.md', 'scripts/check-docs.mjs', 'electron/main.ts']) {
