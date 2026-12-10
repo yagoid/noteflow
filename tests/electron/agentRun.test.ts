@@ -669,7 +669,8 @@ describe('the launcher script, run by the real interpreter (nothing is launched:
   const NASTY = WINDOWS ? "50% & co (x) ^y !z 'q' ñandú 東京 $HOME `b`" : `50% & co (x) ^y !z 'q' "dq" ñandú 東京 $HOME \`b\` \\`
 
   beforeAll(() => {
-    tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'noteflow-launcher-')))
+    // .native: expands 8.3 short names (GitHub's Windows runner has TEMP under RUNNER~1); the JS version does not.
+    tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'noteflow-launcher-')))
     recorder = path.join(tmp, 'rec ord&er.cjs')
     fs.writeFileSync(recorder, [
       "const fs = require('fs')",
