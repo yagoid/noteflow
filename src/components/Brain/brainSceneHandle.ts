@@ -1,8 +1,11 @@
-// What the 3D brain scene (BrainScene) lets the views drawn over it do, without
-// re-rendering React: read where a note's node (or the core) is on screen every
-// frame, move the centre of the view and fire a ripple on a note. BrainView
-// hands a ref to the scene, which fills it while it is mounted
-// (null otherwise: the 2D canvas has none, and a theme change rebuilds the scene).
+// What the brain (the 3D BrainScene or the 2D BrainCanvas) lets the views drawn
+// over it do, without re-rendering React: read where a note's node (or the core)
+// is on screen every frame, move the centre of the view and fire a ripple on a
+// note. BrainView hands a ref to whichever is shown, which fills it while it is
+// mounted (null otherwise: a theme change rebuilds the 3D scene). The 2D brain
+// frames itself in the room the agents view leaves (its `view` prop), so its
+// setViewOffset does nothing; its nodes face the camera unless they are out of
+// that room (`front: false`).
 // Used by the agents view (components/Brain/agents/).
 
 /**

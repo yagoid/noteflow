@@ -3875,11 +3875,13 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
     nombre del equipo). En la **ficha**, en lugar de la línea «In the queue…»: *Requested on <equipo> ·
     <hora>* (`.av-d-remote`) o, rechazada, el bloque de fallo (`av-d-say` en tono `failed`) con *Didn't run
     on <equipo>* y el motivo.
-- **API de la escena 3D** (`Brain/brainSceneHandle.ts`, la rellena `BrainScene` en un ref de `BrainView`
-  que la vista lee por contexto, `agents/sceneContext.ts`; `null` en 2D o mientras la escena se rehace):
-  `element`, `projectNote(id, out)` / `projectCore(out)` (posición en pantalla del último fotograma y si
-  mira a la cámara, sin reservar memoria con `out`), `setViewOffset` y `fireWave(id)`. Nada de esto
-  re-renderiza React.
+- **API de la escena** (`Brain/brainSceneHandle.ts`, la rellena `BrainScene` —3D— o `BrainCanvas` —2D—
+  en un ref de `BrainView` que la vista lee por contexto, `agents/sceneContext.ts`; `null` mientras no hay
+  ninguno montado o la escena 3D se rehace): `element`, `projectNote(id, out)` / `projectCore(out)`
+  (posición en pantalla del último fotograma y si mira a la cámara, sin reservar memoria con `out`),
+  `setViewOffset` y `fireWave(id)`. Nada de esto re-renderiza React. En 2D, `front` es `false` si el nodo
+  queda fuera del hueco del cerebro tras mover la cámara, y `setViewOffset` no hace nada (ver § «El
+  cerebro 2D: Constelación»).
 - **Sinapsis** (`agents/AgentSynapses.tsx`, geometría pura en `lib/agentsSynapse.ts`): un canvas 2D entre
   el velo y las columnas, en el lenguaje del alambre (polilínea angular de una Bézier con tangentes
   horizontales muestreada cada ~36 px, 3–13 tramos, ruido lateral **fijo por línea** —sale de un hash de
@@ -3898,7 +3900,7 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   y vuelven al 100 % al pasar el puntero; la elegida se distingue por su borde ámbar con brillo; las de
   una sección ajena a la señalada, al 30 %.) Una
   línea nueva **crece desde la sección** (0,5 s; 45 ms entre una y otra al cambiar de proyecto). **En 2D
-  no hay líneas del cerebro** (no hay handle): solo las de sección → tarea.
+  salen igual** de los nodos del canvas 2D (mismo handle; desde 2026-12-09).
   - **Un solo bucle `requestAnimationFrame`** que también escribe el **arco** de las tarjetas: radio
     1500 px, las del centro vertical de la columna hasta ~35–43 px más a la derecha en una columna de
     600–720 px de alto (`translate` por
@@ -3963,8 +3965,7 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   `av-`), `stores/agentsViewStore.ts` (estado de UI de la sesión), `lib/agentsView.ts`,
   `lib/agentsViewEdit.ts` y `lib/agentsSynapse.ts` (puros, con tests en `tests/lib/`).
 - **Pendiente / límites**: **deshacer** (las ediciones se escriben como cualquier cambio de la nota; el
-  `Ctrl+Z` del editor no las ve), reordenar arrastrando **entre proyectos** (se mueve desde la ficha), y
-  en 2D el grafo ocupa todo el fondo (no se desplaza como el 3D). **Sin verificar**: fluidez con GPU real y
+  `Ctrl+Z` del editor no las ve), y reordenar arrastrando **entre proyectos** (se mueve desde la ficha). **Sin verificar**: fluidez con GPU real y
   con muchos proyectos/tareas en un vault real, lectores de pantalla.
 
 ### Editor: progreso de las checklists (riel en el margen izquierdo)
@@ -5253,8 +5254,9 @@ arista en el cerebro **aunque la IA esté apagada**.
   (`BrainScene`) comparten malla con las de contenido y se distinguen por un flag por segmento
   (`FLAG_CONTENT` de `brainBuffers.ts`): el uniform `uShowContent` apaga solo las de contenido, así
   que no se ocultan con el toggle `showContentEdges`; en
-  2D (`BrainCanvas`) un loop aparte siempre dibujado; `useForceLayout` las incluye como links de
-  contenido. Endpoints resueltos a `s:<sectionId>` (o `n:<noteId>` si la nota colapsa/sección no
+  2D (`BrainCanvas`/`brainCanvasDraw.ts`) van en el mismo trazado punteado que las de contenido, pero sin
+  depender de `showContentEdges`; `useForceLayout` las incluye como links de contenido (a la nota de la
+  sección: las secciones no se simulan). Endpoints resueltos a `s:<sectionId>` (o `n:<noteId>` si la nota colapsa/sección no
   existe). 100% renderer — sin IPC, sin cambios en `electron/`/`dist-electron/`.
 
 ### Grupos archivados
@@ -6287,6 +6289,75 @@ relanza con los mismos switches.
 y `NOTEFLOW_NOTES_DIR` temporales y `--use-angle=swiftshader-webgl` → cerebro en 2D con el aviso
 «unavailable»; sin el flag → 3D. Pérdida en sesión: con el 3D abierto, abrir 3–4 veces una ventana oculta
 en `chrome://gpucrash` desde main → pasa a 2D con el aviso «lost».
+
+### El cerebro 2D: «Constelación» (`BrainCanvas.tsx`)
+Rediseño de 2026-12-09 a partir del prototipo elegido («A · Constelación», estilo «Tech · ronda 2», con el
+hover algo mejorado; la «ronda 3» —retícula, ficha dibujada, pulsos por las relaciones— se descartó por
+excesiva). Piezas: `useForceLayout.ts` (disposición, pura salvo el hook), `brainCanvasDraw.ts` (dibujo,
+puro sobre un `CanvasRenderingContext2D`), `BrainCanvas.tsx` (cámara, bucle, entrada, herramientas,
+handle). Tests en `tests/components/brainConstellation.test.ts`.
+
+- **Disposición precalculada, no viva.** `buildConstellation` corre d3-force **antes de pintar** (simulación
+  parada, `tick()` a mano hasta reposo: 320 ticks, 240 con más de 250 nodos simulados, con `alphaDecay`
+  ajustado para acabar en ~0,001) y no se simula nada mientras se mira. Cada grupo se ancla en una elipse
+  (`ring = 9·√N + 55`, x×1,45, y×0,78), el grupo del perfil IA (`centered`) en el centro —es el «núcleo»,
+  con su cruz— y las notas sueltas en un hueco propio; `forceX/forceY` hacia el ancla. **Las secciones no
+  se simulan** (son tantas como las notas y el coste crece con los nodos): se colocan después en abanico
+  alrededor de su nota, hacia fuera de su padre; una relación a una sección tira de su nota. Con ~420
+  notas + secciones tarda ~0,5 s en Node (bloquea el hilo al abrir: candidato a Worker si molesta).
+  `useConstellationLayout` guarda la anterior como estado derivado: mismo grafo (`graphKey`: ids de nodos
+  y aristas) ⇒ **mismas posiciones**, solo se refrescan los datos (`refreshConstellation`); grafo distinto
+  ⇒ se parte de las posiciones previas (lo nuevo junto a su padre) y se asienta poco (alpha 0,3, 40 % de
+  ticks). La cámara solo se reencaja tras eso si el usuario no la había movido.
+- **Datos nuevos del modelo** (`useBrainGraph.ts`, opcionales; el 3D los ignora): `updated` (ms; la de la
+  sección o la de su nota) y `textLength` (caracteres). Palabras ≈ caracteres/6 para el polvo y el tamaño
+  de la nota. Recuentos y última edición por grupo se calculan en la disposición.
+- **Dos capas.** La fija (`drawStatic`) se pinta en un canvas fuera de pantalla **solo cuando algo cambia**
+  (cámara, hover, datos, tema, tamaño, transición en curso); la animada (`drawAnimated`: un arco punteado
+  que recorre despacio el anillo exterior, una onda en las notas editadas hoy y las ondas de `fireWave`) se
+  compone encima a ~30 fps. Sin ritmo ambiente con `prefers-reduced-motion` ni con `pace = 'still'` (la
+  ficha de una tarea abierta); el bucle se **para** sin nada que animar, con la ventana oculta
+  (`onWindowVisibility`) o la pestaña oculta. Sin `shadowBlur` ni gradientes; el polvo va en lotes por grupo
+  y nivel de opacidad (un `fillStyle` por lote, un `rect` por grano). Medido con ~850 nodos: redibujo fijo
+  ~2 ms (con GPU; sin ella será más, pero solo al cambiar algo).
+- **Cámara.** Se encaja sola al abrir, al redimensionar y al cambiar de modo (transición de zoom en escala
+  logarítmica, 520 ms; al instante con movimiento reducido). El encuadre deja sitio a los lados para las
+  llamadas de los grupos (`CALLOUT_PX`, que sobresalen de sus nodos un ancho fijo en pantalla). Pan
+  arrastrando el fondo y zoom con la rueda **en los dos modos**; «ver todo» con el botón o la tecla `0`.
+- **Hover.** Cada nodo interpola hacia su objetivo (encendido, en foco, señalado; y cada grupo) en 200 ms
+  ease-out desde el valor que tenga en ese momento, así que saltar de un nodo a otro no da saltos; mientras
+  dura se redibuja la capa fija, en reposo no cuesta nada; con movimiento reducido, al instante. El nodo
+  señalado crece un 35 % y gana un anillo fino; sus relaciones se dibujan enteras en el color de su grupo
+  y sus vecinas (contenido, relaciones y estructura) quedan en foco con el nombre destacado. Tooltip DOM
+  (no re-renderiza React): título + «grupo · hace cuánto», encima del puntero para no tapar el nombre.
+  Las notas citadas por el chat y los proyectos con un agente trabajando (`highlightedNoteIds`) nunca se
+  apagan: halo y anillo.
+- **Herramientas (solo modo Cerebro):** clave, leyenda (hover = resalta el grupo; clic = acerca la vista),
+  buscador (`/`; Enter encaja las coincidencias y, si es una sola nota, abre su ficha) y + / − / ver todo.
+  Sin `backdrop-filter` (se recalcularía con cada fotograma de la capa animada y aquí no hay GPU). Clic en
+  grupo = su vista de contenido (como siempre); clic en carpeta = acerca la vista; clic en nota/sección =
+  ficha (`onNodeActivate`). Ya no se arrastran nodos.
+- **Agentes (`view` = `agents` / `agents-narrow`).** `BrainView` le pasa el mismo `handleRef` que al 3D, el
+  `pace` y los proyectos (ids y el enfocado). Se encaja en el hueco libre de la izquierda —el `--av-wl` de
+  `agentsView.css`, recalculado igual que en `GpuFallbackNotice`— y por encima del dock de la consola (lee
+  su `top` al encajar), o en la franja de arriba en estrecho. Ahí el encaje va más cerca que en Cerebro
+  (`AGENTS_ZOOM`, sin reservar las etiquetas de grupo a la derecha, que pueden pasar bajo las tarjetas; solo
+  se corre a la derecha lo justo para que quepan las de la izquierda): encajado estricto quedaba muy lejos. Todo se dibuja con su intensidad normal (la capa
+  entera baja a `AGENTS_BRAIN_OPACITY` en el contenedor de `BrainView`, como el 3D): los proyectos
+  destacan **por añadidura** —aro de su color (más marcado en el enfocado o el señalado) y etiqueta en
+  negrita con prioridad en la colocación—, no apagando el resto; el hover funciona como en Cerebro. Sin
+  leyenda, buscador ni lectura. Pan y zoom también aquí (la capa de
+  la vista deja pasar el puntero donde no hay piezas; columnas y tarjetas conservan su rueda); tras mover
+  la cámara aparece un único botón «ver todo» abajo a la derecha del hueco, sobre el dock (arriba va el aviso
+  de `GpuFallbackNotice`; en estrecho, abajo a la derecha de la franja). Un modelo nuevo con el mismo grafo
+  (`key`) no reencaja ni quita el hover: solo recalcula el énfasis (`layoutChanged` desde un
+  `useLayoutEffect`, para que ningún fotograma lea la disposición nueva con los arrays de la anterior). El handle proyecta con la cámara **actual** (avanza la transición si hay una) y
+  `AgentSynapses` ya redibuja cuando cambia lo proyectado, también con `pace = 'still'`; `front: false`
+  fuera del hueco (la línea se atenúa como la de un nodo de espaldas en 3D). `fireWave` = dos anillos que
+  se expanden en 1,6 s en el color del grupo.
+- **Fuentes y colores:** etiquetas en `'JetBrains Mono'` (la mono de la vista de agentes, `--av-mono`);
+  colores de los CSS vars del tema (`readBrainPalette` + `--accent`/`--pink`), `data-color-scheme` para
+  oscuro/claro; se releen al cambiar tema, acento o fuente.
 
 ### Memoria del renderer: crecimiento del heap de V8 acotado (`electron/v8Flags.ts`)
 `main.ts` añade el switch de Chromium **`js-flags` = `--heap-growing-percent=30`** en el nivel superior

@@ -108,8 +108,11 @@ consumidores** (related ✅, grafo ✅, chat ✅).
     el 3D de sobra (un Ryzen 7 7840U con 16 hilos/16 GiB, o un i7-1355U anunciado como "@ 1.70GHz" que
     turbea muy por encima). Si no hay `window.noteflow.hardware` (contexto sin bridge/tests), cae al
     fallback `navigator` anterior.
-  - **`BrainCanvas.tsx` (2D: elegido, sin WebGL o con WebGL por software):** `<canvas>` 2D propio + `d3-force`
-    (`useForceLayout.ts`) con pan/zoom/drag/hover.
+  - **`BrainCanvas.tsx` (2D: elegido, sin WebGL o con WebGL por software):** «Constelación»: `<canvas>` 2D
+    propio con la disposición d3-force **precalculada** (`useForceLayout.ts`, quieta al abrir), dibujo en dos
+    capas (`brainCanvasDraw.ts`), pan/zoom/hover con transición, leyenda, buscador y zoom; en modo Agentes
+    rellena el mismo `brainSceneHandle` que el 3D (sinapsis y ondas). Detalle en `patterns.md` § «El cerebro
+    2D: Constelación».
   - **Modo Agentes** (solo con las tareas con agentes activadas): la vista cerebro tiene dos modos,
     Agentes y Cerebro (`brainSettingsStore.viewMode`). En Agentes, la **vista de agentes**
     (`components/Brain/agents/`) se dibuja encima del cerebro: el panel de IA se pliega, el cerebro se
@@ -557,8 +560,8 @@ Capa de **LLM** sobre el índice, independiente del flag de embeddings. **Dos in
   El store guarda `lastDeltaAt` (ms del último delta del turno; `null` al enviar). Ambas variantes
   comparten caja (`h-6`) para no mover el layout al alternar.
 - **Iluminación de fuentes:** las notas citadas se "encienden" en el cerebro — pulso/halo aditivo
-  brillante en 3D (`litGroup` en `BrainScene`, parpadeo por `sin`) y glow + anillo en 2D
-  (`BrainCanvas`). NO se fuerzan etiquetas (eso metía ruido). Prop `highlightedNoteIds`.
+  brillante en 3D (`litGroup` en `BrainScene`, parpadeo por `sin`) y halo + anillo en 2D
+  (`BrainCanvas`; esos nodos no se apagan con el hover). NO se fuerzan etiquetas (eso metía ruido). Prop `highlightedNoteIds`.
 - **Historial de chats:** sesiones en `userData/ai-chats.json` (local), gestionadas por `aiChatStore`
   (crear/abrir/borrar; se persiste al terminar cada respuesta). Selector de modelo en el chat
   (cambia el modelo del preset activo; con NoteFlow AI, si el elegido tiene `costIndex >= 2`, un badge

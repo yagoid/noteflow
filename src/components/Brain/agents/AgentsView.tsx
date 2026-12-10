@@ -67,7 +67,7 @@ const FINISHED: readonly AgentViewState[] = ['review', 'done']
 
 export function AgentsView({ projects, scene, narrow, onBrainOnly, onOpenNote }: {
   projects: readonly AgentViewProject[]
-  /** The 3D brain's handle (null in 2D): a ripple on a project's note when a task is queued or run. */
+  /** The brain's handle (3D or 2D; null while none is mounted): a ripple on a project's note when a task is queued or run. */
   scene: RefObject<BrainSceneHandle | null>
   /** The narrow layout (one column under a band of brain). */
   narrow: boolean

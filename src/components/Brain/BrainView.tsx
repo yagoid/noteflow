@@ -83,6 +83,14 @@ export function BrainView({ onClose }: { onClose: () => void }) {
   // it, recomputed on every frame it changes); with a task's detail open, behind the veil, only
   // when something changes (brainSceneHandle.ts → BrainScenePace).
   const scenePace: BrainScenePace = !agentsActive ? 'full' : agentDetailOpen ? 'still' : 'calm'
+  // The 2D brain marks the projects itself (rings, labels; the rest stepped back): their note ids
+  // and the focused one (the store's, else the first — as the view shows it).
+  const projectIdsKey = agentsActive ? projects.map((p) => p.noteId).join('\n') : ''
+  const agentProjectIds = useMemo(() => new Set(projectIdsKey ? projectIdsKey.split('\n') : []), [projectIdsKey])
+  const agentsFocusedNoteId = useAgentsViewStore((s) => s.focusedNoteId)
+  const agentsFocusedId = agentsActive
+    ? (projects.find((p) => p.noteId === agentsFocusedNoteId) ?? projects[0])?.noteId ?? null
+    : null
 
   // The notes the chat's last answer cites stay lit — and, in Agents mode, the projects an agent
   // works on (the same effect).
@@ -298,7 +306,18 @@ export function BrainView({ onClose }: { onClose: () => void }) {
             />
           </Suspense>
         ) : (
-          <BrainCanvas model={model} showContentEdges={enabled} onOpenNote={openNote} onOpenGroup={openGroup} highlightedNoteIds={highlightedNoteIds} onNodeActivate={onNodeActivate} />
+          <BrainCanvas
+            model={model}
+            showContentEdges={enabled}
+            onOpenGroup={openGroup}
+            highlightedNoteIds={highlightedNoteIds}
+            onNodeActivate={onNodeActivate}
+            handleRef={sceneHandleRef}
+            view={agentsNarrow ? 'agents-narrow' : agentsActive ? 'agents' : 'brain'}
+            pace={scenePace}
+            agentProjects={agentProjectIds}
+            focusedProject={agentsFocusedId}
+          />
         )}
         </div>
 

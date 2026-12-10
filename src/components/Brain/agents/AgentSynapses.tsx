@@ -36,8 +36,9 @@ import { useAgentsScene } from './sceneContext'
 // section steps the other sections' lines back (their cards carry `is-dim`).
 // With the detail open (not narrow) the brain's lines fade out: the brain is
 // blurred and still behind the veil, a line into it reads as noise. Narrow:
-// only the brain's lines, to the ganglia strip. 2D brain (no scene handle): no
-// lines from the brain.
+// only the brain's lines, to the ganglia strip. The same with the 2D brain
+// (BrainCanvas fills the same handle; a node panned out of the brain's room
+// reads as facing away).
 //
 // The same loop moves each card along the arc (`translate`, and `--dx` on it /
 // `--dxm` on the column, which the dotted lead of the state label reads so the

@@ -22,6 +22,11 @@ export interface BrainNode {
   favorited?: boolean     // note + section nodes — drives the cerebellum mapping
   centered?: boolean      // group node of the AI profile group — pinned to the core of the 3D brain
   groupId?: string        // folder, note + section nodes under a group: that group's node id (`g:<id>`)
+  // Note + section nodes, read by the 2D brain (BrainCanvas): the last edit (ms since the epoch;
+  // a section's own, else its note's) and how much is written (characters of every section — the
+  // note's — or of the section). Absent when unknown. The 3D brain ignores them.
+  updated?: number
+  textLength?: number
 }
 
 export interface BrainStructureEdge { source: string; target: string }
@@ -35,6 +40,13 @@ export interface BrainGraphModel {
   structureEdges: BrainStructureEdge[]
   contentEdges: BrainContentEdge[]
   relationEdges: BrainRelationEdge[]
+}
+
+/** An ISO date → ms since the epoch (undefined when absent or unreadable). */
+function timeOf(iso: string | undefined): number | undefined {
+  if (!iso) return undefined
+  const ms = Date.parse(iso)
+  return Number.isFinite(ms) ? ms : undefined
 }
 
 /**
@@ -66,6 +78,9 @@ export function useBrainGraph(): BrainGraphModel {
 
     const addNote = (note: Note, colorVar: GroupColor, groupId?: string): string => {
       const id = `n:${note.id}`
+      const updated = timeOf(note.updated)
+      let textLength = 0
+      for (const sec of note.sections) textLength += sec.content.length
       nodes.push({
         id, kind: 'note',
         label: note.title?.trim() || 'Untitled',
@@ -73,6 +88,7 @@ export function useBrainGraph(): BrainGraphModel {
         sectionId: note.sections[0]?.id,
         favorited: note.favorited,
         groupId,
+        updated, textLength,
       })
       noteNodeIds.add(note.id)
       // A single-section note collapses to just the soma: one node that already carries that
@@ -92,6 +108,7 @@ export function useBrainGraph(): BrainGraphModel {
           colorVar, refId: sec.id, noteId: note.id,
           sectionId: sec.id, favorited: note.favorited,
           groupId,
+          updated: timeOf(sec.updated) ?? updated, textLength: sec.content.length,
         })
         structureEdges.push({ source: id, target: sid })
         sectionNodeId.set(sec.id, sid)

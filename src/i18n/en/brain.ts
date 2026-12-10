@@ -53,6 +53,36 @@ export const brain = {
     dismiss: 'Dismiss',
   },
 
+  // The 2D brain (BrainCanvas): its tools (legend, search, zoom), the key under them, the readout
+  // top right, the tooltip and the age before each note's name (now / 3h / 2d / 3 mo).
+  canvas: {
+    label: 'Graph of your notes',
+    search: 'Search the brain',
+    searchHint: 'Search the brain (/)',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    fit: 'Fit it all (0)',
+    fitBrain: 'Fit the brain back (0)',
+    ungrouped: 'Ungrouped',
+    legendHint: 'Point to light the group up; click to bring it into view',
+    keyToday: '= edited today',
+    keyFavorite: 'favorite',
+    keyDust: 'dust = how much is written',
+    hudZoom: 'zoom {k}×',
+    hudNotes: { one: '{count} note', other: '{count} notes' },
+    hudRelations: { one: '{count} relation', other: '{count} relations' },
+    hudLastEdit: 'last edit {when}',
+    groupNotes: { one: '{count} note', other: '{count} notes' },
+    age: { now: 'now', hours: '{n}h', days: '{n}d', months: '{n} mo' },
+    ago: {
+      minutes: 'a few minutes ago',
+      hours: '{n} h ago',
+      yesterday: 'yesterday',
+      days: '{n} days ago',
+      months: '{n} months ago',
+    },
+  },
+
   // The agents view over the brain (components/Brain/agents/), only with agent tasks on
   // (Settings → Agent tasks): the projects (notes with agent tasks or a project folder), their
   // sections and tasks, and Run. The brain view has two modes: Agents and Brain.

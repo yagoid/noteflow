@@ -96,4 +96,22 @@ describe('useBrainGraph', () => {
       'n:loose>s:loose-s0', 'n:loose>s:loose-s1', 'n:spec>s:spec-s0', 'n:spec>s:spec-s1',
     ])
   })
+
+  it('carries the last edit and how much is written, for the 2D brain', () => {
+    const notes = [note('plan', 1, { group: 'work' }), note('spec', 2, { group: 'work', folder: 'specs' })]
+    notes[0].updated = '2024-03-01T10:00:00.000Z'
+    notes[0].sections[0].content = 'hello world'
+    notes[1].sections[0].content = 'abc'
+    notes[1].sections[1].content = 'defgh'
+    notes[1].sections[1].updated = '2024-04-01T00:00:00.000Z'
+    const nodes = byId(modelFor(notes))
+    expect(nodes.get('n:plan')!.updated).toBe(Date.parse('2024-03-01T10:00:00.000Z'))
+    expect(nodes.get('n:plan')!.textLength).toBe(11)
+    expect(nodes.get('n:spec')!.textLength).toBe(8)
+    // A section: its own last edit when it has one, else its note's; its own length.
+    expect(nodes.get('s:spec-s0')!.updated).toBe(Date.parse('2024-01-01T00:00:00.000Z'))
+    expect(nodes.get('s:spec-s1')!.updated).toBe(Date.parse('2024-04-01T00:00:00.000Z'))
+    expect(nodes.get('s:spec-s1')!.textLength).toBe(5)
+    expect(nodes.get('g:work')!.updated).toBeUndefined()
+  })
 })

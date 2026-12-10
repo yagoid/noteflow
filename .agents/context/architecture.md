@@ -309,11 +309,13 @@ noteflow/
 │   │   │   │                            #     de sesión (getBrainMesh) — testeado (ver ai.md § Vista cerebro)
 │   │   │   ├── assignVertices.ts        #   Asigna cada nodo del grafo a un vértice de la malla 3D (notas en la
 │   │   │   │                            #     corteza, grupos repartidos, perfil de IA en el núcleo) — testeado
-│   │   │   ├── BrainCanvas.tsx          #   2D (elegido, sin WebGL o WebGL por software): <canvas> + d3-force, pan/zoom/drag
+│   │   │   ├── BrainCanvas.tsx          #   2D «Constelación» (elegido, sin WebGL o WebGL por software): cámara, bucle de dos
+│   │   │   │                            #     capas, hover, leyenda/buscador/zoom, brainSceneHandle para la vista de agentes
+│   │   │   ├── brainCanvasDraw.ts       #   Dibujo del 2D (capa fija + capa animada), puro sobre un contexto 2D
 │   │   │   ├── useBrainGraph.ts         #   Modelo compartido: nodos (grupo/carpeta/nota/sección; `centered` en el
 │   │   │   │                            #     grupo del perfil de IA, `groupId` en lo que cuelga de un grupo)
 │   │   │   │                            #     + 2 capas de aristas — testeado
-│   │   │   ├── useForceLayout.ts        #   Simulación d3-force del fallback 2D (estructura + contenido)
+│   │   │   ├── useForceLayout.ts        #   Disposición del 2D: d3-force precalculado y estable entre modelos — testeado
 │   │   │   ├── brainColors.ts           #   Resuelve color de nodo → RGB: CSS var del tema o hex libre
 │   │   │   │                            #   (readColor; lo usan 2D y 3D)
 │   │   │   ├── BrainNodePreview.tsx     #   Tarjeta de preview (SectionHoverCard) clicable al pulsar un nodo nota/sección (click→navega)

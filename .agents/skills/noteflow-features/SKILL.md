@@ -1886,7 +1886,27 @@ cualquier nota. Es **aditivo** — la lista de siempre sigue siendo el modo prin
 - **Interacción (3D):** **arrastrar gira** el cerebro alrededor de su centro (deja de rotar solo al
   primer toque) y la **rueda hace zoom** sobre ese mismo centro. Los nombres aparecen por niveles al
   acercarse: grupos siempre, luego carpetas, luego notas; nunca se solapan y los de la cara de atrás
-  salen atenuados. En el fallback 2D (sin WebGL o equipos modestos): pan, zoom y arrastrar nodos.
+  salen atenuados.
+- **Aspecto 2D** («Constelación», sin WebGL, en equipos modestos o elegido en Ajustes → Apariencia): un
+  mapa plano con aire de instrumento. Cada grupo es una **constelación** alrededor del centro (el perfil de
+  IA en el centro, marcado con una cruz; las notas sueltas en su propio hueco), con anillos punteados
+  concéntricos y un **polvo de puntos** de su color, más denso donde **más hay escrito**. Las notas son
+  puntos pequeños (un poco mayores cuanto más texto), grupos y carpetas anillos huecos; **anillo ámbar** =
+  editada en las últimas 24 h (y emite una onda suave), **punto rosa** = favorita. Los nombres van en mono
+  con su **antigüedad delante** («now», «3h», «2d»; en ámbar si es de hoy) y no se pisan; cada grupo lleva
+  una **llamada** con su nombre, su número de notas y su última edición («Work 16 · 1h»). Arriba a la
+  derecha, una lectura: zoom, notas · relaciones, última edición. Un arco punteado recorre despacio el anillo
+  exterior. La disposición **está quieta**: se calcula antes de pintar y no se mueve al abrir ni al cambiar
+  una nota (solo se recoloca lo nuevo).
+  - **Se encaja sola** al abrir y al redimensionar. Arrastrar el fondo mueve, la rueda hace zoom; **«ver
+    todo»** (botón o tecla `0`) vuelve a encajarla. Abajo a la izquierda, la **clave** («3h = edited today ·
+    ● favorite · dust = how much is written»), la **leyenda** de grupos con su recuento (pasar por encima
+    resalta el grupo; clic acerca la vista a él) y el **buscador** (tecla `/`; resalta las coincidencias, Enter
+    las encaja y, si es una sola nota, abre su ficha); abajo a la derecha, + / − / ver todo.
+  - **Al pasar por una nota** el resto se apaga en ~0,2 s (sin cortes al saltar de una a otra), la nota crece
+    un poco con un anillo fino, sus relaciones se dibujan enteras en el color de su grupo y los nombres de
+    sus vecinas se destacan; un tooltip dice título y «grupo · hace cuánto». Clic en nota o sección → su
+    ficha; clic en un grupo → su vista de contenido; clic en una carpeta → acerca la vista a ella.
 - **Sin aceleración gráfica, 2D temporal:** si la GPU no está disponible o se pierde a mitad de sesión
   (Chromium pasa a WebGL por software y el 3D iría a tirones quemando CPU), el cerebro se muestra en 2D
   **sin cambiar tu ajuste de 3D**: en cuanto vuelve la aceleración (normalmente al reiniciar) vuelve al 3D
@@ -1901,8 +1921,8 @@ cualquier nota. Es **aditivo** — la lista de siempre sigue siendo el modo prin
   [previsualización al hover](#previsualización-de-sección-al-hover), del mismo tamaño; su borde se
   marca al pasar el ratón); al **pulsar dentro de la ventanita** se navega a esa sección en el editor. Se cierra con click fuera o `Esc`.
   Click en un grupo abre la vista de contenido en ese grupo. Los nombres de las notas aparecen al acercar el zoom.
-- **Toggle "Contenido":** botón en la barra superior para mostrar/ocultar la capa de contenido y
-  dejar solo la estructura.
+- **Capa de contenido:** se ve con la IA local activada (botón **«Relate notes»** de la cabecera, que abre
+  el diálogo para activarla o desactivarla); sin ella, solo la estructura y las relaciones que tú enlazas.
 - **Sin IA:** el cerebro funciona igualmente mostrando solo la estructura + el CTA de activación.
 - **Iluminación por chat:** cuando el chat responde, las notas que usó **se encienden** en el grafo
   (anillos que se expanden y una onda desde cada nota en 3D / glow en 2D) — no se llenan de
@@ -1931,8 +1951,12 @@ se hace aquí se escribe en las mismas líneas de la nota (y lo ve el editor).
   proyecto (o sales) sin encargar nada en ella, vuelve a ocultarse. Un proyecto que solo tiene carpeta
   muestra en su columna «No tasks for agents here yet» y un «+ task in <sección>» por cada sección.
 - **Cómo se ve:** el cerebro queda detrás, un poco apagado y desplazado a la izquierda, **girando como
-  siempre** (arrastrarlo lo para); el chat de la izquierda se pliega mientras tanto. Encima, de izquierda a
-  derecha:
+  siempre** (arrastrarlo lo para); el chat de la izquierda se pliega mientras tanto. **En 2D** se encaja en el
+  hueco libre de la izquierda (en estrecho, en la franja de arriba), se ve entero, como en Cerebro (un poco
+  apagado en conjunto), y los proyectos destacan encima con un aro de su color (más marcado en el enfocado)
+  y su nombre en negrita; pasar el ratón por un nodo funciona igual que en Cerebro; se puede mover y hacer zoom igual que en Cerebro, y tras
+  moverlo aparece un botón «ver todo» (o tecla `0`) que lo vuelve a encajar. Las sinapsis salen de sus
+  nodos igual que en 3D. Encima, de izquierda a derecha:
   - **Ganglios** (los proyectos), cada uno con un borde fino (se ve que se pulsan), la pestaña del color
     de su grupo y lo más urgente (te necesita, fallida, en curso…). Pulsar uno lo enfoca (con un aro de su
     color): se abre en sus **secciones**; pasar el ratón por una sección atenúa las tareas de las demás y
