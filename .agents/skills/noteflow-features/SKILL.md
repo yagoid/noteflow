@@ -169,8 +169,11 @@ cursor de la nota abierta sobre su guía (ver "Grupos y carpetas" abajo).
   contextual o modal lanzado desde él, o un arrastre en curso (arrastrar notas al editor → split, a la
   ventana sticky o a otro grupo sigue funcionando). Seleccionar una nota no lo cierra. **Escape** lo
   cierra y devuelve el foco al editor. `Ctrl+Shift+F` lo abre y enfoca la búsqueda.
-- La **vista cerebro** no cambia: su sidebar de notas se muestra/oculta aparte (columna de 24 px),
-  nunca flota.
+- La **vista cerebro** (el cerebro a solas) no cambia: su sidebar de notas se muestra/oculta aparte
+  (columna de 24 px), nunca flota. La **vista de tareas con agentes**, en cambio, funciona como el
+  editor: flotante por defecto (se despliega al pasar el ratón por el borde izquierdo) y el mismo
+  interruptor / `Ctrl+'` lo fija o lo vuelve a soltar. Esa elección se recuerda en el dispositivo
+  aparte de la del editor; la cabecera y la consola de la vista se apartan de la mini-vista.
 
 ### Item de nota del sidebar (mapa plegado)
 Cada nota del sidebar muestra título + fecha (con candado si está cifrada y reloj si es temporal) y,
@@ -3127,7 +3130,7 @@ Fuente de verdad: `src/components/Settings/ShortcutsPanel.tsx`.
 | `Ctrl+Shift+N` | Nueva nota temporal (24h) |
 | `Ctrl+P` | Command palette |
 | `Ctrl+Shift+F` | Buscar en todas las notas (sidebar) |
-| `Ctrl+'` | Fijar / desfijar sidebar (fijado ⇄ flotante; en la vista cerebro, mostrar/ocultar sus notas) |
+| `Ctrl+'` | Fijar / desfijar sidebar (fijado ⇄ flotante; en la vista cerebro, mostrar/ocultar sus notas; en la de agentes, como en el editor con su propio modo) |
 | `Ctrl+Click` | Abrir nota en paralelo (sobre un tag de sección: esa sección en un panel nuevo) |
 | `Alt+←/→` (macOS `⌘[` / `⌘]`) · botones laterales del ratón | Atrás / adelante entre notas y vistas |
 

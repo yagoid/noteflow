@@ -4684,9 +4684,17 @@ Piezas: `lib/miniSidebar.ts` (lógica pura con tests en `tests/lib/miniSidebar.t
 - **Interruptor.** El botón `PanelLeftClose`/`PanelLeftOpen` junto al buscador es un switch
   (`aria-pressed` = fijado, `aria-label` fijo "Pin sidebar", tooltip según estado). `Ctrl+'` alterna
   el modo. Ya no existe la columna de 28 px con `PanelLeftOpen`; para volver a fijar se abre el panel
-  y se pulsa el switch. **La vista cerebro no cambia:** su sidebar se muestra/oculta con
-  `brainSidebarVisible` (y su columna de 24 px), nunca flota; ahí el botón es un "Collapse" normal
-  (`hideOnly`: sin `aria-pressed`).
+  y se pulsa el switch. **El cerebro a solas (modo `'brain'`) no cambia:** su sidebar se muestra/oculta
+  con `brainSidebarVisible` (y su columna de 24 px), nunca flota; ahí el botón es un "Collapse" normal
+  (`hideOnly`: sin `aria-pressed`). **La vista de agentes** (cerebro abierto con las tareas con agentes
+  activadas y `brainSettingsStore.viewMode === 'agents'`; en `App` `agentsViewOpen`, lo mismo que el
+  `agentsActive` de `BrainView`) se comporta como el editor: flotante por defecto (mini-vista + panel al
+  pasar el ratón), y el switch / `Ctrl+'` la fijan o la vuelven a flotante. Su modo es **propio**
+  (`brainSettingsStore.agentsSidebarPinned`, `localStorage` `noteflow:agents-sidebar-mode` = `'pinned'`;
+  ausente = flotante), no toca `uiState.sidebarMode` del editor. Sin ancla de contenido la franja cubre
+  toda la altura; flotando, `<main>` lleva `.sidebar-floating` y `index.css` aparta de la franja la
+  cabecera (`.av-hud`) y la consola (`.av-dock`) de la vista, y en estrecho el padding izquierdo de
+  `.av-layout`, con `--mini-sidebar-reserve`.
 - **Persistencia:** `settings.json → uiState.sidebarMode` (`'pinned' | 'floating'`, local, no
   sincroniza). Arranca fijado hasta que llega `getUiState`; las transiciones del shell están
   desactivadas hasta entonces (`sidebarAnimate`) para que un arranque flotante no reproduzca el plegado.

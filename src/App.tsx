@@ -7,6 +7,8 @@ import { useThemeStore } from './stores/themeStore'
 import { useEditorSettingsStore } from './stores/editorSettingsStore'
 import { useAiStore } from './stores/aiStore'
 import { useAiChatStore } from './stores/aiChatStore'
+import { useAgentTasksStore } from './stores/agentTasksStore'
+import { useBrainSettingsStore } from './stores/brainSettingsStore'
 import { TitleBar } from './components/TitleBar'
 import { Sidebar } from './components/Sidebar/Sidebar'
 import { SidebarShell } from './components/Sidebar/SidebarShell'
@@ -128,6 +130,16 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
   // from the editor sidebar so it doesn't change the editor's layout. It always starts
   // hidden when entering the brain view (reset by the effect below).
   const [brainSidebarVisible, setBrainSidebarVisible] = useState(false)
+  // The agents view (the brain view in its agents mode, BrainView's `agentsActive`) treats the
+  // notes sidebar as the editor does instead: floating by default (it opens by hovering the left
+  // edge), docked with the pin switch / Ctrl+'. Its mode is its own (brainSettingsStore), not the editor's.
+  // The setting is loaded by the title bar's brain button (useAgentTasksOn).
+  const agentTasksOn = useAgentTasksStore((s) => s.settings.enabled)
+  const brainViewMode = useBrainSettingsStore((s) => s.viewMode)
+  const agentsSidebarPinned = useBrainSettingsStore((s) => s.agentsSidebarPinned)
+  const agentsViewOpen = brainViewOpen && agentTasksOn && brainViewMode === 'agents'
+  // The brain alone keeps its own show/hide sidebar (never floating).
+  const brainOwnSidebar = brainViewOpen && !agentsViewOpen
   const [isSidebarDragging, setIsSidebarDragging] = useState(false)
   const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null)
   const [editorDropActive, setEditorDropActive] = useState(false)
@@ -168,6 +180,11 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
     setPreferredSidebarPinned(next)
     void window.noteflow.setUiState({ sidebarMode: next ? 'pinned' : 'floating' })
   }, [sidebarPinned, contentSidebarPinned])
+
+  const toggleAgentsSidebarPinned = useCallback(() => {
+    const brain = useBrainSettingsStore.getState()
+    brain.setAgentsSidebarPinned(!brain.agentsSidebarPinned)
+  }, [])
 
   // Entering the brain view always starts with the notes sidebar hidden.
   useEffect(() => {
@@ -278,16 +295,18 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
       if (!e.shiftKey && (key === 'p' || e.code === 'KeyP')) {
         e.preventDefault(); setCommandPaletteOpen(!useNotesStore.getState().commandPaletteOpen); return
       }
-      // Ctrl+' — pin / unpin the sidebar (docked ⇄ floating); in the brain view it
-      // shows/hides its own notes sidebar. Spanish keyboards have ' on the key next
-      // to 0 (code 'Minus'), which US/UK keyboards use for '-' (Ctrl+- is "decrease
-      // font size"): decided by e.key, with the physical key only as a fallback when
-      // it reports no character (dead key / unidentified).
+      // Ctrl+' — pin / unpin the sidebar (docked ⇄ floating; the agents view keeps its
+      // own mode); in the brain alone it shows/hides its own notes sidebar. Spanish
+      // keyboards have ' on the key next to 0 (code 'Minus'), which US/UK keyboards
+      // use for '-' (Ctrl+- is "decrease font size"): decided by e.key, with the
+      // physical key only as a fallback when it reports no character (dead key /
+      // unidentified).
       const minusKeyWithoutChar = e.code === 'Minus' && e.key.length !== 1
       if (!e.shiftKey && (e.key === "'" || e.key === '´' || e.code === 'Quote' || minusKeyWithoutChar)) {
         e.preventDefault()
-        if (useNotesStore.getState().brainViewOpen) setBrainSidebarVisible((v) => !v)
-        else toggleSidebarPinned()
+        if (!useNotesStore.getState().brainViewOpen) toggleSidebarPinned()
+        else if (useAgentTasksStore.getState().settings.enabled && useBrainSettingsStore.getState().viewMode === 'agents') toggleAgentsSidebarPinned()
+        else setBrainSidebarVisible((v) => !v)
         return
       }
       // Ctrl+T — new tab in active note
@@ -336,7 +355,7 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
     // Use capture phase so shortcuts work even inside editors that stopPropagation
     window.addEventListener('keydown', handler, true)
     return () => window.removeEventListener('keydown', handler, true)
-  }, [createNote, createTempNote, setCommandPaletteOpen, toggleSidebarPinned])
+  }, [createNote, createTempNote, setCommandPaletteOpen, toggleSidebarPinned, toggleAgentsSidebarPinned])
 
   // ── Global shortcuts (via IPC) ─────────────────────────────────────────────
   useEffect(() => {
@@ -635,8 +654,8 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
     clearDropUi()
   }, [extractDraggedNoteId, notes, clearDropUi])
 
-  const sidebarFloating = !brainViewOpen && !sidebarPinned
-  const sidebarDocked = brainViewOpen ? brainSidebarVisible : sidebarPinned
+  const sidebarFloating = agentsViewOpen ? !agentsSidebarPinned : !brainViewOpen && !sidebarPinned
+  const sidebarDocked = brainOwnSidebar ? brainSidebarVisible : !sidebarFloating
   // The AI chat sidebar only floats over the plain editor (not the brain / overviews).
   const editorViewShown = !contentPlace && !brainViewOpen && !noteViewId
   // …and never with the assistant turned off (Settings → AI → "Off").
@@ -661,19 +680,24 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
       <div ref={contentRowRef} className="flex flex-1 overflow-hidden relative">
         {/* ── Sidebar ───────────────────────────────────────────────────
             Docked (pinned) or floating over the content (SidebarShell). The
-            brain view keeps its own show/hide sidebar and never floats. */}
+            brain alone keeps its own show/hide sidebar and never floats; the
+            agents view floats / docks like the editor, with its own mode. */}
         <SidebarShell
           containerRef={contentRowRef}
           floating={sidebarFloating}
-          visible={brainViewOpen ? brainSidebarVisible : true}
+          visible={brainOwnSidebar ? brainSidebarVisible : true}
           width={sidebarWidth}
           animate={sidebarAnimate && !isSidebarDragging}
         >
           {(onMiniRows) => (
             <Sidebar
               pinned={!sidebarFloating}
-              onTogglePinned={brainViewOpen ? () => setBrainSidebarVisible(false) : toggleSidebarPinned}
-              hideOnly={brainViewOpen}
+              onTogglePinned={
+                brainOwnSidebar ? () => setBrainSidebarVisible(false)
+                  : agentsViewOpen ? toggleAgentsSidebarPinned
+                    : toggleSidebarPinned
+              }
+              hideOnly={brainOwnSidebar}
               onMiniRows={sidebarFloating ? onMiniRows : undefined}
             />
           )}
@@ -690,7 +714,7 @@ function MainApp({ isSticky }: { isSticky: boolean }) {
         )}
 
         {/* ── Brain view: show its hidden notes sidebar ──────────────── */}
-        {brainViewOpen && !brainSidebarVisible && (
+        {brainOwnSidebar && !brainSidebarVisible && (
           <button
             onClick={() => setBrainSidebarVisible(true)}
             title={t.shell.showNotes}

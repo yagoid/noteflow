@@ -414,6 +414,19 @@ button {
 .sidebar-floating .editor-readable .raw-editor.raw-readable {
   padding-left: max(var(--mini-sidebar-reserve), calc((100% - var(--readable-col)) / 2));
 }
+/* The agents view (Brain/agents/agentsView.css) floats the sidebar too: its pieces at
+   the left edge (the header, the console at the bottom; narrow, the whole column)
+   step right of the strip. */
+.sidebar-floating .agents-view:not(.is-narrow) .av-hud,
+.sidebar-floating .agents-view:not(.is-narrow) .av-dock {
+  left: max(18px, var(--mini-sidebar-reserve));
+}
+.sidebar-floating .agents-view:not(.is-narrow) .av-dock {
+  width: max(200px, min(400px, calc(var(--av-wl) - var(--mini-sidebar-reserve) - 16px)));
+}
+.sidebar-floating .agents-view.is-narrow .av-layout {
+  padding-left: max(12px, var(--mini-sidebar-reserve));
+}
 /* The closed floating panel is invisible and takes no pointer: a descendant that
    sets its own `pointer-events: auto` (the clickable segments of a row's folded
    line, .nsm-seg) would otherwise still catch the hover over the content and pop
