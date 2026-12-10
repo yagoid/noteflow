@@ -22,6 +22,10 @@ Léelo antes de ejecutar tests, el CLI, la app o git sobre un árbol que no es s
   (reglas nuevas de `react-hooks`, unos 28 errores a 2026-11-10). Lo que se pide es no añadir errores en
   los ficheros tocados. `eslint.config.mjs` ignora `.claude/`: si el recuento sube a cientos, mira si se
   perdió ese ignore (lintaría las copias del repo en `.claude/worktrees/`).
+- **Tests de concurrencia de `tests/sync/`.** Con la máquina cargada (varios `npm test` o sesiones a la vez)
+  `cliWrites`, `cliWritesConcurrent`, `sharedBasesCases` y `sharedBasesOldVersions` fallan por timeout o
+  por carrera. Si solo fallan esos, repítelos solos (`npx vitest run tests/sync`) antes de sospechar de tu
+  cambio. La CI los corre en un paso aparte con menos workers.
 
 ## CLI y servicios reales
 

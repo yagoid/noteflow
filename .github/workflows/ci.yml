@@ -33,9 +33,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # La batería de `npm test` en dos pasos. Los tests de concurrencia de tests/sync/ (procesos del CLI
+      # a la vez sobre el mismo dir) dan timeouts de 5 s y carreras cuando comparten la máquina con el
+      # resto en paralelo; solos pasan. Un runner de 4 vCPU lo empeoraría, así que van aparte, con menos
+      # workers y más margen. vitest.config.ts no define `exclude`: --exclude se suma a los de Vitest.
+      # El primer paso sube también el timeout: los tests de tests/cli/ lanzan el CLI como proceso y con
+      # carga pasan de los 5 s por defecto (visto en writeSectionResolution.test.ts).
       # Incluye el validador de la documentación para agentes (tests/docs/).
-      - name: Tests
-        run: npm test
+      - name: Tests (todo salvo tests/sync)
+        run: npx vitest run --exclude "tests/sync/**" --testTimeout=30000
+
+      - name: Tests de sync (concurrencia)
+        run: npx vitest run tests/sync --testTimeout=30000 --maxWorkers=2
 
       - name: dist-electron/ al día con electron/
         run: npm run check:dist-electron
