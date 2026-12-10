@@ -12,9 +12,10 @@ la tabla de zonas de `AGENTS.md`.
 
 El CLI y su skill llevan la misma versión, independiente de la del escritorio. Si tocas
 `cli/noteflow.js` o `cli/noteflow-cli/SKILL.md`, sube juntos `CLI_VERSION`, la cabecera `// v` de
-`cli/noteflow.js` y el `version:` del frontmatter de la skill. Motivo: `noteflow self-update` y la app
-comparan esa versión para actualizar el binario y las copias instaladas de la skill. `npm test` comprueba
-que las tres coinciden.
+`cli/noteflow.js` y el `version:` del frontmatter de la skill: minor o major si cambia el
+comportamiento, patch si solo cambia la redacción de la skill. Motivo: es el número que ve el usuario y el
+que dice a qué CLI corresponde una copia instalada de la skill (`noteflow self-update` y la app comparan el
+contenido entero, no la versión). `npm test` comprueba que las tres coinciden.
 
 ## La skill se distribuye
 

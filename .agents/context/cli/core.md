@@ -254,10 +254,8 @@ Tests: `tests/cli/cloudHistory.test.ts`.
 
 ### Versión del CLI y de su skill
 
-`CLI_VERSION`, el marcador `// v` de la cabecera de `cli/noteflow.js` y el `version:` del frontmatter de
-`cli/noteflow-cli/SKILL.md` llevan **el mismo número** y se suben juntos (`npm test` lo comprueba): cambio
-de comportamiento del CLI → minor/major en los tres; cambio solo de redacción de la skill → patch en los
-tres. **Independiente de la versión del escritorio** (`package.json`): el CLI tiene canal propio
+Regla y motivo en `.agents/rules/cli.md` § "Versión". **Independiente de la versión del escritorio**
+(`package.json`): el CLI tiene canal propio
 (`self-update` baja `noteflow.js` de `main` sin release de la app y refresca la skill instalada) y compara
 el fichero entero, no la versión.
 

@@ -106,8 +106,7 @@ El código es la fuente de verdad; no hay tabla de canales que mantener.
 
 ### Cómo añadir uno
 
-Los tres puntos a la vez: handler en `electron/main.ts`, método en `electron/preload.ts`, tipo en
-`src/types/index.ts` (regla en `AGENTS.md`). Después, `npm run build` y commitea `dist-electron/`.
+Los tres puntos y la recompilación de `dist-electron/`: `.agents/rules/electron.md`.
 
 ### `handle`, `on` y `sendSync`
 
