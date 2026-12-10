@@ -35,8 +35,10 @@ vive en `.agents/context/*.md` y se lee a demanda, por el tema que toques (mapa 
   Motivo: un `git checkout HEAD -- <fichero>` ya borró la documentación en curso de otro agente.
 - **Antes de ejecutar tests, el CLI o la app**, mira las trampas de `.agents/context/environment.md`: el
   CLI escribe en la cuenta real de NoteFlow Cloud y Vitest falla entero con la unidad en minúscula.
-- **Al terminar una tarea**, sigue `.agents/context/closing.md` (documentación, paridad de sync y pendiente
-  para móvil).
+- **Antes de dar una tarea por terminada, lee `.agents/context/closing.md`** y cierra con sus tres pasos,
+  una línea de la respuesta por paso: documentación, paridad GitHub/Cloud y pendiente para móvil. Si el
+  cambio tiene sentido en móvil, el ítem se apunta con el CLI como dice ese documento (o se da el comando
+  exacto si no se puede ejecutar). Motivo: es lo único que el código no recuerda por sí mismo.
 - Los **mensajes de commit van en inglés**; la documentación, en español.
 
 ## Documentación para agentes
