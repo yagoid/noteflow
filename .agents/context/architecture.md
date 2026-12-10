@@ -502,13 +502,13 @@ noteflow/
 │                          #   del operador (crear proyecto, plantilla OTP) — ver monetization.md
 ├── dist-electron/         # Output compilado de electron/ (COMMITEADO — incluir en commits)
 ├── docs/                  # Web de marketing (proyecto Astro independiente, npm propio) — ver release.md
-├── public/                # Iconos, assets estáticos
 ├── release/               # Output de electron-builder (gitignored)
 ├── PKGBUILD               # Paquete Arch (electron del sistema, NOTEFLOW_NATIVE) — ROTO/no soportado, ver release.md
 └── .github/workflows/
     ├── release.yml        # CI/CD: build matrix (win+linux+mac) + release al pushear un tag
     ├── update-e2e.yml     # E2E del updater sobre builds empaquetadas (manual, antes de publicar)
-    └── pages.yml          # Build Astro de docs/ + deploy a GitHub Pages (push a main que toque docs/** o pages.yml)
+    ├── ci.yml             # npm test y check:dist-electron (main y PRs)
+    └── pages.yml          # Web Astro de docs/ → GitHub Pages (push a main)
 ```
 
 ## Arquitectura IPC (Electron)

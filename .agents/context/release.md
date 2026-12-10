@@ -321,7 +321,7 @@ local antes de taggear. Dos jobs:
 > Los `.blockmap` / `latest*.yml` son metadatos de electron-builder (canal de updates); aunque
 > el auto-update in-app actual descarga el instalador a mano, conviene seguir publicándolos.
 
-> **Node 24** (actualizado el 2026-11-11): los tres workflows usan majors de acciones que corren en
+> **Node 24** (actualizado el 2026-11-11): los workflows usan majors de acciones que corren en
 > Node 24 y compilan con `node-version: 24`. Antes, las `@v4` y `action-gh-release@v2` apuntaban a
 > Node 20 (GitHub ya las forzaba a Node 24) y se compilaba con Node 20, sin soporte y por debajo de lo
 > que pide `@electron/rebuild` 4 en el `postinstall` de `npm ci` (≥ 22.12). Se eligió 24 por ser la

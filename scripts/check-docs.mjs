@@ -32,11 +32,11 @@ const TOC_MIN_LINKS = 3
 // `scripts/docs-exceptions.json` es la copia editable y no puede ir por encima de esta foto.
 export const FROZEN_EXCEPTIONS = {
   '.agents/context/ai.md': { maxLines: 1034, maxBytes: 101002, rules: ['budget', 'toc', 'headings'] },
-  '.agents/context/architecture.md': { maxLines: 1097, maxBytes: 146560, rules: ['budget', 'toc'] },
+  '.agents/context/architecture.md': { maxLines: 1097, maxBytes: 146539, rules: ['budget', 'toc'] },
   '.agents/context/monetization.md': { maxLines: 2678, maxBytes: 247535, rules: ['budget', 'toc'] },
   '.agents/context/note-format.md': { maxLines: 769, maxBytes: 69817, rules: ['budget', 'toc'] },
   '.agents/context/patterns.md': { maxLines: 8900, maxBytes: 858440, rules: ['budget', 'toc', 'headings'] },
-  '.agents/context/release.md': { maxLines: 956, maxBytes: 74447, rules: ['budget', 'toc'] },
+  '.agents/context/release.md': { maxLines: 956, maxBytes: 74442, rules: ['budget', 'toc'] },
   '.agents/context/sync.md': { maxLines: 2220, maxBytes: 210162, rules: ['budget', 'toc', 'headings'] },
   '.agents/context/web.md': { maxLines: 766, maxBytes: 81713, rules: ['budget', 'toc'] },
   '.agents/skills/noteflow-features/SKILL.md': { maxLines: 3209, rules: ['budget', 'toc'] },
