@@ -110,8 +110,15 @@ function save(rel: string, content: string) {
   cloud.schedulePush(rel, content)
 }
 const tick = () => new Promise<void>((r) => setImmediate(r))
+/**
+ * Limit of the waits below, in REAL time (performance.now() is not faked), not in
+ * ticks: an upload encrypts with WebCrypto off the event loop, and on a loaded CI
+ * runner that outlasts a few thousand ticks.
+ */
+const WAIT_MS = 5_000
 async function idle() {
-  for (let i = 1; i < 5000 && cloud.hasPendingRemoteMutations(); i++) {
+  const deadline = performance.now() + WAIT_MS
+  for (let i = 1; cloud.hasPendingRemoteMutations() && performance.now() < deadline; i++) {
     await tick()
     if (i % 200 === 0) await vi.advanceTimersByTimeAsync(1000) // a retry waiting on the fake clock
   }
@@ -120,7 +127,8 @@ async function idle() {
 async function settled(p: Promise<unknown>) {
   let done = false
   void p.finally(() => { done = true })
-  for (let i = 0; i < 2000 && !done; i++) {
+  const deadline = performance.now() + WAIT_MS
+  for (let i = 0; !done && performance.now() < deadline; i++) {
     await tick()
     if (i % 20 === 0) await vi.advanceTimersByTimeAsync(1000)
   }

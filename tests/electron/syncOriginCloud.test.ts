@@ -274,11 +274,19 @@ function signOut() {
   cloud.bindCloudSyncToAccount(null)
 }
 
+/**
+ * Limit of the waits below, in REAL time (performance.now() is not faked), not in
+ * ticks: an upload encrypts with WebCrypto off the event loop, and on a loaded CI
+ * runner that outlasts a few thousand ticks.
+ */
+const WAIT_MS = 3_000
+
 /** Lands the debounced uploads (5 s) and whatever they started. */
 async function settle() {
   for (let round = 0; round < 3; round++) {
     await vi.advanceTimersByTimeAsync(6000)
-    for (let i = 0; i < 2000; i++) {
+    const deadline = performance.now() + WAIT_MS
+    for (let i = 0; performance.now() < deadline; i++) {
       await new Promise((r) => setImmediate(r))
       if (!cloud.hasPendingRemoteMutations() && i > 20) break
     }
@@ -289,7 +297,8 @@ async function settle() {
 async function drive<T>(promise: Promise<T>): Promise<T> {
   let done = false
   const out = promise.finally(() => { done = true })
-  for (let i = 0; i < 5000 && !done; i++) {
+  const deadline = performance.now() + WAIT_MS
+  for (let i = 0; !done && performance.now() < deadline; i++) {
     await new Promise((r) => setImmediate(r))
     if (i % 10 === 9) await vi.advanceTimersByTimeAsync(1000)
   }

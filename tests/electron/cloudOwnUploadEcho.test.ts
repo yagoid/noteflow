@@ -237,8 +237,14 @@ const journal = (): Record<string, { op: string; stale?: boolean }> => {
 /** Lets pending promises / I/O run (never a timer: works with fake timers too). */
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 
-async function until(cond: () => boolean): Promise<void> {
-  for (let i = 0; i < 5000 && !cond(); i++) await tick()
+/**
+ * Waits for `cond` up to `ms` of REAL time, not a number of ticks: an upload
+ * encrypts with WebCrypto off the event loop, and on a loaded CI runner that
+ * outlasted 5000 ticks. performance.now() is not faked by fakeClock().
+ */
+async function until(cond: () => boolean, ms = 5_000): Promise<void> {
+  const deadline = performance.now() + ms
+  while (!cond() && performance.now() < deadline) await tick()
   expect(cond()).toBe(true)
 }
 
@@ -347,7 +353,17 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
 })
 
-afterEach(() => {
+afterEach(async () => {
+  // A test that failed half-way can leave an upload of its engine in flight
+  // (still encrypting). Answer it with a plain error and let it end here:
+  // otherwise it lands in the next test's server, encrypted with this test's
+  // DEK, and the next test fails decrypting it ("Cipher job failed"). Not a
+  // network error: that one is retried after a setTimeout, frozen by fakeClock().
+  env.rest = async () => ({ status: 400, json: { message: 'the test is over' } })
+  if (cloud) {
+    const deadline = performance.now() + 5_000
+    while (cloud.hasPendingRemoteMutations() && performance.now() < deadline) await tick()
+  }
   if (vi.isFakeTimers()) vi.clearAllTimers()
   vi.useRealTimers()
   for (const t of armed) clearTimeout(t)
@@ -427,7 +443,7 @@ describe('own uploads through the real engine', () => {
     await runSyncCycles()
     expect(await serverContent(REL)).toBe(V2)
     expect(journal()[REL]).toBeUndefined()
-  })
+  }, 15_000)
 
   it("an upload that waited while a pull merged another device's version is not sent over the merge; the merge goes up by itself", async () => {
     await bootSynced()
@@ -463,7 +479,7 @@ describe('own uploads through the real engine', () => {
     expect(await serverContent(REL)).toBe(merged)
     expect(disk(REL)).toBe(merged)
     expect(journal()[REL]).toBeUndefined()
-  })
+  }, 15_000)
 
   it('a newer save ON THE WIRE with the old base while the pull adopts the lost-answer row: it still ends on the server', async () => {
     await bootSynced()
