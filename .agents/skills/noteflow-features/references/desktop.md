@@ -14,311 +14,200 @@
 
 ## Encriptación de notas
 
-- **Encrypt note** → menú `⋯` del editor → modal con contraseña.
-
-Desde el menú contextual (right-click en nota), solo si la nota ya está cifrada:
-- **Unlock note** → pide contraseña para acceder (desbloqueo solo durante la sesión).
-- **Lock note** → vuelve a bloquear una nota desbloqueada.
-- **Remove encryption** → elimina el cifrado permanentemente.
-
-Las notas bloqueadas no muestran contenido hasta desbloquear.
-Algoritmo: **AES-256-GCM + PBKDF2** (310.000 iteraciones, SHA-256). Sin master key ni backdoor.
-El CLI ignora las notas cifradas.
-
----
+- **Encrypt note** en el menú `⋯` del editor abre un modal con contraseña.
+- En el clic derecho de una nota ya cifrada: **Unlock note** (desbloqueo solo durante la sesión),
+  **Lock note** y **Remove encryption** (quita el cifrado permanentemente).
+- Las notas bloqueadas no muestran contenido hasta desbloquearlas. AES-256-GCM + PBKDF2 con SHA-256,
+  sin clave maestra ni puerta trasera: olvidar la contraseña es perder la nota.
+- El CLI no lee ni edita el contenido de las notas cifradas. Formato en disco:
+  `.agents/context/note-format.md`.
 
 ## Ventana sticky (nota flotante)
 
-Botón `⧉` en la toolbar del editor (o `Ctrl+S` para la sección actual, `Ctrl+G` para todas):
-- Siempre encima (`alwaysOnTop`). Tamaño 300×300px la primera vez, redimensionable (mín. 200×200).
-- **Recuerda dónde la dejaste** (por PC, también tras reiniciar el ordenador): al volver a abrir esa
-  sticky (a mano o al arrancar) aparece en su último sitio y con su último tamaño. Si ese sitio quedó
-  en un monitor que ya no está conectado, o esa misma sticky ya está abierta, se abre en la posición
-  por defecto (en cascada arriba, centrada).
-- Discreta: sin bordes, sombra ni línea de color, con el fondo del editor también en la barra de título
-  (que sirve para arrastrarla) y esquinas redondeadas. Los botones de la barra (fijar, plegar, minimizar,
-  cerrar) solo se ven con el ratón sobre la nota o cuando tiene el foco, y en reposo (sin foco ni ratón) la
-  ventana queda al **90 %** de opacidad.
-- Modo markdown o modo texto, igual que el editor principal.
-- Cambios sincronizados con la ventana principal en tiempo real.
-- Se pueden abrir varias a la vez.
-- **Plegar/desplegar** (fold/unfold): desde su barra de título se contrae, con animación, a una **píldora**
-  en la esquina superior derecha de la pantalla (las píldoras se apilan, alineadas por la derecha). La
-  píldora es solo el título de la nota (máx. 220 px, recortado con «…»; el tooltip lo da entero) con un
-  **triángulo del color de la sección** en la esquina, al **85 %** de opacidad. Con el ratón encima (o foco
-  de teclado) pasa al 100 % y crece hacia el centro de la pantalla para enseñar **minimizar** y **cerrar**.
-  **Clic** en cualquier otro punto (o Enter/Espacio) la despliega; **arrastrarla** la mueve (su ancho lo
-  manda el título, no se redimensiona). Si la mueves, esa sticky recuerda el sitio de su píldora (por PC,
-  también tras reiniciar) y las próximas veces se pliega ahí en vez de en la esquina; las que nunca se
-  movieron siguen apilándose. Para volver a la esquina, arrástrala hasta allí.
-- **Recuerda si estaba plegada** (por PC): una sticky configurada para abrirse al arrancar el
-  ordenador (Ajustes → Startup) que dejaste plegada vuelve a abrirse **ya plegada** (como píldora, en
-  su sitio recordado o en la pila de la esquina, sin animación); al desplegarla recupera su tamaño y
-  sitio normales. Si la dejaste desplegada, se abre desplegada. Abrirla a mano desde la app la abre
-  siempre desplegada.
-- **Cambiar de sección** sin abrir otra ventana: si la nota tiene 2+ secciones, el nombre de la sección
-  en la barra de título (con `⌄`, tooltip *Switch section*) abre un desplegable con todas las secciones
-  (punto de color + nombre, ✓ en la actual). Teclado: Enter/Espacio/↓ abre, ↑/↓ (cíclico), Home/End,
-  Enter/Espacio elige (el foco pasa al contenido de la nueva sección), Escape/Tab cierra. La sticky
-  recuerda la sección elegida si se recarga esa ventana (Ctrl+R); no al reiniciar la app: las stickies
-  configuradas para abrirse al arrancar vuelven con su sección configurada. Con una
-  sola sección llamada `New`/`Main` no se muestra el nombre. En notas cifradas desbloqueadas también
-  funciona (todas siguen en solo lectura).
+Botón `⧉` de la toolbar del editor, `Ctrl+S` (sección actual) o `Ctrl+G` (todas las secciones).
+Implementación: `.agents/context/desktop/windows.md`.
 
----
+- Siempre encima, redimensionable; se pueden abrir varias. Modo markdown o modo texto como el editor
+  principal, con los cambios sincronizados en tiempo real con la ventana principal.
+- **Recuerda dónde se dejó** (por PC, también tras reiniciar): reabre en su último sitio y tamaño. Si
+  ese sitio quedó en un monitor desconectado, o esa sticky ya está abierta, se abre en la posición por
+  defecto.
+- **Discreta:** sin bordes ni sombra, con el fondo del editor también en la barra de título (que sirve
+  para arrastrarla). Los botones de la barra (fijar, plegar, minimizar, cerrar) solo se ven con el
+  ratón encima o con foco, y en reposo la ventana queda algo translúcida.
+- **Plegar:** se contrae con animación a una **píldora** en la esquina superior derecha de la pantalla
+  (las píldoras se apilan): solo el título de la nota con un triángulo del color de la sección. Con el
+  ratón encima o con foco crece hacia el centro para enseñar minimizar y cerrar. Clic (o
+  Enter/Espacio) la despliega; arrastrarla la mueve. Si se mueve, esa sticky recuerda el sitio de su
+  píldora y se pliega ahí en adelante; para volver a la pila, se arrastra a la esquina.
+- **Recuerda si estaba plegada** (por PC): una sticky que se abre al arrancar el ordenador y se dejó
+  plegada vuelve ya plegada, sin animación. Abrirla a mano desde la app la abre siempre desplegada.
+- **Cambiar de sección** sin abrir otra ventana: con 2+ secciones, el nombre de la sección en la barra
+  de título abre un desplegable con todas (navegable con teclado; al elegir, el foco pasa al
+  contenido). Recuerda la sección si se recarga la ventana (Ctrl+R), no al reiniciar la app: las que
+  se abren al arrancar vuelven con su sección configurada. Con una sola sección llamada `New`/`Main`
+  no se muestra el nombre. Funciona en notas cifradas desbloqueadas (siguen en solo lectura).
 
 ## System tray
 
-La app vive en el system tray. Al cerrar con `×` se oculta (no termina).
+La app vive en la bandeja del sistema: cerrar con `×` la oculta, no la termina.
 
-**Click en icono** → muestra/oculta la ventana.
-**Right-click** → menú:
-```
-  Open NoteFlow
-  New Note
-  ─────────────
-  Open notes folder
-  ─────────────
-  Quit
-```
-
-**Atajo global del sistema** (funciona aunque la ventana esté oculta):
-- `Ctrl+Shift+Space` → muestra/oculta NoteFlow.
-
----
+- **Clic en el icono:** muestra u oculta la ventana.
+- **Clic derecho:** Open NoteFlow, New Note, Open notes folder y Quit.
+- **Atajo global** `Ctrl+Shift+Space`: muestra u oculta NoteFlow aunque la ventana esté oculta.
 
 ## Plantillas de nota (Note Templates)
 
-Notas reutilizables con título + secciones predefinidas. Se guardan en `templates.json` (en el dir
-de notas, **se sincroniza** con GitHub como el resto de metadatos).
+Notas reutilizables con título y secciones predefinidas, en `templates.json` del dir de notas, así que
+**se sincronizan** como el resto de metadatos.
 
-- **Crear una plantilla:** menú `⋯` del editor → **Save as template**. Captura el título y las
-  secciones de la nota actual; un pequeño modal pide el nombre (default = título de la nota o
-  `Untitled template`). Oculto si la nota está **cifrada y bloqueada** (sin sesión desbloqueada).
-- **Usar una plantilla:** Settings → **Templates** lista las plantillas guardadas. Cada una tiene
-  **New note** (crea una nota a partir de la plantilla — regenera ids de sección frescos, navega a la
-  nota y cierra Ajustes), **rename** (botón ✎ o doble-click sobre el nombre) y **delete** (con
-  confirmación). Si la plantilla no tiene secciones, la nota nace con una sección vacía con el nombre por defecto en el idioma de la app («Note» / «Nota»).
-- Estado vacío: mensaje invitando a usar el menú `⋯` → Save as template.
-
----
+- **Crear:** `⋯` del editor → **Save as template**; captura título y secciones de la nota y pide un
+  nombre (por defecto, el título). Oculto si la nota está cifrada y bloqueada.
+- **Usar:** Ajustes → **Templates** lista las plantillas con **New note** (crea la nota con ids de
+  sección nuevos, la abre y cierra Ajustes), renombrar (✎ o doble clic; también `F2`) y borrar (con
+  confirmación). Una plantilla sin secciones crea una nota con una sección vacía con el nombre por
+  defecto en el idioma de la app.
+- Estado vacío: invita a usar `⋯` → Save as template.
 
 ## Startup settings
 
-Settings → Startup:
-- **Launch on system startup**: NoteFlow arranca al iniciar sesión (oculto en el tray).
-- **Open as sticky at startup**: selecciona qué secciones se abren como sticky al arrancar (solo
-  si el autostart está activo; las notas cifradas no aparecen).
+Ajustes → Startup:
 
----
+- **Launch on system startup:** NoteFlow arranca al iniciar sesión, oculto en la bandeja.
+- **Open as sticky at startup:** qué secciones se abren como sticky al arrancar (solo con el
+  autoarranque activo; las notas cifradas no aparecen).
 
 ## Tour "What's new" / tutorial
 
-- **Cuándo sale:** al arrancar la **ventana principal** (nunca en stickies ni ventanas de sección),
-  ~0,7 s después de cargar las notas, si hay diapositivas que **este dispositivo** no ha visto. En
-  una instalación limpia (o el primer arranque con el tour) salen **todas** (menos las de versión) con la cabecera
-  **"Discover NoteFlow"**; tras una actualización, **solo las nuevas** con **"New in NoteFlow
-  vX.Y.Z"**. Si hay otro modal abierto espera a que se cierre; si la app arrancó oculta en el tray,
-  sale cuando se muestra la ventana. El registro de vistas es local (no se sincroniza).
-- **Qué es:** popup grande (~880×580, se adapta a ventanas pequeñas) con fondo difuminado. Cada
-  diapositiva = un clip corto en bucle de la propia app dentro de un marco de ventana (o, si no hay
-  clip, un icono animado con anillos y partículas en el color de la diapositiva) + título + texto
-  breve + chips de atajos (`Ctrl`/`⌘` según la plataforma). Diapositivas actuales, en orden: secciones
-  en pestañas (el `+` de la barra de pestañas), el Cerebro (con su panel de IA: elegir proveedor y
-  preguntar), enlazar secciones + paleta, captura rápida (botón de nota temporal del sidebar,
-  `Ctrl+Shift+Space`), sticky / ventanas separadas, kanban, la IA, tus agentes de IA con el CLI (el clip
-  abre en un terminal: el agente ejecuta `noteflow add` y la tarea aparece en vivo en la app), sync
-  (GitHub / NoteFlow Cloud), el mapa de
-  secciones plegado del sidebar (y cambiarlo a fila desde el menú ⋯ del pie), los fragmentos del
-  botón del sello, las tareas con agentes (v2.3.0: encargar tareas de la checklist a tu agente de
-  código con el icono del robot y **Run**; el clip, con rótulos numerados de los tres pasos, abre un
-  terminal genérico donde el agente trabaja con `noteflow task …` mientras la nota muestra la tarea en
-  curso, el tick al acabar y su informe; bajo el texto pregunta «Do you use coding agents like Claude
-  Code or Codex?» con un interruptor grande que la activa ahí mismo —el mismo ajuste (sincronizado) que Ajustes →
-  Agent tasks, así que también la apaga y muestra su estado real—), los archivos vinculados (v2.3.0: editar un `.md` o cualquier archivo de texto externo en su sitio, vincularlo desde el `+` o abrirlo desde el sistema), los dibujos (v2.3.0: `/draw` y Mermaid),
-  **"Also new in v2.3"** (diapositiva de versión, ver abajo), la app móvil (v2.4.0, "NoteFlow in your
-  pocket": la app de Android ya está en Google Play y se sincroniza por GitHub o NoteFlow Cloud; iPhone
-  más adelante; bajo el texto, el enlace **Get it on Google Play** abre su ficha en el navegador) y
-  "And much more"
-  (rejilla: notas cifradas, plantillas, temas y acentos, tareas con alarma, vista dividida
-  `Ctrl+Click`, CLI, importar de Notion y Keep; cada chip se pulsa y despliega 1–2 frases de qué
-  hace y dónde se encuentra, uno abierto a la vez). Los clips pueden estar grabados por idioma de la UI.
-- **Diapositivas de versión** ("Also new in vX.Y"): las novedades más pequeñas de una versión, sin
-  vídeo, como la rejilla de chips desplegables de "And much more". La de la v2.3: tablas tipo hoja de
-  cálculo, historial de versiones de una sección (Cloud), autocompletado con
-  IA (beta, NoteFlow AI), atrás/adelante (`Alt+←/→`, `⌘[`/`⌘]`), sacar una nota a su ventana
-  arrastrándola, arrastrar tareas para ordenarlas, las tareas hechas bajan al final (Ajustes → Editor
-  → Move checked items to the bottom) y el progreso de las checklists. Solo salen a quien
-  **actualiza** (cierran el lote de su versión); en una instalación nueva no se muestran (se dan por
-  vistas) y tampoco forman parte de "Play full tour".
-- **Navegación:** Atrás / Siguiente, puntos de progreso clicables (el activo se estira), contador
-  "3 / 13", `←`/`→`, `Enter` (siguiente), `Esc` (cerrar) y **Skip** discreto. La última diapositiva
-  termina con **"Start writing"**. Transiciones direccionales con reveal escalonado; con
-  `prefers-reduced-motion` todo se queda en fundidos y los clips no se reproducen (se ve su imagen
-  fija o el icono sin animar). Mientras está abierto, el resto de la app no recibe teclas (ni
-  atajos como `Ctrl+N` ni `Delete`) y el foco se queda dentro del tour.
-- **Visto:** cada diapositiva cuenta como vista al mostrarse; cerrar o saltar el tour de arranque
-  marca vistas todas las de ese lote (no vuelve a salir).
-- **Volver a verlo:** **Ajustes → Tutorial** — botón **Play full tour** y una tarjeta por diapositiva
-  (miniatura con el clip, que se reproduce al pasar el ratón salvo con reduced motion; badge
-  **New** si aún no se vio;
-  versión en que se añadió). Click en una tarjeta → abre el tour en esa diapositiva (navegable a
-  todas). Las diapositivas de versión van aparte, debajo, en **Release notes** (la más nueva
-  primero): su tarjeta abre solo esa diapositiva, con la cabecera "New in NoteFlow vX.Y.Z". También
-  desde la paleta de comandos: **What's new / Tutorial**. El tour se abre encima de
-  Ajustes, que sigue abierto debajo.
+Las diapositivas y su orden están en `src/components/WhatsNew/whatsNewSlides.ts`. Implementación:
+`.agents/context/desktop/settings-tour.md`; cómo se graban los clips:
+`.agents/context/release/capture.md`.
 
----
+### Cuándo sale
+
+- Solo en la **ventana principal** (nunca en sticky ni ventanas de sección), poco después de cargar
+  las notas, si hay diapositivas que **este dispositivo** no ha visto. El registro de vistas es local,
+  no se sincroniza.
+- Instalación limpia: todas (menos las de versión) con la cabecera «Discover NoteFlow». Tras
+  actualizar: solo las nuevas, con «New in NoteFlow vX.Y.Z».
+- Si hay otro modal abierto espera a que se cierre; si la app arrancó oculta en la bandeja, sale al
+  mostrar la ventana.
+- Cada diapositiva cuenta como vista al mostrarse; cerrar o saltar el tour de arranque marca vistas
+  todas las de ese lote.
+
+### Qué es
+
+- Un popup grande sobre fondo difuminado. Cada diapositiva es un clip corto en bucle de la propia app
+  dentro de un marco de ventana (o, sin clip, un icono animado en el color de la diapositiva), un
+  título, un texto breve y chips de atajos (`Ctrl`/`⌘` según la plataforma). Los clips pueden ir
+  grabados por idioma de la UI.
+- La diapositiva de **tareas con agentes** lleva un interruptor que es **el mismo ajuste sincronizado**
+  que Ajustes → Agent tasks: la activa o la apaga y muestra su estado real. La de la **app móvil**
+  lleva el enlace a su ficha de Google Play.
+- La última, «And much more», es una rejilla de chips que se despliegan (uno abierto a la vez) con una
+  o dos frases de qué hace cada función y dónde está.
+- **Diapositivas de versión** («Also new in vX.Y»): las novedades pequeñas de una versión, sin vídeo,
+  como la rejilla de «And much more». Solo salen a quien **actualiza** (cierran el lote de su versión);
+  en una instalación nueva se dan por vistas y no forman parte de *Play full tour*.
+
+### Navegación
+
+Atrás / Siguiente, puntos de progreso clicables, contador, `←`/`→`, `Enter`, `Esc` y un **Skip**
+discreto; la última termina con **Start writing**. Con `prefers-reduced-motion` solo hay fundidos y
+los clips no se reproducen. Mientras está abierto, el resto de la app no recibe teclas (ni `Ctrl+N` ni
+`Delete`) y el foco se queda dentro del tour.
+
+### Volver a verlo
+
+**Ajustes → Tutorial:** **Play full tour** y una tarjeta por diapositiva (miniatura que se reproduce
+al pasar el ratón, badge **New** si no se vio, versión en que se añadió); un clic abre el tour en esa
+diapositiva. Las de versión van aparte, en **Release notes** (la más nueva primero), y su tarjeta abre
+solo esa. También desde la paleta: **What's new / Tutorial**. El tour se abre encima de Ajustes.
 
 ## Nota de bienvenida (primera ejecución)
 
-Para que la app no se abra vacía, la **primera vez** que se ejecuta en un equipo (sin ninguna nota en el
-dir de notas y sin sync configurado) crea una nota **"Welcome to NoteFlow"** / **"Bienvenida a
-NoteFlow"** (según el idioma de la UI en ese momento; después es contenido normal y no cambia con el
-idioma) y la abre, porque es la única. Seis secciones en modo markdown que enseñan lo básico: bienvenida
-y atajo global, notas (crear, temporal, paleta, búsqueda, grupos/carpetas, favoritos, abrir en paralelo),
-secciones (`Ctrl+T/W/Tab`, renombrar, reordenar, menú), escritura (markdown, `/`, bloque de código,
-checklist con tareas que se pueden marcar, `Ctrl+M`), notas flotantes (`Ctrl+S/G`) y sync + IA. Las
-teclas salen como en la plataforma (`⌘`/`⌃` en macOS).
-- **Nunca se sincroniza** (ni NoteFlow Cloud ni GitHub, tampoco desde el CLI), aunque se edite: si el
-  usuario instala la app en otro ordenador que ya sincroniza con su cuenta o su repo, la nota no llega a
-  los demás dispositivos ni al remoto, y borrarla no borra nada allí. La propia nota lo dice. No hay
-  botón para convertirla en nota normal (para conservar algo, se copia a otra nota); *Duplicate* sí crea
-  una nota normal que se sincroniza.
-- **No vuelve:** se puede borrar como cualquier nota y no se recrea. Solo sale en una instalación nueva
-  (sin ajustes guardados de antes): a quien ya usaba la app y actualiza no le aparece nunca, tenga o no
-  notas o sync. Detalle técnico: `architecture.md` (`welcomeNoteSeeded`) y `sync.md` ("Notas
-  solo-locales").
+Para que la app no se abra vacía, la **primera vez** que se ejecuta en un equipo (sin notas en el dir y
+sin sync configurado) crea y abre la nota «Welcome to NoteFlow» / «Bienvenida a NoteFlow», en el
+idioma de la UI de ese momento (después es contenido normal). Seis secciones en modo markdown con lo
+básico: atajo global, notas, secciones, escritura, notas flotantes y sync + IA, con las teclas de la
+plataforma.
 
----
+- **Nunca se sincroniza** (ni Cloud ni GitHub, tampoco desde el CLI), aunque se edite: si el usuario
+  instala la app en otro ordenador que ya sincroniza, la nota no llega al remoto y borrarla no borra
+  nada allí. La propia nota lo dice. No hay botón para convertirla en nota normal; *Duplicate* sí crea
+  una nota normal que se sincroniza.
+- **No vuelve:** se borra como cualquier nota y no se recrea. Solo sale en una instalación nueva (sin
+  ajustes de antes): a quien actualiza no le aparece nunca.
+
+Detalle técnico: `.agents/context/architecture.md` (`welcomeNoteSeeded`) y
+`.agents/context/sync/edge-cases.md` § "Notas solo-locales".
 
 ## Auto-actualización (in-app)
 
-- Al detectar una versión nueva en GitHub, aparece el icono ⬇ en el TitleBar (y un aviso en
-  Settings).
-- Al pulsarlo, NoteFlow descarga el instalador (el botón muestra el % y, al terminar, un spinner
-  "Installing…") y se actualiza **sin popups del SO ni cerrar/reabrir a mano**:
-  - Windows: muestra la **barra de progreso nativa del instalador**, se cierra sola y se reabre ya
-    actualizada — **sin el popup "cierra la aplicación" ni UAC** (instalador NSIS lanzado con
-    `--updated`, que omite ese prompt).
-  - Linux, ejecutándose desde su **AppImage**: se reemplaza a sí misma en su ubicación y se relanza.
-  - Linux **Debian-based** (instalada con el `.deb`): instala el `.deb` nuevo — pide la contraseña de
-    root (diálogo del sistema, inevitable al instalar a nivel de sistema) y se relanza.
-  - Linux **Arch y otras distros** (sin paquete publicado para ellas): el botón **abre la página de
-    releases en el navegador** para descargar el AppImage a mano (sin aviso de error).
-- En Windows, la instalación queda cubierta por la barra de progreso nativa de NSIS. En Linux el
-  feedback durante la instalación es el propio diálogo de root (deb) o es casi instantáneo
-  (AppImage). Dentro de la app, el botón del TitleBar muestra `%` de descarga → spinner
-  "Installing…" hasta que la ventana se cierra.
-- Descargas restringidas a hosts oficiales de GitHub (allowlist de seguridad).
-- **Versión Microsoft Store** ("NoteFlow - Quick Notes"): sin auto-actualización (la actualiza la
-  Store; Settings → About solo lo indica), sin "Launch on system startup", sin CLI (ni "Connect the
-  CLI too" ni la skill para agentes): cada panel muestra una explicación y remite a instalar NoteFlow
-  desde GitHub. Detalle en `.agents/context/release.md` § Microsoft Store.
-- Detalle técnico (elección del asset, allowlist, instalación por plataforma): `.agents/context/patterns.md`
-  § "Auto-update in-app".
+- Con una versión nueva en GitHub aparece el icono ⬇ en el TitleBar (y un aviso en Ajustes). Al
+  pulsarlo descarga (el botón muestra el %, luego «Installing…») y se actualiza **sin popups del SO ni
+  cerrar y reabrir a mano**:
+  - **Windows:** la barra de progreso nativa del instalador, se cierra sola y se reabre actualizada,
+    sin el aviso de «cierra la aplicación» ni UAC.
+  - **Linux con AppImage:** se reemplaza en su sitio y se relanza.
+  - **Linux Debian** (`.deb`): instala el `.deb` nuevo pidiendo la contraseña de root (diálogo del
+    sistema, inevitable en una instalación de sistema) y se relanza.
+  - **Arch y otras distros** (sin paquete publicado): abre la página de releases en el navegador, sin
+    aviso de error.
+- Las descargas solo vienen de hosts oficiales de GitHub (allowlist de seguridad).
+- **Versión Microsoft Store** («NoteFlow - Quick Notes»): sin auto-actualización (la actualiza la
+  Store; Ajustes → About lo indica), sin *Launch on system startup* y sin CLI (ni *Connect the CLI
+  too* ni la skill para agentes); cada panel lo explica y remite a la versión de GitHub. Detalle:
+  `.agents/context/release.md` § "Microsoft Store".
 
----
+Detalle técnico: `.agents/context/desktop/platform.md` § "Auto-update in-app".
 
 ## CLI companion (`noteflow` en terminal)
 
-Script Node.js standalone (`cli/noteflow.js`) que opera directamente sobre los `.md`, sin
-necesidad de tener la app abierta. Útil en headless/RPi y para agentes de IA.
-
-Comandos principales: `add`, `new`, `list`, `get`, `delete`, `rename`, `sections`, `favorite` (alias `pin`),
-`archive`, `groups`, `group create/delete`, `login`, `logout`, `push`, `pull`/`update`,
-`status`, `self-update`. Los comandos de lectura aceptan `--json`.
-
-> Referencia completa: skill `noteflow-cli` (y `cli/noteflow-cli/SKILL.md`).
-
----
+Script Node.js autónomo (`cli/noteflow.js`) que opera directamente sobre los `.md`, sin la app
+abierta: útil en equipos sin pantalla y para agentes de IA. Comandos y uso: skill `noteflow-cli`
+(`cli/noteflow-cli/SKILL.md`).
 
 ## Atajos de teclado completos
 
-Fuente de verdad: `src/components/Settings/ShortcutsPanel.tsx`.
+La lista que ve el usuario está en `src/components/Settings/ShortcutsPanel.tsx` (Ajustes → Atajos). Lo
+que no sale allí:
 
-### App
-| Atajo | Acción |
-|---|---|
-| `Ctrl+Shift+Space` | Mostrar/ocultar app (global del sistema) |
-| `Ctrl+N` | Nueva nota |
-| `Ctrl+Shift+N` | Nueva nota temporal (24h) |
-| `Ctrl+P` | Command palette |
-| `Ctrl+Shift+F` | Buscar en todas las notas (sidebar) |
-| `Ctrl+'` | Fijar / desfijar sidebar (fijado ⇄ flotante; en la vista cerebro, mostrar/ocultar sus notas; en la de agentes, como en el editor con su propio modo) |
-| `Ctrl+Click` | Abrir nota en paralelo (sobre un tag de sección: esa sección en un panel nuevo) |
-| `Alt+←/→` (macOS `⌘[` / `⌘]`) · botones laterales del ratón | Atrás / adelante entre notas y vistas |
-
-### Secciones
-| Atajo | Acción |
-|---|---|
-| `Ctrl+T` | Nueva sección |
-| `Ctrl+W` | Eliminar sección |
-| `Ctrl+Tab` | Siguiente sección |
-| `Ctrl+Shift+Tab` | Sección anterior |
-| `F2` | Renombrar lo seleccionado: en el editor (también con el cursor en el cuerpo), la sección activa; con el foco en una pestaña del mapa de secciones, un tag de sección o una fila de nota del sidebar, una cabecera de grupo/carpeta (sidebar o raíl de la vista de contenido), una tarjeta de la vista de nota o una plantilla (Ajustes → Plantillas), ese elemento (en nota, sección, grupo y carpeta el campo abre con el nombre seleccionado) |
-| `Ctrl+A` | Seleccionar todo (secciones en la vista de nota, notas visibles en la vista de contenido) |
-| `↑ ↓` / `← →` / `Intro` | Vista de contenido: cambiar de nota / de sección / abrir en el editor |
-| `← → ↑ ↓` / `Intro` / `F2` | Vista de nota: mover el foco entre tarjetas / abrir la sección / renombrarla |
-| `Delete` | Borrar nota seleccionada (cuando no se edita) |
-
-### Sticky notes
-| Atajo | Acción |
-|---|---|
-| `Ctrl+S` | Abrir sección actual como sticky |
-| `Ctrl+G` | Abrir todas las secciones como sticky |
-
-### Editor
-| Atajo | Acción |
-|---|---|
-| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
-| `Ctrl+B` / `Ctrl+I` / `Ctrl+U` | Negrita / Cursiva / Subrayado |
-| `Ctrl+E` | Código inline |
-| `Ctrl+Shift+B` | Bloque de código |
-| `Ctrl+F` | Buscar dentro de la nota |
-| `Ctrl+M` | Alternar modo texto / modo markdown (también `Ctrl+Shift+E` con el foco en el editor) |
-| `Alt+↑` / `Alt+↓` | Mover el ítem de lista (con sus subítems) |
-| `↑` / `←` al principio del bloque que abre la sección —tabla, bloque de código, kanban, dibujo, `---`, lista, checklist, cita, texto o encabezado— (`↓` / `→` al final del que la cierra; junto a texto o encabezado solo `↑` / `↓`) | Crea una línea vacía encima (debajo) con el cursor, salvo que ya haya una; también un clic en el hueco sobre el primer bloque o bajo el último |
-| `Tab` / `Esc` (con sugerencia de IA visible) | Aceptar / descartar el autocompletado con IA |
-| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Fuente: aumentar / disminuir / reset |
-
-### Tablas
-Con el cursor o una selección de celdas en una tabla (`Mod` = `Ctrl`, `⌘` en macOS).
-
-| Atajo | Acción |
-|---|---|
-| `Alt+↑` / `Alt+↓` | Mover la fila arriba / abajo |
-| `Alt+←` / `Alt+→` (macOS `⌘⌥←/→`) | Mover la columna a la izquierda / derecha |
-| `Mod+Enter` | Insertar una fila debajo |
-| `Mod+Shift+Enter` | Insertar una columna a la derecha |
-| `Mod+D` | Duplicar la fila |
-| `Mod+Shift+Backspace` | Eliminar la(s) fila(s) seleccionada(s) |
-| `Alt+Shift+Backspace` | Eliminar la(s) columna(s) seleccionada(s) |
-| `Backspace` / `Delete` | Vaciar las celdas seleccionadas |
-| `Tab` / `Shift+Tab` | Celda siguiente / anterior (`Tab` en la última celda añade una fila) |
-
-### Dibujos
-| Atajo | Acción |
-|---|---|
-| `Ctrl+Enter` | Editar el dibujo seleccionado (abre el lienzo; también doble clic o «Edit») |
-| `Enter` / `Shift+Enter` | Con el dibujo seleccionado: línea nueva debajo (cursor en un párrafo vacío bajo el dibujo) |
-| `Enter` / `Shift+Enter` | Con un divider (`---`) seleccionado: línea nueva debajo. Escribir o pegar también va debajo, nunca lo sustituye |
-| `Ctrl+Shift+Enter` | En el lienzo: guardar el dibujo y cerrar |
-
-Dentro del lienzo mandan los atajos de Excalidraw (su diálogo de ayuda los lista); los de NoteFlow
-no actúan mientras está abierto.
-
----
+- **macOS:** atrás/adelante es `⌘[` / `⌘]` y mover columna de tabla `⌘⌥←/→`, porque `⌥←/→` salta
+  palabras. `Mod` = `Ctrl`, o `⌘` en macOS.
+- **Atrás/adelante** también con los botones laterales del ratón.
+- `Ctrl+'` fija o suelta el sidebar; en la vista cerebro muestra u oculta sus notas, y en la de
+  agentes funciona como en el editor con su propio modo.
+- `Ctrl+Click` sobre un tag de sección abre esa sección en un panel nuevo.
+- `Ctrl+M` alterna modo texto / modo markdown; con el foco en el editor también `Ctrl+Shift+E`.
+- **`F2`** renombra lo seleccionado: la sección activa en el editor (también con el cursor en el
+  cuerpo) o, con el foco en ella, una pestaña del mapa de secciones, un tag de sección, una nota del
+  sidebar, una cabecera de grupo o carpeta, una tarjeta de la vista de nota o una plantilla. En nota,
+  sección, grupo y carpeta el campo se abre con el nombre seleccionado.
+- `Ctrl+A` selecciona secciones en la vista de nota y notas visibles en la vista de contenido.
+- **Vista de contenido:** `↑ ↓` cambia de nota, `← →` de sección, `Intro` abre en el editor. **Vista
+  de nota:** flechas mueven el foco entre tarjetas, `Intro` abre la sección, `F2` la renombra.
+- **Línea vacía junto a un bloque:** `↑`/`←` al principio del bloque que abre la sección (tabla,
+  código, kanban, dibujo, `---`, lista, cita…) crea una línea vacía encima con el cursor, y `↓`/`→` al
+  final del que la cierra, debajo; junto a texto o encabezado solo `↑`/`↓`. También un clic en el hueco
+  sobre el primer bloque o bajo el último.
+- Con un dibujo o un divider (`---`) seleccionado, `Enter` / `Shift+Enter` crea una línea debajo, y
+  escribir o pegar también va debajo, nunca lo sustituye.
+- Atajos de tabla con sus límites: `.agents/skills/noteflow-features/references/tables-drawing.md`
+  § "Teclado en una tabla".
+- Dentro del lienzo de dibujo mandan los atajos de Excalidraw; los de NoteFlow no actúan mientras está
+  abierto.
 
 ## Persistencia y almacenamiento
 
-- Notas en `~/noteflow-notes/` (Windows/macOS) / `~/.local/share/noteflow-notes/` (Linux).
-- Junto a ellas: `groups.json`, `folders.json`, `section-colors.json`, `note-order.json`,
-  `templates.json`, `snippets.json`, `ui-settings.json` (todo sincronizable).
-- Auto-save con debounce tras cada cambio.
-- Formato v2 (carpeta por nota): `note.md` con el frontmatter YAML + un `.md` por sección.
-- Carpeta configurable desde Settings → Data → "Choose notes directory".
-- Ajustes locales (idioma, autostart, estado de UI, token de sync) en `settings.json` del userData.
-  La apariencia (tema, fuente, acento, colores del editor) y los ajustes del editor (tamaño/familia
-  de fuente, ancho legible, índice flotante) se sincronizan vía `ui-settings.json`; la escala de UI y el idioma
-  siguen siendo por dispositivo.
+- Notas en `~/noteflow-notes/` (Windows/macOS) o `~/.local/share/noteflow-notes/` (Linux); la carpeta
+  se cambia en Ajustes → Data → *Choose notes directory*.
+- Formato v2, carpeta por nota: `note.md` con el frontmatter y un `.md` por sección
+  (`.agents/context/note-format.md`). Guardado automático con debounce.
+- Junto a las notas, los metadatos sincronizables (grupos, carpetas, colores de sección, orden,
+  plantillas, fragmentos y `ui-settings.json`).
+- **Qué viaja y qué no:** la apariencia (tema, fuente, acento, colores del editor) y los ajustes del
+  editor (tamaño y familia de fuente, ancho legible, índice flotante) se sincronizan en
+  `ui-settings.json`; la escala de UI, el idioma, el autoarranque, el estado de la UI y el token de
+  sync son de cada dispositivo (`settings.json` del userData). Detalle:
+  `.agents/context/architecture.md`.
