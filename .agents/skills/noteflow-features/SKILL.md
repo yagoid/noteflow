@@ -91,8 +91,8 @@ Salvo que la variante elegida los pida: pastillas tintadas con borde a juego (`b
 `border-x/30`) para todo; kickers o rótulos de sección en VERSALITAS con tracking; cajas de aviso
 tintadas dentro de un popover; rejillas etiqueta/valor; pie con una fila de botones de texto del mismo
 peso; icono + palabra donde el icono basta; emoji como icono (📅 ⏰); popovers anchos con scroll
-interno. El diseño de 2026-11-20 de las tareas con agentes (`src/components/Editor/agentTasks.css`,
-`AgentReportPopover.tsx`) los junta casi todos: es el contraejemplo.
+interno. El primer diseño de las tareas con agentes (2026-11-20, sustituido el 2026-11-21 por el de
+§ «El listón») los juntaba casi todos; los ficheros actuales ya no lo muestran.
 
 ### El listón: el rediseño de las tareas con agentes (2026-11-21)
 

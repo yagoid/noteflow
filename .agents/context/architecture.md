@@ -760,7 +760,7 @@ desbloqueo de claves), tanto desde la oferta sin Cloud como desde el estado de c
 | macOS | `~/noteflow-notes/` (mismo fallback que Windows — **deliberado**: mantiene paridad con el CLI y deja las notas visibles en el home) |
 
 Contenido del dir de notas:
-- `<slug>-<id>/` — **una carpeta por nota** (`note.md` + un `.md` por sección; ver "Formato").
+- `<slug>-<id>/` — **una carpeta por nota** (`note.md` + un `.md` por sección; ver `note-format.md`).
 - `.noteflow-format` — marcador de versión del formato (`2`).
 - `groups.json` — definición de grupos (`{id,name,color,order,archived?}`; `archived?` oculta el
   grupo y sus notas salvo con "Show archived").

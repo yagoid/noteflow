@@ -1,4 +1,4 @@
-# NoteFlow — GitHub Sync
+# NoteFlow — Sincronización (GitHub y lo común con NoteFlow Cloud)
 
 > Lo común a GitHub y NoteFlow Cloud, a la app y al CLI — la base única por disco, la fusión por ítems, la
 > regla «la edición gana al borrado», los metadatos de raíz, la coordinación app ↔ CLI, lo que es distinto a
@@ -2162,7 +2162,7 @@ copia desde la app y preguntar al desconectar.
 
   Con esto un guardado real sigue costando **2 commits** (`note.md` + la sección tocada): el push por
   la Git Data API (blobs→tree→commit, 1 commit por guardado) está **descartado por ahora**.
-- **Migración remota:** `migrateRemoteToV2IfNeeded(notesDir)` — ver "Migración v1 → v2".
+- **Migración remota:** `migrateRemoteToV2IfNeeded(notesDir)` — ver `note-format.md` § "Migración v1 → v2".
 
 ### Versiones propias (falso conflicto del 2026-11-24)
 

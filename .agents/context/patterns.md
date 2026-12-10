@@ -2012,13 +2012,6 @@ editor), `agentTasks.css`, `src/lib/agentTaskUi.ts` (reglas puras) y `src/stores
 "E · Mixta" para la tarea, fecha "Texto"/"Taco", informe "R1 · Ficha" con la línea de tiempo de "R2", barra
 "Q1 · Recuento", selección "S2 · Gota"): lo que sigue describe ese diseño.
 
-> **Diseño visual en sustitución (2026-11-21).** Lo visual que describen esta sección y la siguiente
-> (chip robot + texto en pastilla tintada, un color por estado, menú del informe de 460 px con rótulos en
-> versalitas, rejilla de hechos y pie de botones, barra de cola en texto) es el diseño de 2026-11-20 y
-> **se está reemplazando** por las variantes elegidas en el prototipo (glifos solo icono, fecha en texto,
-> Q1 · Recuento, R1 · Ficha): ver skill `noteflow-features` § «Diseñar UI nueva». No lo uses como
-> modelo. La lógica (estados, acciones, mecánica del menú) sigue valiendo.
-
 - **Opt-in total.** `agentTasks.enabled` (Ajustes → **Agent tasks**, entrada propia del grupo *Your notes*
   de la barra de Ajustes (encima de *Data*), icono `Bot`; apagado por defecto, independiente de que la IA
   de la app esté configurada). **El interruptor se sincroniza** (desde 2026-12-06; antes era local de cada

@@ -4,8 +4,8 @@
 Subsistema de IA **100% local/offline** que indexa cada **sección** de cada nota como un
 **embedding** (vector). El índice es un **artefacto derivado y reconstruible** desde los `.md` (si
 se borra, se regenera). Plan maestro "El Cerebro": Fase 1 (índice + panel "Related notes", hecha)
-→ **Fase 2 (vista cerebro/grafo, hecha)** → **Fase 3 (panel IA: chat RAG + segundo cerebro, hecha;
-falta verificar en app real)** → **Fase 4 (nube/monetización — ver
+→ **Fase 2 (vista cerebro/grafo, hecha)** → **Fase 3 (panel IA: chat RAG + segundo cerebro, hecha)**
+→ **Fase 4 (nube/monetización — ver
 `.agents/context/monetization.md`)**. **Principio: un índice, tres
 consumidores** (related ✅, grafo ✅, chat ✅).
 
@@ -273,7 +273,7 @@ consumidores** (related ✅, grafo ✅, chat ✅).
       `tests/components/brainWebSync.test.ts`— y `npm run brain:check`, que corre en `pages.yml`) y la
       escena es un **port a mano** de `BrainScene.tsx` a three r128 (`docs/public/brain/nf-brain.js`).
       Al cambiar estos módulos: `npm run brain`; al cambiar `BrainScene.tsx`: portarlo a mano. Detalle
-      en `web.md` § "Fondo cerebro tech". La web sí distingue el WebGL sin GPU (pinta un fotograma
+      en `web.md`, viñeta «Fondo "cerebro tech"». La web sí distingue el WebGL sin GPU (pinta un fotograma
       fijo). El clip `brain-orbit` ya no está en el mosaico de la landing (se sacó y se borraron sus
       ficheros), así que no hay que regrabarlo.
 - **Activación:** flag `settings.ai.enabled` (default `false`). **UI principal de activación: el
