@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Validador de la documentación para agentes (AGENTS.md, .agents/, la skill del CLI y los
 // envoltorios de .codex/). Lo mecánico de `.agents/rules/docs-authoring.md` vive aquí: tamaños,
 // índice, encabezados, anclas, rutas citadas, referencias «§», mapa de AGENTS.md, versión del CLI,
@@ -7,6 +6,8 @@
 //   node scripts/check-docs.mjs          → imprime los errores agrupados; sale con 1 si hay alguno
 //   node scripts/check-docs.mjs --hook   → hook PostToolUse de Claude Code (lee el JSON de stdin)
 //
+// Sin shebang a propósito: con core.autocrlf=true el checkout lo deja en CRLF y Vite (Vitest)
+// no lo acepta al importar el módulo («Invalid or unexpected token»).
 // Solo usa fs/path (sin git) para poder probarlo sobre repos de fixture: `checkDocs({ root })`.
 import fs from 'node:fs'
 import path from 'node:path'
