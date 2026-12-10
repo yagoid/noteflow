@@ -328,7 +328,7 @@ pone esa misma fila en `product='bundle'`. Diseño completo en `.agents/context/
    (§ 5, paso 3) — los secretos son de proyecto, la función nueva los lee igual. El webhook de live
    debe escuchar `subscription_updated` (y `subscription_plan_changed`).
 2. **Secreto nuevo** — de cada variante de AI y Cloud a la variante de Bundle **del mismo
-   intervalo** (IDs de live de monetization.md § 3, "Billing en live mode"):
+   intervalo** (IDs de live en `.agents/context/monetization/account.md` § "Billing en live mode"):
 
    ```bash
    supabase secrets set LEMONSQUEEZY_BUNDLE_UPGRADE_MAP=2268405:2268409,2268404:2268410,2268416:2268409,2268417:2268410
@@ -392,7 +392,7 @@ lo cachea — **añadir un modelo es insertar una fila** (ver "Gestionar el cat�
 abajo). La **migración 0009** acota el coste: cada petición **reserva** antes de reenviar una
 estimación de su coste (desde la 0013, RPC `reserve_ai_cost` en USD; con lock por usuario, cuota y
 un máximo de peticiones simultáneas), que se **liquida** con el coste real al terminar (detalle en
-`.claude/context/monetization.md` § 3). Pasos del operador:
+`.agents/context/monetization/managed-ai.md` § "Liquidación y liberación"). Pasos del operador:
 
 1. **Correr las migraciones 0003, 0007, 0009, 0012 y 0013** (`supabase/migrations/0003_ai_usage.sql`,
    `0007_ai_usage_weighted.sql`, `0009_ai_usage_reservations.sql`, `0012_ai_models.sql` y

@@ -39,7 +39,7 @@ sesión. Detalle en `.agents/context/environment.md` § "CLI y servicios reales"
 
 - Nunca `process.exit()`: todo error pasa por `exit(code)` (lanza `CliExit`), y `exit()` no va dentro
   de un `try` que se lo trague. En Windows, con un socket keep-alive abierto, `process.exit()` aborta
-  con exit 127.
+  con exit 127. La única excepción es la red de seguridad del final, con `.unref()`.
 - Un flag nuevo de un comando va también en `COMMAND_FLAGS`, o se rechaza. Un fallo silencioso (exit 0
   con un resultado equivocado) se arregla con un error antes de escribir, no con un aviso en la skill.
 
