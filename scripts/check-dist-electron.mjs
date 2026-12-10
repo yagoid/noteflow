@@ -1,10 +1,11 @@
-#!/usr/bin/env node
 // Comprueba que `dist-electron/` (versionado: es lo que se empaqueta) coincide con lo que compila hoy
 // `electron/`. Compila con el TypeScript del proyecto a un directorio temporal y compara fichero a
-// fichero ignorando `\r`: en un worktree recién creado los fuentes están en CRLF y tsc copia esos CRLF
-// dentro de los template literals, mientras que lo commiteado lleva LF (ver
-// `.agents/context/environment.md`). Todo lo que hay en `dist-electron/` sale de tsc: no hay ficheros
-// copiados a mano, así que uno que tsc ya no emite es un resto que hay que borrar.
+// fichero ignorando `\r`: tsc copia a los template literals de varias líneas el fin de línea que tenga
+// el fuente en disco (CRLF en un worktree recién creado, LF en otros), y `dist-electron/** -text`
+// (`.gitattributes`) guarda los bytes tal cual se commitearon, así que unos ficheros llevan CR
+// (`ai/aiWorker.js`, `githubSync.js`) y otros no (ver `.agents/context/environment.md`).
+// Todo lo que hay en `dist-electron/` sale de tsc: no hay ficheros copiados a mano, así que uno que
+// tsc ya no emite es un resto que hay que borrar.
 //
 //   node scripts/check-dist-electron.mjs   → sale con 1 si falta, sobra o difiere algún fichero
 import fs from 'node:fs'

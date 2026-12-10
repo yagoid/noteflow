@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { checkDocs, isWatchedPath } from '../../scripts/check-docs.mjs'
+import { checkDocs, errorsForFile, isWatchedPath } from '../../scripts/check-docs.mjs'
 import { assertInsideTmp } from '../helpers/tmpGuard'
 
 type DocError = { rule: string; file: string; line?: number; message: string }
@@ -147,6 +147,36 @@ describe('checkDocs sobre un repo de fixture', () => {
         expect.stringMatching(/ya cumple "toc": quita "toc" de su entrada/),
       ])
     })
+
+    it('un techo que no es un entero ≥ 0 se rechaza y no anula el congelado', () => {
+      for (const bad of [{}, 'x', -1, 1.5, null]) {
+        const errors = check(big(530, { maxLines: bad, maxBytes: 20000, rules: ['budget'] }), frozen)
+        const messages = ofRule(errors, 'exceptions').map((e) => e.message).join('\n')
+        expect(messages, JSON.stringify(bad)).toMatch(/maxLines = .* no es un entero ≥ 0: pon el tamaño actual/)
+        // Sigue mandando el techo congelado (520): 530 líneas es crecer.
+        expect(messages, JSON.stringify(bad)).toMatch(/creció por encima de su techo \(530 líneas.*techo 520 líneas/)
+      }
+    })
+
+    it('el techo efectivo es el menor entre el congelado y el JSON: el JSON no puede subirlo', () => {
+      const above = check(big(530, { maxLines: 9999, maxBytes: 999999, rules: ['budget'] }), frozen)
+      const messages = ofRule(above, 'exceptions').map((e) => e.message).join('\n')
+      expect(messages).toMatch(/creció por encima de su techo \(530 líneas.*techo 520 líneas \/ 20000 bytes/)
+      expect(messages).toMatch(/maxLines 9999 supera el techo congelado \(520\)/)
+      // Bajarlo en el JSON sí cuenta: 510 líneas con techo 505 es crecer.
+      const lowered = check(big(510, { maxLines: 505, maxBytes: 20000, rules: ['budget'] }), frozen)
+      expect(ofRule(lowered, 'exceptions').map((e) => e.message)).toEqual([
+        expect.stringMatching(/creció por encima de su techo \(510 líneas.*techo 505 líneas/),
+      ])
+    })
+  })
+
+  it('budget y map también cubren las subcarpetas de .agents/context/', () => {
+    const errors = check(repo({ '.agents/context/sync/fusion.md': longDoc(501) }))
+    expect(ofRule(errors, 'budget').map((e) => e.file)).toEqual(['.agents/context/sync/fusion.md'])
+    expect(ofRule(errors, 'map').map((e) => e.message)).toEqual([
+      expect.stringMatching(/`\.agents\/context\/sync\/fusion\.md` no está en el mapa/),
+    ])
   })
 
   it('map: un documento de contexto fuera del mapa', () => {
@@ -285,5 +315,34 @@ describe('isWatchedPath (modo --hook)', () => {
     for (const p of ['src/main.ts', 'README.md', 'docs/index.md', 'scripts/check-docs.mjs', 'electron/main.ts']) {
       expect(isWatchedPath(p), p).toBe(false)
     }
+  })
+})
+
+describe('errorsForFile (modo --hook: solo los errores del fichero editado)', () => {
+  // Dos sesiones en el mismo árbol: una deja web.md a medias; la otra edita architecture.md.
+  const errors = [
+    { rule: 'paths', file: '.agents/context/web.md', line: 3, message: 'la ruta citada `src/x.ts` no existe: corrígela.' },
+    { rule: 'section-refs', file: '.agents/context/sync.md', line: 9, message: 'la referencia § "Capas" no coincide con ningún encabezado de .agents/context/architecture.md: corrígela.' },
+    { rule: 'map', file: 'AGENTS.md', line: 50, message: '`.agents/context/nuevo.md` no está en el mapa de AGENTS.md: añade una fila.' },
+    { rule: 'exceptions', file: '.agents/context/patterns.md', message: '.agents/context/patterns.md creció por encima de su techo.' },
+    { rule: 'cli-version', file: 'cli/noteflow.js', message: 'las versiones del CLI no coinciden: sube juntos … cli/noteflow-cli/SKILL.md.' },
+  ]
+  const rules = (rel: string) => errorsForFile(errors, rel).map((e: DocError) => `${e.rule} ${e.file}`)
+
+  it('deja los del propio fichero y los que lo nombran, no los de otra sesión', () => {
+    expect(rules('.agents/context/architecture.md')).toEqual(['section-refs .agents/context/sync.md'])
+    expect(rules('.agents/context/web.md')).toEqual(['paths .agents/context/web.md'])
+    expect(rules('.agents/context/nuevo.md')).toEqual(['map AGENTS.md'])
+    expect(rules('.agents/roles/implementer.md')).toEqual([])
+  })
+
+  it('la lista de excepciones arrastra los de exceptions; el CLI y su skill, los de cli-version', () => {
+    expect(rules('scripts/docs-exceptions.json')).toEqual(['exceptions .agents/context/patterns.md'])
+    expect(rules('cli/noteflow.js')).toEqual(['cli-version cli/noteflow.js'])
+    expect(rules('cli/noteflow-cli/SKILL.md')).toEqual(['cli-version cli/noteflow.js'])
+  })
+
+  it('editar por el enlace de .claude/ cuenta como editar el canónico de .agents/', () => {
+    expect(rules('.claude/context/web.md')).toEqual(['paths .agents/context/web.md'])
   })
 })

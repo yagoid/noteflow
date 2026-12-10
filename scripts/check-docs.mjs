@@ -17,7 +17,8 @@ import { fileURLToPath } from 'node:url'
 
 const BUDGETS = [
   { test: (f) => f === 'AGENTS.md', maxLines: 200, maxBytes: 24000 },
-  { test: (f) => /^\.agents\/context\/[^/]+\.md$/.test(f), maxLines: 500, maxBytes: 50000 },
+  // También en subcarpetas: trocear un tema en `.agents/context/<tema>/` no lo saca del presupuesto.
+  { test: (f) => /^\.agents\/context\/.+\.md$/.test(f), maxLines: 500, maxBytes: 50000 },
   { test: (f) => /(^|\/)SKILL\.md$/.test(f), maxLines: 500 },
   { test: (f) => /^\.agents\/roles\/[^/]+\.md$/.test(f), maxLines: 150 },
   { test: (f) => /^\.agents\/rules\/[^/]+\.md$/.test(f), maxLines: 60 },
@@ -285,7 +286,10 @@ export function checkDocs({ root, frozenExceptions = FROZEN_EXCEPTIONS }) {
     const lines = countLines(raw)
     const bytes = Buffer.byteLength(raw, 'utf8')
     const exc = exceptions.get(rel)
-    const exempt = (rule) => Boolean(exc?.rules?.includes(rule))
+    const frozenEntry = frozenExceptions[rel]
+    // Solo exime lo que exime a la vez el JSON y la foto congelada: una exención nueva no tiene efecto
+    // (y checkExceptionsShrink la marca como error).
+    const exempt = (rule) => Boolean(exc?.rules.includes(rule) && frozenEntry?.rules.includes(rule))
     const fact = { lines, bytes, budgetOk: true, tocOk: true, headingsOk: true }
     facts.set(rel, fact)
 
@@ -296,8 +300,9 @@ export function checkDocs({ root, frozenExceptions = FROZEN_EXCEPTIONS }) {
       const overBytes = budget.maxBytes !== undefined && bytes > budget.maxBytes
       fact.budgetOk = !overLines && !overBytes
       if (exempt('budget')) {
-        const capLines = exc.maxLines ?? budget.maxLines
-        const capBytes = exc.maxBytes ?? budget.maxBytes
+        // El techo sale de la foto congelada; el JSON solo puede bajarlo.
+        const capLines = minDefined(frozenEntry.maxLines ?? budget.maxLines, exc.maxLines)
+        const capBytes = minDefined(frozenEntry.maxBytes ?? budget.maxBytes, exc.maxBytes)
         const growsLines = lines > capLines
         const growsBytes = capBytes !== undefined && bytes > capBytes
         if (growsLines || growsBytes) {
@@ -425,6 +430,12 @@ function citedPath(span, topDirs, rootFiles) {
   return p.replace(/\\/g, '/')
 }
 
+function minDefined(a, b) {
+  if (a === undefined) return b
+  if (b === undefined) return a
+  return Math.min(a, b)
+}
+
 function loadExceptions(root, err) {
   const map = new Map()
   const abs = path.join(root, EXCEPTIONS_FILE)
@@ -437,7 +448,20 @@ function loadExceptions(root, err) {
     return map
   }
   for (const [file, entry] of Object.entries(data?.files ?? {})) {
-    map.set(file, { maxLines: entry?.maxLines, maxBytes: entry?.maxBytes, rules: Array.isArray(entry?.rules) ? entry.rules : [] })
+    const parsed = { maxLines: undefined, maxBytes: undefined, rules: [] }
+    for (const key of ['maxLines', 'maxBytes']) {
+      const v = entry?.[key]
+      if (v === undefined) continue
+      // Un valor que no es un entero ≥ 0 no puede ser techo: se rechaza y vale el congelado.
+      if (Number.isInteger(v) && v >= 0) parsed[key] = v
+      else {
+        err('exceptions', EXCEPTIONS_FILE, null,
+          `${file}: ${key} = ${JSON.stringify(v)} no es un entero ≥ 0: pon el tamaño actual del fichero (o un número menor) o quita la clave.`)
+      }
+    }
+    if (Array.isArray(entry?.rules)) parsed.rules = entry.rules
+    else err('exceptions', EXCEPTIONS_FILE, null, `${file}: "rules" debe ser una lista (p. ej. ["budget", "toc"]): corrige su entrada.`)
+    map.set(file, parsed)
   }
   return map
 }
@@ -617,9 +641,8 @@ function checkMap(root, loadDoc, err) {
   const doc = loadDoc('AGENTS.md')
   if (!doc) return
   const heading = doc.headings.find((h) => h.level === 2 && /^mapa del proyecto/i.test(plainInline(h.text)))
-  const contextFiles = listDir(path.join(root, '.agents/context'))
-    .filter((e) => e.isFile() && e.name.endsWith('.md'))
-    .map((e) => `.agents/context/${e.name}`)
+  const contextFiles = []
+  walkMd(root, '.agents/context', contextFiles) // con subcarpetas: cada documento tiene su fila
   if (!heading) {
     err('map', 'AGENTS.md', null, 'AGENTS.md no tiene la sección "## Mapa del proyecto": restaura la tabla del mapa con una fila por cada `.agents/context/*.md`.')
     return
@@ -760,17 +783,42 @@ function checkClaudeLinks(root, err) {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
+/** Ruta comparable: `/` como separador y, en Windows (sistema de ficheros sin mayúsculas), en minúsculas. */
 function normForCompare(p) {
-  return p.replace(/\\/g, '/').replace(/^([a-zA-Z]):/, (_, d) => `${d.toLowerCase()}:`).replace(/^\/([a-zA-Z])\//, (_, d) => `${d.toLowerCase()}:/`)
+  const posix = p.replace(/\\/g, '/').replace(/^\/([a-zA-Z])\//, '$1:/')
+  return process.platform === 'win32' ? posix.toLowerCase() : posix
 }
 
 /** ¿Es `rel` (relativa a la raíz, con `/`) un fichero cuyo cambio debe revalidar la documentación? */
 export function isWatchedPath(rel) {
-  if (['AGENTS.md', 'CLAUDE.md', 'cli/noteflow-cli/SKILL.md', 'cli/noteflow.js', EXCEPTIONS_FILE].includes(rel)) return true
-  if (/^\.agents\/.+\.md$/.test(rel)) return true
-  if (/^\.codex\/agents\/[^/]+\.toml$/.test(rel)) return true
-  // .claude/ enlaza a .agents/: editar por esa ruta es editar el canónico.
-  return /^\.claude\/(agents|rules|context)\/[^/]+\.md$/.test(rel) || /^\.claude\/skills\/.+\.md$/.test(rel)
+  const r = canonicalDocPath(rel)
+  if (['AGENTS.md', 'CLAUDE.md', 'cli/noteflow-cli/SKILL.md', 'cli/noteflow.js', EXCEPTIONS_FILE].some((f) => samePathKey(f, r))) return true
+  return /^\.agents\/.+\.md$/i.test(r) || /^\.codex\/agents\/[^/]+\.toml$/i.test(r)
+}
+
+/** .claude/ enlaza a .agents/: editar por esa ruta es editar el canónico. */
+function canonicalDocPath(rel) {
+  return rel
+    .replace(/^\.claude\/agents\//i, '.agents/roles/')
+    .replace(/^\.claude\/(rules|context|skills)\//i, '.agents/$1/')
+}
+
+const samePathKey = (a, b) => normForCompare(a) === normForCompare(b)
+
+/**
+ * Errores que conciernen al fichero editado `rel` (relativa a la raíz, con `/`): los suyos, los que lo
+ * nombran (p. ej. una referencia § colgante hacia él, o el mapa que no lo cita) y, para la lista de
+ * excepciones y el CLI, los de `exceptions` y `cli-version`. Así otra sesión con documentos a medias
+ * en el mismo árbol no bloquea a quien edita otro fichero.
+ */
+export function errorsForFile(errors, rel) {
+  const target = canonicalDocPath(rel)
+  const key = normForCompare(target)
+  return errors.filter((e) =>
+    samePathKey(e.file, target) ||
+    normForCompare(e.message).includes(key) ||
+    (samePathKey(target, EXCEPTIONS_FILE) && e.rule === 'exceptions') ||
+    (samePathKey(target, 'cli/noteflow.js') && e.rule === 'cli-version'))
 }
 
 function formatErrors(errors) {
@@ -803,13 +851,14 @@ async function runHook() {
     return 0
   }
   if (typeof filePath !== 'string' || !filePath) return 0
-  const rootN = normForCompare(ROOT).replace(/\/$/, '')
-  const fileN = normForCompare(path.resolve(ROOT, filePath))
-  if (!fileN.startsWith(`${rootN}/`)) return 0
-  if (!isWatchedPath(fileN.slice(rootN.length + 1))) return 0
-  const errors = checkDocs({ root: ROOT })
+  const rootPosix = toPosix(ROOT).replace(/\/$/, '')
+  const filePosix = toPosix(path.resolve(ROOT, filePath))
+  if (!normForCompare(filePosix).startsWith(`${normForCompare(rootPosix)}/`)) return 0
+  const rel = filePosix.slice(rootPosix.length + 1)
+  if (!isWatchedPath(rel)) return 0
+  const errors = errorsForFile(checkDocs({ root: ROOT }), rel)
   if (!errors.length) return 0
-  process.stderr.write(`Validador de la documentación (scripts/check-docs.mjs): ${errors.length} error(es) tras editar ${filePath}. Arréglalos antes de seguir:${formatErrors(errors)}\n`)
+  process.stderr.write(`Validador de la documentación (scripts/check-docs.mjs): ${errors.length} error(es) relacionados con ${rel}, el fichero que acabas de editar (los de otros ficheros no se muestran; \`npm run check:docs\` los lista todos). Arréglalos antes de seguir:${formatErrors(errors)}\n`)
   return 2
 }
 
