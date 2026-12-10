@@ -450,6 +450,26 @@ describe('checkDocs sobre un repo de fixture', () => {
       const errors = check(repo({ 'scripts/a.cjs': stale, 'docs/src/b.astro': stale, '.github/workflows/c.yml': `# ${stale}` }))
       expect(ofRule(errors, 'code-refs').map((e) => e.file)).toEqual(['scripts/a.cjs', 'docs/src/b.astro', '.github/workflows/c.yml'])
     })
+
+    it('mira también supabase/', () => {
+      const errors = check(repo({ 'supabase/README.md': 'Ver `.agents/context/borrado.md`.\n' }))
+      const refs = ofRule(errors, 'code-refs')
+      expect(refs.map((e) => `${e.file}:${e.line}`)).toEqual(['supabase/README.md:1'])
+      expect(refs[0].message).toMatch(/cita `\.agents\/context\/borrado\.md`, que no existe/)
+    })
+
+    it('las citas por los enlaces de .claude/ se comprueban contra .agents/', () => {
+      expect(check(repo(code([
+        '// Docs: .claude/context/architecture.md § "Capas" y .claude/skills/noteflow-features/SKILL.md.',
+        '// Skills del usuario: ~/.claude/skills/noteflow-cli/SKILL.md; otro repo: mobile/.claude/context/x.md.',
+        'export {}',
+      ].join('\n'))))).toEqual([])
+      const errors = check(repo(code('// .claude/context/architecture.md § "Sección vieja"\n// .claude/rules/borrada.md\n')))
+      const refs = ofRule(errors, 'code-refs')
+      expect(refs.map((e) => `${e.file}:${e.line}`)).toEqual(['src/lib/x.ts:1', 'src/lib/x.ts:2'])
+      expect(refs[0].message).toMatch(/`\.claude\/context\/architecture\.md` \(enlace a `\.agents\/context\/architecture\.md`\) § "Sección vieja" no coincide/)
+      expect(refs[1].message).toMatch(/cita `\.claude\/rules\/borrada\.md` \(enlace a `\.agents\/rules\/borrada\.md`\), que no existe/)
+    })
   })
 
   it('cli-version: versiones desiguales entre la cabecera, CLI_VERSION y la skill', () => {

@@ -321,8 +321,8 @@ con la variante de Bundle **del mismo intervalo** e `invoice_immediately: true` 
 lo no usado y se cobra ya la diferencia; desde la renovación, precio del Bundle; misma fecha de
 renovación). Las entitlements las actualiza el webhook de siempre: LS manda `subscription_updated` /
 `subscription_plan_changed` de la misma suscripción con el `variant_id` nuevo y `billing-webhook`
-pone esa misma fila en `product='bundle'`. Diseño completo en `.agents/context/monetization.md` § 2
-("Pasar al Bundle"). Pasos del operador:
+pone esa misma fila en `product='bundle'`. Diseño completo en
+`.agents/context/monetization/account.md` § "Pasar al Bundle: cambio de plan". Pasos del operador:
 
 1. **Requisitos ya existentes:** `LEMONSQUEEZY_API_KEY` (de live, § 5.1) y `LEMONSQUEEZY_VARIANT_MAP`
    (§ 5, paso 3) — los secretos son de proyecto, la función nueva los lee igual. El webhook de live
@@ -560,7 +560,7 @@ un máximo de peticiones simultáneas), que se **liquida** con el coste real al 
    fracción del presupuesto mensual del usuario (**techo, no reserva**: el chat puede usar el 100 %,
    y lo que gasta el autocompletado cuenta dentro del total). No escribe en `usage_events`: suma en
    `public.ai_autocomplete_daily`, **una fila por usuario y día** (detalle y motivos en
-   `.agents/context/monetization.md` § 3 "Autocompletado en el editor"). Pasos, **en este orden**:
+   `.agents/context/monetization/managed-ai.md` § "Autocompletado en el editor"). Pasos, **en este orden**:
 
    ```bash
    # 1. La migración (SQL Editor o `supabase db push`). Sola NO rompe el proxy desplegado:

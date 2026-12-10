@@ -59,14 +59,16 @@ const GENERATED_PREFIXES = ['dist', 'docs/dist', 'release', '.electron-dev', '.c
 const docBaseDirs = (rel) => (rel === '.agents/context/web.md' || rel.startsWith('.agents/context/web/') ? ['docs'] : [])
 
 // Regla `code-refs`: dónde se buscan rutas a la documentación citadas desde el código.
-const CODE_DIRS = ['src', 'electron', 'cli', 'scripts', 'docs/src', '.github', 'tests']
+const CODE_DIRS = ['src', 'electron', 'cli', 'scripts', 'docs/src', '.github', 'tests', 'supabase']
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.cjs', '.mjs', '.astro', '.yml', '.yaml', '.json', '.md', '.sh', '.ps1', '.cmd'])
 // Llevan rutas de ejemplo a propósito (el validador y sus tests) o son su configuración: la lista de
 // excepciones nombra ficheros de la documentación y ya la vigila la regla `exceptions`.
 const CODE_SKIP = ['tests/docs/', 'scripts/check-docs.mjs', EXCEPTIONS_FILE]
-// `~/.agents/skills/…` es el directorio de skills del usuario y `otro-repo/.agents/…` es de otro repo:
-// solo cuenta una ruta que no va pegada a un nombre de directorio.
-const CODE_REF_RE = /(?<![\w~-]\/)\.agents\/(?:context|decisions|skills|rules)\/[\w./-]*?\.md(?![\w-])/g
+// `~/.agents/skills/…` (o `~/.claude/skills/…`) es el directorio de skills del usuario y
+// `otro-repo/.agents/…` es de otro repo: solo cuenta una ruta que no va pegada a un nombre de directorio.
+// `.claude/{context,rules,skills}` enlazan a `.agents/`, así que esas citas se comprueban contra `.agents/`.
+const CODE_REF_RE = /(?<![\w~-]\/)\.(?:agents\/(?:context|decisions|skills|rules)|claude\/(?:context|skills|rules))\/[\w./-]*?\.md(?![\w-])/g
+const hasDocDir = (s) => s.includes('.agents/') || s.includes('.claude/')
 
 const GUIDE = '`.agents/rules/docs-authoring.md`'
 
@@ -833,27 +835,29 @@ function checkCodeRefs(root, covered, loadDoc, err) {
   for (const rel of files) {
     if (covered.has(rel)) continue // los documentos cubiertos ya pasan por `paths` y `section-refs`
     const raw = fs.readFileSync(path.join(root, rel), 'utf8')
-    if (!raw.includes('.agents/')) continue
+    if (!hasDocDir(raw)) continue
     const lines = normalizeEol(raw).split('\n')
     lines.forEach((line, i) => {
-      if (!line.includes('.agents/')) return
+      if (!hasDocDir(line)) return
       for (const m of line.matchAll(CODE_REF_RE)) {
-        const target = m[0]
+        const cited = m[0]
+        const target = cited.replace(/^\.claude\//, '.agents/')
+        const via = cited === target ? '' : ` (enlace a \`${target}\`)`
         const dest = loadDoc(target)
         if (!dest) {
-          err('code-refs', rel, i + 1, `cita \`${target}\`, que no existe: ${moved}`)
+          err('code-refs', rel, i + 1, `cita \`${cited}\`${via}, que no existe: ${moved}`)
           continue
         }
-        const after = /^[`'"]?\s*§(?!§)\s*/.exec(line.slice(m.index + target.length))
+        const after = /^[`'"]?\s*§(?!§)\s*/.exec(line.slice(m.index + cited.length))
         if (!after) continue
-        let rest = line.slice(m.index + target.length + after[0].length)
+        let rest = line.slice(m.index + cited.length + after[0].length)
         const next = stripCommentLead(lines[i + 1] ?? '')
         const sameLine = Boolean(rest)
         if (!rest) rest = next
         const refText = readSectionRef(rest, sameLine ? next : '')
         if (!refText || !normRef(refText) || sectionExists(dest, refText)) continue
         err('code-refs', rel, i + 1,
-          `la referencia \`${target}\` § "${refText}" no coincide con ningún encabezado de ese fichero: ${sectionRefFix([[target, dest]], refText,
+          `la referencia \`${cited}\`${via} § "${refText}" no coincide con ningún encabezado de ese fichero: ${sectionRefFix([[target, dest]], refText,
             `corrígela al encabezado actual; si la sección se movió o se partió, ${moved}`)}`)
       }
     })
