@@ -79,8 +79,8 @@ release publicado antes de tiempo rompe la actualización de todos los usuarios 
 5. **Compilar y verificar:**
    ```bash
    npm run build      # type-check + recompila dist-electron/
-   npm test           # batería Vitest (la CI NO la corre)
-   npm run lint       # la CI tampoco; no añadir errores nuevos
+   npm test           # batería Vitest (también en ci.yml)
+   npm run lint       # no en la CI; no añadir errores nuevos
    ```
    `npm run lint` **sale con error siempre** (hay errores heredados: 24 en v2.3.0, 28 en v2.2.0), así
    que su exit code no dice nada: comparar por fichero y regla contra el tag anterior (receta en
@@ -753,7 +753,7 @@ npm run dist:store     # = npm run build + electron-builder --win appx --x64 --p
     la API WinRT `StartupTask` (p. ej. con el paquete `electron-winstore-auto-launch`) y detectar ese
     arranque de otra forma: la startupTask no pasa argumentos, así que `--noteflow-startup` no llega.
   - **Sin CLI** (`cliConnect.cliAvailable()` → false): en Windows el CLI solo llega con el instalador
-    NSIS (`build/nsis-include.nsh` mete `resources\cli` en el `PATH` de usuario; `scripts/install-cli.sh`
+    NSIS (`build/nsis-include.nsh` mete `resources\cli` en el `PATH` de usuario; `cli/install-cli.sh`
     es solo Linux/macOS y el CLI no se publica en npm), y un MSIX no puede tocar el `PATH`. Así que **la
     versión Store no tiene CLI**. Consecuencias:
     - Ajustes → Sincronización sustituye "Conectar también el CLI" por una explicación, aunque
@@ -863,7 +863,7 @@ app (argv / `second-instance` / `open-file`) y las notas temporales: `patterns.m
 - **macOS: `mac.fileAssociations`** → `CFBundleDocumentTypes` del Info.plist: "Markdown document"
   (`md`, `markdown`) y "Plain text document" (`txt`), `CFBundleTypeRole` **Editor** y `LSHandlerRank`
   **Alternate** (el `Default` de electron-builder podría reclamar el tipo). Icono = el de la app (no hay
-  `build/md.icns`). Los archivos llegan por `open-file`.
+  `md.icns` en `build/`). Los archivos llegan por `open-file`.
 - **Linux (deb; también el `.desktop` de la AppImage): `linux.mimeTypes`** = `text/markdown`,
   `text/x-markdown`, `text/plain` → `MimeType=` del `.desktop` (`Exec=… %U`: puede pasar `file://` URIs, que
   `openWithArgs.ts` convierte). No `fileAssociations` con `mimeType`: además generaría un XML de shared-mime-info

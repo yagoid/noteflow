@@ -47,9 +47,9 @@ Comparten renderer (`LegalPage.astro`: callout de resumen + secciones numeradas 
 del locale: `%PRIVACY_URL%`, `%TERMS_URL%`, `%LEGAL_NOTICE_URL%` y `%DELETE_ACCOUNT_URL%`.
 `public/mobile-privacy-policy.html` (la antigua política aparte de la app móvil, URL que tenía la ficha
 de Play) es desde 2026-11-12 solo un **meta-refresh** a `/privacy/#android` (patrón de `cli.html`): la
-política única cubre la app de Android (§3 `#android`: almacenamiento local, cámara/fotos, recordatorios
-con notificaciones locales, widgets, backup de Android, tabla de permisos; §9 `#feedback` incluye las
-**denuncias de respuestas de IA** del móvil; §14 `#deletion`). **Ids enlazados desde fuera, no
+política única cubre la app de Android (sección 3, `#android`: almacenamiento local, cámara/fotos, recordatorios
+con notificaciones locales, widgets, backup de Android, tabla de permisos; sección 9, `#feedback`, incluye las
+**denuncias de respuestas de IA** del móvil; sección 14, `#deletion`). **Ids enlazados desde fuera, no
 renombrar:** `feedback` (escritorio), `deletion` (desde `/delete-account`), `android` (redirect legacy).
 La ruta dentro de la app que citan `/privacy#deletion` y `/delete-account` (**Settings → Subscription →
 Delete account** / **Ajustes → Suscripción → Eliminar cuenta**) debe
@@ -73,7 +73,7 @@ esté vacío (tras `trim`) o contenga `[[` o `]]` en cualquier posición (placeh
 `getStaticPaths` vía `legalNoticePaths()`) **no generan la página**, los footers (Home + DocsShell)
 **ocultan el enlace** y el build emite un `console.warn`. No se lanza un Error a propósito: `pages.yml`
 despliega en cada push a `main` que toque `docs/**` y un build roto bloquearía toda la web.
-La misma condición decide el párrafo del **responsable del tratamiento** en `/privacy` §1
+La misma condición decide el párrafo del **responsable del tratamiento** en la sección 1 de `/privacy`
 (`privacy.{en,es}.ts`): con datos, nombra al titular (`ownerNameHtml`, escapado para `set:html`) y
 enlaza al aviso legal vía `%LEGAL_NOTICE_URL%`; con placeholders, dice solo "el desarrollador
 independiente que opera NoteFlow" + email, sin enlace (nunca hay enlaces rotos).
@@ -721,7 +721,7 @@ capacidades se autogestionan gratis: IA con Ollama/key propia, nube con GitHub S
 | Sección | Documenta | Sincronizar si cambia |
 |---|---|---|
 | `#free` | Lo gratis (editor, Cerebro local, IA con key propia/Ollama, cifrado, GitHub Sync, CLI) + callout "los planes suman, no sustituyen" | monetization.md § visión |
-| `#plans` | Grid de 3 cards de precio: AI €5.99/mes · €49.99/año, Cloud €3.99/mes · €39.99/año, Bundle €7.99/mes · €79.99/año (badge "Best value") + alta desde la app + MoR Lemon Squeezy; **precios con IVA incluido** (tax-inclusive pricing activado en Lemon Squeezy; LSSI art. 10.1.f — lo dicen la nota bajo las cards, los bullets de `#ai`/`#cloud` y `/terms` §3); las cifras van también al JSON-LD (`offers`, con `valueAddedTaxIncluded: true`) | monetization.md § visión "Precios" (y `src/lib/subscriptionPlans.ts`) |
+| `#plans` | Grid de 3 cards de precio: AI €5.99/mes · €49.99/año, Cloud €3.99/mes · €39.99/año, Bundle €7.99/mes · €79.99/año (badge "Best value") + alta desde la app + MoR Lemon Squeezy; **precios con IVA incluido** (tax-inclusive pricing activado en Lemon Squeezy; LSSI art. 10.1.f — lo dicen la nota bajo las cards, los bullets de `#ai`/`#cloud` y la sección 3 de `/terms`); las cifras van también al JSON-LD (`offers`, con `valueAddedTaxIncluded: true`) | monetization.md § visión "Precios" (y `src/lib/subscriptionPlans.ts`) |
 | `#ai` | Plan NoteFlow AI: **modelos curados literales** en dos bloques — "del día a día" (deepseek-v4.1-flash-1017 —recomendado—, gpt-6-luna, claude-haiku-5.5, mimo-v2.6-pro) y "avanzado" (gpt-6.2-sol, que gasta la asignación ~14× más rápido) —, **asignación mensual medida por el coste real de cada petición** (sin cifra de tokens ni multiplicadores: no publicar el presupuesto en USD), mensual/anual con **€5.99/mes o €49.99/año** en el bullet, alta vía Settings → Subscription → Subscribe (checkout Lemon Squeezy) | monetization.md § 3 "Cuota por coste" (catálogo vivo = tabla `ai_models`, catálogo actual = 0013 + los cambios de `supabase/migrations/0019_ai_models_gpt6.sql` — añadir una fila NO actualiza la web: revisar esta lista a mano; el "≈14×" sale del `cost_index` de GET /models) + § visión "Precios" |
 | `#cloud` | Plan NoteFlow Cloud marcado **"Available now"**: sync automática, cifrado **dual** (managed por defecto + E2EE opt-in), **historial de versiones de cada sección** (30 días, comparar y restaurar en la app; guarda antes el texto actual), bullet con **€3.99/mes o €39.99/año**; se activa sola al pagar y al iniciar sesión con el plan (igual que NoteFlow AI en `#ai`); GitHub Sync sigue gratis | monetization.md § 4 (badge activo, no `--soon`; + § visión "Precios" |
 | `#compare` | Tabla gestionado vs autogestionado (IA, setup, sync, **historial de versiones** —Cloud: por sección, en la app, 30 días, restaurable; GitHub Sync: el historial de Git del repo, en GitHub—, "todo lo demás gratis") | monetization.md §§ 3-4 (y § visión, "Ventajas de Cloud") |
@@ -758,8 +758,8 @@ revisar esos textos y su fecha.
 ## Añadir una página de docs nueva (patrón)
 
 1. Dicts `src/i18n/docs/x.{en,es}.ts` + getter `x.ts` (forma = `typeof xEn`).
-2. Componente `src/components/docs/XPage.astro` sobre `DocsShell` (elegir `accent`, definir `toc`).
-3. Wrappers `src/pages/x.astro` + `src/pages/es/x.astro`.
+2. Componente `src/components/docs/<X>Page.astro` sobre `DocsShell` (elegir `accent`, definir `toc`).
+3. Wrappers `src/pages/<x>.astro` + `src/pages/es/<x>.astro`.
 4. Rayita en el rail (`railPages`) y footer de `DocsShell.astro` + labels en `common.{en,es}.ts` — y añadir la
    clave al union `DocsPage` de `DocsShell.astro`. (Las páginas legales son la excepción: están en
    `DocsPage` y en el footer pero no en `railPages`.)

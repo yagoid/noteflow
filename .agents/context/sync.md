@@ -392,7 +392,7 @@ tiene **todo** lo que hay en disco (`nextGithubLastSync`/`writeGithubLastSync`).
   `pendingDirDeletes` (`{ruta: blob}` de lo que va a borrar) **antes** de borrar la carpeta, y no borra
   nada en GitHub si algún fichero de la nota cambió allí desde su base (`remoteDirChangesSinceBase`; el
   siguiente `pull` la vuelve a bajar). La app de este equipo lee esa entrada y no vuelve a bajar la carpeta
-  mientras GitHub siga en esas versiones (§ "Coordinación app ↔ CLI"). `noteflow section delete` no borra
+  mientras GitHub siga en esas versiones (§ "Coordinación de la app y el CLI"). `noteflow section delete` no borra
   una sección cambiada en GitHub. Un borrado que falla (red) queda en `pendingDeletes`/`pendingDirDeletes`
   para el siguiente `push`/`pull` (`run 'noteflow push' to retry`).
 - **Metadatos en `noteflow pull`** (`METADATA_FILES`; el `push` sube todos): con base igual al sha del tree
@@ -420,7 +420,7 @@ Rediseño de la auditoría de sync de 2026-11 (etapas 1–8 y pasada de producci
 GitHub y NoteFlow Cloud, para la app y para el CLI, salvo donde se dice. Sustituye a lo de antes, que ya
 **no existe**: bases separadas por proceso (el CLI con sus propias cachés y los parches para adoptar las
 de la app: `adoptAppBases`/`appShas`, `adoptAppCloudBases`/`floors`, `holdAppSyncedUploads`,
-`readDesktopCloudState`, `cliSyncState.ts`, `electron/cloudBaseStore.ts`), versiones propias en memoria
+`readDesktopCloudState`, `cliSyncState.ts`, `cloudBaseStore.ts`), versiones propias en memoria
 (`ownVersions`/`adoptOwnVersion`, `scheduledSaves`, `unconfirmedUploads`, `catchUpHandouts`), el salto del
 catch-up en vivo cuando el CLI sincronizaba solo (`cliSyncsBackend`), la fusión por líneas (diff3 en
 `mergeSectionText`, `merge3` en el renderer, `pickAgentTaskLine`/`settleAgentTaskHunk`/`settleAgentTaskEdit`
@@ -1193,7 +1193,7 @@ sola base, así que una subida del CLI ya no deja a la app con una base vieja.
 
 Una nota cuyo `note.md` lleva `localOnly: true` (clave de primer nivel; ver `note-format.md`) **no sale
 nunca de este dispositivo**. Hoy solo la tiene la **nota de bienvenida** de la primera ejecución
-(`electron/welcomeNote.ts`, ver `architecture.md` § `welcomeNoteSeeded`): si el usuario instala en un
+(`electron/welcomeNote.ts`, ver `architecture.md` § "Modelo de almacenamiento", `welcomeNoteSeeded`): si el usuario instala en un
 segundo equipo que ya sincroniza con su cuenta o su repo, esa nota no aparece en los demás ni en el remoto.
 Sigue siendo local **aunque se edite** (los tres espejos del formato conservan la clave); no hay UI para
 "convertirla en normal" — el propio texto de la nota lo explica y basta con copiar lo que interese a otra.
@@ -1786,7 +1786,7 @@ copia desde la app y preguntar al desconectar.
        ninguna parte de la app y el pull ni la mira, así que dejarla no resucita nada, mientras que
        journalar un `deleteDir` sobre ella sería peligroso — si luego se apaga Cloud,
        `retrySyncJournal` la drena con `deleteRemoteDirNow`, que barre **todo** lo que cuelgue de
-       `<dir>/` sin allowlist (un `docs/` del usuario perdería `docs/logo.png` y sus subcarpetas).
+       `<dir>/` sin allowlist (un `docs/` del usuario perdería `<dir>/docs/logo.png` y sus subcarpetas).
        *Efecto colateral aceptado:* secciones huérfanas de una carpeta cuyo `note.md` nunca se subió
        no se limpian; el pull las ignora igual.
     2. **Si falló la lectura de CUALQUIER fichero local, la fase de borrado se salta entera.** Con

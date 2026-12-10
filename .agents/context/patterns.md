@@ -3680,7 +3680,7 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   del ganglio (su anillo punteado gris), su sinapsis es gris quieta y la ficha explica que no se sabe nada
   del agente desde hace X (los textos del informe del editor), sin «X so far». Lo hecho por un agente va en
   **verde** aquí (en el editor, cian).
-- **Composición** (SPEC § 2–8): cabecera (título, píldora de recuentos que abre la lista de todas las
+- **Composición** (apartados 2–8 del SPEC): cabecera (título, píldora de recuentos que abre la lista de todas las
   tareas encargadas, «N done», «View only the brain»); **ganglios** (`AgentGanglia`: un chip por proyecto
   con su pestaña del color del grupo y hasta dos señales; el enfocado se abre en sus secciones colgando de
   una guía —pasar por una atenúa las demás, pulsarla abre el alta en sitio—; «+ Project» al final);
@@ -3764,7 +3764,7 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
   ~27 % a ~23 % pasando de tarea en tarea (motor 3D ~9 % → ~5 %, picos 12,6 → 8); lo que queda al
   navegar son las transiciones de la ficha y los `backdrop-filter` que siguen en pie (la píldora de
   la cabecera, `.av-pill`, y la lista que despliega). Bajo la vista dibuja a ~30 fps y a pixel ratio 1 (ritmo `calm`): ver `ai.md` §
-  rendimiento del cerebro 3D. Las notas con un agente en curso quedan encendidas (`highlightedNoteIds`,
+  "Rendimiento" del cerebro 3D. Las notas con un agente en curso quedan encendidas (`highlightedNoteIds`,
   el efecto de las citas del chat). Se probó un **balanceo** de ±0,2 rad y un **giro hacia el proyecto
   enfocado**: se quitaron (2026-12-02) porque daban sensación de pararse y cambiar de sentido; girando,
   todos los proyectos pasan por delante.
@@ -3921,7 +3921,7 @@ mismos `agent.md` que el editor (`note-format.md` § «Tareas para agentes»), c
     `floor(ms / paso)`), no por hueco mínimo, para dar los mismos ~24 cambios por segundo que el CSS en
     una pantalla de 60 Hz (un hueco de 41 ms se redondearía a 3 fotogramas = 20 fps). Hasta 2026-12-09
     era ~15 fps y los impulsos se veían a tirones junto al glifo.
-- **Animaciones** (SPEC § 10, todas apagadas con `prefers-reduced-motion`): FLIP al cambiar de sitio
+- **Animaciones** (apartado 10 del SPEC, todas apagadas con `prefers-reduced-motion`): FLIP al cambiar de sitio
   (`agents/useFlip.ts`, 0,38 s: tarjetas, nombres de sección y ganglios; lee `offsetTop`, así que ni el
   scroll, ni un FLIP en curso, ni el `translate` del arco cuentan; un resize relee sin animar); tarjetas
   que entran **38 ms escalonadas** al enfocar un proyecto (`--av-i`, solo las que se ven al montar la
@@ -4785,8 +4785,8 @@ Piezas: `lib/miniSidebar.ts` (lógica pura con tests en `tests/lib/miniSidebar.t
   el tema saliente si solo llegó por un reload (que nunca escribe). Límites conocidos: un cliente que
   solo escribe `theme` (desktop antiguo, móvil) no actualiza la memoria, así que lo que llegue después
   del fichero puede pisar en memoria un tema que solo vio por reload. Además, los **desktops anteriores
-  a este cambio y los móviles anteriores a la prueba cerrada 5** (el espejo `noteflow-mobile`
-  `src/core/uiSettings.ts` las conoce desde `09b9e28`, 2026-11-14) no conocen
+  a este cambio y los móviles anteriores a la prueba cerrada 5** (el espejo
+  `noteflow-mobile/src/core/uiSettings.ts` las conoce desde `09b9e28`, 2026-11-14) no conocen
   las claves: su saneador reconstruye el fichero solo con las que conoce, así que **las borran en su
   siguiente escritura de `ui-settings.json` de cualquier tipo** (tamaño de fuente, `showToc`…, no solo un
   cambio de tema), y el fichero viaja entero con last-write-wins en GitHub y Cloud. El escritorio cae
@@ -7946,7 +7946,7 @@ diálogo final; eso, `task request` y `devices`: § "Tareas con agentes: ejecuta
   |---|---|---|
   | `claude` (alias `claude-code`) | `claude "<prompt>"` | `code.claude.com/docs/en/cli-reference`: «`claude "query"` — Start interactive session with initial prompt» |
   | `codex` (alias `codex-cli`) | `codex "<prompt>"` | repo `openai/codex`, `codex-rs/tui/src/cli.rs`: posicional `PROMPT`, «Optional user prompt to start the session». La página `developers.openai.com/codex/cli/reference` pinta sus tablas de flags con un componente y **no** trae ese dato en texto |
-  | `gemini` (alias `gemini-cli`) | `gemini -i "<prompt>"` | repo `google-gemini/gemini-cli`, `docs/cli/cli-reference.md`: «`--prompt-interactive`, `-i` — Execute prompt and continue in interactive mode» (`-p` es el no interactivo; el posicional también vale en TTY, pero `-i` es explícito) |
+  | `gemini` (alias `gemini-cli`) | `gemini -i "<prompt>"` | repo `google-gemini/gemini-cli`, `google-gemini/gemini-cli/docs/cli/cli-reference.md`: «`--prompt-interactive`, `-i` — Execute prompt and continue in interactive mode» (`-p` es el no interactivo; el posicional también vale en TTY, pero `-i` es explícito) |
   | `opencode` | `opencode --prompt "<prompt>"` | `opencode --help` de la v2.3.2 instalada: «`--prompt string` — Prompt to use». La página `opencode.ai/docs/cli` no lo recoge en texto |
 
   Ninguno descartado. Lo que **no** se ha podido comprobar: que lancen bien en una sesión real (no se
@@ -8237,7 +8237,7 @@ rastrea con `git log -S` por qué se añadió.
 
 **Salida del proceso: nunca `process.exit()`.** En Windows (visto con Node 24) un `process.exit()`
 con un socket keep-alive de `fetch`/`https` aún abierto aborta a veces con la aserción de libuv
-`!(handle->flags & UV_HANDLE_CLOSING)` (`src\win\async.c`) y exit **127** en vez de 1 (reproducido:
+`!(handle->flags & UV_HANDLE_CLOSING)` (`libuv/src/win/async.c`) y exit **127** en vez de 1 (reproducido:
 casi siempre tras una respuesta HTTP completa con keep-alive). Todo error pasa por `exit(code)`:
 fija `process.exitCode` y lanza un `CliExit` que sube hasta el handler de `main()`, y Node sale **de
 forma natural** al vaciarse el event loop (los sockets keep-alive ociosos están `unref`, no hay
@@ -8307,7 +8307,7 @@ explica; `push`/`pull` salen con exit 1 y las escrituras quedan en local con una
 hasta que se resuelve con `noteflow origin merge` / `--merge`, o se cancela con `logout` / `cloud logout`
 (no interactivo a propósito: lo usan agentes y scripts; "usar solo lo remoto" es de la app). Detalle de la
 puerta GitHub en `sync.md` § "El CLI con GitHub"; la de Cloud en `monetization.md` § "Cliente CLI
-(headless)"; protocolo del agente en la skill (§ "Notas de otro repo o cuenta").
+(headless)"; protocolo del agente en la skill `noteflow-cli` (§ "Notas de otro repo o cuenta").
 
 **Conectar también el CLI desde la app (Ajustes → Sync, CLI v2.10.0).** La fila "noteflow CLI" de la
 lista de datos de la vista general (`CliConnectRow`, estado en el hook `useCliConnect`, que también

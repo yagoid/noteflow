@@ -789,7 +789,7 @@ Contenido del dir de notas:
   **tareas con agentes** (`agentTasks: { enabled }`, desde 2026-12-06; solo esa clave: el resto de
   `agentTasks` sigue en `settings.json`) sincronizados entre
   dispositivos. Formato y saneado/merge en `electron/uiSettings.ts` (módulo puro, tests en `tests/electron/uiSettings.test.ts`).
-  **Espejo en noteflow-mobile** (`src/core/uiSettings.ts`): su saneador también descarta claves
+  **Espejo en noteflow-mobile** (`noteflow-mobile/src/core/uiSettings.ts`): su saneador también descarta claves
   desconocidas y el móvil re-sanea el fichero antes de cada escritura (`appearanceStore`), así que un
   campo nuevo que no se porte allí se borra en cuanto el móvil guarda su apariencia (p. ej. un cambio de
   acento). Todo campo nuevo del esquema hay que añadirlo en los dos. **Estado del espejo (2026-11-17):**

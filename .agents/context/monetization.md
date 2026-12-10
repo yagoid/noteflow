@@ -1719,8 +1719,8 @@ files(user_id, path_key, path_ct, content_ct, key_ct, updated_at, deleted, seq,
        `settlePathUpload`); mismo contenido → **adopt** (base + settle); tombstone sobre cambio local →
        **keep-local** (base = seq del tombstone con hash `''`, también sin base previa, re-subida; solo si
        lo de aquí difiere de su base — una subida apuntada de un fichero idéntico a su base no resucita la
-       sección —, y la sección queda marcada `revived` en el almacén: § "La edición gana al borrado" de
-       `sync.md`); distinto → **conflicto** → **fusión por ítems** (`mergeSectionText`, ver "Fusión de una
+       sección —, y la sección queda marcada `revived` en el almacén: `sync.md` §
+       "La edición gana al borrado"); distinto → **conflicto** → **fusión por ítems** (`mergeSectionText`, ver "Fusión de una
        sección que cambiaron los dos lados" abajo; también para el conflicto de la regla histórica sin base de
        sección, `planLegacySection`; un `agent.md` sin base nunca se decide por fechas: se fusiona
        por bloques): se escribe el resultado, la base pasa a `{seq remota, hash(remota)}` (y se
@@ -1847,8 +1847,8 @@ files(user_id, path_key, path_ct, content_ct, key_ct, updated_at, deleted, seq,
       cada uno tenía las suyas y se parcheaba con la «base adoptada de la app» (`adoptAppCloudBases`,
       `floors`, `holdAppSyncedUploads`, `readDesktopCloudState`), retirada en la etapa 7.
     - Los **borrados locales** van condicionados a la base (etapa 1): una sección o nota que otro
-      dispositivo editó después no se borra; la edición vuelve y queda listada (§ "La edición gana al
-      borrado" de `sync.md`).
+      dispositivo editó después no se borra; la edición vuelve y queda listada (`sync.md` § "La edición gana al
+      borrado").
     - Una versión propia se reconoce por **hash + `updated_at`**: si la fila cambia de `updated_at` entre
       la subida confirmada sin respuesta y el pull, o el `updated` del ancla no se pudo leer al enviar, no
       hay eco y se fusiona como con cualquier otro dispositivo (posible bloque de más; nunca pérdida). Una
@@ -2527,7 +2527,7 @@ límite = migración nueva con `create or replace function` (runbook en `supabas
 políticas ni grants de escritura (solo escriben el trigger, la RPC, la purga y las cascadas). La
 retención la aplica la RLS **al leer**; el borrado físico es `public.purge_file_versions()` (service
 role, devuelve cuántas borró), que **la migración no programa**: ⚠️ **a 2026-11-15 sigue sin
-programar** (`pg_cron`, runbook § 7.1 paso 4). Mientras tanto lo caducado no se ve pero ocupa
+programar** (`pg_cron`, runbook, apartado 7.1, paso 4). Mientras tanto lo caducado no se ve pero ocupa
 espacio. `delete-account` borra `file_versions` justo después de `files` (y la cascada desde
 `auth.users` también).
 
