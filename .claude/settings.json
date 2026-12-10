@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/check-docs.mjs --hook",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
