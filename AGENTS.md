@@ -62,6 +62,7 @@ La **documentación del proyecto** vive en `.agents/context/*.md` (abajo el mapa
 | Release · electron-builder · CI/CD · artefactos · tareas frecuentes | `.agents/context/release.md` | Hacer un release, tocar build/CI o tareas de mantenimiento |
 | Web pública (Astro en `docs/`): landing + páginas `/cli` `/ai` `/features` · inventario contenido↔fuente de verdad · estética "The Brain" · i18n EN/ES | `.agents/context/web.md` | Tocar la web, o al cambiar app/CLI/IA algo que la web documenta |
 | Monetización (Fase 4; 4.0 cuenta+entitlements implementada en cliente): cuenta NoteFlow · IA gestionada (proxy) · nube E2EE · pagos MoR · Supabase | `.agents/context/monetization.md` | Trabajar en suscripciones, cuenta, proxy LLM o NoteFlow Cloud |
+| Trampas del entorno de desarrollo: letra de unidad con Vitest, CRLF, lint rojo de base, CLI contra la cuenta real de Cloud, `npm run dev`, worktrees con `node_modules` enlazado | `.agents/context/environment.md` | Antes de ejecutar tests, el CLI, la app o git en un árbol que no es solo tuyo |
 | Funcionalidades · UI · UX · atajos (producto/usuario) · proceso y principios para diseñar UI nueva | skill `noteflow-features` | Discutir/diseñar features, diseñar cualquier UI visible o entender la app desde el usuario |
 
 > Skills hermanas: `noteflow-features` (producto/UX), `noteflow-cli` (CLI companion), `noteflow-mobile`
