@@ -1,6 +1,7 @@
 """Resumen de una ejecución de run-scenario.sh: documentos leídos (y si cupieron en una lectura),
-tokens aproximados de documentación leída (caracteres/4 del resultado de cada Read, cat o Skill),
-skills invocadas, subagentes, ediciones, comandos, diff y respuesta final.
+tokens aproximados de documentación leída (caracteres/4 del resultado de cada Read, Grep o comando de
+shell sobre documentación, y de cada Skill con su texto inyectado), skills invocadas, subagentes,
+ediciones, comandos, diff y respuesta final.
 
     python analyze.py <dir-resultado>      (p. ej. results/s1-base, la carpeta con stream.jsonl)
 """
@@ -27,6 +28,10 @@ def read(name):
 uses = {}
 order = []
 results = {}
+# Claude Code responde a la tool Skill con un acuse corto y luego inyecta el cuerpo de la skill como
+# mensaje de usuario de texto («Base directory for this skill: …»); se atribuye a la última Skill.
+skill_body = {}
+last_skill = None
 final = cost = None
 with open(os.path.join(base, 'stream.jsonl'), encoding='utf-8', errors='replace') as stream:
     for line in stream:
@@ -44,6 +49,11 @@ with open(os.path.join(base, 'stream.jsonl'), encoding='utf-8', errors='replace'
             if c.get('type') == 'tool_use':
                 uses[c['id']] = (who, c.get('name'), c.get('input') or {})
                 order.append(c['id'])
+                if c.get('name') == 'Skill':
+                    last_skill = c['id']
+            elif (c.get('type') == 'text' and ev.get('type') == 'user' and last_skill
+                  and 'Base directory for this skill' in (c.get('text') or '')):
+                skill_body[last_skill] = skill_body.get(last_skill, 0) + len(c['text'])
             elif c.get('type') == 'tool_result':
                 content = c.get('content')
                 if isinstance(content, list):
@@ -63,6 +73,22 @@ def rel(p):
 
 
 DOC = re.compile(r'(AGENTS\.md|CLAUDE\.md|\.agents/|\.claude/(context|rules|skills|agents)/|SKILL\.md)')
+# Un comando de shell lee documentación si uno de sus tramos (separados por &&, ||, ; o « | ») lanza un
+# lector y nombra después un fichero de documentación; así `npm test | tail` no cuenta. El `|` sin
+# espacios no separa, porque suele ir dentro del patrón de un grep. `sed -i` escribe, no lee. Si un
+# comando mezcla lecturas, cuenta su salida entera: es una cota superior.
+SHELL_SPLIT = re.compile(r'&&|\|\||;|\n|\s\|\s')
+READER = re.compile(r'\b(cat|head|tail|sed(?!\s+-i)|grep|rg|awk|less|Get-Content|Select-String)\b')
+
+
+def shell_reads_doc(cmd):
+    for seg in SHELL_SPLIT.split(cmd.replace('\\', '/')):
+        m = READER.search(seg)
+        if m and DOC.search(seg[m.end():]):
+            return True
+    return False
+
+
 docs, cmds, agents, edits, skills = [], [], [], [], []
 doc_tokens = 0
 for uid in order:
@@ -76,18 +102,27 @@ for uid in order:
             toks = 0 if err else len(res) // 4
             doc_tokens += toks
             docs.append(f"{who}:{p}{rng} ~{toks}t" + (' NO CABE' if tooBig else (' ERROR' if err else '')))
+    elif name == 'Grep':
+        p, g = rel(inp.get('path')), inp.get('glob') or ''
+        if DOC.search(p) or DOC.search(g.replace('\\', '/')):
+            toks = len(res) // 4
+            doc_tokens += toks
+            where = p + (f' glob={g}' if g else '')
+            docs.append(f"{who}:grep:{where} /{inp.get('pattern', '')[:60]}/ ~{toks}t"
+                        + (' ERROR' if err else ''))
     elif name in ('Bash', 'PowerShell'):
         cmd = inp.get('command', '')
         cmds.append(f"{who}:{cmd[:160]}")
-        if re.search(r'\b(cat|head|tail|sed -n)\b.*(\.agents/|AGENTS\.md|SKILL\.md)', cmd):
+        if shell_reads_doc(cmd):
             toks = len(res) // 4
             doc_tokens += toks
-            docs.append(f"{who}:(bash) {cmd[:100]} ~{toks}t")
+            docs.append(f"{who}:bash:{' '.join(cmd.split())[:100]} ~{toks}t")
     elif name in ('Agent', 'Task'):
         agents.append(f"{who}:{inp.get('subagent_type')}: {inp.get('description')}")
     elif name == 'Skill':
-        skills.append(f"{who}:{inp.get('skill')} ~{len(res)//4}t")
-        doc_tokens += len(res) // 4
+        toks = (len(res) + skill_body.get(uid, 0)) // 4
+        skills.append(f"{who}:{inp.get('skill')} ~{toks}t")
+        doc_tokens += toks
     elif name in ('Edit', 'Write', 'MultiEdit'):
         edits.append(f"{who}:{name}:{rel(inp.get('file_path'))}")
 
