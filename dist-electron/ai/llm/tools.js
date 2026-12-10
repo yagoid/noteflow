@@ -48,7 +48,7 @@ const noteFormat = __importStar(require("../../noteFormat"));
 const drawingText_1 = require("../../drawingText");
 /**
  * How the model colours a drawing (part of DRAWING_HOWTO). Only syntax that survives the conversion
- * to Excalidraw, checked per diagram type (.agents/context/ai.md § «Dibujos y la IA»): themes, hex
+ * to Excalidraw, checked per diagram type (`.agents/context/ai/editor-chat.md` § "Dibujos y la IA"): themes, hex
  * in `box`/`rect` and `linkStyle` are dropped by it, `style` on a subgraph loses the label colour
  * and a classDiagram ignores a classDef written before its `cssClass`. These don't even parse, and
  * the whole drawing fails: a classDef in a sequenceDiagram, a generic (`List~T~`) in a `style` line,
@@ -305,7 +305,7 @@ const LINKED_STRUCTURE_ERROR = 'This is a linked note (an external file): it has
 /**
  * `section` with `edit` applied; its `updated` becomes now only when the content or the name
  * really changes (an identical rewrite keeps the stamp — same rule as the renderer's
- * stampSectionEdits, see note-format.md "`updated` por sección").
+ * stampSectionEdits, see `.agents/context/note-format.md` § "`updated` por sección").
  */
 function withSectionEdit(section, edit) {
     const next = { ...section, ...edit };

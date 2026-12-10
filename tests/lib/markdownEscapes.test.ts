@@ -161,7 +161,8 @@ describe('every kind of textblock', () => {
   })
 })
 
-// The spreadsheet paste (skill noteflow-features § Tablas): a cell's text is
+// The spreadsheet paste
+// (`.agents/skills/noteflow-features/references/tables-drawing.md` § "Copiar y pegar"): a cell's text is
 // pasted as is, `*` and `|` included — and must come back as is.
 describe('table cells', () => {
   const cell = (type: 'tableHeader' | 'tableCell', t: string): JNode => ({

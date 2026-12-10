@@ -5,8 +5,8 @@
 // don't count). 1 dash = COLUMN_WIDTH_EM em of the table's font size; `---` is
 // automatic (the column fits its content). The format rules (canonical spacing,
 // "not aligned with the header", the +1 dash of the writer) are in
-// lib/markdownHtml.ts; the full description in .agents/context/note-format.md
-// ("Tablas: ancho de columna").
+// lib/markdownHtml.ts; the full description in `.agents/context/note-format.md` § "Tablas:
+// ancho de columna".
 //
 // In the editor the width is the cells' `colwidth` attribute (prosemirror-tables'
 // `[n]` array) with NoteFlow's meaning: n = dashes, not px. Every cell of a

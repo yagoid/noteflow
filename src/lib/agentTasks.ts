@@ -5,7 +5,7 @@
 // SAME in both files (src/ does not import from electron/ and vice versa) and
 // must behave exactly like the CLI's functions of the same name. Edit both
 // together — tests/electron/agentTasks.test.ts fails when they differ.
-// Docs: .agents/context/note-format.md "Tareas para agentes".
+// Docs: `.agents/context/agent-tasks/format.md`.
 // ── mirrored below this line ──
 
 /** Reserved file of a note folder: the agent-task reports. Not a section. */

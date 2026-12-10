@@ -15,8 +15,8 @@
 //
 // Documents the markdown format can't tell apart from another one are skipped
 // by name (ambiguity() in helpers/docFuzz.ts, documented in
-// .claude/context/patterns.md), never by weakening an assertion. Every random
-// case is reproducible from its seed. `FUZZ_SEEDS=50000 npx vitest run
+// `.agents/context/editor/markdown.md` § "Ambigüedades del formato"), never by weakening an
+// assertion. Every random case is reproducible from its seed. `FUZZ_SEEDS=50000 npx vitest run
 // tests/lib/editorRoundTrip.test.ts` digs deeper locally.
 
 import { describe, expect, it } from 'vitest'

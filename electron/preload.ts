@@ -152,10 +152,10 @@ const api = {
   getTheme: (): string | null => ipcRenderer.sendSync('settings:get-theme'),
   setTheme: (id: string)      => ipcRenderer.send('settings:set-theme', id),
 
-  // "UI text size": native Chromium zoom for this window (see patterns.md "UI text
-  // size"). It is per window and not persisted, so the renderer re-applies it on
-  // every load (themeStore.initTheme), which also overrides any stale host-level
-  // zoom Chromium may have persisted.
+  // "UI text size": native Chromium zoom for this window (see
+  // `.agents/context/desktop/themes.md` § "UI text size (zoom global nativo)"). It is per window and not
+  // persisted, so the renderer re-applies it on every load (themeStore.initTheme), which
+  // also overrides any stale host-level zoom Chromium may have persisted.
   setUiZoom: (factor: number) => {
     if (Number.isFinite(factor) && factor > 0) webFrame.setZoomFactor(factor)
   },

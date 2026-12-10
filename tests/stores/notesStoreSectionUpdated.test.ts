@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Per-section `updated` (note-format.md "`updated` por sección"): every section write
+// Per-section `updated` (`.agents/context/note-format.md` § "`updated` por sección"): every section write
 // of a regular note funnels through the store's applyNoteUpdate, which stamps ONLY the
 // sections whose content or name really changed. `window.noteflow` is a recording fake.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'

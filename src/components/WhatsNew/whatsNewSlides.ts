@@ -48,7 +48,8 @@ import type { TourSlideRef } from '../../lib/whatsNew'
 // `whatsNew.extras` + `whatsNew.extrasInfo`). Recaps only show to users updating
 // (never in the first-run or the full tour). NEVER rename an id: it is what
 // settings.json → whatsNewSeen stores, and the clip capture script records
-// src/assets/whats-new/<id>[.<lang>].webm by id. Full guide: patterns.md § "Tour What's new".
+// src/assets/whats-new/<id>[.<lang>].webm by id. Full guide:
+// `.agents/context/desktop/settings-tour.md` § «Tour "What's new" / tutorial».
 
 /** Theme colour channel of the slide: one of the theme CSS vars (works in every theme). */
 export type SlideAccent = 'accent' | 'accent-2' | 'accent-3' | 'cyan' | 'purple' | 'red'

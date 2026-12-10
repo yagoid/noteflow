@@ -2,7 +2,7 @@
 // date/time variables, their moment/dayjs-style format tokens and the list
 // operations the store persists to snippets.json. No React, no IPC — covered by
 // tests/lib/snippets.test.ts. The main process re-sanitizes the file with its
-// own module (electron/snippetsFile.ts); see .agents/context/patterns.md § "Editor: fragmentos".
+// own module (electron/snippetsFile.ts); see `.agents/context/editor/editing.md` § "Editor: fragmentos".
 
 import type { Snippet } from '../types'
 

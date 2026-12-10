@@ -6,7 +6,8 @@
 // edit made by a CLI with no sync of its own only went up at the next app start
 // (the post-pull catch-up, flushPendingLocalChanges). Pure rules here; the
 // debounce/IO lives in main.ts and the backend reads in cloudSync.ts /
-// githubSync.ts (planLiveCatchUp). See sync.md § "Catch-up en vivo".
+// githubSync.ts (planLiveCatchUp). See `.agents/context/sync/edge-cases.md` § "Catch-up en
+// vivo de cambios externos".
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LIVE_CATCH_UP_MAX_RETRIES = exports.LIVE_CATCH_UP_DELAY_MS = void 0;
 exports.canRetryLiveCatchUp = canRetryLiveCatchUp;

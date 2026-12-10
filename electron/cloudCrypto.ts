@@ -1,5 +1,6 @@
 // Pure crypto layer for NoteFlow Cloud (E2EE) — phase 4.2, stage 1. Implements
-// the key hierarchy of .claude/context/monetization.md § 4: a random 256-bit DEK
+// the key hierarchy of `.agents/context/cloud/overview.md` § "Jerarquía de claves
+// (`electron/cloudCrypto.ts`)": a random 256-bit DEK
 // (master key) wrapped by a passphrase-derived KEK and by a recovery-code-derived
 // KEK (rows of public.user_keys), plus a per-note key wrapped by the DEK
 // (files.key_ct) that encrypts content_ct/path_ct. Lives in electron/ but imports

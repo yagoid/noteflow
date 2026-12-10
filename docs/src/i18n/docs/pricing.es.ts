@@ -1,8 +1,9 @@
 // Copy en español de la página /pricing — debe satisfacer la forma de pricing.en.ts.
 // Los datos (planes, modelos curados, cuota, estado de Cloud) salen de
-// .claude/context/monetization.md — incluidas las cifras de precio de `plans` y
-// los bullets de ai/cloud: mantenerlas en sync con monetization.md (§ visión) y
-// las variantes de Lemon Squeezy. El checkout sigue mostrando el precio final.
+// `.agents/context/monetization.md` — incluidas las cifras de precio de `plans` y
+// los bullets de ai/cloud: mantenerlas en sync con
+// `.agents/context/monetization.md` § "Precios" y § "Visión de producto", y con las
+// variantes de Lemon Squeezy. El checkout sigue mostrando el precio final.
 import type { PricingContent } from './pricing.en';
 
 export const pricingEs: PricingContent = {

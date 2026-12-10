@@ -12,7 +12,7 @@
 // Constructs the markdown format can't tell apart from another document are
 // NOT avoided silently: the generator makes them too, and `ambiguity()` names
 // them, so a test can skip exactly those and nothing else. Keep that list in
-// sync with "Ambigüedades del formato" in .claude/context/patterns.md.
+// sync with `.agents/context/editor/markdown.md` § "Ambigüedades del formato".
 //
 // Needs a DOM (ambiguity() serializes tables with htmlToMarkdown): only for
 // test files with `// @vitest-environment happy-dom`.

@@ -18,7 +18,8 @@
 // still on disk is one the remote agrees with. That also covers startup, resume
 // from sleep and long-running devices with no extra state: nothing runs until
 // the next complete pull.
-// Known gap (Cloud, preexisting, see sync.md): a row that fails to decrypt makes
+// Known gap (Cloud, preexisting, see `.agents/context/desktop/platform.md` § "Cuándo caducan:
+// solo tras un pull completo"): a row that fails to decrypt makes
 // THAT pull report an error, but the cursor may still move past it, so later
 // pulls are "complete" without ever applying it.
 //

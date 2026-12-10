@@ -8,7 +8,8 @@
 // planThreeWayDir); without one, the historical rule (the note folder is the
 // unit, note.md's `updated:` decides).
 //
-// Deliberate differences vs GitHub Sync (documented in monetization.md § 4):
+// Deliberate differences vs GitHub Sync (documented in
+// `.agents/context/cloud/engine.md` § "Lo que es distinto de GitHub a propósito"):
 //   - NO mutation queue: the Contents API serialization invariant is a GitHub
 //     workaround — Postgres handles concurrent upserts natively. Note rows and
 //     root metadata JSONs go through a CONDITIONAL upsert (RPC

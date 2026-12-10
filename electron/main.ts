@@ -2414,8 +2414,8 @@ function relaunchAfterQuit(argv: readonly string[], workingDirectory = process.c
 // the path itself (linkedNotes.grantLinkPaths: the user chose it in the OS) and links it here —
 // the renderer never asks to link a path of its own. The window takes the resulting note ids
 // with `linked:take-open-requests` (on load, and when nudged by `linked:open-requested`), so
-// nothing is lost if they arrive before it's ready. See patterns.md § "Notas vinculadas" →
-// "Abrir desde el sistema / notas temporales".
+// nothing is lost if they arrive before it's ready. See
+// `.agents/context/notes/linked.md` § "Abrir desde el sistema (notas temporales)".
 
 function isExistingFile(p: string): boolean {
   try { return fs.statSync(p).isFile() } catch { return false }
@@ -5909,7 +5909,8 @@ ipcMain.on('ai:chat-cancel', (_event, requestId: string) => {
 // ── Inline AI autocomplete (ghost text in the editor) ──────────────────────────
 // Only with a usable NoteFlow AI plan, whatever provider the chat uses: the request goes
 // straight to the proxy's POST /autocomplete with the account's access token, and the
-// SERVER picks prompt + model (electron/ai/autocomplete.ts; context in ai.md). The switch
+// SERVER picks prompt + model (electron/ai/autocomplete.ts; context in
+// `.agents/context/ai/autocomplete.md`). The switch
 // is settings.aiAutocomplete.enabled — LOCAL (a per-device privacy choice), off by default.
 // The renderer extension (src/components/Editor/AiGhostText.ts) applies the content
 // exclusions; this handler re-checks the switch and the plan before anything leaves.

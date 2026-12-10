@@ -2,7 +2,7 @@
 // `task finish` embeds the LOCAL files a report points at — an image as a
 // data: URI, an Excalidraw / Mermaid file as a NoteFlow drawing block — and the
 // app must read what it writes (src/lib/drawing/drawingBlock.ts,
-// src/lib/markdownHtml.ts). See note-format.md "Tareas para agentes" → the report.
+// src/lib/markdownHtml.ts). See `.agents/context/agent-tasks/format.md` § "Imágenes y dibujos en el informe".
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'

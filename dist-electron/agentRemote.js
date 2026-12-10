@@ -36,8 +36,8 @@
 //   - A host that cannot run one writes runRejected (a code) + runRejectedAt +
 //     runRejectedBy and removes the request; the task stays queued.
 // Mirrors: cli/noteflow.js has the same request / code functions (parity tested
-// in tests/cli/agentRemote.test.ts). Docs: .agents/context/patterns.md
-// "Tareas con agentes: ejecutar desde otro dispositivo", note-format.md (keys).
+// in tests/cli/agentRemote.test.ts). Docs: `.agents/context/agent-tasks/remote.md` and, for the keys,
+// `.agents/context/agent-tasks/format.md` § "Petición de «Run en otro equipo»".
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AGENT_REQUEST_ARRIVAL_GRACE_MS = exports.AGENT_REMOTE_REJECT_CODES = exports.AGENT_REMOTE_AGENTS = exports.AGENT_REJECT_KEYS = exports.AGENT_REQUEST_KEYS = exports.AGENT_REQUEST_MAX_FUTURE_MS = exports.AGENT_REQUEST_MAX_AGE_MS = exports.AGENT_REMOTE_PAIRS_MAX = exports.AGENT_REMOTE_CONSUMED_MAX = exports.AGENT_REMOTE_NAME_MAX = exports.AGENT_REMOTE_SIG_RE = exports.AGENT_REMOTE_SECRET_RE = exports.AGENT_REMOTE_PAIR_ID_RE = exports.AGENT_REMOTE_HOST_ID_RE = exports.AGENT_REQUEST_SIGNING_TAG = exports.AGENT_REMOTE_CODE_PREFIX = void 0;
 exports.agentRemoteAgentChoice = agentRemoteAgentChoice;

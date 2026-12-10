@@ -2,9 +2,10 @@
 // for the shape: `StickyLinuxContent = typeof stickyLinuxEn`, see sticky-linux.es.ts). An SEO gap
 // page: short, it answers one search ("sticky notes for Linux" / "notas adhesivas para Linux");
 // the full detail of the sticky window stays in /features#sticky, which it links to.
-// Facts come from the skill noteflow-features (Ventana sticky, Startup settings, System tray),
+// Facts come from `.agents/skills/noteflow-features/references/desktop.md` (Ventana sticky,
+// Startup settings, System tray),
 // electron/main.ts (needsSystemDrag: native Wayland; applyLoginItemSettings: ~/.config/autostart)
-// and the release artefacts (.deb amd64 + AppImage, see .agents/context/release.md). UI names are
+// and the release artefacts (.deb amd64 + AppImage, see `.agents/context/release.md` § "Artefactos"). UI names are
 // the app's labels: src/i18n/en/{noteMenu,sticky,settings}.ts. Strings with inline HTML are
 // rendered with `set:html` in StickyLinuxPage.astro; %FEATURES_URL%, %DOWNLOAD_URL% and %CLI_URL%
 // are filled in there.

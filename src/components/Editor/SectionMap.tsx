@@ -70,8 +70,8 @@ export interface SectionMapProps {
  * The editor's section tabs as one reticulated block that wraps onto rows (filing-cabinet
  * tabs): rows are justified (the active tab grows more), past three rows the rest fold
  * into a "+N more" tab. The line breaks are forced from the measured final widths, so
- * nothing changes row while the active tab animates. See "Editor: mapa de secciones" in
- * .agents/context/patterns.md.
+ * nothing changes row while the active tab animates. See
+ * `.agents/context/editor/sections.md` § "Editor: mapa de secciones (pestañas que bajan de fila)".
  */
 export function SectionMap({
   noteId, sections, activeSectionId, renamingId, renameValue, renameRef,

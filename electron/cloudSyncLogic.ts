@@ -5,7 +5,7 @@
 // all IO — following the same pure-module pattern as syncState.ts /
 // entitlements.ts. Covered by tests/electron/cloudSync.test.ts.
 //
-// Model recap (see .claude/context/monetization.md § 4): one row per file,
+// Model recap (see `.agents/context/cloud/overview.md` § "Modelo de datos"): one row per file,
 // keyed by an opaque deterministic path_key; every column *_ct is a sealed
 // AES-256-GCM blob (cloudCrypto.ts); updated_at is plaintext ON PURPOSE — it is
 // the basis of conflict resolution (note folder = unit of conflict, same rule
@@ -279,7 +279,8 @@ export function parseUpdatedTimestamp(value: string | null): number | null {
 }
 
 /**
- * updated_at of a pushed row. Decision (documented in monetization.md § 4):
+ * updated_at of a pushed row. Decision (documented in
+ * `.agents/context/cloud/engine.md` § "`updated_at` por fila"):
  *   - '<dir>/note.md'   → its own frontmatter `updated:`;
  *   - '<dir>/<sec>.md'  → the ANCHOR's `updated:` (anchorContent read from disk
  *     by the engine) — sections carry no own timestamp, and inheriting the

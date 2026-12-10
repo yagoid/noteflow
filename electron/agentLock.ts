@@ -21,8 +21,8 @@
 //
 // Everything is injected (AgentLockEnv), so the rules are tested with a fake
 // disk and, against the CLI's own functions, with the real one
-// (tests/electron/agentLock.test.ts). Docs: .agents/context/patterns.md § CLI
-// "Lock entre procesos + escritura atómica".
+// (tests/electron/agentLock.test.ts). Docs: `.agents/context/agent-tasks/cli-run.md` § "Lock entre
+// procesos y escritura atómica".
 
 import path from 'path'
 import { cliSettingsPath } from './cliConnectLogic'

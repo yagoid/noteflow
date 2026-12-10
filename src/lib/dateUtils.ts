@@ -34,7 +34,8 @@ export const TEMP_NOTE_DEFAULT_HOURS = 24
 /**
  * Deletion delays offered by the "Deletes …" mini menu of a temporary note (relative
  * to the moment the user picks one). Main deletes on its expiry check: every 60s
- * without sync, right after the next complete pull with sync (see patterns.md).
+ * without sync, right after the next complete pull with sync (see
+ * `.agents/context/desktop/platform.md` § "Cuándo caducan: solo tras un pull completo").
  */
 export const TEMP_NOTE_EXPIRY_HOURS = [1, 8, 12, 24, 48] as const
 

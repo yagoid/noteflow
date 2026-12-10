@@ -3,7 +3,7 @@
 // the date blocks of the timeline, the list's order (by date / as in the sidebar, and its
 // manual reorder context), the route
 // each row prints, the default selection and the shift-click range. Covered by
-// tests/lib/contentView.test.ts. See "Vista de contenido unificada" in .agents/context/patterns.md.
+// tests/lib/contentView.test.ts. See `.agents/context/views/content-view.md`.
 import type { Note, NoteFolder, NoteGroup } from '../types'
 import { orderFavorites } from './miniSidebar'
 import { buildSidebarItems, compareSidebarNotes, noteOrderKey } from './sidebarGroups'

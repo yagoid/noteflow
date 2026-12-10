@@ -41,7 +41,7 @@ import { withLanguageDetection } from '../../lib/codeLanguage'
 // (tests/lib/editorRoundTrip.test.ts) build the schema from this same list
 // with getSchema(), so they can't drift from what the app parses and saves.
 // Anything added here that changes the schema must round-trip through
-// lib/markdownHtml.ts (see .agents/context/patterns.md).
+// lib/markdownHtml.ts (see `.agents/context/editor/markdown.md`).
 
 // Code blocks without a language are highlighted with the detected one (or left
 // as plain text when unsure), see lib/codeLanguage.ts. Display only: the note

@@ -4,8 +4,7 @@
 // edits of a task's line the view's actions make. The view keeps nothing of
 // its own: it reads and writes the same checklist lines (with their 🤖 marker)
 // the editor does. Covered by tests/lib/agentsView.test.ts.
-// Docs: .agents/context/patterns.md "Tareas con agentes: la vista de agentes del
-// cerebro" and the SPEC of the prototype.
+// Docs: `.agents/context/agent-tasks/agents-view.md` and the SPEC of the prototype.
 
 import {
   AGENT_MARKER_RE,

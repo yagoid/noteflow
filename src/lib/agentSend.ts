@@ -2,7 +2,7 @@
 // counts and what its "queue all" would queue, which tasks a text selection
 // hands over and what of it goes along as context. Pure (the ProseMirror document in, plain data out); the prompt text
 // itself is lib/agentPrompt.ts. Covered by tests/lib/agentSend.test.ts.
-// Docs: .agents/context/patterns.md "Tareas con agentes: enviar".
+// Docs: `.agents/context/agent-tasks/send.md`.
 
 import { getHTMLFromFragment } from '@tiptap/core'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'

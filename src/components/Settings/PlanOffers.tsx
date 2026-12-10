@@ -22,7 +22,7 @@ import { PLAN_NAMES, PRIMARY_BUTTON, isCheckoutConfigured, usePrice } from './pl
 // the brain's AI panel (LlmConfigView) — so prices, visibility rules and copy can't
 // drift between them. Product principle: value first, ONE price after it, the free
 // routes at the same level, and never a price in front of someone who already pays
-// unless they asked (see .agents/context/monetization.md § "Bloque de planes").
+// unless they asked (see `.agents/context/monetization/plans.md` § "Bloque de planes").
 // Visibility rules: src/lib/subscriptionPlans.ts (productOffer & co.); shared
 // non-component helpers (names, price formatting, tags): ./planOffersShared.ts.
 
@@ -288,8 +288,8 @@ export function PlanDetail({
 
   // Opens the Lemon Squeezy checkout of the chosen product in the browser (main
   // tags it with the user id). One checkout URL per product: the payment page has
-  // its own Monthly / Yearly selector (monthly preselected) — see monetization.md
-  // § "Precios".
+  // its own Monthly / Yearly selector (monthly preselected) — see
+  // `.agents/context/monetization.md` § "Precios".
   async function openCheckout() {
     setBusy(true)
     setCheckoutError(null)

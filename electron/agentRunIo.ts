@@ -9,7 +9,7 @@
 // can write in settings.json — only runs after the user approved that exact
 // text in a NATIVE dialog; a note's folder is only set by the native folder
 // dialog; nothing launches with the feature off or for an encrypted note.
-// Docs: .agents/context/patterns.md "Tareas con agentes: ejecutar".
+// Docs: `.agents/context/agent-tasks/run.md`.
 
 import { app, BrowserWindow, clipboard, dialog, shell } from 'electron'
 import { execFile, spawn } from 'child_process'

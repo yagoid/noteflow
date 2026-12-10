@@ -1,5 +1,5 @@
 // Per-section `updated` in the CLI (cli/noteflow.js), the third mirror of the
-// v2 format (note-format.md "`updated` por sección"): the note.md reader/writer
+// v2 format (`.agents/context/note-format.md` § "`updated` por sección"): the note.md reader/writer
 // keeps it, the commands that change a section's content or name stamp it (and
 // only that section), and `touch` stamps the sections edited by hand since the
 // last save. Real CLI runs are isolated: notes AND settings (APPDATA /

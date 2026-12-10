@@ -4,7 +4,7 @@
 // to know — the one that needs them first — with what each row says on its
 // right (how much is done, the place in the queue…). Pure (the ProseMirror document and the blocks' metadata in, plain
 // data out). Covered by tests/lib/agentTaskList.test.ts.
-// Docs: .agents/context/patterns.md "Tareas con agentes: enviar" (barra de cola → lista).
+// Docs: `.agents/context/agent-tasks/send.md` § "Lista de tareas de la barra".
 
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { TASK_ITEM_NODE } from './agentTaskNodes'

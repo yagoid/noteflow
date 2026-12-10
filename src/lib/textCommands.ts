@@ -2,7 +2,7 @@
 // part, what it offers, is in textContextMenu.ts). Cut / copy / paste are Chromium's own
 // editing commands, asked to main: the same events as Ctrl+X / C / V, so every paste rule
 // (tables, images, markdown) and the undo history are theirs too. Decisions:
-// .agents/context/patterns.md ("Menú de texto").
+// `.agents/context/editor/editing.md` § "Menú de texto (botón derecho)".
 
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'

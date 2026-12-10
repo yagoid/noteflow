@@ -4,7 +4,7 @@
 // turning main's wire records into store notes, the reload decision when the file
 // changed (apply / keep / conflict), image sources and copies into regular notes.
 // Pure — tests in tests/lib/linkedNotes.test.ts. Design and invariants:
-// .agents/context/patterns.md § "Notas vinculadas".
+// `.agents/context/notes/linked.md`.
 
 import type { LinkedNoteState, LinkedNoteWire, Note, NoteSection } from '../types'
 import { extractTags } from './noteUtils'

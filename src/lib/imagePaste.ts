@@ -2,8 +2,8 @@
 //
 // "Copy image" puts the same image on the clipboard twice: an <img> in the HTML
 // and the bitmap as a file. ProseMirror pastes the HTML and Editor.tsx the file,
-// so both ask here which of them does. Decisions: .agents/context/patterns.md
-// ("Pegar imágenes").
+// so both ask here which of them does. Decisions:
+// `.agents/context/editor/tables.md` § "Pegar imágenes".
 
 import { isProseMirrorHtml, isTablePicture } from './tablePaste'
 

@@ -3,9 +3,10 @@
 // are rendered with `set:html` in PricingPage.astro; %AI_PROVIDERS_URL% /
 // %AI_PRIVACY_URL% placeholders are filled with locale-aware links there.
 // All facts (plans, curated models, quota, Cloud status) come from
-// .claude/context/monetization.md — including the price figures in `plans`
-// and the ai/cloud bullets: keep them in sync with monetization.md (§ visión)
-// and the Lemon Squeezy variants. The checkout still shows the final price.
+// `.agents/context/monetization.md` — including the price figures in `plans`
+// and the ai/cloud bullets: keep them in sync with
+// `.agents/context/monetization.md` § "Precios" and § "Visión de producto", and with
+// the Lemon Squeezy variants. The checkout still shows the final price.
 
 export const pricingEn = {
   meta: {

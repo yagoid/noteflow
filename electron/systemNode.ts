@@ -8,7 +8,7 @@
 // `stdio: 'inherit'`. So "Run" in a terminal cannot use it there: the agent
 // would start without an interactive terminal. `noteflow run` needs a console
 // program, and that is the user's own node.exe.
-// Docs: .agents/context/patterns.md "Tareas con agentes: ejecutar".
+// Docs: `.agents/context/agent-tasks/run.md` § "Con qué se ejecuta el CLI en la terminal".
 
 import path from 'path'
 

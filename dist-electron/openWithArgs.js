@@ -3,8 +3,8 @@
 // to open. They arrive in the command line of the first launch (process.argv), in the argv a
 // second launch forwards through 'second-instance' (Windows / Linux), or one by one through
 // macOS's 'open-file' event. main.ts links each as a TRANSIENT linked note (a grant of its
-// own: linkedNotes.grantLinkPaths) and opens it — see patterns.md § "Notas vinculadas" →
-// "Abrir desde el sistema / notas temporales".
+// own: linkedNotes.grantLinkPaths) and opens it — see
+// `.agents/context/notes/linked.md` § "Abrir desde el sistema (notas temporales)".
 //
 // Pure (no Electron, the file check injected) so it can be unit-tested
 // (tests/electron/openWithArgs.test.ts), like relaunchArgs.ts.

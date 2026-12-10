@@ -3,7 +3,7 @@
 // sync and the windows INJECTED: main.ts supplies the real ones, the tests
 // (tests/electron/agentTasksFile.test.ts) an in-memory folder. The block /
 // marker logic itself is agentTasks.ts.
-// Docs: .agents/context/note-format.md "Tareas para agentes".
+// Docs: `.agents/context/agent-tasks/format.md` § "El fichero `agent.md`".
 
 import * as agentTasks from './agentTasks'
 import { splitFrontmatter } from './noteFormat'

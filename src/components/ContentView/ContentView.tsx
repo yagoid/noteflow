@@ -78,7 +78,7 @@ function storeSort(sort: ContentSort): void {
  * date or in the sidebar's order; the selected one unfolds its sections), and the selected
  * section's preview. Opened with a place from the sidebar ("All content", a group's name),
  * the brain and the group menu.
- * See "Vista de contenido unificada" in .agents/context/patterns.md.
+ * See `.agents/context/views/content-view.md`.
  */
 export function ContentView({ place, onClose }: ContentViewProps) {
   const t = useT()

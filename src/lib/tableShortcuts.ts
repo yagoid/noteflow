@@ -4,7 +4,7 @@
 // name the keymap binds (src/components/Editor/TableKeymap.ts) and the keys to
 // show (Settings → Shortcuts, menus). One source for both, so what the UI says
 // is what the keymap does. Decisions (why each chord) are documented in
-// .agents/context/patterns.md ("Editor: teclado y portapapeles de tablas").
+// `.agents/context/editor/tables.md` § "Atajos de teclado".
 
 export type TableShortcutAction =
   | 'moveRowUp'

@@ -1,6 +1,7 @@
-// The chat agent's tools and the per-section `updated` (note-format.md "`updated` por
-// sección"): update_section / rename_section stamp the section they really change, and
-// only that one; add_section / create_note give new sections updated = created.
+// The chat agent's tools and the per-section `updated`
+// (`.agents/context/note-format.md` § "`updated` por sección"): update_section /
+// rename_section stamp the section they really change, and only that one;
+// add_section / create_note give new sections updated = created.
 import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'fs'
 import os from 'os'

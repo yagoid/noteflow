@@ -1,5 +1,5 @@
-/* Sticky windows (StickyApp.tsx, StickyPill.tsx). Why it is built like this: patterns.md
-   § Ventanas sticky. */
+/* Sticky windows (StickyApp.tsx, StickyPill.tsx). Why it is built like this:
+   `.agents/context/desktop/windows.md` § "Ventanas sticky (fold/unfold + shape)". */
 
 /* ── Expanded note ────────────────────────────────────────────────────────── */
 .sticky-note {

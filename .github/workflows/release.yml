@@ -120,7 +120,8 @@ jobs:
           # for testing the macOS build without pushing it to existing users.
           prerelease: ${{ contains(github.ref_name, '-') }}
           # Kept, but in practice the generated body comes out empty: the real
-          # notes are always written by hand (see .claude/context/release.md).
+          # notes are always written by hand (see .agents/context/release.md § "Puntos conocidos
+          # para las notas de release").
           generate_release_notes: true
           # Linux ships only .deb + AppImage (linux.target in package.json); no
           # pacman package is built.

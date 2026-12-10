@@ -4,7 +4,7 @@
 // NoteFlow pastes it back, but WhatsApp, Word, Paint… want the bitmap. When the
 // selection is just one image, ImageCopy.ts also puts the picture on the
 // clipboard. Pure: which image a selection copies. Decisions:
-// .agents/context/patterns.md ("Pegar imágenes").
+// `.agents/context/editor/tables.md` § "Copiar una imagen del editor".
 
 import type { EditorState } from '@tiptap/pm/state'
 

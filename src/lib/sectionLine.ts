@@ -1,6 +1,6 @@
 // Pure helpers of the sidebar note row's section map (Sidebar/NoteSectionMap.tsx): the
 // widths of the folded line's segments and the section the open note shows. Covered by
-// tests/lib/sectionLine.test.ts. See "Sidebar: item de nota" in .agents/context/patterns.md.
+// tests/lib/sectionLine.test.ts. See `.agents/context/views/sidebar-note-item.md`.
 
 /**
  * Smallest share of the line a section gets, so an empty section beside a long one still

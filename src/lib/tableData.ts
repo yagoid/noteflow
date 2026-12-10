@@ -6,7 +6,7 @@
 // pasted TSV / CSV back. Nothing here knows about ProseMirror: the commands in
 // src/components/Editor/tableOps.ts extract the matrix (cell text = the cell's
 // blocks joined with '\n') and apply the result. Behaviour decisions are
-// documented in .agents/context/patterns.md ("Operaciones de tabla").
+// documented in `.agents/context/editor/tables.md` § "Operaciones de tabla".
 
 import { containsMarkdownTable } from './markdownHtml'
 

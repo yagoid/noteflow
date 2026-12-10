@@ -2,7 +2,7 @@
 // says of a request (pending, or refused by the host), the names of the hosts,
 // and which message goes with each code. The signature, the pairs and their
 // secrets live in main alone (electron/agentRemote.ts); the page never sees one.
-// Docs: .agents/context/patterns.md "Tareas con agentes: ejecutar desde otro dispositivo".
+// Docs: `.agents/context/agent-tasks/remote.md`.
 
 /** The refusal codes a host writes in `runRejected` (electron/agentRemote.ts AgentRemoteRejectCode). */
 export const AGENT_REMOTE_REJECT_CODES = [

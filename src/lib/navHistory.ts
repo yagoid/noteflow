@@ -1,6 +1,6 @@
 // Back / forward navigation history of the main window (pure — no store, no DOM; covered by
 // tests/lib/navHistory.test.ts). The store wiring lives in stores/navHistoryStore.ts. See
-// "Historial de navegación (Atrás / Adelante)" in .agents/context/patterns.md.
+// `.agents/context/desktop/navigation.md` § "Historial de navegación (Atrás / Adelante)".
 //
 // The history is a list of LOCATIONS (what the main area shows) plus the index of the current
 // one, like a browser's: navigating somewhere new drops the forward part and appends; back /

@@ -196,7 +196,7 @@ export function KanbanBoardView({ node, editor, getPos, updateAttributes, delete
   //
   // Coordinates: the UI text size is a native page zoom, so pointer client
   // coords, getBoundingClientRect() and the ghost's / indicators' CSS px all
-  // share one space — see "UI text size" in patterns.md.
+  // share one space — see `.agents/context/desktop/themes.md` § "UI text size (zoom global nativo)".
 
   const pendingRef = useRef<PendingDrag | null>(null)
   const dragRef = useRef<DragState | null>(null)

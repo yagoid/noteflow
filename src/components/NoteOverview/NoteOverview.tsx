@@ -59,8 +59,8 @@ interface NoteOverviewProps {
 
 /**
  * Every section of a note as a cell of one reticulated block (the editor's section map
- * with the content preview inside). See "Vista de nota (note overview)" in
- * .claude/context/patterns.md.
+ * with the content preview inside). See `.agents/context/views/note-overview.md` § "Vista de
+ * nota (note overview)".
  */
 export function NoteOverview({ noteId, onClose }: NoteOverviewProps) {
   const t = useT()
@@ -69,7 +69,7 @@ export function NoteOverview({ noteId, onClose }: NoteOverviewProps) {
   const setOpenNoteIds = useNotesStore((s) => s.setOpenNoteIds)
   const updateNote = useNotesStore((s) => s.updateNote)
   // Section writes merge onto the LATEST sections (an open editor pane or window may be
-  // editing this note) — see patterns.md "Sync entre ventanas".
+  // editing this note) — see `.agents/context/desktop/navigation.md` § "Sync entre ventanas".
   const mutateSections = useNotesStore((s) => s.mutateSections)
   const updateSection = useNotesStore((s) => s.updateSection)
   // Where the editor stands on this note: the section of its pane (the active pane when

@@ -17,7 +17,7 @@ import {
 // Back / forward navigation of the main window (mouse side buttons, Alt+←/→, ⌘[ / ⌘]).
 // It doesn't instrument the buttons that navigate: it watches the notes store — the single
 // place that says what the main area shows — and records every change of location
-// (lib/navHistory.ts has the rules). See "Historial de navegación" in .agents/context/patterns.md.
+// (lib/navHistory.ts has the rules). See `.agents/context/desktop/navigation.md` § "Historial de navegación".
 
 type NotesSnapshot = ReturnType<typeof useNotesStore.getState>
 

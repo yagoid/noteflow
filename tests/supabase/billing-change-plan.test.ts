@@ -11,7 +11,7 @@ import {
 } from '../../supabase/functions/billing-change-plan/logic'
 import { parseVariantMap as webhookParseVariantMap } from '../../supabase/functions/billing-webhook/logic'
 
-// Live variant IDs (monetization.md § "Billing en live mode"):
+// Live variant IDs (`.agents/context/monetization/account.md` § "Billing en live mode"):
 // ai 2268405 monthly / 2268404 yearly · cloud 2268416 / 2268417 · bundle 2268409 / 2268410
 const VARIANT_MAP = '2268405:ai,2268404:ai,2268416:cloud,2268417:cloud,2268409:bundle,2268410:bundle'
 const UPGRADE_MAP = '2268405:2268409,2268404:2268410,2268416:2268409,2268417:2268410'

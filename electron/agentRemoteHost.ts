@@ -8,8 +8,7 @@
 // supplies the real ones; tests/electron/agentRemote.test.ts an in-memory
 // disk and tests/cli/agentRemote.test.ts a temp notes dir, the launch faked).
 // Main never touches note.md or a section here: only agent.md, under the CLI's
-// lock of the note folder. Docs: .agents/context/patterns.md "Tareas con
-// agentes: ejecutar desde otro dispositivo".
+// lock of the note folder. Docs: `.agents/context/agent-tasks/remote.md` § "El anfitrión".
 
 import * as agentRemote from './agentRemote'
 import { agentFolderOf } from './agentRun'

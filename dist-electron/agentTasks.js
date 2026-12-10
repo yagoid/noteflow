@@ -14,7 +14,7 @@
 //        …markdown report…
 //        <!-- /task:k3f9a -->
 // The LINE is the source of truth for the state; 'no-signal' is derived and
-// never written. Docs: .agents/context/note-format.md "Tareas para agentes".
+// never written. Docs: `.agents/context/agent-tasks/format.md`.
 //
 // ⚠️ MIRRORS: this file and src/lib/agentTasks.ts are the SAME text below the
 // marker line (electron/ does not import from src/ and vice versa), and both

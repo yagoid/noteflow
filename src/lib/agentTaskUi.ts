@@ -3,7 +3,7 @@
 // state, the facts it lists and which reports the discard-by-age may remove.
 // The marker / agent.md format itself is lib/agentTasks.ts. Covered by
 // tests/lib/agentTaskUi.test.ts.
-// Docs: .agents/context/patterns.md "Tareas con agentes: interfaz".
+// Docs: `.agents/context/agent-tasks/ui.md`.
 
 import {
   AGENT_FINISHED_STATES,
@@ -323,7 +323,7 @@ const AGENT_PROGRESS_LOG_ENTRY_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\
  * oldest first, '; ' between them: `<ISO> <percent | -> <text>`, '%' and ';'
  * of the text as %25 / %3B) — [] without one. Tolerant:
  * an entry that does not read is skipped. The same reading as the CLI's
- * (parseAgentProgressLog); format in note-format.md.
+ * (parseAgentProgressLog); format in `.agents/context/agent-tasks/format.md` § "`progressLog`".
  */
 export function agentProgressLog(meta: Readonly<Record<string, string>> | null | undefined): AgentProgressEntry[] {
   const entries: AgentProgressEntry[] = []

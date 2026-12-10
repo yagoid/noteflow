@@ -12,7 +12,7 @@
 // in an Oilpan pool that never returns to the OS, so the app went from ~170 MB at startup to
 // ~405 MB at rest. A fixed 1.3 factor (the "conservative" mode Chrome uses on low-memory
 // devices) leaves the same navigation at ~255 MB at rest, with main-thread GC pauses of
-// 3–9 ms at most. Details in .agents/context/patterns.md § "Memoria del renderer".
+// 3–9 ms at most. Details in `.agents/context/desktop/windows.md` § "Memoria del renderer".
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.HEAP_GROWING_PERCENT = void 0;
 exports.rendererJsFlags = rendererJsFlags;

@@ -491,7 +491,8 @@ async function applyNoteUpdate(get: StoreGet, set: StoreSet, id: string, patch: 
     return true
   }
   // Every section write of a regular note funnels through here: stamp the per-section
-  // `updated` of the sections whose content or name really changed (see note-format.md).
+  // `updated` of the sections whose content or name really changed (see
+  // `.agents/context/note-format.md` § "`updated` por sección").
   if (patch.sections !== undefined) {
     patch = { ...patch, sections: stampSectionEdits(note.sections, patch.sections, new Date().toISOString()) }
   }

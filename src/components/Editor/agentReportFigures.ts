@@ -9,13 +9,14 @@ import './agentTasks.css'
 
 // The pictures of an agent's report: what `noteflow task finish` embedded —
 // screenshots as data: images, Excalidraw / Mermaid diagrams as drawing blocks
-// (note-format.md "Bloque de dibujo"). htmlFromMarkdown gives a drawing as its
+// (`.agents/context/editor/drawing.md`). htmlFromMarkdown gives a drawing as its
 // text (a static report has no node view): useAgentReportFigures draws it with
 // the editor's own static preview (lib/drawing/drawingPreview.ts; never in a
 // sticky, which does not load Excalidraw) and opens any picture larger on a
 // click or Enter (AgentFigureViewer.tsx). Used by the report menu
 // (AgentReportPopover) and the task's detail in the agents view
-// (AgentTaskDetail). Docs: patterns.md "Tareas con agentes: interfaz".
+// (AgentTaskDetail). Docs: `.agents/context/agent-tasks/ui.md` § "Ficheros cambiados, informe del agente
+// e imágenes".
 
 /** The class of the larger view: a press inside it is not "outside" the report that opened it. */
 export const AGENT_FIGURE_VIEWER_CLASS = 'agent-figure-viewer'

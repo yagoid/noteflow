@@ -28,8 +28,8 @@
 //     `noteflow` package system-wide.
 //   - linux-appimage: everything happens on a temp copy of the AppImage.
 //
-// Run `node scripts/update-e2e.cjs --help` for usage. Docs: .claude/context/release.md
-// § "Test E2E del updater".
+// Run `node scripts/update-e2e.cjs --help` for usage. Docs:
+// `.agents/context/release/capture.md` § "Test E2E del updater".
 'use strict'
 
 const fs = require('fs')
@@ -56,7 +56,7 @@ const KNOWN_BROKEN = {
     'linux-appimage':
       'v2.0.0 picks the Linux asset by distro, not by "runs from an AppImage": on Debian-based ' +
       'systems it installs the .deb with pkexec (the AppImage stays old), elsewhere it builds ' +
-      'NoteFlow-X-x86_64.AppImage, which is never published. See release.md "Puntos conocidos".',
+      'NoteFlow-X-x86_64.AppImage, which is never published. See .agents/context/release.md § "Puntos conocidos para las notas de release".',
   },
 }
 
@@ -679,7 +679,7 @@ async function runScenario(opts) {
         warn(`your REAL profile has ${realSync.join(' + ')} sync on: the installer's relaunch runs with that profile ` +
           `(no --user-data-dir reaches it) but inherits this run's temp NOTEFLOW_NOTES_DIR, so for ~5 s it syncs your ` +
           `real account into a temp dir (and writes lastSync/journal to the real settings.json). Use the test account ` +
-          `or disconnect sync first — release.md § "Test E2E del updater"`)
+          `or disconnect sync first — .agents/context/release/capture.md § "Efectos secundarios en Windows"`)
       }
       warn('closing every running NoteFlow.exe (taskkill /F /IM NoteFlow.exe)')
       run('taskkill', ['/F', '/T', '/IM', 'NoteFlow.exe'])

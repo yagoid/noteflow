@@ -37,7 +37,7 @@
 //   - The project folder of a note is only ever set through the native folder
 //     dialog (`agentTasks.folders`, not writable by the page either).
 //   - Main also refuses to launch with the feature off or for an encrypted note.
-// Docs: .agents/context/patterns.md "Tareas con agentes: ejecutar".
+// Docs: `.agents/context/agent-tasks/run.md`.
 
 import { createHash } from 'crypto'
 import { AGENT_ID_RE, AGENT_MODEL_RE, AGENT_RUN_PRESET_NAMES, isAgentEffort, sanitizeAgentTaskSettings, type AgentLaunchMode, type AgentTaskSettings } from './agentTasks'

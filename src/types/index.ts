@@ -846,7 +846,8 @@ export interface UiSettings {
 
 /**
  * Payload of main's `notes-archived` broadcast: the notes "use only the notes from …" moved
- * out of the notes dir into the local archive (sync.md "Origen del dir de notas").
+ * out of the notes dir into the local archive (`.agents/context/sync/origin.md` § "Las notas
+ * archivadas salen de la memoria de cada ventana").
  */
 export interface NotesArchivedEvent {
   /** Ids of the archived notes (one may be missing when its note.md could not be read). */

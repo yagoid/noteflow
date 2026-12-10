@@ -4,8 +4,8 @@
 // asks of the clipboard before touching the document: is this HTML a
 // ProseMirror copy, is this text a spreadsheet range, is this image just a
 // picture of a copied table. Strings in, booleans out (HTML is read with the
-// browser's DOMParser). Decisions are documented in .agents/context/patterns.md
-// ("Editor: teclado y portapapeles de tablas").
+// browser's DOMParser). Decisions are documented in
+// `.agents/context/editor/tables.md` § "Portapapeles de tablas".
 
 import { looksLikeTabularText } from './tableData'
 

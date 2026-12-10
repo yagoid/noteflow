@@ -169,7 +169,8 @@ export const en = {
   // "#faq": short questions and answers, all visible (FaqSection.astro). Each `a` is the visible
   // answer (inline HTML: <code>, and `{pricing}` = the locale's /pricing URL, filled in by
   // Home.astro); the FAQPage JSON-LD derives its plain text from it, so there is no second copy.
-  // Facts with a source of truth elsewhere (see .agents/context/web.md, "#faq"): default notes
+  // Facts with a source of truth elsewhere (see `.agents/context/web/inventory.md` § "`#faq`:
+  // preguntas frecuentes"): default notes
   // dir, CLI availability, paid plans, agent names.
   faq: {
     kicker: 'FAQ',

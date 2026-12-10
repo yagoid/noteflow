@@ -72,7 +72,7 @@ interface NoteSectionMapProps {
  * right of the list (the peek; timing in sectionPeekEngine.ts). Open note: the line
  * unfolds into a block of cells like the editor's section map, the open section solid,
  * capped at two rows with a "+N" cell (OpenSectionMap). A search shows the matching
- * notes' map inline. See "Sidebar: item de nota" in .agents/context/patterns.md.
+ * notes' map inline. See `.agents/context/views/sidebar-note-item.md`.
  */
 export function NoteSectionMap({
   note, isActive, openSectionId, searchQuery, sectionTagColors, handlers, inGroupPeek = false,

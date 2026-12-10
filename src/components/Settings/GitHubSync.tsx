@@ -25,7 +25,8 @@ type SetupStep = 'idle' | 'waiting-auth' | 'completing'
 // Opened from the Cloud overview while Cloud is on (`cloudEnabled`), it is
 // informative only: what GitHub Sync offers + "turn off Cloud first", with no
 // way to connect — the device flow ends in an initial pull of the repo that
-// could bring back notes deleted under Cloud (see .agents/context/sync.md).
+// could bring back notes deleted under Cloud (see
+// `.agents/context/sync/provider.md` § "Interfaz `SyncProvider` y backend activo").
 // Cloud turned off meanwhile → the normal setup form, live.
 export function GitHubSetup({
   cloudEnabled = false,

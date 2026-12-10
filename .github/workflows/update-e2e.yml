@@ -1,6 +1,6 @@
 # End-to-end test of the in-app updater on real packaged builds (scripts/update-e2e.cjs).
 # Manual / reusable only: NOT wired into release.yml. Run it before publishing a release
-# draft (see .claude/context/release.md § "Test E2E del updater").
+# draft (see .agents/context/release/capture.md § "Test E2E del updater").
 #
 # Per platform it builds the CANDIDATE (current checkout, version `version`) into
 # release/ and a re-packaged NEXT version into release-e2e-next/, then runs:

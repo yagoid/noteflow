@@ -6,7 +6,7 @@
 // Pure ProseMirror: no editor, no store — the caller dispatches and then
 // reconciles / discards the reports (agent.md). Covered by
 // tests/lib/agentTaskBulk.test.ts.
-// Docs: .agents/context/patterns.md "Tareas con agentes: enviar" (barra de cola → lista).
+// Docs: `.agents/context/agent-tasks/send.md` § "Lista de tareas de la barra".
 
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'

@@ -38,7 +38,7 @@
 //   - The project folder of a note is only ever set through the native folder
 //     dialog (`agentTasks.folders`, not writable by the page either).
 //   - Main also refuses to launch with the feature off or for an encrypted note.
-// Docs: .agents/context/patterns.md "Tareas con agentes: ejecutar".
+// Docs: `.agents/context/agent-tasks/run.md`.
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AGENT_RUN_SCRIPT_TTL_MS = exports.AGENT_RUN_TEXT_TTL_MS = exports.AGENT_RUN_TMP_PREFIX = exports.AGENT_URL_DENIED_SCHEMES = exports.AGENT_URL_MAX = exports.AGENT_URL_PROMPT_MAX = exports.AGENT_APPROVALS_MAX = exports.AGENT_RUN_MAX_TEXT = exports.AGENT_RUN_MAX_TASKS = void 0;
 exports.isAgentNoteId = isAgentNoteId;

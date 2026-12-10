@@ -14,7 +14,7 @@
 // the editor can produce (load → save → load gives back the same document),
 // and stable for any other markdown. tests/lib/editorRoundTrip.test.ts checks
 // both against the real editor schema; the inherent ambiguities of the format
-// are listed there and in .claude/context/patterns.md.
+// are listed there and in `.agents/context/editor/markdown.md` § "Ambigüedades del formato".
 //
 
 import {
@@ -1418,7 +1418,7 @@ function renderCell(c: string): string {
   return c.split(/<br\s*\/?>/i).map(inline).join('<br>')
 }
 
-// ── Column widths (lib/tableWidth.ts; note-format.md "Tablas: ancho de columna") ──
+// ── Column widths (lib/tableWidth.ts; `.agents/context/note-format.md` § "Tablas: ancho de columna") ──
 //
 // A width is the dash count of the column's separator cell. Only read when the
 // separator is spaced the way NoteFlow writes it and is NOT lined up with the

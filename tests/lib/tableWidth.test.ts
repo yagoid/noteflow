@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 //
-// Column widths of tables (lib/tableWidth.ts; format in .agents/context/
-// note-format.md "Tablas: ancho de columna"): the separator's dash count,
+// Column widths of tables (lib/tableWidth.ts; format in
+// `.agents/context/note-format.md` § "Tablas: ancho de columna"): the separator's dash count,
 // through the editor's real load / save pipeline (helpers/editorPipeline.ts).
 // The read side alone (htmlFromMarkdown) is also in markdownHtml.test.ts.
 

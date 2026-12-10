@@ -1,8 +1,8 @@
 // Agent tasks in the CLI (cli/noteflow.js, `noteflow task …`): a checklist task
 // handed to an external AI agent. Its state is a marker on the task's own line
 // ('🤖<id>:<state>', after the 📅/⏰/🔺 annotations) and the detail lives in the
-// note folder's reserved agent.md (one block per task) — see note-format.md
-// "Tareas para agentes".
+// note folder's reserved agent.md (one block per task) — see
+// `.agents/context/agent-tasks/format.md`.
 //
 // Three layers: the pure helpers (marker, task lines, agent.md), the commands
 // through the real CLI, and the sync of agent.md against an in-memory GitHub.

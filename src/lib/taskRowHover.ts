@@ -1,7 +1,7 @@
 // The row of a checklist task under the pointer (components/Editor/TaskRowHover.ts):
 // the pure choice, given the measured boxes of the tasks around a Y.
 // Covered by tests/lib/taskRowHover.test.ts.
-// Docs: .agents/context/patterns.md "Editor: menú de tarea" (franja de la fila).
+// Docs: `.agents/context/editor/tasks.md` § "Franja de la fila".
 
 /** A task's `<li>` measured in client coordinates. */
 export interface TaskRowBox {

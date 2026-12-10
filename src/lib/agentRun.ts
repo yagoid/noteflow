@@ -2,7 +2,7 @@
 // of the renderer's side. What main does — the launcher script, the terminal,
 // the link — is electron/agentRun.ts; the editor glue is
 // components/Editor/useAgentTask.ts. Covered by tests/lib/agentRun.test.ts.
-// Docs: .agents/context/patterns.md "Tareas con agentes: ejecutar".
+// Docs: `.agents/context/agent-tasks/run.md`.
 
 import {
   AGENT_EFFORT_PRESETS,

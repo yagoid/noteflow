@@ -1,6 +1,6 @@
 "use strict";
 // Linked notes — IO half (main process). Pure logic in linkedNotesLogic.ts; the
-// design and invariants are in .agents/context/patterns.md § "Notas vinculadas":
+// design and invariants are in `.agents/context/notes/linked.md`:
 //   - the linked file is NEVER deleted or moved by any code path (unlink only
 //     drops the registry entry, its cache and its draft);
 //   - a write only happens if the disk still holds the version the edit was

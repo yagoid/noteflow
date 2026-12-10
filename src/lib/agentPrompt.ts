@@ -2,7 +2,7 @@
 // (the queue bar, the button over a selection, the report menu). Pure: text in,
 // text out, in the app's language; the commands are the CLI's, verbatim
 // (`noteflow help task`). Covered by tests/lib/agentPrompt.test.ts.
-// Docs: .agents/context/patterns.md "Tareas con agentes: enviar".
+// Docs: `.agents/context/agent-tasks/send.md` § "El prompt".
 
 import { getMessages, plural, tf, type Lang } from '../i18n'
 import { AGENT_ID_RE, agentTaskText } from './agentTasks'

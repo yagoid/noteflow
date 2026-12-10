@@ -12,7 +12,7 @@
 //   touched — so a pasted table always saves as a markdown pipe table: header
 //   in row 0, no merged cells, rectangular, no nested tables, one alignment and
 //   one width per column (the header cell's; widths only from NoteFlow's HTML).
-// Decisions: .agents/context/patterns.md ("Editor: teclado y portapapeles de tablas").
+// Decisions: `.agents/context/editor/tables.md` § "Portapapeles de tablas".
 
 import { Extension } from '@tiptap/core'
 import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode, type Schema } from '@tiptap/pm/model'

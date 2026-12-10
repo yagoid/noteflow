@@ -2,7 +2,7 @@
 // task has spent"): the `usage` key `noteflow task report / ask / finish /
 // fail` write by themselves, measured from the session records of Claude Code
 // and Codex. The records here are synthetic, in throwaway CLAUDE_CONFIG_DIR /
-// CODEX_HOME dirs. Docs: .agents/context/patterns.md § CLI "Tareas para agentes".
+// CODEX_HOME dirs. Docs: `.agents/context/agent-tasks/cli-task.md` § "Uso y coste (`usage`)".
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'

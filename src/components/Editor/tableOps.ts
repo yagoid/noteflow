@@ -22,8 +22,7 @@
 // one). Structural commands rebuild the
 // table's rows and normalize cell types to that invariant. Tables with merged
 // cells (only possible from pasted HTML) are rejected by every command.
-// Decisions are documented in .agents/context/patterns.md ("Editor:
-// operaciones de tabla").
+// Decisions are documented in `.agents/context/editor/tables.md` § "Operaciones de tabla".
 
 import type { Editor } from '@tiptap/core'
 import { Fragment, type Node as PMNode, type NodeType, type ResolvedPos } from '@tiptap/pm/model'

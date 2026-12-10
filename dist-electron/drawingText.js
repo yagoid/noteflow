@@ -3,7 +3,7 @@
 // semantic index see of a drawing, and how a section a model rewrote gets its drawings back.
 //
 // A drawing block is plain markdown in a section (format: src/lib/drawing/drawingBlock.ts,
-// .agents/context/note-format.md): two comment markers around one code fence — `mermaid`
+// `.agents/context/editor/drawing.md`): two comment markers around one code fence — `mermaid`
 // (the source, text) or `excalidraw` (the scene: one JSON object per line). A scene must
 // never reach a model nor an embedding as JSON: it is collapsed to one numbered line,
 // `[drawing #n: label · label ; A → B]`.

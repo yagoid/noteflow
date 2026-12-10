@@ -47,7 +47,7 @@ import { settleNoteWrites, useNotesStore } from './notesStore'
 //     and a passive watch (the agents view, the title bar's list) only runs it
 //     when it is due.
 //
-// Docs: .agents/context/patterns.md "Tareas con agentes: interfaz".
+// Docs: `.agents/context/agent-tasks/ui.md` § "Estados en vivo: `agentTasksStore`".
 
 const TICK_MS = 60_000
 /** A write of main that found the note's lock busy (an agent's CLI was writing) is tried once more, this much later. */

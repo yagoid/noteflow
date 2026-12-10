@@ -1,8 +1,8 @@
 // Landing "#agents" section (AgentsSection.astro): the looping demo of six fictional agent tasks
 // of a note, shown as its Markdown files on disk and as the cards NoteFlow draws from them.
 // Shared by the server render (initial state, in the HTML) and the client script (the loop), so
-// both produce the same markup. The format it imitates is the real one (.agents/context/
-// note-format.md § "Tareas para agentes"): a ` 🤖<id>:<state>` marker at the end of the task line
+// both produce the same markup. The format it imitates is the real one
+// (`.agents/context/agent-tasks/format.md`): a ` 🤖<id>:<state>` marker at the end of the task line
 // and one `<!-- task:<id> -->` block per task in the note's `agent.md`. The data is fictional.
 import type { Content } from '../i18n/en';
 

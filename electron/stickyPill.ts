@@ -180,8 +180,9 @@ export function stackedPillRest(
  *
  * `margin`: on Windows the inner 5px of a window are its resize border, which takes hover and
  * clicks, and there is no turning it off (`setResizable` brings the system frame back, see
- * patterns.md): they are left out of the visible region. The window also can't be shorter than
- * 39px there: with a small UI text size, the rows below the pill are more than these 6.
+ * `.agents/context/desktop/windows.md` § "Bordes de redimensionar y `setResizable` (Windows)"):
+ * they are left out of the visible region. The window also can't be shorter than 39px
+ * there: with a small UI text size, the rows below the pill are more than these 6.
  */
 export function pillFrame(platform: string): PillFrame {
   return { bothSlots: platform !== 'linux', margin: platform === 'win32' ? 6 : 0 }

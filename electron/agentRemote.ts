@@ -35,8 +35,8 @@
 //   - A host that cannot run one writes runRejected (a code) + runRejectedAt +
 //     runRejectedBy and removes the request; the task stays queued.
 // Mirrors: cli/noteflow.js has the same request / code functions (parity tested
-// in tests/cli/agentRemote.test.ts). Docs: .agents/context/patterns.md
-// "Tareas con agentes: ejecutar desde otro dispositivo", note-format.md (keys).
+// in tests/cli/agentRemote.test.ts). Docs: `.agents/context/agent-tasks/remote.md` and, for the keys,
+// `.agents/context/agent-tasks/format.md` § "Petición de «Run en otro equipo»".
 
 import { createHash, createHmac, timingSafeEqual } from 'crypto'
 import {

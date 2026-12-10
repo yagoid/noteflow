@@ -7,7 +7,7 @@
 // copied into the notes dir — and nothing of NoteFlow (frontmatter, ids,
 // metadata) is ever written into it. Everything NoteFlow needs (title alias,
 // group/folder, favorite…) lives in a local registry (userData/linked-notes.json,
-// never synced). See .agents/context/patterns.md § "Notas vinculadas".
+// never synced). See `.agents/context/notes/linked.md`.
 //
 // This module is the PURE half (no Electron, no fs): registry sanitizing, path
 // normalization/dedupe, the text/binary check, the byte-exact split/reassembly of
@@ -63,7 +63,8 @@ exports.LINKED_SECTION_ID = 'body';
 /**
  * Bigger files open read-only (the editor is not meant for multi-megabyte documents). Also
  * for plain-text files (logs…): the store keeps several copies of the body (content, disk
- * body, synced content, draft) and the semantic index embeds all of it — see patterns.md.
+ * body, synced content, draft) and the semantic index embeds all of it — see
+ * `.agents/context/notes/linked.md` § "Solo archivos de texto y límite de tamaño".
  */
 exports.MAX_LINKED_FILE_BYTES = 2 * 1024 * 1024;
 /** How much of a file is sniffed for a NUL byte (= binary) when linking a file too big to read whole. */

@@ -504,7 +504,7 @@ describe('htmlFromMarkdown — code block trailing blank lines', () => {
   })
 })
 
-// Column widths (lib/tableWidth.ts, note-format.md "Tablas: ancho de columna"):
+// Column widths (lib/tableWidth.ts, `.agents/context/note-format.md` § "Tablas: ancho de columna"):
 // the dash count of a separator cell, read only from a separator spaced the way
 // NoteFlow writes it and not lined up with the header. The writer side
 // (htmlToMarkdown) needs a DOM: tests/lib/tableWidth.test.ts.
