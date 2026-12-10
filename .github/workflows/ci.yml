@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # La batería solo se ha validado en Windows (rutas, CRLF, enlaces de .claude/ sin symlinks).
+    # Añadir ubuntu-latest como segunda plataforma es una mejora futura.
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Incluye el validador de la documentación para agentes (tests/docs/).
+      - name: Tests
+        run: npm test
+
+      - name: dist-electron/ al día con electron/
+        run: npm run check:dist-electron
+
+      # `npm run lint` se añadirá cuando main esté en verde (hoy tiene errores de base).
