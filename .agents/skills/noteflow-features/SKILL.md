@@ -5,9 +5,10 @@ description: Funcionalidades, diseño de UI y experiencia de usuario de NoteFlow
 
 # NoteFlow — Funcionalidades y Diseño
 
-> **Mantenimiento:** al implementar una feature importante, actualizar esta skill **y** la
-> documentación de `.agents/context/` (arquitectura/IPC/release — ver el mapa en `AGENTS.md`). Si
-> toca el CLI, también `cli/noteflow-cli/SKILL.md`. La fuente de verdad de los atajos es
+> **Mantenimiento:** esta skill sigue `.agents/rules/docs-authoring.md`. Aquí va el producto y la UX
+> (comportamiento visible, reglas de UX y decisiones de diseño con su motivo); el detalle técnico va a
+> `.agents/context/` y el uso del CLI a `cli/noteflow-cli/SKILL.md`. Al cambiar una feature, corrige o
+> borra en el mismo commit lo que el cambio deja falso aquí. La fuente de verdad de los atajos es
 > `src/components/Settings/ShortcutsPanel.tsx`.
 >
 > **Teclas en macOS:** los atajos se documentan con `Ctrl` (Windows/Linux); en macOS `Ctrl` = **⌘
@@ -21,6 +22,10 @@ description: Funcionalidades, diseño de UI y experiencia de usuario de NoteFlow
 > El inglés es la fuente de verdad de las traducciones (`src/i18n/`). El contenido del usuario y las
 > respuestas del LLM van en el idioma del usuario, con independencia del idioma de la interfaz.
 
+- [¿Qué es NoteFlow?](#qué-es-noteflow)
+- [Diseñar UI nueva: proceso y principios](#diseñar-ui-nueva-proceso-y-principios)
+- [Referencias](#referencias)
+
 ## ¿Qué es NoteFlow?
 
 App de escritorio de notas rápidas para Windows/Linux/macOS, orientada a developers. Dark-first, sin
@@ -32,14 +37,14 @@ archivos `.md` locales, con sync privado opcional a GitHub y un CLI companion pa
 ## Diseñar UI nueva: proceso y principios
 
 Léelo **antes** de diseñar o implementar cualquier pieza visible (un chip, un menú, una barra, un
-panel). El resto de esta skill y de `.agents/context/patterns.md` **describe lo que ya existe**: sirve
+panel). El resto de esta skill y de `.agents/context/` **describe lo que ya existe**: sirve
 para saber cómo funciona una pieza, **no es una plantilla visual** para la siguiente. Copiar el aspecto
 del componente de al lado es justo lo que ha llevado a que todo lo nuevo saliera igual.
 
 ### Proceso
 
 **Por defecto, diseña tú y bien.** Sin que el usuario pida prototipos, una pieza visible nueva se
-diseña directamente aplicando los principios de abajo: no se le pregunta ni se le hacen variantes.
+diseña directamente aplicando § "Principios": no se le pregunta ni se le hacen variantes.
 Diseñar directamente no es copiar el componente de al lado: piensa la pieza para lo que tiene que
 comunicar.
 
@@ -54,7 +59,8 @@ comunicar.
 3. **Publícalo** (artifact) y deja que el usuario elija por pieza («B + Taco + R1», mezclas o
    «ninguna»). No implementes hasta que elija.
 4. **Implementa la variante elegida** tal como se eligió y apunta la elección en la doc del área
-   (`patterns.md`). Si al implementarla algo no encaja, pregunta; no vuelvas al estilo de antes.
+   (su fichero de `.agents/context/`). Si al implementarla algo no encaja, pregunta; no vuelvas al
+   estilo de antes.
 
 ### Principios
 
@@ -91,10 +97,10 @@ Salvo que la variante elegida los pida: pastillas tintadas con borde a juego (`b
 `border-x/30`) para todo; kickers o rótulos de sección en VERSALITAS con tracking; cajas de aviso
 tintadas dentro de un popover; rejillas etiqueta/valor; pie con una fila de botones de texto del mismo
 peso; icono + palabra donde el icono basta; emoji como icono (📅 ⏰); popovers anchos con scroll
-interno. El primer diseño de las tareas con agentes (2026-11-20, sustituido el 2026-11-21 por el de
-§ «El listón») los juntaba casi todos; los ficheros actuales ya no lo muestran.
+interno. El primer diseño de las tareas con agentes los juntaba casi todos; lo sustituyó el de
+§ "El listón: el rediseño de las tareas con agentes".
 
-### El listón: el rediseño de las tareas con agentes (2026-11-21)
+### El listón: el rediseño de las tareas con agentes
 
 Prototipo: <https://claude.ai/artifact/5WufZUyN7gnxEuJaTsKDwz>. Lo que eligió el usuario ilustra los
 principios (es un ejemplo del nivel, no una receta que copiar en otras features):
@@ -107,3 +113,29 @@ principios (es un ejemplo del nivel, no una receta que copiar en otras features)
   una línea; el informe plegado con «ver más»; acciones de poco peso como iconos y una sola principal.
 
 ---
+
+## Referencias
+
+Cada fichero describe un área de la app desde el usuario; ábrelo cuando la tarea toque esa área.
+
+- [references/interface.md](references/interface.md): estructura de la ventana, sidebar (fijado/flotante,
+  item de nota, footer), barra de título y botón de sync, ventana de Ajustes, grupos y carpetas, búsqueda
+  y paleta, menús contextuales, temas y tags.
+- [references/notes.md](references/notes.md): crear y organizar notas, notas temporales, notas
+  vinculadas, atrás/adelante, split, ventana de sección, secciones de una nota y su previsualización al
+  hover.
+- [references/views.md](references/views.md): vista de contenido (todo el contenido y cada grupo) y
+  vista de nota.
+- [references/editor.md](references/editor.md): modos y formatos del editor, listas, autocompletado,
+  tareas con fecha/alarma/importancia, relaciones entre secciones, kanban, fragmentos, ancho, índice y
+  progreso de checklists.
+- [references/tables-drawing.md](references/tables-drawing.md): tablas y dibujo (Excalidraw/Mermaid)
+  dentro de la nota.
+- [references/brain-ai.md](references/brain-ai.md): IA local (Related notes), vista cerebro, panel de IA,
+  chat y segundo cerebro.
+- [references/sync-account.md](references/sync-account.md): Ajustes → Sync, NoteFlow Cloud, historial de
+  versiones, GitHub Sync, cuenta NoteFlow y exportar/importar.
+- [references/desktop.md](references/desktop.md): cifrado, ventana sticky, tray, plantillas, arranque,
+  tour "What's new", nota de bienvenida, auto-actualización, CLI, atajos completos y almacenamiento.
+- Tareas con agentes (producto y UX: encargar tareas a un agente, estados, vista de agentes):
+  `.agents/context/agent-tasks/product.md`.
