@@ -21,7 +21,7 @@ con base, coordinación con el CLI) vive en `.agents/context/sync.md`; la puerta
 `.agents/context/sync/origin.md`; la subida condicionada y el camino de conflicto del pull, en
 `.agents/context/sync/github-conditional.md`; el espejo «Mirror to GitHub», en
 `.agents/context/sync/github-mirror.md`; el CLI con GitHub, en
-`.agents/context/sync/provider.md` § "El CLI con GitHub".
+`.agents/context/sync/cli-github.md` § "El CLI con GitHub".
 
 ## Auth, token y repo
 
@@ -272,7 +272,7 @@ el sync. Lógica de transiciones pura en `syncState.ts` (`tests/electron/syncSta
 ### `shas`: las bases
 
 La vista de la app de las bases del almacén compartido (`baseView()`,
-`.agents/context/sync.md` § "Modelo del sync"): relPath del ancla, de cada sección o de un metadato → blob-sha de la versión de la que desciende el
+`.agents/context/sync.md` § "Qué es una base y dónde vive"): relPath del ancla, de cada sección o de un metadato → blob-sha de la versión de la que desciende el
 disco.
 
 - Se relee del almacén cuando otro proceso lo movió (`getState`/`lockedState`) y se guarda en él con cada
@@ -357,7 +357,7 @@ pull no escribe ni cachea.
 - Tras las descargas, re-comprobación síncrona antes de escribir: si este dispositivo subió algo a la carpeta
   desde el listado (`dirMutatedSince`) o el `note.md` local cambió desde la decisión, no escribe ni cachea
   nada e `incomplete`.
-- La migración remota v1→v2 no borra un plano que no pudo leer (`.agents/context/note-format.md`).
+- La migración remota v1→v2 no borra un plano que no pudo leer (`.agents/context/note-format.md` § "Migración v1 → v2").
 - El CLI: `noteflow pull` igual (baja todo antes de escribir; si falla, error para esa nota) y
   `githubResolveConflictDir` devuelve `null` sin tocar nada.
 

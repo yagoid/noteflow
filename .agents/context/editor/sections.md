@@ -17,7 +17,7 @@ con scroll del sidebar, del peek de grupo y de las vistas generales) ni con `Sid
 
 La vista de nota es el mismo bloque con la vista previa dentro y comparte piezas (`.section-map-corner`,
 `.section-map-drop`, `reorderDropSide`, `resolveSectionInk`): si cambias una, revisa también
-`.agents/context/views/note-overview.md` § "Vista de nota". El mapa abierto de la fila del sidebar usa el
+`.agents/context/views/note-overview.md` § "Vista de nota (note overview)". El mapa abierto de la fila del sidebar usa el
 mismo plan con `maxRows: 2` y sin `addWidth` (ver `.agents/context/views/sidebar-note-item.md` §
 "Mapa abierto y tope de 2 filas").
 
@@ -227,7 +227,7 @@ desmontar comprueba `canKeepUndoHistory` (si no, una nota recién bloqueada o bo
 ## Historial de versiones: restaurar una sección (`lib/sectionRestore.ts`)
 
 Panel `src/components/VersionHistory/` (NoteFlow Cloud; servidor y modelo de datos en
-`.agents/context/cloud/settings.md` § "Historial de versiones", UX en la skill `noteflow-features`). Se abre
+`.agents/context/cloud/versions.md` § "Historial de versiones", UX en la skill `noteflow-features`). Se abre
 desde el `⋯` del editor y el menú del tab, solo si `canShowHistory`: ventana principal, no `standalone`, y
 nota no vinculada, sin contraseña y no `localOnly`. Lógica pura en `src/lib/versionHistory.ts` (tests en
 `tests/lib/versionHistory.test.ts`).

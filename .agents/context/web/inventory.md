@@ -160,25 +160,26 @@ desactualiza la web. Los prompts viven en `ai.en.ts` como constantes exportadas,
 
 ## `/features`
 
-Fuente de verdad: **skill `noteflow-features`** (y el código que cita). Cada sección es un bloque visual:
+Fuente de verdad: **skill `noteflow-features`** (y el código que cita); las tareas con agentes, en
+`.agents/context/agent-tasks/product.md`. Cada sección es un bloque visual:
 lede de 1-2 frases + clip y/o mock HTML/CSS + *facts* de una línea (objetivo ≤ ~90 palabras visibles por
 bloque; el detalle vive en la app). Si la app cambia, corregir el *fact*, no volver a añadir prosa.
 Piezas de composición reutilizables en `FeaturesPage.astro`.
 
 | Sección | Sincronizar si cambia |
 |---|---|
-| `#organize` | skill (Grupos/Carpetas, ítem de nota del sidebar, Secciones, previsualización al hover) |
-| `#templates` | skill (Plantillas); rutas de UI con las etiquetas de la app |
-| `#sticky` | skill (Ventana sticky) + `StickyMock.astro` |
-| `#links` | skill + `src/lib/sectionRelations.ts` + `src/lib/kanban.ts` de la app |
-| `#snippets` | skill (Fragmentos) + `src/lib/snippets.ts` de la app |
+| `#organize` | `.agents/skills/noteflow-features/references/interface.md` § "Grupos y carpetas" y § "Item de nota del sidebar"; `.agents/skills/noteflow-features/references/notes.md` § "Secciones dentro de una nota" y § "Previsualización de sección al hover" |
+| `#templates` | `.agents/skills/noteflow-features/references/desktop.md` § "Plantillas de nota"; rutas de UI con las etiquetas de la app |
+| `#sticky` | `.agents/skills/noteflow-features/references/desktop.md` § "Ventana sticky" + `StickyMock.astro` |
+| `#links` | `.agents/skills/noteflow-features/references/editor.md` § "Relacionar secciones" y § "Tablero kanban dentro de la nota" + `src/lib/sectionRelations.ts` + `src/lib/kanban.ts` de la app |
+| `#snippets` | `.agents/skills/noteflow-features/references/editor.md` § "Fragmentos (Snippets)" + `src/lib/snippets.ts` de la app |
 | `#shortcuts` | `src/components/Settings/ShortcutsPanel.tsx` de la app (datos en `features.{en,es}.ts` como `combos`) |
-| `#views` | skill (Vista de contenido, Vista de nota, Sidebar fijado/flotante) |
-| `#temp` | skill (Notas temporales) |
-| `#history` | skill (Historial de versiones) + `src/i18n/{en,es}/versionHistory.ts` de la app + `.agents/context/cloud/overview.md` (retención de 30 días) |
-| `#agent-tasks` | skill (Tareas con agentes) + `src/i18n/{en,es}/editor.ts` (`agentTask`) y `settings.ts` (`agents`) de la app; la nota de límites va **a la par** con `/agents#limits` |
-| `#encryption` | skill / `src/lib/noteUtils.ts` de la app (AES-256-GCM + PBKDF2, sin backdoor, CLI e índice no las leen) |
-| `#ai-hidden` | skill; va en pareja con `#encryption` (`.nf-feat-pair`) |
+| `#views` | `.agents/skills/noteflow-features/references/views.md`; `.agents/skills/noteflow-features/references/interface.md` § "Sidebar fijado / flotante" |
+| `#temp` | `.agents/skills/noteflow-features/references/notes.md` § "Notas temporales" |
+| `#history` | `.agents/skills/noteflow-features/references/sync-account.md` § "Historial de versiones de una sección" + `src/i18n/{en,es}/versionHistory.ts` de la app + `.agents/context/cloud/versions.md` § "Límites, acceso y purga" (retención de 30 días) |
+| `#agent-tasks` | `.agents/context/agent-tasks/product.md` + `src/i18n/{en,es}/editor.ts` (`agentTask`) y `settings.ts` (`agents`) de la app; la nota de límites va **a la par** con `/agents#limits` |
+| `#encryption` | `.agents/skills/noteflow-features/references/desktop.md` § "Encriptación de notas" / `src/lib/noteUtils.ts` de la app (AES-256-GCM + PBKDF2, sin backdoor, CLI e índice no las leen) |
+| `#ai-hidden` | `.agents/skills/noteflow-features/references/notes.md` § "Ocultar a la IA"; va en pareja con `#encryption` (`.nf-feat-pair`) |
 | `#personalize` | `src/lib/themes.ts` de la app: **los swatches llevan colores literales** (14 temas) |
 
 **Clips de `/features`:** `public/clips/<id>.<lang>.{webm,webp}` (960×600, en bucle, sin audio, tema
@@ -197,8 +198,8 @@ bucle infinito, y con reduced-motion o sin JS quedan en estado estático.
 
 Página de hueco SEO: responde la búsqueda «notes app for AI agents» / «app de notas para agentes de IA»
 (en el `<title>` y el H1). Corta: **no es un volcado de `/features#agent-tasks`**; el detalle se queda allí
-y en `/cli#agent-tasks`, a los que enlaza. Fuente de verdad: skill `noteflow-features` (Tareas con
-agentes) y las etiquetas de la app. Reutiliza el clip `agent-tasks` del mosaico (`FeatureClip` con
+y en `/cli#agent-tasks`, a los que enlaza. Fuente de verdad: `.agents/context/agent-tasks/product.md` y las
+etiquetas de la app. Reutiliza el clip `agent-tasks` del mosaico (`FeatureClip` con
 `dir="mosaic"`): si se regraba, vale para las dos.
 
 | Sección | Sincronizar si cambia |
@@ -221,27 +222,27 @@ páginas de hueco van **una cada vez y solo si la anterior funciona**.
 
 | Sección | Sincronizar si cambia |
 |---|---|
-| `#what` | skill (Ventana sticky); ruta por defecto de las notas (igual que la FAQ) |
+| `#what` | `.agents/skills/noteflow-features/references/desktop.md` § "Ventana sticky"; ruta por defecto de las notas (igual que la FAQ) |
 | `#use` | `src/i18n/{en,es}/{noteMenu,sticky,settings}.ts` de la app |
 | `#wayland` | `needsSystemDrag` (`electron/main.ts`), `.agents/context/desktop/windows.md` § "Ventanas sticky (fold/unfold + shape)" |
 | `#install` | artefactos (`.agents/context/release.md` § "Artefactos"), README, FAQ de la landing |
-| `#limits` | README (PKGBUILD roto: Arch → AppImage), skill |
+| `#limits` | README (PKGBUILD roto: Arch → AppImage), `.agents/skills/noteflow-features/references/desktop.md` § "Ventana sticky" |
 
 ## `/pricing`
 
-Fuente de verdad: **`.agents/context/monetization.md`** (visión, "Precios"). Mensaje central: todo lo
+Fuente de verdad: **`.agents/context/monetization.md`** (§ "Visión de producto" y § "Precios"). Mensaje central: todo lo
 esencial es gratis y lo seguirá siendo; los planes compran comodidad, no capacidad. La página publica las
 cifras de precio (con IVA incluido: lo dicen la nota bajo las tarjetas, `#ai`/`#cloud` y la sección 3 de
 `/terms`) y van también al JSON-LD (`offers`); el checkout de Lemon Squeezy muestra el precio final.
 
 | Sección | Sincronizar si cambia |
 |---|---|
-| `#free` | `monetization.md` (visión) |
-| `#plans` | `monetization.md` § "Precios" y `src/lib/subscriptionPlans.ts` de la app |
+| `#free` | `.agents/context/monetization.md` § "Visión de producto" |
+| `#plans` | `.agents/context/monetization.md` § "Precios" y `src/lib/subscriptionPlans.ts` de la app |
 | `#ai` | catálogo de modelos curados **literal**: tabla `ai_models` de Supabase (última migración de catálogo en `supabase/migrations/`); añadir o retirar una fila **no** actualiza la web. El "≈14×" sale del `cost_index` de GET /models. No publicar el presupuesto en USD. Ver `.agents/context/monetization/managed-ai.md` |
-| `#cloud` | `.agents/context/cloud/overview.md` (historial de 30 días, cifrado dual) |
-| `#compare` | `monetization.md` (planes gestionado vs autogestionado) |
-| `#privacy` | `.agents/context/monetization/managed-ai.md` (privacidad) + `/ai#privacy` |
+| `#cloud` | `.agents/context/cloud/versions.md` § "Límites, acceso y purga" (historial de 30 días) y `.agents/context/cloud/overview.md` § "Modos de cifrado" (cifrado dual) |
+| `#compare` | `.agents/context/monetization.md` § "Visión de producto" (planes gestionados frente a lo gratuito) |
+| `#privacy` | `.agents/context/monetization/managed-ai.md` § "Privacidad" + `/ai#privacy` |
 
 La ruta de alta en la app que cita la página está desfasada: ver `.agents/context/web.md` § "Páginas
 legales" (ruta de borrado de cuenta).

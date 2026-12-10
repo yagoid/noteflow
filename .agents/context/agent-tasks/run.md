@@ -57,7 +57,7 @@ Ajustes → Agent tasks → **Run with**, guardado en `settings.json` → `agent
 porque los nombres de modelo no son intercambiables; ausente = el predeterminado del agente.
 
 - Las sugerencias de modelo salen de `AGENT_MODEL_CHOICES` (`src/lib/agentRun.ts`), la única lista. Hay que
-  revisarla cuando salen modelos nuevos (paso 0 del checklist de `.agents/context/release.md`). Para Claude
+  revisarla cuando salen modelos nuevos (paso 0 de `.agents/context/release.md` § "Checklist completo"). Para Claude
   Code incluye los alias `opus`/`sonnet`/`haiku`, que Claude Code resuelve al arrancar y así siguen solos al
   modelo más nuevo. Codex y Gemini CLI no llevan lista: nombran sus modelos por versión y cambian demasiado.
 - **El modelo solo aplica a Run en terminal con un preset que lo admite** (`agentModelPreset` /

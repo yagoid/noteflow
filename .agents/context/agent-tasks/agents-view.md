@@ -154,7 +154,7 @@ proyecto con marcadores mientras la vista está abierta, con el mismo `watch` de
 - Las primeras lecturas de los N proyectos entran al store en **una sola actualización**, para no
   re-renderizar ni reordenar grupos proyecto a proyecto.
 - Al cerrar la vista, las vigilancias se mantienen un minuto (la gracia al soltar de
-  `.agents/context/agent-tasks/ui.md` § "Tareas con agentes: interfaz").
+  `.agents/context/agent-tasks/ui.md` § "Estados en vivo: `agentTasksStore`").
 
 ## El cerebro detrás de la vista
 

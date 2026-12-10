@@ -251,7 +251,7 @@ Cloud **no** los borra (apagar Cloud conserva el estado para la misma cuenta); l
   dentro de una tabla (el conflicto envuelve la tabla entera). Sin base, una tabla cambiada en los dos lados
   no se fusiona por filas (caso abierto `table-two-way-without-a-base`).
 - **Vallas de código:** por líneas, y solo si el resultado sigue siendo una valla cerrada.
-- **Dibujos** (`.agents/context/editor/drawing.md` § "Bloque de dibujo"): atributos del marcador; escena
+- **Dibujos** (`.agents/context/editor/drawing.md` § "Fusión en el sync"): atributos del marcador; escena
   elemento a elemento por `id`; fuente Mermaid por líneas; un choque deja **las dos versiones enteras** del
   dibujo entre marcas (cada una sigue siendo un dibujo). Dos dibujos creados en el mismo punto quedan como
   dos bloques. **Kanban**: por sus marcadores, con pruebas.
@@ -414,7 +414,7 @@ conservada sigue listada. Decisión: `.agents/decisions/sync-edit-beats-delete.m
 - Mismos helpers en los dos backends (`planConflictCopy`/`buildConflictCopy` de `cloudSyncLogic.ts`,
   `writeConflictCopy` de `electron/conflictCopy.ts`), misma etiqueta i18n (`sync.conflictCopy`, inyectada
   con `setConflictCopyLabel`) y mismo aviso (`.agents/context/sync/provider.md` § "Aviso de copias y
-  fusiones con conflicto"). Residuales de Cloud en `.agents/context/cloud/engine.md`.
+  fusiones con conflicto"). Residuales de Cloud en `.agents/context/cloud/pull.md` § "Residuales asumidos".
 
 ## Metadatos de raíz con base
 

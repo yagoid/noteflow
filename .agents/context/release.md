@@ -56,11 +56,11 @@ release publicado antes de tiempo rompe la actualización de todos los usuarios 
      como migración versionada de solo datos (modelo: `supabase/migrations/0019_ai_models_gpt6.sql`)
      aplicada con `supabase db push`. La app no conoce los alias: quien tenía elegido el modelo retirado
      pasa al **primero** del catálogo, no a su sucesor (`effectiveModel`, ver
-     `.agents/context/ai/llm-chat.md`).
+     `.agents/context/ai/llm-chat.md` § "Presets y modelo efectivo").
 
    Desplegar funciones, tocar secretos de cobro o el catálogo es decisión del propietario: avisar y
    esperar su OK. Lo que se despliegue sin probar de punta a punta **no se anuncia** en las notas y se
-   deja escrito como "sin probar" en `.agents/context/monetization.md`.
+   deja escrito como "sin probar" en `.agents/context/monetization.md` § "Roadmap y huecos abiertos".
 2. **Bump de versión** (actualiza `package.json` **y** `package-lock.json`, sin commit ni tag):
    ```bash
    npm version X.Y.Z --no-git-tag-version

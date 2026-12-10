@@ -17,7 +17,7 @@ fondo, pero informa solo de lo que afecta a la corrección o incumple una regla,
    cambios de otras sesiones, que quedan fuera de alcance (como mucho, una nota informativa).
 2. Lee el contexto del área en el documento que indique el mapa de `AGENTS.md` y, si es UI, la skill
    `noteflow-features`.
-3. Recorre la lista de abajo y confirma lo dudoso ejecutándolo (`npm run build`, `npm test`,
+3. Recorre la lista de § "Qué compruebas" y confirma lo dudoso ejecutándolo (`npm run build`, `npm test`,
    `npm run lint`, `npm run check:dist-electron`), con las trampas de `.agents/context/environment.md`.
 4. Usa git solo para leer (`diff`, `status`, `log`, `show`). No ejecutes nada que cambie el árbol o el
    índice (`checkout`, `restore`, `reset`, `stash`, `clean`, `add`): borraría trabajo de otras sesiones.

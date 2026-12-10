@@ -161,12 +161,12 @@ Decisión: `.agents/decisions/cloud-tombstones.md`.
 - **403 de RLS (suscripción caducada):** `syncError` accionable; el drain de escrituras se **pausa** mientras
   la entitlement local diga «sin cloud» (sin bucle de reintentos) y se lanza un
   `account.refreshEntitlements()` en segundo plano (`markEntitlementBlocked`); una respuesta fresca sin `cloud`
-  **desactiva Cloud** (auto-activación en `.agents/context/monetization/managed-ai.md`). Mientras siga activo,
+  **desactiva Cloud** (`.agents/context/monetization/plans.md` § "Al confirmar la pérdida"). Mientras siga activo,
   el drain pausado repone `syncError` = error de suscripción en cada ciclo (el pull lo había limpiado), para
   que la UI y «Sync now» no den por bueno un sync que no puede subir. El pull sigue permitido.
 - **«Sin subir»:** `CloudSyncStatus.pendingChanges` = entradas del journal menos las que tienen timer de
   debounce vivo (`countPendingChanges`). Un pull OK limpia `syncError` pero no esto: la titlebar dice «Not
-  uploaded» hasta que el journal drena (`.agents/context/sync/provider.md`, botón de sync).
+  uploaded» hasta que el journal drena (`.agents/context/sync/provider.md` § "Sync manual y estado del botón de sync").
 - **Logs sin títulos:** los logs de consola del motor no llevan relPaths ni dirs (contienen el título de la
   nota); los errores de `fs` se loguean solo por su `code` (`redactError`). Los `syncError` de la UI sí pueden
   llevarlos (no se loguean).

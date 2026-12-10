@@ -27,7 +27,7 @@ En la transición real `signedIn` true → false (sign-out explícito y también
   reiniciar no lo cura porque está en disco; con `remoteKeysKnown === false` vería el setup y se comería un
   409. Todo se re-aprende en el primer auto-unlock de la cuenta nueva.
 - **IA:** si el proveedor activo era `noteflow`, vuelve al BYO/local
-  (`.agents/context/monetization/managed-ai.md`).
+  (`.agents/context/monetization/managed-ai.md` § "Al cerrar sesión, el asistente vuelve a BYO").
 - **Memoria de restauración:** `settings.json` → `accountRestore = {identity, cloudEnabled, aiManaged}`
   (email de la sesión que se cierra y dos booleanos; nunca tokens ni secretos, `parseAccountRestore` lo valida).
 
@@ -36,7 +36,7 @@ identidad, así que no se apaga Cloud, ni se suelta la DEK, ni se vuelve a BYO.
 
 **Perder la suscripción con la sesión iniciada** apaga Cloud por el mismo camino, pero sin borrar las claves ni
 escribir `accountRestore` (la cuenta no cambia), y solo cuando un fetch **fresco** confirma la pérdida
-(`planEntitlementSurfaces`; auto-activación en `.agents/context/monetization/managed-ai.md`).
+(`planEntitlementSurfaces`; `.agents/context/monetization/plans.md` § "Al confirmar la pérdida").
 
 ## Al iniciar sesión
 
@@ -64,7 +64,7 @@ escribir `accountRestore` (la cuenta no cambia), y solo cuando un fetch **fresco
   encenderse por detrás con un refresh posterior. Por mitades: tocar el asistente no debe tirar la activación
   de Cloud que aún espera sus entitlements.
 - Comprar con la sesión ya iniciada es el otro momento de auto-activación (baseline por identidad,
-  `stepEntitlementBaseline`, en `.agents/context/monetization/managed-ai.md`). No choca: en el login la
+  `stepEntitlementBaseline`, en `.agents/context/monetization/plans.md` § "Al comprar con la sesión iniciada"). No choca: en el login la
   baseline solo se fija, y cada camino omite lo que ya está activo.
 
 ## Ajustes → Sync (Settings UI)

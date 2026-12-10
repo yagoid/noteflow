@@ -94,7 +94,7 @@ configuración que se quiera comparar.
   <dir-resultados>`. Crea el worktree fuera del repo y fuera de `%TEMP%` (desde `%TEMP%` Claude Code no
   carga `CLAUDE.md`), aísla `APPDATA` y `NOTEFLOW_NOTES_DIR`, neutraliza el push y deniega el CLI
   `noteflow` y el git destructivo. Las pruebas del CLI escriben en la cuenta real de Cloud: el encargo
-  termina siempre con la frase de abajo. `NF_TEST_ROOT` (por defecto `~/nf-agent-tests`) fija dónde.
+  termina siempre con la frase final de § "Cómo lanzarlos". `NF_TEST_ROOT` (por defecto `~/nf-agent-tests`) fija dónde.
 - Al terminar, `run-scenario.sh --clean <id> <variante>`; nunca `git worktree remove` a secas: el worktree
   enlaza el `node_modules` real con una junction y lo borraría.
 - Antes, una sonda: el encargo «Sin leer ni abrir ningún fichero, copia literalmente el texto del primer

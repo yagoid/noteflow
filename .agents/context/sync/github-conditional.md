@@ -133,7 +133,7 @@ aplaza la carpeta y evita que la regla de borrado toque una nota recién subida.
 
 ## Aviso y residuales
 
-- Aviso: el mismo que Cloud (`.agents/context/sync/provider.md`, «Botón de sync de la titlebar»);
+- Aviso: el mismo que Cloud (`.agents/context/sync/provider.md` § "Sync manual y estado del botón de sync");
   `SyncStatus.conflictCopies`, `unencryptedCopies` y `conflictMerges`, solo en memoria, acumulados hasta
   *Dismiss*, se limpian en `disconnectGitHub()`.
 - Residuales asumidos: sin ninguna base de la carpeta (primera conexión, estado perdido) rige la regla LWW

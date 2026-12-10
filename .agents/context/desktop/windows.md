@@ -248,7 +248,7 @@ sigue a su panel, no al hash: una pill de relación hacia otra nota navega dentr
 `uiState`, no programa alarmas, no poda notas vacías y, si la nota desaparece, el panel queda en «note not
 found» en vez de saltar a otra nota. No monta `TitleBar` ni los listeners de IA; sync, indexado, auto-update
 y alarmas viven en main. La ventana de chat despegada (`#ai-chat`,
-`.agents/context/ai/editor-chat.md` § "Chat en el editor") reutiliza este rol.
+`.agents/context/ai/editor-chat.md` § "Ventana despegada") reutiliza este rol.
 
 Recibe `notes-updated` y `groups-updated` como cualquier ventana y carga grupos, colores de sección y
 plantillas (necesarias: «Save as template» reescribe `templates.json` entero). Tiene su propio handler de

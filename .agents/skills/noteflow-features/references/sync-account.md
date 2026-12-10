@@ -106,7 +106,7 @@ de los dos. Modelo técnico: `.agents/context/sync.md`.
   favorito, caducidad y alarmas (pueden sonar dos veces).
 - La app y el CLI del mismo equipo comparten lo que saben de la nube: lo que sube uno no le parece al
   otro un cambio de otro dispositivo, y un comando del CLI sube solo lo que escribió. Huecos que
-  quedan y casos límite: `.agents/context/sync.md` y `.agents/context/sync/edge-cases.md`.
+  quedan y casos límite: `.agents/context/sync/limits.md` y `.agents/context/sync/edge-cases.md`.
 
 ## NoteFlow Cloud (Settings → Sync)
 
@@ -187,7 +187,7 @@ GitHub: historial **por sección, dentro de la app y restaurable**, en vez de co
 - **Límites:** 30 días y un tope de versiones y de tamaño por sección. Renombrar la nota deja de
   mostrar el historial anterior al cambio de nombre. Desde la terminal: `noteflow history`.
 
-Detalle técnico: `.agents/context/cloud/settings.md` § "Historial de versiones" y
+Detalle técnico: `.agents/context/cloud/versions.md` § "Historial de versiones" y
 `.agents/context/editor/sections.md` § "Historial de versiones: restaurar una sección".
 
 ## GitHub Sync

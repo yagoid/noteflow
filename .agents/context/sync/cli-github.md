@@ -115,7 +115,8 @@ notas". En el CLI:
 - **En Windows** `origin merge` / `login --merge` escriben el origen en el `settings.json` compartido, así
   que resuelven **también** la elección pendiente de la app. El CLI no resetea el `sync-state.json` de la
   app: ese estado va estampado con su repo (`githubRemote`) y, si no coincide con la conexión viva,
-  `ensureStateOfConnection` lo vacía antes de drenar nada (`.agents/context/sync/origin.md`). Las bases no
+  `ensureStateOfConnection` lo vacía antes de drenar nada (`.agents/context/sync/origin.md` § "El estado es de
+  un repo"). Las bases no
   necesitan nada: el almacén compartido va por repo, y la adopción con reseteo del CLI vacía el del repo
   nuevo y su `cli-github-state.json` (que también va por `owner`/`repo`).
 

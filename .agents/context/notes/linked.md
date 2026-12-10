@@ -44,7 +44,7 @@ Dónde vive el código:
   `<id>.draft.json`, watchers, escritura atómica, `assets/`. **Toda lectura de un archivo vinculado es
   asíncrona** y las lecturas/escrituras de una nota van en serie (`serial`). Motivo: una unidad de red caída
   no debe colgar el main al arrancar, al enfocar ni al escribir. Canales `linked:*` en
-  `.agents/context/architecture.md`.
+  `.agents/context/architecture.md` § "Canales IPC".
 - **Renderer:** `src/lib/linkedNotes.ts` (wire → nota, Markdown vs texto plano, `findLinkedNoteByPath`,
   `decideLinkedReload`/`mergeLinkedWire`), `src/lib/linkedMarkdown.ts` (conservar el fuente), la rama
   `applyLinkedUpdate` y las acciones `syncLinkedNote`/`linkFiles`/`relocateLinkedNote`/`unlinkNote`/

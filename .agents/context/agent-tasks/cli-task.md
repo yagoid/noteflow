@@ -15,9 +15,9 @@
 
 Una tarea de checklist la ejecuta un agente externo; el estado va en un marcador de su línea
 (`🤖<id>:<estado>`) y el detalle en el fichero reservado `agent.md` de la carpeta de la nota. Formato
-(marcador, bloques, claves, huérfanos) en `.agents/context/agent-tasks/format.md` § "Tareas para
-agentes"; lanzar un agente es `noteflow run` (`.agents/context/agent-tasks/cli-run.md`); el lock entre
-procesos, en `.agents/context/agent-tasks/cli-run.md` § "Lock entre procesos y escritura atómica". Aquí,
+(marcador, bloques, claves, huérfanos) en `.agents/context/agent-tasks/format.md`; lanzar un agente es
+`noteflow run` (`.agents/context/agent-tasks/cli-run.md`); el lock entre procesos,
+en `.agents/context/agent-tasks/cli-run.md` § "Lock entre procesos y escritura atómica". Aquí,
 el lado del CLI: `cmdTask`, sección "Agent tasks" de `cli/noteflow.js`; subcomandos y flags en
 `noteflow help task`.
 

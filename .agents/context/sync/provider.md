@@ -32,7 +32,7 @@ muestra Ajustes → Sync: `.agents/context/cloud/settings.md` § "Settings UI".
   ofrece conectar GitHub con Cloud activo (`GitHubSetup` con `cloudEnabled` es solo informativo y pide
   apagar Cloud primero).
 - La única forma de refrescar el repo con Cloud activo es **«Espejar en GitHub»** (`mirrorToGitHub`), que
-  lo deja exacto (`.agents/context/sync/github.md`).
+  lo deja exacto (`.agents/context/sync/github-mirror.md`).
 - **Cerrar sesión de la cuenta NoteFlow apaga Cloud** (`disableCloudSync()`, que conserva
   `lastSync`/`pullSeq`/diario) y así libera la exclusión: GitHub vuelve a sincronizar solo en su siguiente
   tick si estaba conectado. Sin ese apagado la app se quedaba sin ningún backend activo (Cloud sin sesión no
@@ -153,7 +153,7 @@ seguir siendo cierto visto desde el proveedor:
 
 Antes de restaurar una versión, el panel de historial guarda en el historial el texto **actual** de la
 sección (IPC `cloud:versions-snapshot` → RPC `cloud_snapshot_file`; `.agents/context/cloud/versions.md` §
-"Historial de versiones"). La RPC copia la fila **del servidor**, así que antes
+"Captura antes de restaurar"). La RPC copia la fila **del servidor**, así que antes
 `cloudSync.flushPathForSnapshot` sube lo que este dispositivo tenga pendiente de ese fichero. Decide la
 función pura `planSnapshotFlush` (`cloudSyncLogic.ts`, tests en `tests/electron/cloudSnapshotFlush.test.ts`).
 

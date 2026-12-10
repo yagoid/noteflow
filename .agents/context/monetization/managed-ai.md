@@ -18,7 +18,7 @@
 La capa LLM ya habla con proveedores OpenAI-compatible con `baseUrl` propio
 (`electron/ai/llm/presets.ts`), así que el plan gestionado es un preset más (`noteflow`) que apunta
 a un proxy propio, no una implementación nueva. El cliente del chat y del catálogo:
-`.agents/context/ai/llm-chat.md`.
+`.agents/context/ai/llm-chat.md` § "Catálogo de modelos de NoteFlow AI".
 
 ## Proxy ai-proxy
 
@@ -96,7 +96,7 @@ servidor.
   (lo fuerza ese mismo 400 en `friendlyChatError`).
 - **Nada sigue automáticamente las versiones nuevas de OpenRouter:** si nadie toca la tabla, el plan
   sirve los mismos modelos indefinidamente. Revisarla va en el checklist de release
-  (`.agents/context/release.md`).
+  (`.agents/context/release.md` § "Checklist completo").
 - **El orden importa:** el primer modelo es el de por defecto de facto (`suggestedModels[0]`).
 
 ### Lectura y respaldo en el proxy
@@ -404,7 +404,7 @@ key, Local model), con un resumen honesto junto al título ("Not set up" si el p
 puede responder). El preset `noteflow` no aparece en ningún `<select>`. "Use NoteFlow AI" solo se
 ofrece con entitlement `ai` (o plan sin verificar); sin sesión o sin plan, la fila lleva a
 `PlanDetail` (`.agents/context/monetization/plans.md` § "Bloque de planes"). Detalle del selector:
-`.agents/context/ai/llm-chat.md`.
+`.agents/context/ai/llm-chat.md` § "Ajustes del asistente".
 
 **Reactividad de la config LLM:** el store `aiChatStore` recarga con `loadConfig()` ante
 `onAccountStatusChanged` y `onAiLlmPresetsChanged` a nivel de **ventana** (`App.tsx` y
@@ -420,7 +420,7 @@ en los dos sitios que activan el plan gestionado: las activaciones automáticas 
 `ai:llm-set-config` de la UI) o a `'anthropic'` (`byoFallbackProvider()`). Las keys BYO viven en
 `byPreset` y no se tocan, así que volver es inmediato. El dato llega al renderer como
 `LlmConfigPublic.lastByoProvider`, para que las cards "Your API key" / "Local model" preseleccionen
-ese proveedor. Encendido al volver a entrar: `.agents/context/monetization/plans.md` § "Auto-activación".
+ese proveedor. Encendido al volver a entrar: `.agents/context/monetization/plans.md` § "Al iniciar sesión".
 
 ## Privacidad
 

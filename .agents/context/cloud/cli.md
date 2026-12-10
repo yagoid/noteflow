@@ -32,7 +32,7 @@ dependencias (webcrypto + `fetch` de Node ≥ 18). Uso de cara al agente: `cli/n
   persiste **antes** de usar el access token; un 400/401 del refresh borra `cliAccount` («Session expired»).
   Un access token por invocación.
 - La única lectura de `settings.account` es la pista `desktopApp` de `status --json` (presencia de la sesión y
-  email; nunca el token). Login en dos pasos sin stdin para agentes: `.agents/context/cli/auth-install.md`.
+  email; nunca el token; `.agents/context/cli/auth-install.md` § "Pista `desktopApp` en `status --json`"). Login en dos pasos sin stdin para agentes: `.agents/context/cli/auth-install.md`.
 - **La DEK se obtiene en cada invocación y nunca se cachea en disco** (ni la passphrase): managed →
   `cloud-keys/unlock` en cada ejecución; e2ee → `NOTEFLOW_CLOUD_PASSPHRASE` o prompt con eco oculto (una entrada
   con forma de recovery code se trata como tal). Motivo: en e2ee la máquina no debe custodiar la clave; ese es

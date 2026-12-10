@@ -36,7 +36,8 @@
   Sin `scope=local` GoTrue revoca todas las sesiones del usuario (otros dispositivos y el CLI).
 - **`settings.json` en 0600:** todos los writers del `settings.json` de `userData` pasan por
   `electron/settingsFile.ts` (`writeSettingsFile`): escritura atómica (tmp en `0600` + rename) que
-  nunca guarda el `{}` de un fichero ilegible. Detalle en `.agents/context/architecture.md`.
+  nunca guarda el `{}` de un fichero ilegible. Detalle en `.agents/context/architecture.md` § "Lectura y
+  escritura de `settings.json`".
 
 ## Resiliencia de sesión y entitlements
 

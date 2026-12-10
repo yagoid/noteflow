@@ -70,7 +70,7 @@ script o tienen una trampa conocida.
 - En Windows el CLI que lanza *Run* corre en la terminal con el `node.exe` del equipo
   (`electron/systemNode.ts`), no con el binario de la app, que no recibe consola.
 - `electron/cloudConfig.ts` lleva la anon key de Supabase: es pública por diseño, no es una fuga.
-- `PKGBUILD` (Arch) está roto y no tiene soporte (`.agents/context/release.md`).
+- `PKGBUILD` (Arch) está roto y no tiene soporte (`.agents/context/release.md` § "Artefactos").
 - `electron/navigationGuard.ts`: ninguna ventana abre ni navega a contenido remoto; se aplica a todo
   `webContents` (`web-contents-created` en `main.ts`), así que una ventana nueva no necesita nada más.
 
@@ -86,7 +86,7 @@ Renderer (React)
 ```
 
 Excepción sin IPC: `window.noteflow.setUiZoom(factor)` llama a `webFrame.setZoomFactor` dentro del
-propio preload (zoom nativo del "UI text size", ver `.agents/context/desktop/themes.md`).
+propio preload (zoom nativo, `.agents/context/desktop/themes.md` § "UI text size").
 
 ## Canales IPC
 
@@ -159,7 +159,8 @@ Por eso estos canales reciben ids, nunca rutas, comandos ni secretos:
 
 - **Lecturas de notas con reintento:** `fs:read-all-notes` reintenta (6 × 800 ms) un listado vacío,
   por el `readdir` vacío transitorio de Windows, salvo cuando el archivo local acaba de vaciar el dir
-  (`notesDirEmptiedByArchive`). Ver `.agents/context/sync.md`.
+  (`notesDirEmptiedByArchive`). Ver `.agents/context/sync/origin.md` § "Las notas archivadas salen de la
+  memoria de cada ventana".
 - **Escritura condicionada:** `fs:write-note` no escribe nada y devuelve `{ok: false, changed: true}` si
   el disco no tiene lo esperado (`expectNoteMd` en notas cifradas, `expectFiles` en las demás). Registra
   lo escrito (`ownNoteWrites`) para que el watcher reconozca su eco por contenido.
@@ -181,11 +182,12 @@ Por eso estos canales reciben ids, nunca rutas, comandos ni secretos:
   las ventanas recarguen la config del LLM ya actualizada.
 - **`notes-archived`** sale justo antes del `notes-updated` del archivo local, y las ventanas quitan esas
   notas **solo de memoria**: `loadNotes` ignora un resultado vacío si el store tiene notas, así que la
-  recarga sola no las quitaría. Ver `.agents/context/sync.md`.
+  recarga sola no las quitaría. Ver `.agents/context/sync/origin.md` § "Las notas archivadas salen de la
+  memoria de cada ventana".
 - **`window:visibility`:** con `backgroundThrottling: false`, `document.hidden` nunca cambia; el cerebro
   3D para su bucle con este evento.
 - **Versión Microsoft Store** (`IS_STORE_BUILD`): los canales de actualizar, autostart y conectar el CLI
-  cortocircuitan sin escribir ni descargar (`.agents/context/release.md`).
+  cortocircuitan sin escribir ni descargar (`.agents/context/release.md` § "Microsoft Store (MSIX/APPX)").
 - **Feedback:** el diagnóstico solo se añade con la casilla marcada (opt-in) y lo compone main; sin
   sesión, con llavero bloqueado o con 401/403 se envía anónimo, y solo un 401 invalida el token.
 - **`activity:record-edit`** solo se emite por ediciones del usuario o del agente del chat, nunca desde
@@ -277,16 +279,16 @@ sobrevive a las escrituras de los demás. Claves de primer nivel (forma exacta e
 - **`cloudSync.encryptedDek`** solo se guarda si `safeStorage` está disponible; nunca con el fallback
   base64.
 - **`aiManagedCatalog`** es una caché del catálogo del proxy, no configuración: nunca se pisa con una
-  descarga fallida o inválida (`.agents/context/ai.md`).
+  descarga fallida o inválida (`.agents/context/ai/llm-chat.md` § "Catálogo de modelos de NoteFlow AI").
 - **`aiAutocomplete.enabled`** es local a propósito y apagado por defecto. Motivo: es una decisión de
   privacidad por dispositivo (envía a NoteFlow AI el texto cercano al cursor, el título y los nombres de
   las secciones).
 - **`syncOrigin`** (por backend: GitHub `repoId` + `owner`/`repo`; Cloud `userId` + `email`; opcionales
   `stale` y `notesDir`, un registro solo cuenta para su dir) lo escriben la app y el CLI con
-  read-modify-write; `disconnectGitHub` no lo borra. Ver `.agents/context/sync/origin.md`.
+  read-modify-write; `disconnectGitHub` no lo borra. Ver `.agents/context/sync/origin.md` § "El dato `settings.syncOrigin`".
 - **`accountRestore`** es una activación pendiente de las features de pago, sin secretos (email y dos
   booleanos): la escribe el sign-out o el sign-in con entitlements aún desconocidas; se consume al
-  llegar y un login nuevo la sustituye (`.agents/context/cloud/overview.md`).
+  llegar y un login nuevo la sustituye (`.agents/context/cloud/settings.md` § "Al iniciar sesión").
 - **`agentTasks`**: la saneada por `sanitizeAgentTaskSettings` (`electron/agentTasks.ts`); ausente =
   valores por defecto. Reglas que no se ven en el saneador:
   - `onFinish` y `batchMode` tienen por defecto `review` y `parallel`; un valor ausente o basura se lee
@@ -350,7 +352,7 @@ Nada de esto va al dir de notas ni se sincroniza.
   notas del remoto"; nunca se borran solas (`electron/notesArchive.ts`).
 - `sync-state.json` (GitHub) y `cloud-sync-state.json` (Cloud) — journals de sync, atómicos con copia
   `.bak`; llevan una copia de las bases para versiones anteriores, pero las bases de verdad están en el
-  dir de ajustes del CLI (`.agents/context/sync.md`). `cloud-base-content/<sha-256>` guarda los textos de base de Cloud de la
+  dir de ajustes del CLI (`.agents/context/sync.md` § "Qué es una base y dónde vive"). `cloud-base-content/<sha-256>` guarda los textos de base de Cloud de la
   app.
 - `tmp/agent-run-*` — temporales de un *Run* (se limpian solos).
 

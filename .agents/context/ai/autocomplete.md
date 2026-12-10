@@ -19,7 +19,7 @@ TipTap), `src/stores/aiAutocompleteStore.ts` y `src/lib/aiAutocomplete.ts` (regl
   `settings.aiLlm` ni por `electron/ai/llm/`: main llama a `POST <AI_PROXY_URL>/autocomplete` con el
   access token de la cuenta (401 → `invalidateAccessToken`). Prompt, modelo, `max_tokens` y
   temperatura los fija el servidor; el proxy aplica además un techo propio al autocompletado (detalle
-  en `.agents/context/monetization/managed-ai.md`). Respuesta: SSE estilo `chat.completion.chunk`.
+  en `.agents/context/monetization/managed-ai.md` § "Autocompletado en el editor"). Respuesta: SSE estilo `chat.completion.chunk`.
 - **Qué se envía:** hasta 1500 caracteres antes del cursor y 200 después (texto plano de la sección
   abierta), el título de la nota, el nombre de la sección activa y los nombres de las demás secciones.
   Decisión: `.agents/decisions/ai-autocomplete-context.md`.

@@ -271,7 +271,8 @@ pisando grupos/carpetas, `--force`…), modelo mental, chuleta de una línea por
 protocolos de sync. Lo que el CLI ya bloquea con un error autocorregible se resume en «lee el error», y el
 detalle que no es un riesgo va a `cmdHelp`. Motivo: las pruebas con modelos pequeños mostraron que fallan
 por olvidar reglas enterradas en un fichero largo. Antes de quitar un aviso, rastrea con `git log -S` por
-qué se añadió.
+qué se añadió. Presupuesto: ≤ 500 líneas y ≤ 40.000 bytes
+(`.agents/rules/cli.md` § "La skill se distribuye").
 
 ### Comandos pensados para agentes
 

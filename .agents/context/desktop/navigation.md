@@ -109,7 +109,7 @@ en el textarea.
 ### Fusión
 
 `mergeContent` (`src/lib/contentMerge.ts`) es la fusión por ítems de los motores de sync
-(`mergeSectionText` de `electron/sectionMerge.ts`, `.agents/context/sync.md` § "Modelo del sync") con un
+(`mergeSectionText` de `electron/sectionMerge.ts`, `.agents/context/sync.md` § "La fusión de una sección, por ítems") con un
 atajo para «un lado ya contiene lo que añadió el otro y añade lo suyo». Un choque real deja marcas ⚠️ con las
 etiquetas del renderer (`editor.conflictMarkers`), nunca dos líneas seguidas sin aviso. El resultado es
 contenido local nuevo: se muestra y se programa su guardado. En rich se fusiona en la forma del editor
@@ -299,7 +299,7 @@ watcher (§ "fs.watch de cambios externos").
 - El borrador del título solo se protege del store si está sucio (`titleDirtyRef`) y el blur solo escribe
   si está sucio: un input enfocado pero inactivo sigue el título editado en otro panel.
 - Las notas vinculadas llegan por el mismo `notes-updated` con la ruta del archivo; `syncNote` las desvía a
-  `syncLinkedNote` (`.agents/context/notes/linked.md` § "Notas vinculadas").
+  `syncLinkedNote` (`.agents/context/notes/linked.md` § "Cambios externos y eco").
 - Riesgo asumido: cambios estructurales simultáneos en dos procesos (borrar una sección en una ventana
   mientras otra escribe `note.md` con la lista vieja) pueden dejar `note.md` con una sección sin fichero.
 
@@ -365,4 +365,4 @@ lista vieja tras el `set`.
 
 Los archivos externos vinculados no pasan por este watcher (viven fuera del dir de notas):
 `electron/linkedNotes.ts` vigila la carpeta padre de cada uno (`.agents/context/notes/linked.md`
-§ "Notas vinculadas").
+§ "Cambios externos y eco").

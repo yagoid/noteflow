@@ -15,8 +15,8 @@
 ## `noteflow run` — el envoltorio que lanza el agente
 
 Sección "noteflow run" de `cli/noteflow.js` (`cmdRun`; ayuda: `noteflow help run`). Lo ejecuta **el
-usuario**, o la app abriendo una terminal con él (`.agents/context/agent-tasks/run.md` § "Tareas con
-agentes: ejecutar"), **dentro de la carpeta del proyecto**; no es un comando para que un agente se lance a
+usuario**, o la app abriendo una terminal con él (`.agents/context/agent-tasks/run.md` § "Modo
+terminal"), **dentro de la carpeta del proyecto**; no es un comando para que un agente se lance a
 sí mismo. Con `--unattended` es lo que lanza un anfitrión para otro dispositivo, sin diálogo final; eso,
 `task request` y `devices` están en `.agents/context/agent-tasks/remote.md`. Los comandos `task` que usa
 el agente: `.agents/context/agent-tasks/cli-task.md`.
@@ -65,7 +65,7 @@ tarea se ignora (con `run "<nota>"` el número no se sabe de antemano); sin tare
 - El prompt (`buildParallelRunPrompt`) es línea a línea el de la app en paralelo (claves del modo paralelo
   en `AGENT_RUN_PROMPT_TEXT`), sin aviso de «ya empezada» ni encargo. Con `agentTasks.commit` activo, el
   comando de arranque lleva `--parallel` y el bloque acaba con `parallelCommit`, como la app
-  (`.agents/context/agent-tasks/send.md`; la regla del encargo, en
+  (`.agents/context/agent-tasks/send.md` § "Commit en paralelo"; la regla del encargo, en
   `.agents/context/agent-tasks/cli-task.md` § "Tanda, `onFinish` y briefing").
 
 ### `--model` y `--effort`
@@ -145,7 +145,8 @@ Solo se verificó la sintaxis: ningún preset se ha lanzado en una sesión real.
 `src/i18n/{en,es}/editor.ts` → `agentTask.prompt`; `tests/cli/agentRun.test.ts` compara las cadenas y,
 línea a línea, el prompt de `buildAgentPrompt` con el del CLI. **Al tocar una, toca las dos.** La primera
 línea nombra las tareas por su texto abreviado (`agentPromptTitle` / `agentPromptTaskList`, espejo de
-`src/lib/agentPrompt.ts`; regla en `.agents/context/agent-tasks/send.md`).
+`src/lib/agentPrompt.ts`; regla en `.agents/context/agent-tasks/send.md` § "Título: la primera línea
+nombra las tareas").
 
 ## `task start` dentro de un run
 
@@ -173,7 +174,7 @@ Con `CLAUDE_CODE_ENTRYPOINT=claude-desktop` y una `CLAUDE_CODE_HOST_SESSION_ID` 
 token de run en el entorno**: el agente de `noteflow run` corre en una terminal aunque el envoltorio
 heredara las variables de una shell de Claude Desktop. Las variables las tiene el agente de Claude Desktop
 y las heredan sus procesos y subagentes; la CLI de Claude Code en terminal no las trae. `report`/`ask` no
-la tocan. Uso en la app: `.agents/context/agent-tasks/ui.md`.
+la tocan. Uso en la app: `.agents/context/agent-tasks/ui.md` § "Open in Claude".
 
 ## Windows y los shims
 

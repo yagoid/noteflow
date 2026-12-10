@@ -106,7 +106,7 @@ markdown pegado y en el chat de IA, igual que el kanban.
 
 ### Fusión en el sync
 
-`mergeSectionText` (`.agents/context/sync.md` § "Modelo del sync"): un dibujo es **un bloque**. Si los dos
+`mergeSectionText` (`.agents/context/sync.md` § "La fusión de una sección, por ítems"): un dibujo es **un bloque**. Si los dos
 lados lo cambiaron, se fusionan los atributos del marcador, la escena **elemento a elemento por `id`**
 (ediciones de elementos distintos, también contiguos, fusionan limpio) y una fuente Mermaid por líneas. El
 mismo elemento editado distinto en los dos lados es un choque: las **dos versiones enteras** quedan entre

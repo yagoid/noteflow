@@ -52,7 +52,7 @@ sincroniza: guarda la conexión, no hace el pull y explica; `push`/`pull` salen 
 quedan en local con una línea `Not synced to …` hasta `noteflow origin merge` / `--merge`, o se cancela con
 `logout` / `cloud logout`. **No interactivo a propósito** (lo usan agentes y scripts); «usar solo lo
 remoto» es de la app. Detalle: GitHub en `.agents/context/sync/cli-github.md` § "Origen del dir de notas en el CLI"; Cloud
-en `.agents/context/cloud/cli.md` § "Cliente CLI (headless)"; el modelo, en
+en `.agents/context/cloud/cli.md` § "Origen del dir de notas en el CLI"; el modelo, en
 `.agents/context/sync/origin.md`; protocolo del agente en la skill `noteflow-cli` (§ "Notas de otro repo o
 cuenta").
 

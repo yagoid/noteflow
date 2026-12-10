@@ -75,7 +75,7 @@ cada backend (`planLiveCatchUp` de `cloudSync.ts` / `githubSync.ts`, expuesto en
    de la ventana de 1,5 s de los otros escritores de la app (borrar, importar, archivar, `agent.md` propio)
    se ignora (ni recarga ni sube); sube en el siguiente cambio externo o en el catch-up del próximo arranque.
 4. El latido local de `noteflow run` (cada 5 min solo `lastSignal` en `agent.md`;
-   `.agents/context/cli/core.md` § "CLI companion") es un cambio externo más: la app lo sube, así que
+   `.agents/context/agent-tasks/cli-run.md` § "Latido") es un cambio externo más: la app lo sube, así que
    `agent.md` sube cada ~5 min en vez de cada 10 mientras corre un agente.
 5. **Linux:** no hay `fs.watch` recursivo; el watcher de una carpeta de nota recién creada (p. ej. por el
    CLI) se monta ~200 ms después del evento de la raíz (`refreshDirWatchers` en `main.ts`), así que las
@@ -131,7 +131,7 @@ Dónde se aplica la exclusión (sin journal, sin request, `onComplete` inmediato
   defecto, en la primera ejecución no se indexa nada.
 
 > **Notas vinculadas ≠ solo-locales.** Una nota vinculada (un archivo de texto externo editado en su sitio, ver
-> `.agents/context/notes/linked.md` § "Notas vinculadas") tampoco se sincroniza nunca, pero por otra vía: **no está en el dir de
+> `.agents/context/notes/linked.md`) tampoco se sincroniza nunca, pero por otra vía: **no está en el dir de
 > notas** (archivo del usuario + registro en `userData/linked-notes.json`), así que ningún camino de sync,
 > export, import, CLI ni el watcher del dir de notas la ve, sin flags ni filtros (su grupo/carpeta también
 > van en el registro local). Ni siquiera su **id** sale: `note-order:set` quita los ids `lnk:…` de

@@ -106,7 +106,7 @@ UI lo avisa).
   key en base64 en disco anularía el E2EE). Sin `safeStorage` no se cachea (managed vuelve a pedirla al
   servidor en cada arranque). `lockCloudKeys()` borra también la cache.
 - `supabaseRest()` (PostgREST con token fresco por petición; sin token lanza un error etiquetado por motivo,
-  `cloudAccessErrors.ts`, ver `.agents/context/monetization/account.md`) lo reutilizan el motor y el historial.
+  `cloudAccessErrors.ts`, ver `.agents/context/monetization/account.md` § "Token con resultado discriminado") lo reutilizan el motor y el historial.
 
 ## Modelo de datos (`files`)
 
@@ -163,7 +163,7 @@ anteriores).
 - La Edge Function `delete-account` borra también `file_versions`; redesplegarla si cambian las tablas de
   Cloud.
 - En `subscriptions` la única fila `provider='manual'` es la del operador (`provider_ref='operator-comp'`,
-  ver `.agents/context/monetization/managed-ai.md`): no borrar filas `manual` en bloque; se conserva para
+  ver `.agents/context/monetization/account.md` § "Cuenta del operador y accesos regalados"): no borrar filas `manual` en bloque; se conserva para
   poder reactivarla.
 
 ## Futuro

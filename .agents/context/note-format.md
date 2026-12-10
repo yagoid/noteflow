@@ -90,7 +90,7 @@ El CLI no usa js-yaml: escribe título, nombres de sección y tags entre comilla
 con `unquote()`, inversos exactos y compatibles con js-yaml en los dos sentidos para escalares de una
 línea. Un título con `"` o `\` es válido en los tres clientes. Limitación: un título con salto de línea,
 que la app escribe como bloque `|-`, el CLI no lo lee bien. Escapes soportados en
-`.agents/context/cli/core.md`.
+`.agents/context/cli/core.md` § "Frontmatter".
 
 ### En memoria
 
@@ -165,13 +165,13 @@ se sube y se ordena por él; en el sync decide sin base y desempata un choque re
   `    updated:` con 4 espacios; `anchorWithoutUpdated`, con espejo en el CLI y en el móvil). Motivo: sin
   esto, editar secciones distintas en dos dispositivos cambiaría el `note.md` en los dos lados y la
   fusión del ancla lo tomaría por un cambio real. La fusión por campos (`mergeAnchorTexts`) se queda con
-  el sello más tardío de cada sección. Ver `.agents/context/sync.md`.
+  el sello más tardío de cada sección. Ver `.agents/context/sync.md` § "`note.md`, por campos".
 
 ### `localOnly`
 
 Clave de primer nivel, solo presente si `true`; también en notas cifradas, fuera del bloque
 `encryption`. La nota no sale nunca de este dispositivo: ningún camino de sync de GitHub, Cloud ni el CLI
-la sube, la journala ni la borra en remoto (`.agents/context/sync.md`). Hoy solo la lleva la nota de
+la sube, la journala ni la borra en remoto (`.agents/context/sync/edge-cases.md` § "Notas solo-locales"). Hoy solo la lleva la nota de
 bienvenida (`electron/welcomeNote.ts`) y no hay UI para ponerla ni quitarla. Si un espejo la perdiera al
 guardar, la nota empezaría a sincronizarse. *Duplicate* crea una nota normal; exportar la conserva, así
 que una nota solo-local importada en otro equipo sigue siéndolo.

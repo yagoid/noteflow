@@ -34,7 +34,7 @@ intermedio `ExternalNote[]` (`format: 'html' | 'md'`, `relPath[]`…). El render
 
 `notes:write-imported` sube las notas con `pushPathsNow` (push durable por lotes, esperado) en vez de
 `schedulePush` por archivo. Motivo: un pull de auto-sync a mitad del import podría borrarlas. Ver
-`.agents/context/sync/github.md` § "GitHub Sync".
+`.agents/context/sync/github.md` § "Push".
 
 ## Notion HTML
 

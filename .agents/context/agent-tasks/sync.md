@@ -168,7 +168,7 @@ una base vieja.
 ## Límites conocidos
 
 1. Una copia de conflicto de **carpeta entera** copia `agent.md` y las secciones con sus marcadores: los ids
-   quedan en dos notas (el CLI lo detecta: `.agents/context/agent-tasks/cli-task.md`, "Id repetido").
+   quedan en dos notas (el CLI lo detecta: `.agents/context/agent-tasks/cli-task.md` § "Ids, reparación y huérfanos").
 2. Cloud, nota **nueva** en este dispositivo cuyo `agent.md` llegó en un pull anterior al de su anchor: el
    pull de carpeta entera solo pide las secciones **listadas**, así que ese `agent.md` no baja hasta su
    siguiente cambio remoto. Se aceptó para no añadir una petición por nota a las notas sin `agent.md`.

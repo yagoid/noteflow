@@ -19,4 +19,4 @@ con una tarea en curso: el proceso GPU en reposo bajó de ~27 % a ~9 % de CPU.
 
 ## Descartado
 
-- `backdrop-filter` en el velo: el coste de arriba.
+- `backdrop-filter` en el velo: el coste por fotograma de § "Motivo".

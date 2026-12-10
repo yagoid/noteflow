@@ -49,13 +49,13 @@ notesDir?: string }, cloud?: { userId: string; email?: string; stale?: true; not
 ## Decisión pura
 
 `electron/syncOrigin.ts` (sin Electron, agnóstica del backend; tests en `tests/electron/syncOrigin.test.ts`;
-el CLI lleva un espejo comprobado por paridad, `.agents/context/sync/provider.md` § "El CLI con GitHub").
+el CLI lleva un espejo comprobado por paridad, `.agents/context/sync/cli-github.md` § "Paridad CLI ↔ app").
 `decideOrigin({ stored, next, hasLocalNotes, dirs? })`:
 
 - con `dirs` y el registro de **otro** dir, o sin registro fuera del dir por defecto → `proceed` **sin**
   adoptar (`foreign-dir`): nada se usa, escribe ni resetea;
 - sin origen guardado → `proceed` + adoptar, **sin diálogo** (primera conexión, o instalación previa con
-  conexión viva; mismo criterio que el «Dueño desconocido» de Cloud, `.agents/context/cloud/engine.md`);
+  conexión viva; mismo criterio que el dueño desconocido de Cloud, `.agents/context/cloud/engine.md` § "Dueño de la cuenta");
 - registro `stale` **con** notas → `ask` (con `stale: true`, **aunque la identidad coincida**); **sin**
   notas → `proceed` + adoptar (`stale-empty`, con el mismo reset del estado del remoto que `changed-empty`);
 - misma identidad → `proceed` (adopta solo para refrescar un renombrado, un `repoId` o `email` que faltaba
@@ -279,7 +279,7 @@ Con `ask`, `unreadable` u `ownerMismatch` nada de Cloud se mueve:
 
 Fallo → `false` → `unreadable`. Hay reset siempre, salvo `same` no-stale y `no-origin` (que tampoco tocan
 `cloudSync.userId`: eso es de `bindStateOwner`). La adopción es idempotente con el reset por cambio de
-cuenta de `bindCloudSyncToAccount` (`.agents/context/cloud/engine.md`, «Dueño de la cuenta»).
+cuenta de `bindCloudSyncToAccount` (`.agents/context/cloud/engine.md` § "Dueño de la cuenta").
 
 ### Resolución de Cloud
 
@@ -418,8 +418,8 @@ sobreviven a la conexión que las creó.
 ## Alcance y huecos
 
 Cubiertos: GitHub Sync y NoteFlow Cloud en la app y el CLI (GitHub y Cloud, con su espejo de la decisión y
-la misma forma de `syncOrigin`: `.agents/context/sync/provider.md` § "El CLI con GitHub" y
-`.agents/context/cloud/cli.md` § "Cliente CLI (headless)"). En el CLI **no existe** «usar solo lo remoto»
+la misma forma de `syncOrigin`: `.agents/context/sync/cli-github.md` § "Origen del dir de notas en el CLI" y
+`.agents/context/cloud/cli.md` § "Origen del dir de notas en el CLI"). En el CLI **no existe** «usar solo lo remoto»
 (ni archivo local): solo `noteflow origin merge` / `--merge`, o cancelar con `logout` / `cloud logout`.
 
 Huecos conocidos: restaurar una copia archivada desde la app y preguntar al desconectar.

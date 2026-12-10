@@ -74,7 +74,7 @@ tests en `tests/electron/cloudThreeWay.test.ts` (con un servidor en memoria con 
   una subida sin `seq` devuelta.
 - Hash `''` (`TOMBSTONE_BASE_HASH`) = lápida remota sobre la que se conserva una edición local.
 - La base solo se mueve cuando el disco ya tiene esa versión, fichero a fichero y bajo el lock de la nota
-  (invariantes I1–I3 de `.agents/context/sync.md`).
+  (invariantes I1–I3, `.agents/context/sync.md` § "Invariantes").
 - **Catch-up:** un fichero con base se encola solo si su hash difiere de la base.
 - **Texto de la base** (para fusionar): `userData/cloud-base-content/<hash>` en la app y
   `cli-cloud-base-content/<hash>` en el CLI; cada uno escribe el suyo y lee los dos. El planificador

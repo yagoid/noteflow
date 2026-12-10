@@ -17,4 +17,4 @@ tras revisar acababan en commits aparte.
 
 ## Descartado
 
-- Que cada subagente commitee lo suyo: los problemas de arriba.
+- Que cada subagente commitee lo suyo: los problemas de § "Motivo".

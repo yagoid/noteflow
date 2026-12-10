@@ -114,7 +114,7 @@ createdAt: 2026-11-20T10:00:00.000Z
   saltan) y clave repetida (gana la última). Se escribe en LF; **sin bloques, el fichero se borra**.
 - **Escritura:** el CLI y la app escriben `agent.md` (y la línea y `note.md`) de forma **atómica** y bajo
   el mismo **lock por carpeta de nota**, que vive fuera del directorio de notas (`electron/agentLock.ts`;
-  contrato en `.agents/context/agent-tasks/cli-run.md`, "Lock entre procesos").
+  contrato en `.agents/context/agent-tasks/cli-run.md` § "Lock entre procesos").
 - **La línea manda sobre el bloque:** `state`, `title` y `section` del bloque son un espejo de la línea y
   se reparan en la siguiente escritura de un comando `task` sobre la nota (`reconcileAgentBlocks`); un
   marcador sin bloque crea el suyo. En la fusión del sync rige lo mismo
@@ -136,7 +136,7 @@ de código). Motivo: borrar un informe exige que el id haya desaparecido de verd
 como `![alt](data:image/png;base64,…)` y un dibujo como el bloque de dibujo de las secciones
 (`.agents/context/editor/drawing.md`). Sin clave nueva ni fichero aparte; un cliente que no los conoce los
 ve como texto. Tope de 1 MB de ficheros por informe (≈1,4 MB en base64). Motivo: `agent.md` viaja entero
-en cada sync de la nota. Detalle en `.agents/context/cli/core.md`.
+en cada sync de la nota. Detalle en `.agents/context/agent-tasks/cli-task.md` § "Imágenes y dibujos".
 
 ## Claves fuera de `AGENT_META_KEYS`
 
@@ -159,7 +159,7 @@ Quién las borra: el `task start` que **reclama** la tarea borra `percent`, `pro
 Token aleatorio (16 hex) del `noteflow run` que empezó la tarea; solo existe mientras la tarea sigue
 `running`/`waiting` dentro de ese run (lo borran `finish`, `fail`, el cierre del run y cualquier `start`
 ajeno). Sirve para que el `task start` que repita el agente dentro de su run reimprima el encargo sin tocar
-el bloque (`.agents/context/agent-tasks/cli-run.md`).
+el bloque (`.agents/context/agent-tasks/cli-run.md` § "`task start` dentro de un run").
 
 ### `model` y `effort`
 
@@ -235,7 +235,7 @@ Tokens gastados y coste estimado a precio oficial de API, un grupo por modelo se
   escriben `<synthetic>` ni lo que parezca un ARN o lleve 12 cifras seguidas: **ningún id de cuenta llega a
   `agent.md`**.
 - La escriben `task report`/`ask`/`finish`/`fail` ellos solos (cómo se mide:
-  `.agents/context/agent-tasks/cli-task.md`, "Uso y coste"); dentro de un intento **nunca baja** (una
+  `.agents/context/agent-tasks/cli-task.md` § "Uso y coste"); dentro de un intento **nunca baja** (una
   medida menor no pisa la grabada).
 
 ### `gitFiles`
@@ -348,7 +348,7 @@ como atributos del nodo `taskItem` (`DeadlineTaskItem.ts`) y como campos opciona
   transacciones: un id en dos líneas que llega de disco (una fusión) no se toca.
 - **Copias:** duplicar una sección o una nota deja la copia **sin marcadores**
   (`clearAgentMarkersInContent`) y no copia `agent.md`. No cubierto: pegar una tarea marcada en **otra**
-  sección o nota (el CLI detecta el id repetido, `.agents/context/agent-tasks/cli-task.md`, "Id repetido"),
+  sección o nota (el CLI detecta el id repetido, `.agents/context/agent-tasks/cli-task.md` § "Ids, reparación y huérfanos"),
   exportar/importar (las secciones viajan con marcadores, `agent.md` no) y las plantillas creadas desde una
   nota.
 - **Una tarea que deja de ser tarea pierde el marcador sin avisar**: convertir la lista de tareas en

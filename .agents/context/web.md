@@ -75,7 +75,7 @@ de cada plan ("Continue to payment"), pero la parte de escritorio de `/delete-ac
 Subscription" y "→ Subscribe". Se corrige con el próximo release de escritorio, sin esperar al móvil; lo
 que la web atribuye al móvil sigue la etiqueta del móvil ("Subscription / Suscripción"). Lo que dicen
 que se borra o se conserva sigue a `supabase/functions/delete-account` (ver
-`.agents/context/monetization/account.md`).
+`.agents/context/monetization/account.md` § "Borrado de cuenta").
 
 **`/legal-notice` está gateada por los datos del titular.** Nombre, NIF y domicilio viven una sola vez en
 `src/i18n/docs/legal-notice.owner.ts` (`OWNER`). Mientras alguno esté vacío o contenga `[[`/`]]`,

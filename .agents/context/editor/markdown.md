@@ -417,7 +417,7 @@ pegar un tablero pasa por `htmlFromMarkdown`.
 ### Sync externo con el tablero enfocado
 
 El contenido externo se aplica también con el foco en el editor (ver
-`.agents/context/desktop/navigation.md`). Excepción: con el foco en un campo de texto de un widget
+`.agents/context/desktop/navigation.md` § "Sync de contenido externo en los editores"). Excepción: con el foco en un campo de texto de un widget
 (`widgetFieldHasFocus` en `src/lib/editorFocus.ts`, solo si `document.hasFocus()`) el borrador vive en
 React fuera de ProseMirror y no se reemplaza el documento: se difiere y se reintenta en `focusout` del
 editor (tras `setTimeout(0)`, después del commit por `onBlur`) y en `blur` de la ventana. Si mientras

@@ -18,6 +18,6 @@ deja ese valor apuntando a un ProgID borrado.
 
 ## Descartado
 
-- `build.fileAssociations` / `win.fileAssociations`: escriben el valor por defecto (lo de arriba) y
+- `build.fileAssociations` / `win.fileAssociations`: escriben el valor por defecto (el problema de § "Motivo") y
   además llegan a la vez a NSIS y a appx (mismo packager de Windows), así que no se pueden usar solo
   para uno de los dos.

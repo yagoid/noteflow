@@ -16,7 +16,7 @@ deduce de ella:
 - **`asarUnpack`:** los binarios nativos (`better-sqlite3`, `onnxruntime-node`, `sqlite-vec`, `sharp`,
   el SDK de Copilot…) no pueden ir dentro del `.asar`. El `postinstall` (`electron-builder
   install-app-deps`) los recompila al ABI de Electron tras cada install. Índice semántico en
-  `.agents/context/ai.md`.
+  `.agents/context/ai.md` § "Dependencias nativas".
 - **`files` = `dist/**` + `dist-electron/**`:** `public/` **no** va en el ASAR. Cualquier recurso que
   main lea empaquetado debe salir de `dist/` (Vite copia ahí `public/`); ver § "Icono en la barra de
   tareas y accesos directos (Windows, NSIS)".
@@ -33,7 +33,7 @@ deduce de ella:
 NoteFlow se registra para abrir **`.md`, `.markdown` y `.txt`** y **nunca se pone como predeterminada por
 sí sola**: solo aparece en "Abrir con…" y en la lista de apps predeterminadas; el usuario decide. Lo que
 recibe la app (argv / `second-instance` / `open-file`) y las notas temporales:
-`.agents/context/notes/linked.md` § "Notas vinculadas". Comportamiento por target (comprobado en
+`.agents/context/notes/linked.md` § "Abrir desde el sistema (notas temporales)". Comportamiento por target (comprobado en
 `node_modules/app-builder-lib` 26.8.1):
 
 - **NSIS (Windows): a mano en `build/nsis-include.nsh`, no con `build.fileAssociations`.**

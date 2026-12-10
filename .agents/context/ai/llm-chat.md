@@ -33,7 +33,7 @@ Código en `electron/ai/llm/` (main) y `src/components/AiPanel/` (renderer).
 - Cada preset guarda su propia key, modelo y `baseUrl` (`aiLlm.byPreset`): cambiar de proveedor no
   mezcla credenciales. `baseUrl` no es editable en Anthropic ni en NoteFlow AI.
 - El preset `noteflow` no usa API key: su credencial es un access token fresco de la cuenta por
-  petición (`resolveConfigAsync`; ver `.agents/context/monetization/managed-ai.md`).
+  petición (`resolveConfigAsync`; ver `.agents/context/monetization/managed-ai.md` § "Credencial").
 - Trampa: `presetOf()` con un id desconocido cae en `anthropic`, no en `PRESETS[0]`.
 - **Modelo efectivo** (`effectiveModel`, `electron/ai/llm/index.ts`): el guardado o, si no hay,
   `suggestedModels[0]`. En los presets de catálogo curado (los que llevan `modelMeta`, hoy solo
