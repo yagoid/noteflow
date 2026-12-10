@@ -35,22 +35,11 @@ const TOC_MIN_LINES = 100
 const TOC_WINDOW = 40
 const TOC_MIN_LINKS = 3
 
-// Excepciones congeladas el 2026-12-10: los ficheros que ese día incumplían `budget`, `toc` o
-// `headings`, con su tamaño de ese día como techo. NO se añaden entradas ni se suben techos: esta
-// lista solo puede encoger (bajar un techo, quitar una regla o quitar una entrada).
-// `scripts/docs-exceptions.json` es la copia editable y no puede ir por encima de esta foto.
-export const FROZEN_EXCEPTIONS = {
-  '.agents/context/ai.md': { maxLines: 1034, maxBytes: 101002, rules: ['budget', 'toc', 'headings'] },
-  '.agents/context/architecture.md': { maxLines: 1097, maxBytes: 146539, rules: ['budget', 'toc'] },
-  '.agents/context/monetization.md': { maxLines: 2678, maxBytes: 247535, rules: ['budget', 'toc'] },
-  '.agents/context/note-format.md': { maxLines: 769, maxBytes: 69817, rules: ['budget', 'toc'] },
-  '.agents/context/patterns.md': { maxLines: 8900, maxBytes: 858440, rules: ['budget', 'toc', 'headings'] },
-  '.agents/context/release.md': { maxLines: 956, maxBytes: 74442, rules: ['budget', 'toc'] },
-  '.agents/context/sync.md': { maxLines: 2220, maxBytes: 210162, rules: ['budget', 'toc', 'headings'] },
-  '.agents/context/web.md': { maxLines: 766, maxBytes: 81713, rules: ['budget', 'toc'] },
-  '.agents/skills/noteflow-features/SKILL.md': { maxLines: 3209, maxBytes: 269263, rules: ['budget', 'toc'] },
-  'cli/noteflow-cli/SKILL.md': { maxLines: 652, maxBytes: 51304, rules: ['budget'] },
-}
+// Excepciones: vacía desde el 2026-12-10, cuando la documentación se partió y todos los ficheros
+// cumplieron su presupuesto. El mecanismo se conserva para que la lista no pueda volver a crecer: una
+// entrada de `scripts/docs-exceptions.json` que no esté en esta foto es un error, y la foto está vacía.
+// Un fichero que no cabe se parte o se poda (`.agents/rules/docs-authoring.md`), no se exime.
+export const FROZEN_EXCEPTIONS = {}
 const EXEMPTABLE = ['budget', 'toc', 'headings']
 const EXCEPTIONS_FILE = 'scripts/docs-exceptions.json'
 

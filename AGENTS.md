@@ -3,29 +3,18 @@
 App de escritorio de notas rápidas (Electron 35 + React 19 + TypeScript) para Windows/Linux/macOS.
 Repo: https://github.com/yagoid/noteflow · rama `main`.
 
-Este fichero es el **índice siempre cargado**: reglas, mapa, stack, comandos y flujo de trabajo. El detalle
-vive en `.agents/context/*.md` y se lee a demanda, por el tema que toques (mapa más abajo).
+Este fichero es el **índice siempre cargado**: reglas, zonas con regla propia, mapa, stack, comandos y
+flujo de trabajo. El detalle vive en ficheros hoja que caben en una lectura; el mapa dice cuál abrir.
 
 ## Reglas
 
-- **Textos de UI = i18n en `src/i18n/`** (EN/ES, configurable en Ajustes → General). El **inglés es la
-  fuente de verdad** (`src/i18n/en/`, define el tipo `Messages`); el español (`src/i18n/es/`) es un espejo
-  que TypeScript obliga a mantener completo. Al añadir/editar cualquier label, botón, placeholder, tooltip,
-  aria-label o mensaje de UI: añade la clave en `en/` y su traducción en `es/`, y consúmela con `useT()`
-  (o `tf()`/`plural()` para variables). El proceso main tiene su propio espejo en `electron/i18n.ts`. El
-  contenido del usuario y las respuestas del LLM van en el idioma del usuario.
-- **Tras tocar `electron/`:** `npm run build` y commitea `dist-electron/` (está versionado y es lo que se
-  empaqueta). `npm run check:dist-electron` comprueba que está al día.
-- **Canal IPC nuevo:** en los tres puntos, `electron/main.ts`, `electron/preload.ts` y `src/types/index.ts`
-  (el renderer no usa Node: todo pasa por `window.noteflow.*`).
-- **Formato de nota:** cualquier cambio va a sus tres espejos, `src/lib/noteUtils.ts`,
-  `electron/noteFormat.ts` y `cli/noteflow.js` (detalle en `.agents/context/note-format.md`).
+- **Textos de UI = i18n en `src/i18n/`** (EN/ES, configurable en Ajustes → General). Al añadir o editar
+  cualquier label, botón, placeholder, tooltip, aria-label o mensaje de UI: la clave va en `en/` (la
+  fuente de verdad) y su traducción en `es/`, y se consume con `useT()`. El contenido del usuario y las
+  respuestas del LLM van en el idioma del usuario. Detalle en `.agents/rules/i18n.md`.
 - **GitHub y NoteFlow Cloud, a la par:** si cambias la sincronización de uno de los dos, valora si el otro
-  necesita el mismo cambio y, si lo necesita, hazlo también (en la app y en el CLI). Di el resultado de esa
-  valoración en la respuesta final.
-- **CLI y su skill llevan la misma versión:** si tocas `cli/noteflow.js` o `cli/noteflow-cli/SKILL.md`,
-  sube juntos `CLI_VERSION`, la cabecera `// v` y el `version:` del frontmatter de la skill; `npm test` lo
-  comprueba. Es independiente de la versión del escritorio.
+  necesita el mismo cambio y, si lo necesita, hazlo también (en la app y en el CLI). Lo que es distinto a
+  propósito está en `.agents/context/sync.md`. Di el resultado de esa valoración en la respuesta final.
 - **UI con diseño visible nuevo:** diseña con los principios de la skill `noteflow-features`
   § «Diseñar UI nueva» (lo documentado describe, no es plantilla). Prototipos con variantes solo si el
   usuario los pide.
@@ -41,33 +30,61 @@ vive en `.agents/context/*.md` y se lee a demanda, por el tema que toques (mapa 
   exacto si no se puede ejecutar). Motivo: es lo único que el código no recuerda por sí mismo.
 - Los **mensajes de commit van en inglés**; la documentación, en español.
 
+## Zonas con regla propia
+
+Cada zona tiene una regla corta en `.agents/rules/`. Claude Code la carga sola al leer o editar un fichero
+de la zona; con otra herramienta, léela al empezar a trabajar en ella. La columna de la derecha es su
+resumen, no la sustituye.
+
+| Al leer o editar… | Regla | En una línea |
+|---|---|---|
+| `electron/` | `.agents/rules/electron.md` | Tras tocarlo, `npm run build` y commitea `dist-electron/` (versionado; `npm run check:dist-electron` lo comprueba). Canal IPC nuevo en tres puntos: `electron/main.ts`, `electron/preload.ts` y `src/types/index.ts` |
+| `cli/` | `.agents/rules/cli.md` | Si tocas `cli/noteflow.js` o `cli/noteflow-cli/SKILL.md`, sube juntos `CLI_VERSION`, la cabecera `// v` y el `version:` de la skill (`npm test` lo comprueba). El CLI escribe en la cuenta real de Cloud |
+| El formato de nota: `src/lib/noteUtils.ts`, `electron/noteFormat.ts`, `cli/noteflow.js` | `.agents/rules/note-format.md` | Todo cambio del formato va a los tres espejos a la vez; ninguno conserva claves que no conoce |
+| `src/i18n/`, `electron/i18n.ts` | `.agents/rules/i18n.md` | `en/` define `Messages`; `es/` es espejo completo; el main tiene su propio espejo |
+| `AGENTS.md`, `.agents/`, las skills | `.agents/rules/docs-authoring.md` | Qué se documenta, dónde va y presupuestos; `npm run check:docs` lo comprueba |
+
 ## Documentación para agentes
 
 - Documenta solo invariantes, trampas y decisiones que no se ven en el código, y retira lo que el cambio
-  deja obsoleto. Guía de autoría, presupuestos y dónde va cada cosa: `.agents/rules/docs-authoring.md`.
-  `npm run check:docs` (también dentro de `npm test` y en la CI) valida tamaños, rutas, referencias y mapa.
+  deja obsoleto en el mismo commit. Guía de autoría, presupuestos y dónde va cada cosa:
+  `.agents/rules/docs-authoring.md`. `npm run check:docs` (también dentro de `npm test` y en la CI)
+  valida tamaños, índices, rutas, referencias «§», el mapa y las rutas a `.agents/` citadas en el código.
+- Las decisiones con su motivo y lo descartado están en `.agents/decisions/`, un fichero por decisión,
+  enlazado desde el documento de su área.
+- Revisión periódica (contrastar con el código, podar, revisar reglas tras un cambio de modelo, repetir
+  los escenarios de prueba): skill `noteflow-docs-review`.
 - La fuente canónica es `.agents/`; `.claude/` la enlaza con enlaces simbólicos y `.codex/agents/` la
   envuelve. No compruebes los enlaces de forma preventiva: si uno falla, usa la ruta de `.agents/`, avisa y
   repara ese enlace.
 
-## Mapa del proyecto (abre el fichero del tema que toques)
+## Mapa del proyecto
 
-| Tema | Fichero | Cuándo abrirlo |
-|---|---|---|
-| Estructura de dirs · Arquitectura IPC (handlers/eventos) · modelo de almacenamiento: notas y ajustes sincronizables en el dir de notas, ajustes locales en `settings.json` del `userData` | `.agents/context/architecture.md` | Tocar/añadir IPC, ubicar un archivo o dato |
-| Formato v2 (carpeta por nota) · migración v1→v2 · cifrado · ancho de columna de tablas (guiones del separador) · tareas para agentes (marcador 🤖 en la línea, fichero reservado `agent.md`) | `.agents/context/note-format.md` | Tocar el formato de nota (3 espejos), migración, cifrado, cómo se guarda una tabla o las tareas para agentes |
-| Sync (GitHub y lo común con NoteFlow Cloud): base única por disco compartida por la app y el CLI · fusión por ítems · la edición gana al borrado · coordinación app ↔ CLI · GitHub (push/pull, cola de mutaciones, invariantes) · arnés de pruebas | `.agents/context/sync.md` | Tocar la sincronización (de cualquier backend, en la app o en el CLI) |
-| "El Cerebro": índice semántico · vista cerebro · LLM/chat agéntico · segundo cerebro · secciones ocultas a la IA | `.agents/context/ai.md` | Tocar embeddings, grafo, chat, tools del agente o perfil |
-| Patrones y decisiones (perf sidebar/búsqueda, imports, overviews, hover, relaciones, editor/markdown, sticky, alarmas, auto-update, macOS, CLI, temas, historial atrás/adelante, bloque de dibujo con Excalidraw, interfaz de las tareas con agentes, ejecutarlas desde otro dispositivo y su vista en el cerebro, cerebro en 2D sin aceleración gráfica) | `.agents/context/patterns.md` | Entender una decisión de diseño o tocar uno de esos subsistemas |
-| Release · electron-builder · CI/CD · artefactos · tareas frecuentes | `.agents/context/release.md` | Hacer un release, tocar build/CI o tareas de mantenimiento |
-| Web pública (Astro en `docs/`): landing + páginas `/cli` `/ai` `/features` · inventario contenido↔fuente de verdad · estética "The Brain" · i18n EN/ES | `.agents/context/web.md` | Tocar la web, o al cambiar app/CLI/IA algo que la web documenta |
-| Monetización (Fase 4; 4.0 cuenta+entitlements implementada en cliente): cuenta NoteFlow · IA gestionada (proxy) · nube E2EE · pagos MoR · Supabase | `.agents/context/monetization.md` | Trabajar en suscripciones, cuenta, proxy LLM o NoteFlow Cloud |
-| Trampas del entorno de desarrollo: letra de unidad con Vitest, CRLF, lint rojo de base, CLI contra la cuenta real de Cloud, `npm run dev`, worktrees con `node_modules` enlazado | `.agents/context/environment.md` | Antes de ejecutar tests, el CLI, la app o git en un árbol que no es solo tuyo |
-| Cierre de un desarrollo: documentación, paridad GitHub/Cloud dicha en la respuesta, pendiente para móvil con el CLI | `.agents/context/closing.md` | Al terminar una tarea, antes de responder al usuario |
-| Funcionalidades · UI · UX · atajos (producto/usuario) · proceso y principios para diseñar UI nueva | skill `noteflow-features` | Discutir/diseñar features, diseñar cualquier UI visible o entender la app desde el usuario |
+Un fichero por tema; todos caben en una lectura. Abre el de la fila cuya condición se cumpla.
 
-> Skills hermanas: `noteflow-features` (producto/UX), `noteflow-cli` (CLI companion), `noteflow-mobile`
-> (app móvil React Native). Detalle de repo/licencia en `.agents/context/architecture.md`.
+| Cuándo | Abre |
+|---|---|
+| Antes de ejecutar tests, el CLI, la app o git en un árbol compartido | `.agents/context/environment.md` (letra de unidad, CRLF, lint rojo de base, Cloud real, `npm run dev`, junctions) |
+| Al terminar una tarea, antes de responder | `.agents/context/closing.md` (documentación, paridad, pendiente para móvil) |
+| Al ubicar un fichero o dato, tocar IPC, `settings.json` o `ui-settings.json` | `.agents/context/architecture.md` (repo, ficheros con dueño o espejo, canales IPC, almacenamiento y ajustes) |
+| Al tocar el formato en disco, la migración v1→v2 o el cifrado de notas | `.agents/context/note-format.md` (carpeta por nota, frontmatter, escapes, ancho de columna de tablas) |
+| Al editar bajo `src/components/Editor/` o `src/lib/markdown*.ts` | `.agents/context/editor/markdown.md` (round-trip md↔html, kanban, espejo móvil) · `.agents/context/editor/tables.md` · `.agents/context/editor/tasks.md` (mover tareas, menú de tarea, progreso) · `.agents/context/editor/sections.md` (mapa, pestañas, índice flotante, deshacer, restaurar, relaciones) · `.agents/context/editor/editing.md` (menú de texto, imágenes, caret, dividers, foco, autocierre, fragmentos, búsqueda) · `.agents/context/editor/drawing.md` (Excalidraw y su formato) |
+| Al tocar las tareas con agentes (🤖, `agent.md`, Run, `noteflow task`/`run`) | Carpeta dueña `.agents/context/agent-tasks/`: `.agents/context/agent-tasks/product.md` (UX) · `.agents/context/agent-tasks/format.md` (disco y ajustes) · `.agents/context/agent-tasks/ui.md` (editor) · `.agents/context/agent-tasks/send.md` · `.agents/context/agent-tasks/run.md` · `.agents/context/agent-tasks/remote.md` (otro equipo) · `.agents/context/agent-tasks/agents-view.md` (vista del cerebro) · `.agents/context/agent-tasks/sync.md` · `.agents/context/agent-tasks/cli-task.md` · `.agents/context/agent-tasks/cli-run.md` |
+| Al tocar la sincronización de cualquier backend, en la app o en el CLI | `.agents/context/sync.md` (modelo común, lo distinto a propósito, fusión por ítems) · `.agents/context/sync/provider.md` (`SyncProvider`, estado) · `.agents/context/sync/edge-cases.md` (catch-up en vivo, solo-locales) · `.agents/context/sync/origin.md` (origen del dir de notas) · `.agents/context/sync/limits.md` (huecos y arnés de pruebas) · `.agents/context/sync/cli-github.md` |
+| Al tocar GitHub Sync (`electron/githubSync.ts`, `githubContents.ts`) | `.agents/context/sync/github.md` · `.agents/context/sync/github-conditional.md` (subida condicionada, conflictos) · `.agents/context/sync/github-mirror.md` |
+| Al tocar NoteFlow Cloud (`electron/cloud*.ts`, `supabase/`) | `.agents/context/cloud/overview.md` (modos, claves, modelo de datos) · `.agents/context/cloud/engine.md` (subidas, borrados, ciclo) · `.agents/context/cloud/pull.md` (pull, fusión, conflictos) · `.agents/context/cloud/settings.md` · `.agents/context/cloud/versions.md` · `.agents/context/cloud/cli.md` |
+| Al tocar la cuenta, suscripciones, pagos o el proxy LLM | `.agents/context/monetization.md` (visión, backend, fases) · `.agents/context/monetization/account.md` · `.agents/context/monetization/plans.md` · `.agents/context/monetization/managed-ai.md` |
+| Al editar bajo `cli/` | `.agents/context/cli/core.md` (escrituras, resolución de notas, comandos, versionado) · `.agents/context/cli/auth-install.md` (logins, conexión desde la app, skill instalada) |
+| Al tocar la IA (`electron/ai/`, `src/components/Brain/`, `AiPanel/`) | `.agents/context/ai.md` (índice semántico, vista cerebro) · `.agents/context/ai/llm-chat.md` (chat agéntico, tools, perfil) · `.agents/context/ai/editor-chat.md` · `.agents/context/ai/autocomplete.md` · `.agents/context/ai/brain-2d.md` |
+| Al tocar la barra lateral o las vistas de contenido | `.agents/context/views/sidebar.md` · `.agents/context/views/sidebar-note-item.md` · `.agents/context/views/content-view.md` · `.agents/context/views/note-overview.md` (y previsualización al hover) |
+| Al tocar notas vinculadas o importadores | `.agents/context/notes/linked.md` · `.agents/context/notes/import.md` |
+| Al tocar ventanas, sticky, paneles, navegación, `fs.watch`, alarmas, auto-update, Ajustes, tour o temas | `.agents/context/desktop/windows.md` · `.agents/context/desktop/navigation.md` · `.agents/context/desktop/platform.md` · `.agents/context/desktop/settings-tour.md` · `.agents/context/desktop/themes.md` |
+| Al hacer un release o tocar build, CI o electron-builder | `.agents/context/release.md` (checklist, workflows, Store) · `.agents/context/release/builder.md` · `.agents/context/release/capture.md` (test del updater, capturas) |
+| Al tocar `docs/` o algo de la app que la web documenta | `.agents/context/web.md` (sitio Astro, reglas) · `.agents/context/web/inventory.md` (página → fuente de verdad) |
+| Al discutir o diseñar funcionalidades, cualquier UI visible o la app desde el usuario | skill `noteflow-features` |
+
+> Skills hermanas: `noteflow-features` (producto/UX), `noteflow-cli` (uso del CLI), `noteflow-mobile`
+> (app móvil React Native), `noteflow-docs-review` (revisión de esta documentación).
 
 ## Stack tecnológico
 
