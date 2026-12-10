@@ -40,8 +40,8 @@ export const FROZEN_EXCEPTIONS = {
   '.agents/context/release.md': { maxLines: 956, maxBytes: 74442, rules: ['budget', 'toc'] },
   '.agents/context/sync.md': { maxLines: 2220, maxBytes: 210162, rules: ['budget', 'toc', 'headings'] },
   '.agents/context/web.md': { maxLines: 766, maxBytes: 81713, rules: ['budget', 'toc'] },
-  '.agents/skills/noteflow-features/SKILL.md': { maxLines: 3209, rules: ['budget', 'toc'] },
-  'cli/noteflow-cli/SKILL.md': { maxLines: 652, rules: ['budget'] },
+  '.agents/skills/noteflow-features/SKILL.md': { maxLines: 3209, maxBytes: 269263, rules: ['budget', 'toc'] },
+  'cli/noteflow-cli/SKILL.md': { maxLines: 652, maxBytes: 51304, rules: ['budget'] },
 }
 const EXEMPTABLE = ['budget', 'toc', 'headings']
 const EXCEPTIONS_FILE = 'scripts/docs-exceptions.json'
