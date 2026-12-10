@@ -1,154 +1,118 @@
 # Temas
 
-## Temas
+- [Sistema de temas](#sistema-de-temas)
+- [Colores del editor (overrides sobre el tema)](#colores-del-editor-overrides-sobre-el-tema)
+- [Color de grupos y secciones (paleta del tema + color libre)](#color-de-grupos-y-secciones-paleta-del-tema--color-libre)
+- [UI text size (zoom global nativo)](#ui-text-size-zoom-global-nativo)
 
-14 temas en `src/lib/themes.ts` (cada uno = set de CSS vars). Default: `noteflow-dark`.
-Los temas de marca **NoteFlow Dark** (default) y **NoteFlow Light** espejan los colores de la
-landing real ("The Brain" design system, `docs/src/styles/brain-site.css` — NO el `tokens.css`
-sin usar): superficies casi negras cálidas (`#0c0c11`) / pergamino (`#E7DFCC`), tinta blanco-cálida
-(`#ECEAE0`) y el acento ámbar firma `--detail` (`#f5a623`, hover/realces de la web) + teal/verde/
-púrpura/cyan/rosa/rojo de la web. Ambos usan la fuente Space Grotesk. Resto —
-Dark: Tokyo Night, Midnight Blue, Carbon, VS Code Dark, Dracula, True Godot, GruvBox Dark,
-Obsidian, Emerald Forest, Synthwave. Light: Arctic Day, Parchment. El tema se persiste en
-`settings.json` (`theme`) y se lee de forma síncrona al arrancar (`settings:get-theme`); usuarios
-existentes conservan el suyo, los nuevos arrancan en `noteflow-dark`.
+## Sistema de temas
 
-**⚠️ Gotcha de la paleta Tailwind:** `tailwind.config.js` **redefine** las claves `red`, `cyan`,
-`purple` (y `accent*`, `text*`, `surface*`, `border`) como color plano ligado a la CSS var del tema.
-Al ser un string, la clave **sustituye** a la paleta por tonos de Tailwind → **`text-red-400`,
-`bg-red-500/10`, `border-red-500/30` y demás variantes numeradas de `red`/`cyan`/`purple` NO generan
-CSS** (clases muertas: el texto hereda color y el `border` se queda con el gris por defecto). Lo
-correcto es `text-red` / `bg-red/10` / `border-red/50` (opacidad con `/`), que además sigue al tema
-activo. Las paletas que el config **no** toca (`green-400`, `amber-500`…) sí funcionan. Hay usos
-antiguos de `red-400`/`red-500` por el código que son no-ops — al tocar un componente, migrarlos.
+Cada tema de `src/lib/themes.ts` es un conjunto de CSS vars con su `colorScheme`; el default es
+`noteflow-dark`. NoteFlow Dark y NoteFlow Light espejan los colores de la landing (`docs/src/styles/
+brain-site.css`, no el `tokens.css` sin usar) y usan Space Grotesk. El tema elegido se sincroniza en
+`ui-settings.json`; `settings.json` → `theme` es un dual-write legacy que se lee síncrono al arrancar
+(`settings:get-theme`) para no parpadear.
 
-**Tonos de estado en temas claros (`data-color-scheme`):** `applyTheme` (themeStore) pone
-`data-color-scheme="dark|light"` en `<html>` (del `colorScheme` del tema). Al final de
-`src/index.css` hay un bloque `:root[data-color-scheme='light'] …` que remapea las clases de paleta
-fija pensadas para fondo oscuro (`text-yellow-400/500`, `text-amber-100…400`, `text-green-400`,
-`text-emerald-400`, `fill-green/amber-400`, conservando el alfa `/80`, `/90`) a los tonos 700/800, y da
-algo más de cuerpo a los fondos/bordes tintados de estado (`bg-yellow-500/10`, `border-green-500/30`…).
-Así los badges "Activo"/"En pausa", avisos y candados se leen en Arctic Day/Parchment/NoteFlow Light
-sin ramificar en cada componente. **Si usas una clase nueva de esas paletas en texto, añádela al
-bloque** (o usa un token del tema: `accent-2`/`accent-3`).
+### Paleta de Tailwind redefinida
 
-Animaciones propias del config: `animate-shake` (nudge horizontal de 0,28 s para un input que acaba
-de rechazar un valor, p. ej. el código de sign-in de `SignInInline` (Ajustes → Cuenta y detalle de los planes); úsalo con `motion-safe:`).
+`tailwind.config.js` redefine `red`, `cyan`, `purple` (y `accent*`, `text*`, `surface*`, `border`) como un
+color plano ligado a la CSS var del tema. Al ser un string sustituye a la paleta de tonos: `text-red-400`,
+`bg-red-500/10`, `border-red-500/30` y demás variantes numeradas de esas claves no generan CSS (el texto
+hereda color y el borde se queda gris). Lo correcto es `text-red`, `bg-red/10`, `border-red/50`, que además
+siguen al tema. Las paletas que el config no toca (`green-400`, `amber-500`…) funcionan. Quedan usos
+antiguos de `red-400`/`red-500` que son no-ops: al tocar un componente, mígralos.
 
-### Colores del editor (overrides sobre el tema)
+### Tonos de estado en temas claros
 
-Además del acento y la fuente de la app, Ajustes → Apariencia permite repintar **6 colores del
-editor** por encima del tema activo (`editorColors` en `src/stores/themeStore.ts`):
+`applyTheme` pone `data-color-scheme="dark|light"` en `<html>`. Un bloque al final de `src/index.css`
+(`:root[data-color-scheme='light'] …`) remapea las clases de paleta fija pensadas para fondo oscuro
+(`text-yellow-*`, `text-amber-*`, `text-green-400`, `fill-*`, fondos y bordes tintados de estado) a tonos
+legibles sobre claro. Si usas una clase nueva de esas paletas en texto, añádela al bloque o usa un token del
+tema (`accent-2`/`accent-3`).
 
-| Key (`EditorColorKey`) | CSS var | Fallback del tema | Qué pinta |
-|---|---|---|---|
-| `h1` / `h2` / `h3` | `--heading-1/2/3` | `--accent` / `--cyan` / `--text` | Encabezados |
-| `italic` | `--em-color` | `--purple` | Cursiva (`em`) |
-| `inlineCode` | `--code-inline` | `--red` | Código inline (`code`, no el `pre code`) |
-| `codeAccent` | `--code-accent` | `--accent` | Borde izquierdo de `blockquote` (label "Quote"; el nombre es histórico: antes también pintaba el borde izquierdo del `pre`, que ya no lo tiene) |
+`animate-shake` (config de Tailwind) es el gesto para un input que rechaza un valor; úsalo con
+`motion-safe:`.
 
-Mecánica (la misma para los 6): el override se guarda como triplete `"r g b"`, como el centinela
-`'text'` (ver abajo) o `null` = seguir el tema; se aplica con `setProperty`/`removeProperty` sobre
-`document.documentElement` y el CSS usa el fallback nativo (`color: rgb(var(--code-inline, var(--red)))`
-en `src/index.css`), así que sin override el color sigue vivo al cambiar de tema. Persistencia: se
-sincroniza en **`ui-settings.json`** (`editorColors`, ver `electron/uiSettings.ts`) y además se
-*dual-escribe* en `localStorage` bajo la clave **`noteflow-heading-overrides`** (fuente legacy y semilla
-de migración) — nombre heredado de cuando solo había H1/H2/H3: se mantiene (en vez de migrar a otra
-clave) porque el parser tolera claves ausentes → `null`. La clave se borra cuando los 6 vuelven a `null`.
+## Colores del editor (overrides sobre el tema)
 
-**Color "texto" adaptativo (centinela `'text'`).** El primer swatch de la fila de acento y de cada fila
-de colores del editor es el **color del texto del tema** (`--text`: claro en temas oscuros, oscuro en
-claros), para que un color elegido en un tema claro no desaparezca al pasar a uno oscuro. Se guarda
-como la cadena **`THEME_TEXT_COLOR = 'text'`** (`src/lib/colorUtils.ts`; espejo en
-`electron/uiSettings.ts`, cuyo `sanitizeUiSettings` la acepta en `accent` y `editorColors.*` junto a los
-tripletes) y `themeStore` la **resuelve al triplete `--text` del tema activo** al aplicar
-(`resolveThemeColor`): `applyTheme` para `--accent` y `applyEditorColors(overrides, theme)` para los 6,
-que `setTheme` vuelve a llamar en cada cambio de tema. Decisión: resolver a triplete (y no poner
-`var(--text)` en la var) para que `--accent`/`--heading-*` sigan siendo SIEMPRE un `"r g b"` real — hay
-consumidores que los leen por `getComputedStyle` y parsean canales (vista cerebro `brainColors`,
-`resolveSectionInk` de mapa/overview, el `<input type="color">` vía `rgbTripleToHex`). El panel
-(`AppearancePanel`) resuelve igual para swatches, preview y selector libre; el swatch se pinta con
-`rgb(var(--text))` y su check con `rgb(var(--bg-1))` (contrasta en ambos casos). Con acento = texto
-(blanco en temas oscuros) los rellenos sólidos de acento siguen legibles porque su tinta no es fija:
-`--ng-accent-ink` (casillas del overview) se calcula con `resolveSectionInk('--accent')` y el resto usa
-`text-surface-0` o son indicadores sin texto encima.
+Ajustes → Apariencia permite repintar 6 colores del editor por encima del tema (`editorColors` en
+`src/stores/themeStore.ts`, `EditorColorKey`): encabezados H1–H3, cursiva, código inline y `codeAccent`, que
+por nombre histórico pinta el borde izquierdo de `blockquote` (etiqueta «Quote»).
 
-**Compatibilidad de `'text'` (ver `ui-settings.json` en `architecture.md`):**
-- **Móvil:** el espejo `noteflow-mobile/src/core/uiSettings.ts` lo acepta desde `09b9e28` (2026-11-14,
-  prueba cerrada 5). Un móvil anterior solo acepta tripletes → ignora `'text'` (sigue al tema) y lo
-  borra del fichero en su siguiente escritura de apariencia.
-- **Escritorio anterior a este cambio:** también lo descarta, y es peor que el móvil: su handler
-  `ui-settings:set` hace `mergeUiSettings(readUiSettingsFile(), patch)` sobre el fichero **ya saneado**,
-  así que **cualquier** escritura (cambiar tema, tamaño de fuente del editor…) reescribe el fichero sin
-  `'text'`.
-- **Seed legacy que lo pisa:** cuando la clave `accent` (o `editorColors.*`) queda AUSENTE por lo
-  anterior, un equipo que aún tenga un acento antiguo en `localStorage` (`noteflow-accent-override`)
-  hará el seed de migración de `initTheme` con ese triplete y **sobrescribirá `'text'` en todos los
-  dispositivos** vía sync.
-- **Downgrade:** el dual-write deja `'text'` en `localStorage`; una versión anterior que vea la clave
-  ausente en el fichero cae a ese valor legacy y aplica `--accent: text` (o `--heading-*: text`), que
-  no es un color válido → `rgb(var(--accent))` deja de pintar. (No lo re-siembra: su seed exige
-  triplete.)
+- Cada override es un triplete `"r g b"`, el centinela `'text'` o `null` (seguir al tema). Se aplica con
+  `setProperty`/`removeProperty` sobre `document.documentElement` y el CSS usa el fallback nativo
+  (`rgb(var(--code-inline, var(--red)))`), así que sin override el color sigue al tema al cambiarlo.
+- Se sincroniza en `ui-settings.json` (`editorColors`, `electron/uiSettings.ts`) y se dual-escribe en
+  `localStorage` `noteflow-heading-overrides` (fuente legacy y semilla de migración). El nombre de la clave
+  viene de cuando solo había encabezados y se mantiene porque el parser tolera claves ausentes. La clave se
+  borra cuando los 6 vuelven a `null`.
 
-**Paleta de presets** (`ACCENT_PRESETS`, compartida por acento y colores del editor): 9 tonos de
-saturación/luminosidad media — azul, teal, salvia, ocre, terracota, rosa, malva, violeta y gris
-pizarra al final — elegidos para dar **≥ 3:1 de contraste contra `--bg-1` y `--bg-editor` de los 14
-temas** (claros y oscuros), porque el mismo color se usa en ambos.
+### Color "texto" adaptativo
 
-### Color de grupos y secciones (paleta del tema + color libre)
+El primer swatch del acento y de cada color del editor es el color de texto del tema (`--text`), para que un
+color elegido en un tema claro no desaparezca en uno oscuro. Se guarda como `THEME_TEXT_COLOR = 'text'`
+(`src/lib/colorUtils.ts`, espejo en `electron/uiSettings.ts`, cuyo `sanitizeUiSettings` lo acepta en
+`accent` y `editorColors.*`) y `themeStore` lo resuelve al triplete del tema activo al aplicar
+(`resolveThemeColor`; `setTheme` vuelve a aplicar en cada cambio).
 
-Un color de grupo/sección (`GroupColor` en `src/types/index.ts`) es **una de las 8 CSS vars del tema**
-(`ThemeColorVar` = `TAG_COLOR_VARS` en `src/lib/tagColors.ts`) **o un hex libre** `CustomColor`
-(`'#rrggbb'` en minúsculas). Los pickers (menú contextual de sección —tag o tab del editor—, menú
-del grupo en el sidebar y del menú de nota) muestran los 8 presets + el botón *auto*
-(solo secciones) + un **swatch de color libre** (`src/components/CustomColorSwatch.tsx`), mismo patrón
-que Ajustes → Apariencia: círculo con degradado cónico y un `<input type="color">` transparente encima
-que abre el selector del SO.
+Decisión: resolver a triplete y no poner `var(--text)` en la var, para que `--accent` y `--heading-*` sean
+siempre un `"r g b"` real. Hay consumidores que los leen con `getComputedStyle` y parsean canales
+(`brainColors`, `resolveSectionInk` de mapa y overview, el `<input type="color">` vía `rgbTripleToHex`). Con
+acento = texto, los rellenos sólidos de acento siguen legibles porque su tinta no es fija
+(`--ng-accent-ink` se calcula con `resolveSectionInk('--accent')`).
 
-Reglas al pintar: **nunca** interpolar `rgb(var(${color}))` — un hex rompería esa forma. Usar
-`colorChannels(color)` (devuelve `var(--accent)` o `"122 162 247"`), que funciona igual con y sin
-alpha: `rgb(${colorChannels(c)})`, `rgb(${colorChannels(c)} / 0.2)`. Para el canvas/three de la vista
-cerebro, `readColor()` en `src/components/Brain/brainColors.ts` parsea el hex directamente (el
-`getComputedStyle` de una var no resolvería un hex y caería al gris). Las conversiones hex ↔ triplete
-`"r g b"` viven en `src/lib/colorUtils.ts` (compartidas con `AppearancePanel`).
+### Compatibilidad de 'text' entre versiones
 
-Validación: `normalizeGroupColor()` (var conocida, o hex normalizado a minúsculas, `#rgb` expandido, o
-`null`) en `src/lib/tagColors.ts`, con **espejos** en `electron/main.ts` (`sanitizeSectionColors`, para
-`section-colors.json`) y en `electron/ai/llm/tools.ts` (`create_group` del agente, que ya generaba
-colores hex). `groups.json` no se valida en main: el color llega tal cual desde el renderer.
+- **Móvil:** el espejo `noteflow-mobile/src/core/uiSettings.ts` lo acepta. Un móvil anterior lo ignora
+  (sigue al tema) y lo borra del fichero en su siguiente escritura de apariencia.
+- **Escritorio anterior:** también lo descarta y peor: su `ui-settings:set` fusiona el patch sobre el
+  fichero ya saneado, así que cualquier escritura (tema, tamaño de fuente…) reescribe el fichero sin `'text'`.
+- **Semilla legacy que lo pisa:** con la clave ausente por lo anterior, un equipo que aún tenga un acento
+  antiguo en `localStorage` (`noteflow-accent-override`) hará el seed de `initTheme` con ese triplete y
+  sobrescribirá `'text'` en todos los dispositivos vía sync.
+- **Downgrade:** el dual-write deja `'text'` en `localStorage`; una versión anterior que vea la clave ausente
+  en el fichero cae a ese valor y aplica `--accent: text`, que no es un color válido (no lo re-siembra: su
+  seed exige triplete).
 
-El swatch libre **debounce ~250 ms** la persistencia (con flush en `blur`/desmontaje) porque React mapea
-el `onChange` del `<input type="color">` al evento `input`, que dispara en cada frame del arrastre y
-cada commit escribe a disco + programa un push de sync.
+### Paleta de presets
 
-**Compatibilidad:** un hex en `section-colors.json`/`groups.json` es descartado por versiones antiguas
-de la app y por NoteFlow Mobile (validan contra las 8 vars) → esas notas/grupos se ven con el color
-automático allí. Aceptado a propósito; el formato de los ficheros no cambia.
+`ACCENT_PRESETS`, compartida por acento y colores del editor: tonos de saturación y luminosidad media
+elegidos para dar al menos 3:1 de contraste contra `--bg-1` y `--bg-editor` de todos los temas, claros y
+oscuros, porque el mismo color se usa en ambos. Un preset nuevo debe cumplirlo.
 
-### UI text size (zoom global nativo)
+## Color de grupos y secciones (paleta del tema + color libre)
 
-El "UI text size" (Settings → Appearance; pasos en `UI_SCALES`, persistido por dispositivo en
-`localStorage` `noteflow-ui-scale`) escala toda la UI con el **zoom nativo de Chromium**:
-`applyUiScale` (`src/stores/themeStore.ts`) llama a `window.noteflow.setUiZoom(factor)` →
-`webFrame.setZoomFactor` en `electron/preload.ts` (funciona con el preload en sandbox; no hay IPC).
-- Se aplica en **cada carga** desde `initTheme()` (`src/main.tsx`, común a todas las ventanas:
-  principal, sticky, sección) y **siempre**, también con 1.0, para que un zoom que Chromium haya
-  persistido en `userData` para el origen (versiones antiguas fijaban `zoomFactor: scaleFactor`) no
-  gane. Por eso `main.ts` **ya no** resetea el zoom en `did-finish-load`: ese evento llega *después*
-  de `initTheme()` y deshacía la escala del usuario.
-- `webFrame.setZoomFactor` es **por ventana** y no persiste (medido en Electron 35: otras ventanas del
-  mismo origen no lo heredan y una recarga vuelve a 1.0). Cambiar la escala en Ajustes solo afecta a la
-  ventana principal; las sticky/ventanas de sección abiertas la recogen al recargarse (igual que con el
-  antiguo CSS `zoom`).
-- **Un solo espacio de coordenadas:** con zoom nativo `getBoundingClientRect()`, `clientX/Y`,
-  `window.innerWidth/innerHeight` y `style.left/top` están en los mismos px CSS. Los popups `fixed`
-  (`SlashCommands`, `taskBadge.popoverPosition`, `KanbanMenu`, dropdown de `CodeBlockWithCopy`) y los
-  arrastres (kanban, tabs) usan los rects tal cual, sin dividir por ningún factor.
-- **Por qué no CSS `zoom` en `<html>`** (lo que se hacía antes): en el Chromium de Electron 35 la app
-  se maqueta a zoom × alto de ventana (a 1.1–1.25 el fondo del editor quedaba 80–200 px bajo el borde;
-  a 0.9 sobraba una franja vacía), y el `scrollRectIntoView` de ProseMirror / `scrollIntoView` nativo
-  acababan desplazando ancestros `overflow: hidden` (toda la UI subía, la barra de título
-  desaparecía, el caret quedaba pegado al borde y la búsqueda caía fuera de pantalla). Además rects y
-  coords de ratón vivían en espacios distintos según la versión de Chromium, lo que obligaba a
-  compensar con un factor en cada popup. No reintroducir `zoom` en el root; el `zoom` local de
-  `.note-preview`/previews de sección no tiene ese problema y se mantiene.
+Un `GroupColor` (`src/types/index.ts`) es una de las CSS vars de `TAG_COLOR_VARS` (`src/lib/tagColors.ts`) o
+un hex libre `'#rrggbb'` en minúsculas. Los pickers muestran los presets, *auto* (solo secciones) y un swatch
+de color libre (`src/components/CustomColorSwatch.tsx`).
+
+- **Pintar:** nunca interpolar `rgb(var(${color}))`, un hex rompe esa forma. Usar `colorChannels(color)`:
+  `rgb(${colorChannels(c)})` o `rgb(${colorChannels(c)} / 0.2)`. En el canvas del cerebro, `readColor()`
+  (`src/components/Brain/brainColors.ts`) parsea el hex directamente (`getComputedStyle` de una var no
+  resuelve un hex). Conversiones hex ↔ triplete en `src/lib/colorUtils.ts`.
+- **Validación en tres sitios:** `normalizeGroupColor()` en `src/lib/tagColors.ts`, con espejos en
+  `electron/main.ts` (`sanitizeSectionColors`, para `section-colors.json`) y en `electron/ai/llm/tools.ts`
+  (`create_group` del agente). `groups.json` no se valida en main.
+- **Debounce del swatch libre (~250 ms, con flush en blur y desmontaje):** React mapea el `onChange` del
+  `<input type="color">` al evento `input`, que salta en cada fotograma del arrastre, y cada commit escribe a
+  disco y programa un push de sync.
+- **Compatibilidad aceptada:** las versiones antiguas y NoteFlow Mobile validan contra las vars y descartan
+  un hex: allí esos grupos y secciones salen con el color automático. El formato de los ficheros no cambia.
+
+## UI text size (zoom global nativo)
+
+Ajustes → Apariencia; pasos en `UI_SCALES`, por dispositivo en `localStorage` `noteflow-ui-scale`. Escala la
+UI con el zoom nativo de Chromium: `applyUiScale` (`themeStore`) → `window.noteflow.setUiZoom(factor)` →
+`webFrame.setZoomFactor` en `electron/preload.ts` (sin IPC).
+
+- Se aplica en cada carga desde `initTheme()` (`src/main.tsx`, todas las ventanas) y siempre, también con
+  1.0, para que no gane un zoom que Chromium haya persistido para el origen en `userData`. Por eso `main.ts`
+  no resetea el zoom en `did-finish-load`: llega después de `initTheme()` y deshacía la escala.
+- `webFrame.setZoomFactor` es por ventana y no persiste (medido en Electron 35): cambiar la escala afecta a
+  la ventana principal y las sticky y ventanas de sección abiertas la recogen al recargarse.
+- Un solo espacio de coordenadas: rects, `clientX/Y`, `innerWidth/innerHeight` y `style.left/top` están en
+  los mismos px CSS. Los popups `fixed` y los arrastres usan los rects tal cual, sin dividir por un factor.
+  Lo que va a main en coordenadas de pantalla se convierte en `preload` o lo resuelve main en DIP (stickies,
+  ventanas de sección).
+- No reintroducir CSS `zoom` en el root; el `zoom` local de `.note-preview` y las previews de sección no
+  tiene el problema y se mantiene. Decisión: `.agents/decisions/desktop-native-ui-zoom.md`.
