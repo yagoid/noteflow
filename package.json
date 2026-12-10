@@ -16,6 +16,7 @@
     "test:sync:long": "node scripts/sync-fuzz.cjs",
     "lint": "eslint .",
     "check:docs": "node scripts/check-docs.mjs",
+    "check:dist-electron": "node scripts/check-dist-electron.mjs",
     "dist": "npm run build && electron-builder",
     "dist:store": "npm run build && electron-builder --win appx --x64 --publish never",
     "postinstall": "electron-builder install-app-deps"

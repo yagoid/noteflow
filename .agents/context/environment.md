@@ -14,6 +14,10 @@ Léelo antes de ejecutar tests, el CLI, la app o git sobre un árbol que no es s
   con `/\r?\n/` o normaliza antes; si no, pasa en una rama y falla tras fusionar. Tras fusionar ramas de
   sesiones, pasa `npm test` en `main` aunque cada rama estuviera en verde. Para una copia byte a byte de
   un fichero commiteado usa `git show <commit>:<ruta>`, no `git archive` ni el checkout.
+- **`dist-electron/` y los fines de línea.** Si los fuentes de `electron/` están en CRLF en disco (un
+  worktree recién creado), `npm run build` reescribe en `dist-electron/` los template literals de varias
+  líneas con CRLF (`welcomeNote.js`, `confirmWindow*.js`). Es un cambio solo de fin de línea: no lo
+  commitees. `npm run check:dist-electron` compara ignorando el CR.
 - **Lint rojo de base.** `npm run lint` falla en `main` con errores que no son de ninguna tarea en curso
   (reglas nuevas de `react-hooks`, unos 28 errores a 2026-11-10). Lo que se pide es no añadir errores en
   los ficheros tocados. `eslint.config.mjs` ignora `.claude/`: si el recuento sube a cientos, mira si se
