@@ -1,0 +1,2 @@
+# bash no acepta CRLF y core.autocrlf=true lo pondría al extraer el script en Windows.
+*.sh text eol=lf
