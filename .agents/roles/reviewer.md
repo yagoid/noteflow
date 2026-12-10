@@ -44,14 +44,14 @@ trabajando en paralelo** en features/fixes distintos, o de trabajo previo. Por t
 
 ## Checklist
 
-- **Verificación verde:** `npm run lint`, `npm run build` y `npm test` pasan. Nunca apruebes con
-  cualquiera en rojo (la batería Vitest incluida).
+- **Verificación verde:** `npm run build` y `npm test` pasan, y `npm run lint` no da ningún error nuevo
+  en los ficheros de la tarea (`main` arrastra errores de base que no bloquean).
 - **Tests de lógica pura:** si el diff tocó un módulo de lógica pura ya cubierto por `tests/`
   (`sectionRelations`, `searchUtils`, `noteUtils`, `tagColors`, `alarmUtils`, `cryptoUtils`,
   `electron/noteFormat`, `electron/migration`), ¿se **añadió o actualizó** su test para cubrir el cambio?
 - **Electron compilado:** si el diff toca `electron/`, ¿está `dist-electron/` recompilado y staged?
-- **Idioma de UI:** todo texto visible nuevo (labels, botones, placeholders, tooltips, errores de UI)
-  está **en inglés**.
+- **Textos de UI:** todo texto visible nuevo sigue la regla de i18n de `AGENTS.md` (clave en `en/`,
+  traducción en `es/`, uso con `useT()`).
 - **Arquitectura por capas:** el renderer no usa Node directo; las operaciones de sistema van por
   IPC. Si se añadió un canal IPC, están los 3 puntos (`main.ts`, `preload.ts`, `types/index.ts`).
 - **Espejos del formato:** si tocó el formato de nota, ¿están en sync `src/lib/noteUtils.ts`,

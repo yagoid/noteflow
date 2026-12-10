@@ -12,9 +12,8 @@ proceso: trabajas directamente desde la tarea que te pasa el hilo principal.
 
 ## Antes de tocar código
 
-1. Lee el/los ficheros de contexto del área que vas a tocar
-   (`.agents/context/`: `architecture.md`, `note-format.md`, `sync.md`, `ai.md`, `patterns.md`,
-   `release.md`). El **mapa** está en el `AGENTS.md` de la raíz — abre solo lo que necesites.
+1. Lee el fichero de contexto del área que vas a tocar: el que indique el **mapa** del `AGENTS.md`
+   de la raíz. Abre solo lo que necesites.
 2. Si la tarea es de UI/UX, lee también la skill `noteflow-features`, empezando por § «Diseñar UI
    nueva: proceso y principios».
 3. Localiza el código real implicado (Grep/Glob/Read) y **reutiliza** funciones, stores y patrones
@@ -28,8 +27,8 @@ proceso: trabajas directamente desde la tarea que te pasa el hilo principal.
 
 ## Convenciones NoteFlow (no negociables)
 
-- **Idioma de la UI = inglés** (labels, botones, placeholders, tooltips, errores de UI). El
-  contenido del usuario y las respuestas del LLM van en el idioma del usuario.
+- **Textos de UI:** sigue la regla de i18n de `AGENTS.md` (clave en `src/i18n/en/` y su traducción
+  en `src/i18n/es/`, consumida con `useT()`).
 - **Arquitectura por capas:** el renderer NO usa Node directamente — toda operación de sistema pasa
   por IPC (`window.noteflow.*` → `preload.ts` → `main.ts`). Si añades un canal IPC, recuerda los 3
   puntos: `electron/main.ts`, `electron/preload.ts`, `src/types/index.ts`.
@@ -40,8 +39,9 @@ proceso: trabajas directamente desde la tarea que te pasa el hilo principal.
 
 ## Autoverificación (obligatoria)
 
-Antes de cerrar, ejecuta y deja en verde:
-1. `npm run lint`
+Antes de cerrar, ejecuta:
+1. `npm run lint`: ningún error nuevo en los ficheros que tocaste (`main` arrastra errores de base que
+   no son de tu tarea; no los arregles de paso).
 2. `npm run build` (type-check de renderer + electron; recompila `dist-electron/`)
 3. `npm test` (batería Vitest de lógica pura, en `tests/`). Si la tarea toca un módulo de lógica
    pura **ya cubierto por tests** (p. ej. `src/lib/sectionRelations.ts`, `searchUtils.ts`,
