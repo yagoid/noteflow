@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Copy, FolderOpen, Monitor, Play } from 'lucide-react'
 import { useT } from '../../../i18n/useT'
 import { plural, tf } from '../../../i18n/format'
-import { abbreviatePathMiddle, type AgentRunOutcome } from '../../../lib/agentRun'
+import type { AgentRunOutcome } from '../../../lib/agentRun'
 import { agentQueuedIds, type AgentViewProject, type AgentViewSection, type AgentViewTask } from '../../../lib/agentsView'
 import { useAgentTasksStore } from '../../../stores/agentTasksStore'
 import { useAgentRemoteStore } from '../../../stores/agentRemoteStore'
@@ -19,6 +19,7 @@ import { useDismiss } from './useDismiss'
 import { useAgentsScene } from './sceneContext'
 import { useTaskDrag, type TaskDropTarget } from './useTaskDrag'
 import { useFlip } from './useFlip'
+import { useFitPath } from './useFitPath'
 
 // Column 2 of the agents view (SPEC § 5): the tasks of the focused project.
 // On top, its name with its tab and, under it, its project folder (the folder
@@ -161,6 +162,10 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
   const allQueued = projects.reduce((n, p) => n + agentQueuedIds(p.tasks).length, 0)
   const folder = folderState?.folder ?? null
   const folderGone = !!folder && folderState?.exists === false
+  const folderBoxRef = useRef<HTMLDivElement>(null)
+  const folderTextRef = useRef<HTMLSpanElement>(null)
+  // Cut in the middle to the width the line has, as the editor's Run ▾ cuts it (only while it is shown).
+  const folderShort = useFitPath(remoteHost ? null : folder, folderBoxRef, folderTextRef)
 
   const showOutcome = (outcome: AgentRunOutcome) => setNotice(agentRunFeedback(t, outcome))
   const run = async (what: () => Promise<AgentRunOutcome | null>) => {
@@ -230,7 +235,7 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
     <section className="av-col2" style={projectColorStyle(color)} aria-label={name}>
       <header className="av-colhead">
         <div className="av-fh">
-          <div className="av-fh-t">
+          <div className="av-fh-t" ref={folderBoxRef}>
             <h3 className="av-fh-name"><span className="av-tab" aria-hidden />{name}</h3>
             {remoteHost ? (
               <button
@@ -251,7 +256,7 @@ export function AgentProjectColumn({ project, projects }: { project: AgentViewPr
                 onClick={() => { void pickFolder(project.noteId).catch((err) => console.error('Failed to choose the project folder:', err)) }}
               >
                 <FolderOpen size={12} aria-hidden />
-                <span>{folder ? abbreviatePathMiddle(folder, 48) : s.chooseFolder}</span>
+                <span ref={folderTextRef}>{folderShort ?? s.chooseFolder}</span>
               </button>
             )}
           </div>
