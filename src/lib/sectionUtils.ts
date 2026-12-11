@@ -29,6 +29,28 @@ export function duplicateSectionInList(
 }
 
 /**
+ * The sections a template stores, from a note's sections: a template is a
+ * blueprint, not a note, so it drops each section's `created` / `updated` (notes
+ * created from it stamp their own) and its agent-task markers (🤖id:state) — a
+ * task id is unique, and the tasks stay with the source note. Pure.
+ */
+export function sectionsForTemplate(sections: NoteSection[]): NoteSection[] {
+  return sections.map(({ created: _created, updated: _updated, ...rest }) => ({
+    ...rest,
+    content: clearAgentMarkersInContent(rest.content),
+  }))
+}
+
+/**
+ * The sections of a new note created from a template's: each gets a fresh id from
+ * `newId`, and any agent-task marker is dropped (templates saved before markers
+ * were stripped on save still carry them). Pure.
+ */
+export function sectionsFromTemplate(sections: NoteSection[], newId: () => string): NoteSection[] {
+  return sections.map((s) => ({ ...s, id: newId(), content: clearAgentMarkersInContent(s.content) }))
+}
+
+/**
  * Per-section `updated` of a sections write (`before` = the note's current sections,
  * `next` = what is about to be written; `now` = ISO). A section whose `content` or
  * `name` differs from its `before` version gets `updated: now`; anything else

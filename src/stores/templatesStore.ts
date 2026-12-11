@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { nanoid } from 'nanoid'
 import type { NoteTemplate, NoteSection } from '../types'
+import { sectionsForTemplate } from '../lib/sectionUtils'
 
 interface TemplatesState {
   templates: NoteTemplate[]
@@ -23,9 +24,7 @@ export const useTemplatesStore = create<TemplatesState>((set, get) => ({
       id: nanoid(8),
       name,
       title,
-      // A template is a blueprint, not a note: don't persist the source sections'
-      // creation / last-edit dates (notes created from it stamp their own — createPopulatedNote).
-      sections: sections.map(({ created: _created, updated: _updated, ...rest }) => rest),
+      sections: sectionsForTemplate(sections),
       createdAt: new Date().toISOString(),
     }
     const updated = [...get().templates, newTemplate]

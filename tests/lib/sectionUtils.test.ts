@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { duplicateSectionInList, moveSectionInList, moveSectionToEnd, patchSectionInList, restoreSectionInList, stampSectionEdits } from '../../src/lib/sectionUtils'
+import { duplicateSectionInList, moveSectionInList, moveSectionToEnd, patchSectionInList, restoreSectionInList, sectionsForTemplate, sectionsFromTemplate, stampSectionEdits } from '../../src/lib/sectionUtils'
 import type { NoteSection } from '../../src/types'
 
 const NOW = '2026-10-11T12:00:00.000Z'
@@ -193,5 +193,22 @@ describe('duplicateSectionInList — agent tasks stay with the original', () => 
   it('also when the copy takes another content (an old version restored as a new section)', () => {
     const result = duplicateSectionInList(sections(), 'a', { id: 'new', name: 'Old', created: NOW, content: '- [x] Fix X 🤖k3f9a:done' })
     expect(result?.section.content).toBe('- [x] Fix X')
+  })
+})
+
+describe('templates — agent tasks stay with the source note', () => {
+  const marked = '- [ ] Fix X 📅2026-12-01 🤖k3f9a:review\n  - child\n- [ ] Other 🤖b7c2d:done'
+  const clean = '- [ ] Fix X 📅2026-12-01\n  - child\n- [ ] Other'
+
+  it('sectionsForTemplate drops the 🤖 markers and the section dates, keeping the rest', () => {
+    const source: NoteSection[] = [{ id: 'a', name: 'Tasks', content: marked, isRawMode: true, created: NOW, updated: NOW }]
+    expect(sectionsForTemplate(source)).toEqual([{ id: 'a', name: 'Tasks', content: clean, isRawMode: true }])
+    expect(source[0].content).toBe(marked)
+  })
+
+  it('sectionsFromTemplate gives fresh ids and drops markers an older template still carries', () => {
+    let n = 0
+    const result = sectionsFromTemplate([{ id: 'a', name: 'Tasks', content: marked }, { id: 'b', name: 'Notes', content: 'plain' }], () => `id${++n}`)
+    expect(result).toEqual([{ id: 'id1', name: 'Tasks', content: clean }, { id: 'id2', name: 'Notes', content: 'plain' }])
   })
 })

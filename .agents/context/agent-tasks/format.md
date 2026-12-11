@@ -346,11 +346,11 @@ como atributos del nodo `taskItem` (`DeadlineTaskItem.ts`) y como campos opciona
   baja con el texto, como la casilla y la fecha), y `dedupeAgentMarkers` (`lib/agentTaskNodes.ts`) quita el
   marcador de la **copia** en un pegar o soltar-copia (cortar y pegar es mover). Solo reacciona a esas
   transacciones: un id en dos líneas que llega de disco (una fusión) no se toca.
-- **Copias:** duplicar una sección o una nota deja la copia **sin marcadores**
-  (`clearAgentMarkersInContent`) y no copia `agent.md`. No cubierto: pegar una tarea marcada en **otra**
-  sección o nota (el CLI detecta el id repetido, `.agents/context/agent-tasks/cli-task.md` § "Ids, reparación y huérfanos"),
-  exportar/importar (las secciones viajan con marcadores, `agent.md` no) y las plantillas creadas desde una
-  nota.
+- **Copias:** duplicar una sección o una nota, guardarla como plantilla y crear una nota desde una plantilla
+  dejan la copia **sin marcadores** (`clearAgentMarkersInContent`) y no copian `agent.md`; la plantilla los
+  quita al guardarse y otra vez al usarse, porque las ya guardadas pueden llevarlos. No cubierto: pegar
+  una tarea marcada en **otra** sección o nota (el CLI detecta el id repetido, `.agents/context/agent-tasks/cli-task.md` § "Ids, reparación y huérfanos")
+  y exportar/importar (las secciones viajan con marcadores, `agent.md` no).
 - **Una tarea que deja de ser tarea pierde el marcador sin avisar**: convertir la lista de tareas en
   viñetas o numerada, o unir con `Backspace` una tarea marcada con la anterior. Es deliberado (una viñeta no
   es una tarea y dos tareas fundidas no pueden llevar dos ids) y **el bloque no se descarta en ese
