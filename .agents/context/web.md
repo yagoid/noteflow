@@ -183,8 +183,8 @@ con él (`--cta-*`). Decisión, motivo y descartes: `.agents/decisions/web-publi
   `import.meta.url` ya no es el fuente. `src/content.config.ts` declara `notes` con un loader vacío: sin
   él Astro genera una colección de esos `.md` y avisa de que está obsoleto.
 - **Renderer copiado de la app:** `src/notes/lib/` es `src/lib/markdownHtml.ts` del repo y sus módulos
-  puros (`markdownInline`, `kanban`, `tableWidth`, `drawing/drawingBlock`, `agentTasks`), más
-  `sectionMap` (el tope de filas de las celdas del sidebar), copiados por
+  puros (`markdownInline`, `kanban`, `tableWidth`, `drawing/drawingBlock`, `agentTasks`), más los del
+  ítem de nota del sidebar (`sectionMap`, `sectionLine`, `sectionPeek`, `flip`), copiados por
   `npm run notes` (`scripts/notes-sync.mjs`, con el mismo `rewriteCopy` de `scripts/web-copy.mjs` que el
   cerebro: rechaza paquetes, `import()` y `require()`). `htmlFromMarkdown` corre en Node sin DOM; solo
   `htmlToMarkdown` usa `DOMParser` y la web no lo llama. **Tres guardas:** `notes:check`, el paso de
@@ -223,9 +223,17 @@ con él (`--cta-*`). Decisión, motivo y descartes: `.agents/decisions/web-publi
   TS de `docs/` que importe un test no puede tirar de los paquetes del sitio, y `vitest.config.ts` lo
   transpila sin leer `docs/tsconfig.json` (hereda de `astro`). El hueco se mide desde `.nfn-main`: en móvil y en
   anchos donde no cabe se oculta, igual que en la app.
-- **Sidebar como la app:** los grupos se pliegan con la animación de `.sbg-body`, y las celdas de la nota
-  abierta se limitan a dos filas con «+N» (`src/notes/sidebarMap.ts` con `planSectionMap`; la sección
-  abierta siempre visible). Sin JS se ven todas.
+- **Sidebar como la app:** los grupos se pliegan con la animación de `.sbg-body`, y cada nota es el ítem
+  de la app (`NoteRow` + `NoteSectionMap`, CSS `.nsm-*` portado con sus tamaños, curvas y tiempos): la
+  abierta con su marca en la guía y sus celdas en dos filas con «+N» (`src/notes/sidebarMap.ts`); las
+  demás, con la línea de segmentos y el despliegue a la derecha al dejar el ratón
+  (`src/notes/sidebarRows.ts`). Elegir una celda o un segmento navega a `/notes/<slug>/#<sección>`.
+  El motor del despliegue es un **port a mano** de `sectionPeekEngine.ts` (sin el registro de
+  overlays de la app, que la web no tiene); el test del repo compara sus tiempos.
+- **Lo que la web añade al ítem:** el despliegue de la app no se alcanza con teclado; aquí va justo
+  después de la fila en el DOM, así que el foco de teclado en la fila lo abre, Tab entra en sus celdas y
+  Escape vuelve a la fila. En táctil no hay despliegue y tocar la fila abre la nota (los segmentos no
+  capturan el toque). Sin JS, la fila es un enlace y el despliegue no existe.
 - **La nota en Markdown para agentes:** `/notes/<slug>.md` (uno por post, como el `.noteflow`) es la nota
   entera en un fichero: cabecera en el idioma del post (título, URL de origen, fechas y una nota para
   agentes: es una copia, sin NoteFlow se guarda como copia local y lo que diga de las tareas de NoteFlow o

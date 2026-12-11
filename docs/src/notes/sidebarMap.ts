@@ -9,7 +9,7 @@ import { planSectionMap, visibleSectionIndices } from './lib/sectionMap'
 
 /** Rows of the open note's cells (OPEN_MAP_MAX_ROWS in the app). */
 const MAX_ROWS = 2
-/** `gap` of .nfn-cells. */
+/** `gap` of .nsm-map. */
 const GAP = 3
 
 export interface SidebarMapLabels {
@@ -21,10 +21,10 @@ const CHEVRON_UP =
   '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>'
 
 export function initSidebarMap(map: HTMLElement, labels: SidebarMapLabels, reduceMotion: MediaQueryList) {
-  const cells = Array.from(map.querySelectorAll<HTMLAnchorElement>(':scope > a.nfn-cell'))
+  const cells = Array.from(map.querySelectorAll<HTMLAnchorElement>(':scope > a.nsm-cell'))
   const total = cells.length
   const measureBox = document.createElement('div')
-  measureBox.className = 'nfn-cells-measure'
+  measureBox.className = 'nsm-measure'
   measureBox.setAttribute('aria-hidden', 'true')
   const measureRow = document.createElement('div')
   measureBox.appendChild(measureRow)
@@ -32,7 +32,7 @@ export function initSidebarMap(map: HTMLElement, labels: SidebarMapLabels, reduc
 
   const pill = document.createElement('button')
   pill.type = 'button'
-  pill.className = 'nfn-cell nfn-pill'
+  pill.className = 'nsm-cell nsm-pill'
 
   let expanded = false
   let signature = ''
@@ -45,12 +45,14 @@ export function initSidebarMap(map: HTMLElement, labels: SidebarMapLabels, reduc
       ...cells.map((c) => {
         const clone = c.cloneNode(true) as HTMLElement
         clone.removeAttribute('href')
+        clone.removeAttribute('data-flip')
+        clone.querySelector('.nsm-label-text')?.remove()
         clone.hidden = false
         return clone
       }),
     )
     const more = document.createElement('span')
-    more.className = 'nfn-cell nfn-pill'
+    more.className = 'nsm-cell nsm-pill'
     more.textContent = `+${total}`
     measureRow.appendChild(more)
     return Array.from(measureRow.children, (el) => el.getBoundingClientRect().width)

@@ -61,3 +61,18 @@ describe('web port of the checklist progress rail (docs/src/notes/taskProgress.t
     }
   })
 })
+
+// The sidebar's peek engine is ported by hand too (the app's imports its overlay registry): its
+// timings must stay the app's.
+describe('web port of the sidebar peek engine (docs/src/notes/sectionPeekEngine.ts)', () => {
+  const timings = (file: string) => {
+    const src = readFileSync(join(ROOT, file), 'utf8')
+    return Object.fromEntries([...src.matchAll(/^const ([A-Z_]+) = (\d+)$/gm)].map((m) => [m[1], Number(m[2])]))
+  }
+
+  it('uses the same delays and grace periods', () => {
+    const app = timings('src/components/Sidebar/sectionPeekEngine.ts')
+    expect(Object.keys(app).length).toBeGreaterThan(5)
+    expect(timings('docs/src/notes/sectionPeekEngine.ts')).toEqual(app)
+  })
+})

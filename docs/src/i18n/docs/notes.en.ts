@@ -31,6 +31,9 @@ export const notesEn = {
     // The open note's section cells fold to two rows; "+N" unfolds the rest (the app's labels).
     moreSections: { one: 'Show {count} more section', other: 'Show {count} more sections' },
     lessSections: 'Fold the sections back to two rows',
+    // A closed note's folded line (role="img"), and the map that floats beside the sidebar.
+    sectionsSummary: 'Sections: {names}',
+    peekLabel: 'Sections of {title}',
   },
   post: {
     sections: 'Sections',

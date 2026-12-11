@@ -29,6 +29,8 @@ export const notesEs: NotesContent = {
     cookies: 'Cookies',
     moreSections: { one: 'Mostrar {count} sección más', other: 'Mostrar {count} secciones más' },
     lessSections: 'Volver a plegar las secciones en dos filas',
+    sectionsSummary: 'Secciones: {names}',
+    peekLabel: 'Secciones de {title}',
   },
   post: {
     sections: 'Secciones',

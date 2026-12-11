@@ -13,6 +13,7 @@ import { href } from '../lib/url';
 import { getNotesContent } from '../i18n/docs/notes';
 import { getGroups, postMdUrl, postUrl, sectionHtml, type Post } from '../notes/load';
 import { themeCss } from '../notes/theme';
+import { sectionLineWeights } from '../notes/lib/sectionLine';
 import type { Lang } from '../i18n';
 
 interface Props {
@@ -44,6 +45,9 @@ const published = t.post.published.replace('{date}', day(post.date));
 const updatedTitle = t.post.updated.replace('{date}', day(post.updated));
 
 const tabStyle = (color: string) => `--sm-color: rgb(var(${color})); --sm-ink: var(--ink${color.slice(1)});`;
+// A sidebar cell or segment (the app's SectionCell / .nsm-seg): --c = the colour's channels.
+const cellStyle = (color: string) => `--c: var(${color}); ${tabStyle(color)} --nsm-ink: var(--ink${color.slice(1)});`;
+const fill = (s: string, vars: Record<string, string>) => s.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);
 const drawingLabels = getNotesContent(post.lang).drawing;
 const sections = post.sections.map((s) => ({ ...s, rendered: sectionHtml(post, s, lang, drawingLabels) }));
 const ctaTitle = post.cta?.title ?? tc.title;
@@ -141,27 +145,63 @@ const ICON = {
               <div class="nfn-gbody" id={`nfn-g${gi}`}>
               <div class="nfn-gclip">
               <ul class="nfn-glist">
-                {g.posts.map((p, pi) => p.slug === post.slug ? (
-                  <li class="nfn-item is-current" aria-current="page" style={`--i: ${Math.min(pi, 10)};`}>
-                    <div class="nfn-item-row"><span class="nfn-item-title">{p.title}</span><time datetime={p.date}>{day(p.date, false)}</time></div>
-                    <div class="nfn-cells" data-cells>
-                      {p.sections.map((s) => (
-                        <a class="nfn-cell" href={`#${s.slug}`} data-tab={s.slug} style={tabStyle(s.color)}>
-                          <span class="nfn-cell-label"><span class="nfn-cell-sizer" aria-hidden="true">{s.name}</span><span class="nfn-cell-text">{s.name}</span></span>
-                        </a>
-                      ))}
-                    </div>
-                  </li>
-                ) : (
-                  <li class="nfn-item" style={`--i: ${Math.min(pi, 10)};`}>
-                    <a href={postUrl(lang, p.slug)}>
-                      <span class="nfn-item-row"><span class="nfn-item-title">{p.title}</span><time datetime={p.date}>{day(p.date, false)}</time></span>
-                      <span class="nfn-bar" aria-hidden="true">
-                        {p.sections.map((s) => <i style={`flex-grow:${Math.max(1, Math.round(Math.sqrt(s.size)))};background:rgb(var(${s.color}));`}></i>)}
-                      </span>
-                    </a>
-                  </li>
-                ))}
+                {g.posts.map((p, pi) => {
+                  // The app's NoteRow + NoteSectionMap: title and date, then the open note's map
+                  // (cells, two rows at most) or a closed note's folded line (+ its peek).
+                  const names = p.sections.map((s) => s.name).join(', ');
+                  const weights = sectionLineWeights(p.sections.map((s) => s.size));
+                  const base = postUrl(lang, p.slug).replace(/\/?$/, '/');
+                  const head = (
+                    <span class="nfn-row-head">
+                      <span class="nfn-row-title">{p.title}</span>
+                      <time class="nfn-row-date" datetime={p.date}>{day(p.date, false)}</time>
+                    </span>
+                  );
+                  return p.slug === post.slug ? (
+                    <li class="nfn-item is-current" data-note-row style={`--i: ${Math.min(pi, 10)};`}>
+                      <div class="nfn-row-btn" aria-current="page" data-current-row>
+                        {head}
+                        <div class="nsm">
+                          <div class="nsm-map" data-cells>
+                            {p.sections.map((s) => (
+                              <a class="nsm-cell" href={`#${s.slug}`} data-tab={s.slug} data-flip={s.slug} style={cellStyle(s.color)}>
+                                <span class="nsm-label"><span class="nsm-label-sizer" aria-hidden="true">{s.name}</span><span class="nsm-label-text">{s.name}</span></span>
+                                <span class="section-map-corner" aria-hidden="true"></span>
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </li>
+                  ) : (
+                    <li class="nfn-item" data-note-row data-peekable={p.sections.length > 1 ? '' : undefined} style={`--i: ${Math.min(pi, 10)};`}>
+                      <a class="nfn-row-btn" href={base}>
+                        {head}
+                        <span class="nsm">
+                          <span class="nsm-line" role="img" aria-label={fill(t.sidebar.sectionsSummary, { names })}>
+                            <span class="nsm-spine" style={`--nsm-n: ${p.sections.length};`}>
+                              {p.sections.map((s, i) => (
+                                <span class="nsm-seg" data-flip={s.slug} data-href={`${base}#${s.slug}`} style={`--w: ${weights[i]}; --c: var(${s.color});`}></span>
+                              ))}
+                            </span>
+                          </span>
+                        </span>
+                      </a>
+                      {p.sections.length > 1 && (
+                        <div class="nsm-peek" role="group" aria-label={fill(t.sidebar.peekLabel, { title: p.title })} hidden>
+                          <div class="nsm-map">
+                            {p.sections.map((s) => (
+                              <a class="nsm-cell" href={`${base}#${s.slug}`} data-flip={s.slug} style={cellStyle(s.color)}>
+                                <span class="nsm-label"><span class="nsm-label-sizer" aria-hidden="true">{s.name}</span><span class="nsm-label-text">{s.name}</span></span>
+                                <span class="section-map-corner" aria-hidden="true"></span>
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
               </div>
               </div>
@@ -287,6 +327,7 @@ const ICON = {
 
   <script>
     import { initSidebarMap, type SidebarMapLabels } from '../notes/sidebarMap';
+    import { initSidebarRows } from '../notes/sidebarRows';
     import { initChecklists, type ChecklistLabels } from '../notes/checklists';
 
     type Client = SidebarMapLabels & {
@@ -503,6 +544,18 @@ const ICON = {
     // ── the open note's section cells in the sidebar: two rows and "+N" ──
     const cellsEl = root.querySelector<HTMLElement>('[data-cells]');
     const sideMap = cellsEl ? initSidebarMap(cellsEl, i18n, reduceMotion) : null;
+    // The open note's row: a click outside its cells opens the first section (the app's row click).
+    root.querySelector('[data-current-row]')?.addEventListener('click', (e) => {
+      if ((e.target as Element).closest('.nsm-cell')) return;
+      const first = sections[0]?.id;
+      if (!first) return;
+      history.replaceState(null, '', `#${first}`);
+      activate(first);
+      showTop();
+      closeSide();
+    });
+    // The closed notes' rows: folded line, peek on hover (and on keyboard focus).
+    initSidebarRows(root, root.querySelector('#nfn-side') as HTMLElement, reduceMotion);
 
     // ── checklists: tickable, saved in this browser; the reset shows only when something differs ──
     const resetWrap = root.querySelector('[data-checks-reset-wrap]') as HTMLElement;
@@ -703,6 +756,8 @@ const ICON = {
       background: rgb(var(--bg-1));
       border-right: 1px solid rgb(var(--border) / 0.6);
       padding: 12px 10px 0;
+      /* Above the sticky section tabs (z 20): a row's peek floats out of it over the content. */
+      z-index: 25;
     }
     .nfn-search { position: relative; margin-bottom: 14px; }
     .nfn-search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: rgb(var(--text-muted)); display: grid; }
@@ -756,47 +811,113 @@ const ICON = {
       transition: transform 480ms var(--ease-out) 60ms;
     }
     .nfn-group.is-collapsed .nfn-glist::before { transform: scaleY(0); transition: transform 240ms ease-in; }
+    /* ── Note rows: the app's NoteRow (Sidebar.tsx) + NoteSectionMap (index.css § Sidebar note row:
+       .nsm-*), ported with the same sizes, colours, timings and curves. Row = <li data-note-row>
+       (17px in, like the app's wrapper) holding the row's link (padding 6px 10px 6px 8px, radius 6px,
+       hover bg-3 in 150ms) and, for a closed note, its peek (src/notes/sidebarRows.ts). The open
+       note's row: text/0.07 background, its cursor on the group guide (.sbg-cur), its cells. */
     .nfn-item {
-      margin-left: 18px; border-radius: 8px;
+      position: relative; padding-left: 17px;
       transition-property: opacity, transform;
       transition-duration: 260ms, 420ms;
       transition-timing-function: ease, var(--ease-out);
       transition-delay: calc(var(--i, 0) * 30ms + 70ms);
     }
     .nfn-group.is-collapsed .nfn-item { opacity: 0; transform: translateY(-3px); transition-duration: 150ms, 220ms; transition-delay: 0s; }
-    .nfn-item > a { display: block; padding: 7px 8px 8px; border-radius: 8px; text-decoration: none; transition: background-color .15s ease; }
-    .nfn-item > a:hover { background: rgb(var(--text) / 0.05); }
-    .nfn-item.is-current { background: rgb(var(--bg-2)); padding: 7px 8px 8px; box-shadow: inset 0 0 0 1px rgb(var(--border) / 0.7); }
-    .nfn-item-row { display: flex; align-items: baseline; gap: 8px; }
-    .nfn-item-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: rgb(var(--text) / 0.9); }
-    .nfn-item.is-current .nfn-item-title { color: rgb(var(--text)); }
-    .nfn-item time { flex: none; font-size: 11px; color: rgb(var(--text-muted) / 0.8); }
-    .nfn-bar { display: flex; gap: 3px; height: 3px; margin-top: 7px; }
-    .nfn-bar i { flex: 1 1 0; min-width: 4px; border-radius: 2px; opacity: .75; }
-    /* The open note's section cells (the app's .nsm-map/.nsm-cell): the label's width comes from an
-       invisible sizer capped at 120px with the text laid over it, so a cell's basis never depends on
-       its state; the open one grows. Capped at two rows by src/notes/sidebarMap.ts ("+N"). */
-    .nfn-cells { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 7px; border-radius: 6px; overflow: hidden; }
-    .nfn-cell {
-      position: relative; display: flex; align-items: center; flex: 1 1 auto; min-width: 0;
-      height: 22px; padding: 0 9px; border-radius: 3px;
-      font-size: 11px; font-weight: 500; line-height: 22px; text-decoration: none;
-      background: rgb(var(--text) / 0.065); color: rgb(var(--text-muted));
-      transition: flex-grow 450ms var(--ease-out), background-color 250ms ease, color 250ms ease, opacity 200ms ease;
+    .nfn-row-btn {
+      display: block; width: 100%; padding: 6px 10px 6px 8px; border-radius: 6px; text-align: left; text-decoration: none;
+      transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
     }
-    .nfn-cells > .nfn-cell { color: rgb(var(--text-muted)); } /* over `.nfn a { color: inherit }` */
-    .nfn-cell[hidden] { display: none; }
-    .nfn-cells > .nfn-cell:not([aria-current]):hover { background: rgb(var(--text) / 0.11); color: rgb(var(--text)); }
-    .nfn-cells > .nfn-cell[aria-current] { flex-grow: 2.6; background: var(--sm-color); color: var(--sm-ink); font-weight: 600; }
-    .nfn-cell:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgb(var(--accent)); }
-    .nfn-cell-label { position: relative; flex: 1 1 auto; min-width: 0; align-self: stretch; }
-    .nfn-cell-sizer { display: block; visibility: hidden; white-space: nowrap; overflow: hidden; max-width: 120px; }
-    .nfn-cell-text { position: absolute; inset: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .nfn-pill { flex: 0 0 auto; justify-content: center; font-weight: 600; white-space: nowrap; }
-    .nfn-cells-measure { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
-    .nfn-cells-measure > div { display: flex; gap: 3px; width: max-content; }
-    .nfn-cells-measure .nfn-cell { flex: none; }
-    .nfn-cells-measure, .nfn-cells-measure * { transition: none !important; }
+    a.nfn-row-btn:hover, [data-note-row][data-peeking] > a.nfn-row-btn { background: rgb(var(--bg-3)); }
+    a.nfn-row-btn:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgb(var(--accent)); }
+    .nfn-item.is-current > .nfn-row-btn { background: rgb(var(--text) / 0.07); cursor: pointer; }
+    /* The open note's mark on the group guide (the app's .sbg-cur: 3px, inset 7px from the row's ends). */
+    .nfn-item.is-current::before {
+      content: ''; position: absolute; z-index: 2; left: 8.5px; top: 7px; bottom: 7px; width: 3px; border-radius: 3px;
+      background: rgb(var(--g)); pointer-events: none;
+    }
+    .nfn-row-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    .nfn-row-title {
+      flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      font-family: var(--app-font-family); font-size: 13px; font-weight: 500; line-height: 1.5; color: rgb(var(--text) / 0.8);
+    }
+    .nfn-item.is-current .nfn-row-title { color: rgb(var(--text)); }
+    .nfn-row-date { flex: none; margin-left: 4px; font-family: var(--app-font-family); font-size: 12px; line-height: 16px; color: rgb(var(--text-muted) / 0.5); }
+
+    /* flow-root: the children's top margins stay inside (the FLIP origin starts under the title). */
+    .nsm, .nsm-peek { --nsm-ease: cubic-bezier(.22, .9, .24, 1); font-family: var(--app-font-family); }
+    .nsm { display: flow-root; }
+    /* Closed note: a 4px box with the line growing centred inside it (hover never moves the list). */
+    .nsm-line { display: block; position: relative; height: 4px; margin: 9px 0 4px; }
+    .nsm-spine {
+      --nsm-gap: min(2px, calc(50% / var(--nsm-n, 1)));
+      position: absolute; left: 0; right: 0; top: 50%; height: 4px; transform: translateY(-50%);
+      display: flex; align-items: center; gap: var(--nsm-gap); pointer-events: none;
+      transition: height 260ms var(--nsm-ease), opacity 150ms ease;
+    }
+    .nsm-seg {
+      flex: var(--w) 1 0px;
+      min-width: min(4px, calc((100% - (var(--nsm-n, 1) - 1) * var(--nsm-gap)) / var(--nsm-n, 1)));
+      height: 100%; border-radius: 2px; background: rgb(var(--c) / 0.42);
+      transition: flex-grow 300ms var(--nsm-ease), height 200ms var(--nsm-ease), background-color 200ms ease, opacity 200ms ease;
+    }
+    [data-note-row]:is(:hover, [data-peeking]) .nsm-spine { height: 7px; }
+    [data-note-row]:is(:hover, [data-peeking]) .nsm-seg { background: rgb(var(--c) / 0.9); }
+    .nsm-spine.has-lit .nsm-seg:not(.is-lit) { opacity: 0.28; }
+    .nsm-line.is-covered .nsm-spine { opacity: 0; }
+    /* A segment opens its section; its hit area takes the padding around the line and half of each joint. */
+    .nfn-js .nsm-line .nsm-seg { position: relative; pointer-events: auto; cursor: pointer; }
+    .nsm-line .nsm-seg::before { content: ''; position: absolute; inset: -5px calc(var(--nsm-gap) / -2) -4px; }
+    .nsm-line .nsm-spine:not(.has-lit):has(.nsm-seg:hover) .nsm-seg:not(:hover) { opacity: 0.28; }
+    /* Touch: a tap on the row opens the note (no segment targets under a finger). */
+    @media (pointer: coarse) { .nfn-js .nsm-line .nsm-seg { pointer-events: none; } }
+
+    /* Open note (and the peek): cells like the editor's section map, smaller. The label's width comes
+       from an invisible sizer capped at 120px with the text laid over it; the open one is solid and
+       grows. The open note's map is capped at two rows by src/notes/sidebarMap.ts ("+N"). */
+    .nsm-map { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 7px; border-radius: 6px; overflow: hidden; }
+    .nfn .nsm-cell {
+      position: relative; display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0;
+      height: 22px; padding: 0 9px; border-radius: 3px;
+      background: rgb(var(--text) / 0.065); color: rgb(var(--text-muted));
+      font-size: 11px; font-weight: 500; line-height: 22px; text-decoration: none; cursor: pointer;
+      transition: flex-grow 450ms var(--nsm-ease), background-color 250ms ease, color 250ms ease, opacity 200ms ease;
+    }
+    .nfn .nsm-cell[hidden] { display: none; }
+    .nfn .nsm-cell:not([aria-current]):hover { background: rgb(var(--text) / 0.11); color: rgb(var(--text)); }
+    .nfn .nsm-cell[aria-current] { flex-grow: 2.6; background: rgb(var(--c)); color: var(--nsm-ink, rgb(var(--bg-0))); font-weight: 600; }
+    .nfn .nsm-cell:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgb(var(--accent)); }
+    .nsm-label { position: relative; flex: 1 1 auto; min-width: 0; align-self: stretch; }
+    .nsm-label-sizer { display: block; visibility: hidden; white-space: nowrap; overflow: hidden; max-width: 120px; }
+    .nsm-label-text { position: absolute; inset: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* The editor's folded corner (.section-map-corner), smaller; none on the open cell. */
+    .nsm-cell .section-map-corner {
+      position: absolute; top: 0; right: 0; width: 6px; height: 6px; border-top-right-radius: 3px;
+      background: var(--sm-color); clip-path: polygon(0 0, 100% 0, 100% 100%); pointer-events: none;
+      transition: width 200ms ease, height 200ms ease, opacity 200ms ease;
+    }
+    .nsm-cell:not([aria-current]):hover .section-map-corner { width: 9px; height: 9px; }
+    .nsm-cell[aria-current] .section-map-corner { width: 0; height: 0; opacity: 0; }
+    .nfn .nsm-pill { flex: 0 0 auto; justify-content: center; font-weight: 600; white-space: nowrap; }
+    .nsm-measure { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+    .nsm-measure > div { display: flex; gap: 3px; width: max-content; }
+    .nfn .nsm-measure .nsm-cell { flex: none; }
+    .nsm-measure, .nsm-measure * { transition: none !important; }
+
+    /* The peek: the closed note's map with names, floating right of the sidebar (fixed; `.is-side`)
+       or over the line when there's no room there. Placed by src/notes/sidebarRows.ts. */
+    .nsm-peek {
+      position: fixed; left: 0; top: 0; z-index: 45; padding: 4px; border-radius: 9px;
+      background: rgb(var(--bg-2)); box-shadow: 0 0 0 1px rgb(var(--border)), 0 14px 28px -10px rgb(0 0 0 / 0.55);
+    }
+    .nsm-peek[hidden] { display: none; }
+    [data-theme="light"] .nsm-peek { box-shadow: 0 0 0 1px rgb(var(--border)), 0 14px 28px -10px rgb(0 0 0 / 0.18); }
+    .nsm-peek .nsm-map { margin-top: 0; }
+    .nsm-peek.is-side { padding: 5px; }
+    .nfn .nsm-peek.is-side .nsm-cell { height: 24px; line-height: 24px; }
+    .nsm-peek .nsm-label-text { animation: nsm-label-in 260ms ease-out 150ms both; }
+    .nsm-peek.is-closing { pointer-events: none; }
+    @keyframes nsm-label-in { from { opacity: 0; transform: translateY(2px); } }
     .nfn-side-foot { position: sticky; bottom: 0; display: flex; gap: 14px; padding: 12px 6px 14px; margin-top: 10px; background: rgb(var(--bg-1)); border-top: 1px solid rgb(var(--border) / 0.5); font-size: 11px; color: rgb(var(--text-muted)); }
     .nfn-side-foot a { text-decoration: none; }
     .nfn-side-foot a:hover { color: rgb(var(--text)); }
