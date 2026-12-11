@@ -21,8 +21,12 @@ jobs:
     runs-on: windows-latest
 
     steps:
+      # Historial y etiquetas completos: tests/sync/sharedBasesOldVersions.test.ts saca de git la app
+      # v2.3.0 y CLIs anteriores (git archive / git show), que un clon de profundidad 1 no trae.
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
