@@ -146,6 +146,10 @@ export const settings = {
     noteClickOpensHint: 'For notes with more than one section, from the sidebar. Notes with a single section always open in the editor',
     noteClickEditor: 'Editor',
     noteClickOverview: 'Note overview',
+    toolbar: 'Formatting toolbar',
+    toolbarHint: 'Folded, a tag beside the cursor line opens it. Only on this device',
+    toolbarFolded: 'Folded',
+    toolbarPinned: 'Always visible',
   },
 
   startup: {

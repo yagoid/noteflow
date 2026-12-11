@@ -42,6 +42,22 @@ export type NoteClickOpens = 'editor' | 'overview'
 // No legacy key either; absent from the file = the editor (the original behaviour).
 const DEFAULT_NOTE_CLICK_OPENS: NoteClickOpens = 'editor'
 
+/** The formatting toolbar of Markdown mode: a row under the note title, or folded into a tag
+ *  beside the cursor line (EditorToolbar.tsx / ToolbarLineTag.tsx). */
+export type ToolbarMode = 'pinned' | 'folded'
+// Per device, NOT synced (not in ui-settings.json): how much chrome a screen wants is a
+// property of that screen. Only 'folded' is stored; absent = 'pinned' (the original toolbar).
+// Other windows of this device follow it through the `storage` event below.
+const TOOLBAR_MODE_KEY = 'noteflow-formatting-toolbar'
+
+function readToolbarMode(): ToolbarMode {
+  try {
+    return localStorage.getItem(TOOLBAR_MODE_KEY) === 'folded' ? 'folded' : 'pinned'
+  } catch {
+    return 'pinned'
+  }
+}
+
 function clampSize(size: number): number {
   return Math.min(24, Math.max(10, Math.round(size)))
 }
@@ -72,6 +88,8 @@ interface EditorSettingsState {
   setShowTaskProgress: (v: boolean) => void
   noteClickOpens: NoteClickOpens
   setNoteClickOpens: (v: NoteClickOpens) => void
+  toolbarMode: ToolbarMode
+  setToolbarMode: (v: ToolbarMode) => void
   /**
    * Re-reads the `editor` slice of ui-settings.json and re-applies it
    * (idempotent, NEVER writes back). Called after a sync pull or when another
@@ -180,6 +198,14 @@ export const useEditorSettingsStore = create<EditorSettingsState>((set, get) => 
     set({ noteClickOpens: v })
   },
 
+  toolbarMode: readToolbarMode(),
+
+  setToolbarMode: (v) => {
+    if (v === 'folded') localStorage.setItem(TOOLBAR_MODE_KEY, 'folded')
+    else localStorage.removeItem(TOOLBAR_MODE_KEY)
+    set({ toolbarMode: v })
+  },
+
   reloadUiSettings: () => {
     // Read-only path: fields absent from the file keep the current in-memory
     // value (no legacy fallback, no seed) so a pull can never trigger a write.
@@ -200,3 +226,11 @@ export const useEditorSettingsStore = create<EditorSettingsState>((set, get) => 
     set(patch)
   },
 }))
+
+// Another window of this device changed the toolbar mode (the event never fires in the
+// window that wrote it).
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === TOOLBAR_MODE_KEY) useEditorSettingsStore.setState({ toolbarMode: readToolbarMode() })
+  })
+}

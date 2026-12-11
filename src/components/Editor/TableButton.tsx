@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/react'
 import { Table as TableIcon } from 'lucide-react'
 import { useT } from '../../i18n/useT'
@@ -19,11 +19,17 @@ const fromKeyboard = (e: React.MouseEvent) => e.detail === 0
  * table included) under the button; elsewhere, the size picker that inserts
  * one (TableSizePicker). Pressing it again closes whichever is open.
  */
-export function TableButton({ editor }: { editor: Editor }) {
+export function TableButton({ editor, onOpenChange }: {
+  editor: Editor
+  /** Told when its picker or menu opens and closes: the folded toolbar's card stays open meanwhile. */
+  onOpenChange?: (open: boolean) => void
+}) {
   const t = useT()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState<{ picker: DOMRect } | TableMenuState | null>(null)
   const close = useCallback(() => setOpen(null), [])
+  const isOpen = open !== null
+  useEffect(() => { onOpenChange?.(isOpen) }, [isOpen, onOpenChange])
 
   // Read at render: the toolbar re-renders on every editor transaction.
   const inTable = findTablePos(editor.state) !== null
@@ -59,10 +65,9 @@ export function TableButton({ editor }: { editor: Editor }) {
         aria-label={label}
         aria-haspopup={inTable ? 'menu' : undefined}
         aria-expanded={open !== null}
-        className={`p-1.5 rounded text-xs transition-colors font-mono
-          ${open || inTable ? 'bg-surface-3 text-text' : 'text-text-muted hover:text-text hover:bg-surface-3'}`}
+        className={`ftb-cell${open || inTable ? ' is-on' : ''}`}
       >
-        <TableIcon size={14} />
+        <TableIcon size={15} />
       </button>
       {open && 'picker' in open && <TableSizePicker editor={editor} anchor={open.picker} buttonRef={buttonRef} onClose={close} />}
       {open && 'key' in open && <TableMenu key={open.key} editor={editor} menu={open} onClose={close} />}

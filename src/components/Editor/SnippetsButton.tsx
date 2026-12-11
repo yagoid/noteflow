@@ -24,7 +24,11 @@ const fromKeyboard = (e: React.MouseEvent) => e.detail === 0
 // list of every snippet + "Configure snippets…". With no snippets the main part
 // opens the configuration modal directly. mousedown + preventDefault everywhere
 // so the editor keeps its selection (same as the link input).
-export function SnippetsButton({ editor }: { editor: Editor }) {
+export function SnippetsButton({ editor, onOpenChange }: {
+  editor: Editor
+  /** Told when its menu or modal opens and closes: the folded toolbar's card stays open meanwhile. */
+  onOpenChange?: (open: boolean) => void
+}) {
   const t = useT()
   const lang = useLanguageStore((s) => s.lang)
   const snippets = useSnippetsStore((s) => s.snippets)
@@ -39,6 +43,8 @@ export function SnippetsButton({ editor }: { editor: Editor }) {
 
   const defaultSnippet = getDefaultSnippet(snippets)
   const closeMenu = useCallback(() => setMenuPos(null), [])
+  const isOpen = menuPos !== null || modalOpen
+  useEffect(() => { onOpenChange?.(isOpen) }, [isOpen, onOpenChange])
 
   const insert = (snippet: Snippet) => {
     closeMenu()
@@ -92,29 +98,27 @@ export function SnippetsButton({ editor }: { editor: Editor }) {
 
   return (
     <>
-      <div className="flex items-center">
-        <button
-          onMouseDown={(e) => { e.preventDefault(); runMain() }}
-          onClick={(e) => { if (fromKeyboard(e)) runMain() }}
-          title={mainTitle}
-          aria-label={mainTitle}
-          className="p-1.5 rounded-l text-xs transition-colors font-mono text-text-muted hover:text-text hover:bg-surface-3"
-        >
-          <Stamp size={14} />
-        </button>
-        <button
-          ref={chevronRef}
-          onMouseDown={(e) => { e.preventDefault(); toggleMenu() }}
-          onClick={(e) => { if (fromKeyboard(e)) toggleMenu() }}
-          title={t.editor.snippets.chooseSnippet}
-          aria-label={t.editor.snippets.chooseSnippet}
-          aria-expanded={menuPos !== null}
-          className={`self-stretch px-0.5 rounded-r text-xs transition-colors
-            ${menuPos ? 'bg-surface-3 text-text' : 'text-text-muted hover:text-text hover:bg-surface-3'}`}
-        >
-          <ChevronDown size={11} />
-        </button>
-      </div>
+      {/* Two cells of the toolbar's Insert group (no wrapper: the group rounds its ends). */}
+      <button
+        onMouseDown={(e) => { e.preventDefault(); runMain() }}
+        onClick={(e) => { if (fromKeyboard(e)) runMain() }}
+        title={mainTitle}
+        aria-label={mainTitle}
+        className="ftb-cell"
+      >
+        <Stamp size={15} />
+      </button>
+      <button
+        ref={chevronRef}
+        onMouseDown={(e) => { e.preventDefault(); toggleMenu() }}
+        onClick={(e) => { if (fromKeyboard(e)) toggleMenu() }}
+        title={t.editor.snippets.chooseSnippet}
+        aria-label={t.editor.snippets.chooseSnippet}
+        aria-expanded={menuPos !== null}
+        className={`ftb-cell ftb-cell-chevron${menuPos ? ' is-on' : ''}`}
+      >
+        <ChevronDown size={11} />
+      </button>
 
       {menuPos && createPortal(
         <div

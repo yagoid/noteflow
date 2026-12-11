@@ -7,6 +7,7 @@
 - [Editor: dividers (`---`, `components/Editor/Divider.ts`)](#editor-dividers-----componentseditordividerts)
 - [Editor: foco al abrir una nota (título de la nota nueva vs autofocus del cuerpo)](#editor-foco-al-abrir-una-nota-título-de-la-nota-nueva-vs-autofocus-del-cuerpo)
 - [Editor: autocierre de paréntesis](#editor-autocierre-de-paréntesis)
+- [Editor: barra de formato (fila o etiqueta del margen)](#editor-barra-de-formato-fila-o-etiqueta-del-margen)
 - [Editor: fragmentos (botón partido del toolbar + menú `/`)](#editor-fragmentos-botón-partido-del-toolbar--menú-)
 - [Búsqueda en nota (Ctrl+F): el match activo se centra](#búsqueda-en-nota-ctrlf-el-match-activo-se-centra)
 
@@ -155,6 +156,38 @@ DOM y testeado contra un `EditorState` pelado (`tests/lib/autoCloseBrackets.test
   (`appendTransaction`) lo borra, detectando la transacción de la regla por su meta; el historial la agrupa
   con la regla (un Ctrl+Z). Efecto lateral aceptado: en ese caso Backspace ya no revierte la imagen a texto
   (`undoInputRule`); Ctrl+Z sí.
+
+## Editor: barra de formato (fila o etiqueta del margen)
+
+Dos formas de la misma barra, según Ajustes → Editor → «Formatting toolbar»: **Siempre visible** (por
+defecto; `EditorToolbar.tsx`, una fila bajo el título) y **Plegada** (`ToolbarLineTag.tsx`, una etiqueta en
+el margen a la altura de la línea del cursor que abre una ficha). Las acciones salen de un solo sitio
+(`toolbarItems.ts`) para que las dos formas no se separen; solo cambia la disposición. Diseño elegido por el
+usuario en prototipo (variante «D · Margen del cursor»): <https://claude.ai/artifact/JnuBtSCfy2nTFtk6PPo31v>.
+UX en la skill `noteflow-features`.
+
+- **Ajuste por dispositivo, no sincronizado** (`localStorage`, `noteflow-formatting-toolbar`; ausente =
+  siempre visible). Motivo: cuánta interfaz quiere una pantalla es de esa pantalla. Las demás ventanas lo
+  siguen por el evento `storage`. La chincheta de la barra cambia este mismo ajuste.
+- **Neutra a propósito:** celdas sin color, lo seleccionado y el hover como la barra original
+  (`surface-3` + `text`). El único color es la línea de 1 px del borde derecho de la etiqueta, que dice el
+  tipo de línea (títulos, listas/tareas/citas, código, texto). Sin divisor entre la cabecera y el texto.
+- **El texto no se mueve con la etiqueta.** Plegada, el scroller lleva `.line-tag-on`, que reserva el hueco
+  en el padding izquierdo (`--pm-pad-l`, `editorToolbar.css`) con las mismas variantes que el índice
+  flotante y la barra lateral flotante. Una regla nueva que fije `--pm-pad-l` en el editor necesita su
+  variante con `.line-tag-on`, o la etiqueta tapará el texto. La etiqueta se coloca a la izquierda del
+  asa ⋮⋮ de una tarea y del riel de progreso de una checklist.
+- **Nunca quita el foco al editor:** celdas y etiqueta actúan en `mousedown` con `preventDefault` (y con
+  teclado por el `click` de `detail === 0`), como `TableButton` y `SnippetsButton`.
+- **La ficha no se cierra mientras uno de sus desplegables está abierto** (selector o menú de tabla,
+  menú o modal de fragmentos, campo de enlace): esos viven en portales o dentro de los botones, y cerrar la
+  ficha los desmontaría. Los botones avisan con `onOpenChange`; el cierre por Esc y clic fuera
+  (`useDismiss`) se suspende mientras tanto.
+- **Fila estrecha sin medir:** cuándo los tipos de línea se pliegan en una celda con desplegable se calcula
+  con las medidas de las celdas, copiadas de `editorToolbar.css` en constantes de `EditorToolbar.tsx`; si
+  cambias una, cambia la otra.
+- Ni la sticky ni el panel de la vista de contenido tienen barra (`hideToolbar`), en ninguna de las dos
+  formas; tampoco el Modo texto ni un editor de solo lectura.
 
 ## Editor: fragmentos (botón partido del toolbar + menú `/`)
 

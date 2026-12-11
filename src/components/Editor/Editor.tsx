@@ -11,6 +11,7 @@ import { schemaExtensions } from './editorExtensions'
 import { setLinkedNormalizer } from '../../lib/linkedMarkdown'
 import { linkedImageSrc } from '../../lib/linkedNotes'
 import { EditorToolbar } from './EditorToolbar'
+import { ToolbarLineTag } from './ToolbarLineTag'
 import { TableContextMenu } from './TableContextMenu'
 import { TableControls } from './TableControls'
 import { SearchHighlight } from './SearchHighlightExtension'
@@ -194,6 +195,9 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
   // (narrow windows / split panes hide it rather than squeeze the text).
   const [wideEnoughForToc, setWideEnoughForToc] = useState(false)
   const { fontFamily } = useEditorSettingsStore()
+  // The formatting toolbar: a row above the text, or folded into a tag beside the cursor line.
+  const toolbarFolded = useEditorSettingsStore((s) => s.toolbarMode === 'folded')
+  const showToolbar = !readOnly && !hideToolbar
   // When the "/ → Link section" command runs, open the section picker.
   const [linkPickerOpen, setLinkPickerOpen] = useState(false)
 
@@ -556,7 +560,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
         insertImageFiles(files)
       }}
     >
-      {!readOnly && !hideToolbar && <EditorToolbar editor={editor} />}
+      {showToolbar && !toolbarFolded && <EditorToolbar editor={editor} />}
       {/* Positioning context for the TOC: it floats over the scroller's right
           edge without scrolling with the content. Also the floating sidebar's
           content anchor: its panel/mini-view start where the text starts. */}
@@ -569,8 +573,9 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
           // makes overflow-x resolve to `auto`, so anything poking past the
           // right edge (e.g. the absolutely-positioned task actions in readable
           // mode) would add a horizontal scrollbar to the whole note.
-          // editor-has-toc reserves the TOC's room on the right (index.css).
-          className={`editor-scroll h-full overflow-y-auto overflow-x-hidden${tocVisible ? ' editor-has-toc' : ''}`}
+          // editor-has-toc reserves the TOC's room on the right (index.css); line-tag-on, the
+          // folded toolbar's tag room on the left (editorToolbar.css).
+          className={`editor-scroll h-full overflow-y-auto overflow-x-hidden${tocVisible ? ' editor-has-toc' : ''}${showToolbar && toolbarFolded ? ' line-tag-on' : ''}`}
           style={{
             '--prose-font-size': fontSize ? `${fontSize}px` : undefined,
             '--prose-font-family': proseFontStack(fontFamily),
@@ -583,6 +588,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
           />
         </div>
         {tocVisible && <EditorToc editor={editor} items={tocItems} scrollRef={scrollRef} />}
+        {showToolbar && toolbarFolded && <ToolbarLineTag editor={editor} scrollRef={scrollRef} />}
         {/* Handles, "+" bars, drag-to-reorder and column resizing over the tables (positioned in this
             container). No column widths in a linked note's plain Markdown. */}
         {!readOnly && <TableControls editor={editor} scrollRef={scrollRef} columnWidths={!plain} />}

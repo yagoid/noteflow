@@ -122,6 +122,10 @@ export const settings = {
     noteClickOpensHint: 'En las notas con más de una sección, desde la barra lateral. Las notas con una sola sección siempre se abren en el editor',
     noteClickEditor: 'Editor',
     noteClickOverview: 'Vista de la nota',
+    toolbar: 'Barra de formato',
+    toolbarHint: 'Plegada, la abre una etiqueta junto a la línea del cursor. Solo en este dispositivo',
+    toolbarFolded: 'Plegada',
+    toolbarPinned: 'Siempre visible',
   },
 
   startup: {

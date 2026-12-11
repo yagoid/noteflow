@@ -254,8 +254,9 @@ agentes (`agentTasks: {enabled}`; solo esa clave, el resto de `agentTasks` es lo
   pull bueno o sin sync); `true`/`false` = el valor sincronizado, que gana. Main iguala la copia local al
   valor sincronizado siempre que el fichero tenga uno.
 - **No se sincronizan** (por dispositivo): idioma (`settings.json`), escala de UI
-  (`noteflow-ui-scale`), estilo de las secciones en el sidebar (`noteflow-sidebar-sections`) y ancho del
-  chat del editor (`noteflow-ai-chat-width`), los tres en `localStorage`.
+  (`noteflow-ui-scale`), estilo de las secciones en el sidebar (`noteflow-sidebar-sections`), ancho del
+  chat del editor (`noteflow-ai-chat-width`) y barra de formato plegada o fija
+  (`noteflow-formatting-toolbar`), estos cuatro en `localStorage`.
 
 ### Ajustes locales: `settings.json`
 

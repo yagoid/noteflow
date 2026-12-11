@@ -8,7 +8,7 @@ export function EditorPanel() {
   const {
     fontSize, changeFontSize, resetFontSize, fontFamily, setFontFamily, readableWidth, setReadableWidth,
     showToc, setShowToc, moveCheckedToBottom, setMoveCheckedToBottom, showTaskProgress, setShowTaskProgress,
-    noteClickOpens, setNoteClickOpens,
+    noteClickOpens, setNoteClickOpens, toolbarMode, setToolbarMode,
   } = useEditorSettingsStore()
   const t = useT()
   // The progress rails live in the Readable column's margin: with Full width the
@@ -71,6 +71,22 @@ export function EditorPanel() {
           <span className={!readableWidth ? 'text-text' : ''}>{t.settings.editor.full}</span>
           <span className="opacity-30 px-0.5">/</span>
           <span className={readableWidth ? 'text-text' : ''}>{t.settings.editor.readable}</span>
+        </button>
+      </section>
+
+      {/* Formatting toolbar: folded into the margin tag, or the row under the title (this device only) */}
+      <section className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-mono font-medium text-text">{t.settings.editor.toolbar}</p>
+          <p className="text-[11px] font-mono text-text-muted mt-1">{t.settings.editor.toolbarHint}</p>
+        </div>
+        <button
+          onClick={() => setToolbarMode(toolbarMode === 'folded' ? 'pinned' : 'folded')}
+          className="flex items-center gap-0.5 text-[11px] font-mono px-2 py-1 rounded-lg border border-border settings-btn bg-surface-2 text-text-muted hover:text-text transition-colors flex-shrink-0"
+        >
+          <span className={toolbarMode === 'folded' ? 'text-text' : ''}>{t.settings.editor.toolbarFolded}</span>
+          <span className="opacity-30 px-0.5">/</span>
+          <span className={toolbarMode === 'pinned' ? 'text-text' : ''}>{t.settings.editor.toolbarPinned}</span>
         </button>
       </section>
 

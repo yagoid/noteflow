@@ -22,12 +22,33 @@ Terminología de UI (EN/ES): **Markdown mode / Modo markdown** y **Text mode / M
   cual** (un `# Título` se ve con la almohadilla).
 - En ambos modos el `.md` de la sección guarda markdown. Se alterna con `Ctrl+M` o el icono de la
   toolbar.
-- El último icono de la toolbar de formato (engranaje) abre **Ajustes → Editor**; solo en la ventana
-  principal (la ventana de sección no monta Ajustes).
 - **Deshacer/rehacer** (`Ctrl+Z` / `Ctrl+Y` o `Ctrl+Shift+Z`): cada sección tiene **su propio
   historial**, que se conserva al cambiar de sección, nota o vista y volver (hasta unas 30 secciones
   recientes); se descarta si la sección cambió por fuera entretanto (sync, CLI, IA, otra ventana) y al
   bloquear o cifrar la nota.
+
+### Barra de formato (plegada o siempre visible)
+
+Ajustes → Editor → **Formatting toolbar**: `Always visible` (por defecto) o `Folded`. Es **de cada
+dispositivo** (no se sincroniza) y la **chincheta** de la propia barra cambia el mismo ajuste. Solo en Modo
+markdown y en un editor que se puede editar; no en la sticky ni en el panel de la vista de contenido.
+
+- **Siempre visible:** una fila bajo el título y la fecha; el texto empieza debajo, nada lo tapa. Cuatro
+  grupos de celdas solo con icono (nombre en el tooltip), sin franja de lado a lado ni divisor: **tipo de
+  línea** (texto, títulos 1–3, lista, numerada, tareas, cita, código), **formato** (negrita, cursiva,
+  subrayado, tachado, resaltado, código, enlace), **insertar** (tabla, kanban, dibujo, fragmentos) y, sin
+  fondo, deshacer, rehacer, ajustes del editor (engranaje, solo en la ventana principal) y la chincheta,
+  que la pliega. Celdas más oscuras que el editor; lo seleccionado se ilumina como en la barra de siempre.
+  En ancho estrecho el tipo de línea se resume en una celda con el tipo actual y un desplegable, y la fila
+  se desliza de lado con los bordes difuminados.
+- **Plegada:** no hay barra. En el margen izquierdo, a la altura de la línea del cursor, una **etiqueta**
+  dice qué es esa línea (¶, H1, •, 1., ☐, ❝, </>…) con una línea fina de color en su borde derecho
+  (con el tema por defecto, títulos ámbar, listas y tareas verde, código azul, texto gris). Al pasar el ratón o hacer clic se abre
+  una **ficha**: a la izquierda, los tipos de línea con su nombre para convertirla; a la derecha, formato,
+  insertar y la fila callada (la chincheta la fija). Se abre debajo de la etiqueta, encima si no cabe o al
+  lado; se cierra al salir con el ratón, con Esc o con un clic fuera. No quita el foco al texto ni lo
+  desplaza.
+- Pulsar el tipo de línea actual la devuelve a texto (salvo «Texto», que ya lo es).
 
 ### Formatos soportados
 

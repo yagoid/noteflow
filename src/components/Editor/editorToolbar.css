@@ -1,0 +1,260 @@
+/* ── Formatting toolbar (EditorToolbar.tsx: the row; ToolbarLineTag.tsx: folded) ──────────
+   Groups of icon cells, each group a strip rounded only at its two ends. In the row the cells
+   are darker than the editor; in the folded card, lighter. Neutral everywhere: hover and the
+   selected cell are surface-3 + text, as the original toolbar; colour only on the folded
+   tag's edge line, which tells the kind of line. */
+.ftb {
+  --ftb-cell: color-mix(in srgb, rgb(var(--bg-editor)) 65%, black);
+  --ftb-cell-hover: rgb(var(--bg-3));
+  --ftb-sel: rgb(var(--bg-3));
+  --ftb-shadow: rgba(0, 0, 0, 0.55);
+}
+:root[data-color-scheme='light'] .ftb {
+  --ftb-cell: color-mix(in srgb, rgb(var(--bg-editor)) 38%, rgb(var(--border)));
+  --ftb-shadow: rgba(70, 55, 20, 0.24);
+}
+
+.ftb-group {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.ftb-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: var(--ftb-cell);
+  color: rgb(var(--text-muted));
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.ftb-group > .ftb-cell:first-of-type { border-radius: 6px 0 0 6px; }
+.ftb-group > .ftb-cell:last-of-type { border-radius: 0 6px 6px 0; }
+.ftb-group > .ftb-cell:only-of-type { border-radius: 6px; }
+.ftb-cell:hover { background: var(--ftb-cell-hover); color: rgb(var(--text)); }
+.ftb-cell.is-on { background: var(--ftb-sel); color: rgb(var(--text)); }
+.ftb-cell:focus-visible,
+.ftb-item:focus-visible,
+.ftb-tag:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 1px;
+  z-index: 2;
+}
+/* The snippets button's arrow: a narrow cell after its stamp. */
+.ftb-cell.ftb-cell-chevron { width: 16px; }
+/* Undo, redo, settings and the pin: no cell background until hovered. */
+.ftb-group.is-quiet > .ftb-cell { background: transparent; border-radius: 6px; }
+.ftb-group.is-quiet > .ftb-cell:hover { background: var(--ftb-cell); }
+
+/* Floating panels: the folded card and the narrow row's dropdown. */
+.ftb-pop {
+  position: absolute;
+  z-index: 30;
+  background: rgb(var(--bg-1));
+  border: 1px solid rgb(var(--border));
+  border-radius: 10px;
+  box-shadow: 0 16px 34px -14px var(--ftb-shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+}
+.ftb-pop.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+/* The line types with their names (card column, dropdown). */
+.ftb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ftb-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 25px;
+  padding: 0 8px;
+  border: 0;
+  background: var(--ftb-cell);
+  color: rgb(var(--text-muted));
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.ftb-item svg { flex: none; }
+.ftb-list > .ftb-item:first-child { border-radius: 6px 6px 0 0; }
+.ftb-list > .ftb-item:last-child { border-radius: 0 0 6px 6px; }
+.ftb-item:hover { background: var(--ftb-cell-hover); color: rgb(var(--text)); }
+.ftb-item.is-on { background: var(--ftb-sel); color: rgb(var(--text)); font-weight: 600; }
+
+.ftb-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Always visible: one row under the note title, on the editor background ── */
+.ftb-bar {
+  position: relative;
+  flex-shrink: 0;
+  padding: 0 1rem 2px;
+}
+.ftb-scroll {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 1px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ftb-scroll::-webkit-scrollbar { display: none; }
+.ftb-scroll.fade-start {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px);
+  mask-image: linear-gradient(to right, transparent, #000 28px);
+}
+.ftb-scroll.fade-end {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+.ftb-scroll.fade-start.fade-end {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+/* Narrow: the line types folded into one cell (the current one) that opens the dropdown. */
+.ftb-cell.ftb-one {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: auto;
+  padding: 0 6px 0 8px;
+  background: var(--ftb-sel);
+  color: rgb(var(--text));
+}
+.ftb-one svg + svg { opacity: 0.75; }
+.ftb-drop {
+  top: 34px;
+  width: 150px;
+  padding: 6px;
+}
+.ftb-bar .ftb-link {
+  margin-top: 6px;
+  padding: 0 2px;
+}
+
+/* ── Folded: the tag in the left margin and its card ── */
+.ftb-tag {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 19px;
+  padding: 0 5px 0 4px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  background: rgb(var(--bg-3));
+  color: rgb(var(--text-muted));
+  font: 700 10px/1 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  white-space: nowrap;
+  cursor: default;
+  transition: background-color 0.14s ease, color 0.14s ease, top 0.2s ease;
+}
+/* The line of its kind's colour on the right edge, top to bottom, clipped by the rounded corner. */
+.ftb-tag::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 3px;
+  width: 1px;
+  background: var(--ftb-tone);
+}
+.ftb-tag[data-tone='heading'] { --ftb-tone: rgb(var(--accent)); }
+.ftb-tag[data-tone='list'] { --ftb-tone: rgb(var(--accent-2)); }
+.ftb-tag[data-tone='code'] { --ftb-tone: rgb(var(--cyan)); }
+.ftb-tag[data-tone='text'] { --ftb-tone: rgb(var(--text-muted) / 0.8); }
+.ftb-tag.is-hot {
+  color: rgb(var(--text));
+  background: color-mix(in srgb, rgb(var(--bg-3)) 70%, rgb(var(--text)) 12%);
+}
+/* Placed by a scroll or a resize: no glide. */
+.ftb-tag.is-instant { transition-property: background-color, color; }
+/* The cursor line is scrolled out of view. */
+.ftb-tag.is-hidden { visibility: hidden; }
+
+/* The card: lighter cells than the row's, still neutral. */
+.ftb-card {
+  --ftb-cell: color-mix(in srgb, rgb(var(--bg-3)) 96%, rgb(var(--text)));
+  --ftb-cell-hover: color-mix(in srgb, rgb(var(--bg-3)) 92%, rgb(var(--text)));
+  --ftb-sel: color-mix(in srgb, rgb(var(--bg-3)) 87%, rgb(var(--text)));
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: 132px auto;
+  gap: 10px;
+  padding: 8px;
+}
+:root[data-color-scheme='light'] .ftb-card {
+  --ftb-cell: rgb(var(--bg-3));
+  --ftb-cell-hover: color-mix(in srgb, rgb(var(--bg-3)) 70%, rgb(var(--border)));
+  --ftb-sel: color-mix(in srgb, rgb(var(--bg-3)) 30%, rgb(var(--border)));
+}
+.ftb-card-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ftb-card-label {
+  margin: 0 0 -4px;
+  font-size: 11px;
+  color: rgb(var(--text-muted));
+}
+.ftb-card .ftb-link { grid-column: 1 / -1; }
+/* A narrow editor: one column, the line types as a row of icons. */
+.ftb-card.is-narrow { grid-template-columns: auto; }
+.ftb-card.is-narrow .ftb-list { flex-direction: row; }
+.ftb-card.is-narrow .ftb-item {
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+}
+.ftb-card.is-narrow .ftb-item span { display: none; }
+.ftb-card.is-narrow .ftb-list > .ftb-item:first-child { border-radius: 6px 0 0 6px; }
+.ftb-card.is-narrow .ftb-list > .ftb-item:last-child { border-radius: 0 6px 6px 0; }
+
+/* Room for the tag in the editor's left padding (folded only): the text never moves under it
+   as the cursor changes line. Same cases as index.css § the TOC and the floating sidebar. */
+.editor-scroll.line-tag-on > .prose-editor .ProseMirror {
+  --pm-pad-l: 3rem;
+}
+.editor-readable .editor-has-toc.line-tag-on > .prose-editor .ProseMirror {
+  --pm-pad-l: clamp(3rem, 100cqw - var(--toc-reserve) - var(--readable-col), var(--toc-reserve));
+}
+.sidebar-floating .editor-scroll.line-tag-on > .prose-editor .ProseMirror {
+  --pm-pad-l: calc(var(--mini-sidebar-reserve) + 2.75rem);
+}
+.sidebar-floating .editor-readable .editor-has-toc.line-tag-on > .prose-editor .ProseMirror {
+  --pm-pad-l: clamp(calc(var(--mini-sidebar-reserve) + 2.75rem), 100cqw - var(--toc-reserve) - var(--readable-col), var(--toc-reserve));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ftb-cell,
+  .ftb-item,
+  .ftb-tag,
+  .ftb-pop { transition: none; }
+  .ftb-pop { transform: none; }
+}

@@ -101,6 +101,31 @@ export const editor = {
     redo: 'Redo (Ctrl+Y)',
     editorSettings: 'Editor settings',
     set: 'Set',
+    // Turns the current line back into plain text (the first entry of the list of line types).
+    paragraph: 'Text',
+    // Short names in the list of line types (the folded toolbar's card and the narrow row's dropdown).
+    blockNames: {
+      paragraph: 'Text',
+      h1: 'Heading 1',
+      h2: 'Heading 2',
+      h3: 'Heading 3',
+      bullet: 'List',
+      ordered: 'Numbered',
+      task: 'Tasks',
+      quote: 'Quote',
+      code: 'Code',
+    },
+    label: 'Formatting toolbar',
+    groupBlocks: 'Line type',
+    groupFormat: 'Format',
+    groupInsert: 'Insert',
+    // The narrow row's single cell standing for the line types ({name}: the current one).
+    lineType: 'Line type: {name}',
+    // The folded toolbar's tag in the margin, level with the cursor line.
+    lineTag: 'Format this line: {name}',
+    // The pin: in the row it folds the toolbar, in the folded card it pins it (Settings → Editor).
+    fold: 'Fold the toolbar',
+    pin: 'Pin the toolbar',
   },
 
   // Table controls (src/components/Editor/TableControls.tsx and TableMenu.tsx):

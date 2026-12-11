@@ -1,272 +1,151 @@
-import { useState, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/react'
-import {
-  Bold,
-  Italic,
-  Underline,
-  Strikethrough,
-  Highlighter,
-  Code,
-  Code2,
-  Heading1,
-  Heading2,
-  Heading3,
-  List,
-  ListOrdered,
-  CheckSquare,
-  Quote,
-  Link,
-  Undo2,
-  Redo2,
-  SquareKanban,
-  PenTool,
-  Settings,
-} from 'lucide-react'
-import { convertTaskListToBoard, insertDefaultBoard, kanbanDefaultColumns, topLevelTaskList } from './kanbanCommands'
+import { ChevronDown } from 'lucide-react'
 import { useT } from '../../i18n/useT'
-import { insertDrawing } from './drawingCommands'
-import { useDrawingEditorStore } from '../../stores/drawingEditorStore'
-import { getWindowRole } from '../../stores/notesStore'
+import { tf } from '../../i18n/format'
+import { useDismiss } from '../Brain/agents/useDismiss'
 import { SnippetsButton } from './SnippetsButton'
 import { TableButton } from './TableButton'
+import { BlockList, LinkField, ToolCell } from './toolbarParts'
+import { pressProps, useHoverOpen, useToolbarItems } from './toolbarItems'
+
+// Hover delays of the narrow row's line-type dropdown (same feel as the folded card).
+const OPEN_DELAY = 140
+const CLOSE_DELAY = 200
+
+// Geometry of the row (editorToolbar.css: .ftb-cell, .ftb-cell-chevron, .ftb-group, .ftb-scroll),
+// to know without measuring whether every line type fits.
+const CELL = 30
+const CHEVRON = 16
+const CELL_GAP = 2
+const GROUP_GAP = 10
+const groupWidth = (cells: number) => cells * CELL + (cells - 1) * CELL_GAP
 
 interface ToolbarProps {
   editor: Editor
 }
 
-interface ToolbarButton {
-  icon: React.ReactNode
-  action: () => void
-  isActive?: boolean
-  title: string
-}
-
+/**
+ * The formatting toolbar, always visible (Settings → Editor → Formatting toolbar): one row
+ * under the note title, above the text, which starts below it (nothing is covered). Groups of
+ * icon cells — line type, format, insert, and a quiet one with undo / redo / settings / the
+ * pin, which folds it (ToolbarLineTag.tsx). No band nor divider: the row sits on the editor
+ * background. When the row doesn't fit, the line types fold into one cell with a dropdown and
+ * the row scrolls sideways, its edges faded.
+ */
 export function EditorToolbar({ editor }: ToolbarProps) {
   const t = useT()
-  const [linkInputOpen, setLinkInputOpen] = useState(false)
-  const [linkUrl, setLinkUrl] = useState('')
-  const linkInputRef = useRef<HTMLInputElement>(null)
+  const { kind, blocks, formatting, insert, quiet, link } = useToolbarItems(editor)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const oneRef = useRef<HTMLButtonElement>(null)
+  const dropRef = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(Number.POSITIVE_INFINITY)
+  const drop = useHoverOpen(OPEN_DELAY, CLOSE_DELAY)
+  const current = blocks.find((b) => b.id === kind) ?? blocks[0]
+  const quietCells = quiet(true)
 
-  const openLinkInput = () => {
-    const existing = editor.getAttributes('link').href ?? ''
-    setLinkUrl(existing)
-    setLinkInputOpen(true)
-    setTimeout(() => { linkInputRef.current?.focus(); linkInputRef.current?.select() }, 0)
-  }
+  // The whole row with every line type: insert has the table and the snippets' two cells too.
+  const fullWidth = groupWidth(blocks.length) + groupWidth(formatting.length)
+    + groupWidth(insert.length + 2) + CELL_GAP + CHEVRON + groupWidth(quietCells.length) + 3 * GROUP_GAP + 2
+  const compact = width < fullWidth
 
-  const commitLink = () => {
-    const url = linkUrl.trim()
-    if (url) editor.chain().focus().setLink({ href: url }).run()
-    else editor.chain().focus().unsetLink().run()
-    setLinkInputOpen(false)
-    setLinkUrl('')
-  }
+  const updateFades = useCallback(() => {
+    const sc = scrollRef.current
+    if (!sc) return
+    sc.classList.toggle('fade-start', sc.scrollLeft > 1)
+    sc.classList.toggle('fade-end', sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 1)
+  }, [])
 
-  const cancelLink = () => {
-    setLinkInputOpen(false)
-    setLinkUrl('')
-    editor.chain().focus().run()
-  }
+  // The dropdown hangs under the compact cell, wherever the row is scrolled to.
+  const placeDrop = useCallback(() => {
+    const sc = scrollRef.current
+    const one = oneRef.current
+    if (sc && one && dropRef.current) dropRef.current.style.left = `${Math.max(0, one.offsetLeft - sc.scrollLeft)}px`
+  }, [])
 
-  // Inside a top-level task list the kanban button converts it (as the `/` menu does).
-  const inTaskList = topLevelTaskList(editor) !== null
-  // A linked note's plain-Markdown schema (editorExtensions.ts) has no underline,
-  // highlight nor kanban board: their buttons go with them.
-  const { marks, nodes } = editor.schema
-  // A drawing needs the canvas: only where this window can open it (not in a sticky).
-  const canDraw = useDrawingEditorStore((s) => s.available)
+  useEffect(() => {
+    const sc = scrollRef.current
+    if (!sc) return
+    const observer = new ResizeObserver(() => {
+      setWidth(sc.clientWidth)
+      updateFades()
+    })
+    observer.observe(sc)
+    // A vertical wheel scrolls the row sideways while it overflows.
+    const onWheel = (e: WheelEvent) => {
+      if (sc.scrollWidth <= sc.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
+      sc.scrollLeft += e.deltaY
+      e.preventDefault()
+    }
+    const onScroll = () => { updateFades(); placeDrop() }
+    sc.addEventListener('wheel', onWheel, { passive: false })
+    sc.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      observer.disconnect()
+      sc.removeEventListener('wheel', onWheel)
+      sc.removeEventListener('scroll', onScroll)
+    }
+  }, [updateFades, placeDrop])
 
-  // 'snippets' = the split button of the snippets (its own component: dropdown + modal);
-  // 'table' = the table button (TableButton: the table's menu inside one, else the size picker).
-  const buttons: (ToolbarButton | 'sep' | 'snippets' | 'table')[] = [
-    {
-      icon: <Heading1 size={14} />,
-      action: () => editor.chain().focus().toggleHeading({ level: 1 }).run(),
-      isActive: editor.isActive('heading', { level: 1 }),
-      title: t.editor.toolbar.heading1,
-    },
-    {
-      icon: <Heading2 size={14} />,
-      action: () => editor.chain().focus().toggleHeading({ level: 2 }).run(),
-      isActive: editor.isActive('heading', { level: 2 }),
-      title: t.editor.toolbar.heading2,
-    },
-    {
-      icon: <Heading3 size={14} />,
-      action: () => editor.chain().focus().toggleHeading({ level: 3 }).run(),
-      isActive: editor.isActive('heading', { level: 3 }),
-      title: t.editor.toolbar.heading3,
-    },
-    'sep',
-    {
-      icon: <Bold size={14} />,
-      action: () => editor.chain().focus().toggleBold().run(),
-      isActive: editor.isActive('bold'),
-      title: t.editor.toolbar.bold,
-    },
-    {
-      icon: <Italic size={14} />,
-      action: () => editor.chain().focus().toggleItalic().run(),
-      isActive: editor.isActive('italic'),
-      title: t.editor.toolbar.italic,
-    },
-    ...(marks.underline ? [{
-      icon: <Underline size={14} />,
-      action: () => editor.chain().focus().toggleUnderline().run(),
-      isActive: editor.isActive('underline'),
-      title: t.editor.toolbar.underline,
-    }] : []),
-    {
-      icon: <Strikethrough size={14} />,
-      action: () => editor.chain().focus().toggleStrike().run(),
-      isActive: editor.isActive('strike'),
-      title: t.editor.toolbar.strikethrough,
-    },
-    ...(marks.highlight ? [{
-      icon: <Highlighter size={14} />,
-      action: () => editor.chain().focus().toggleHighlight().run(),
-      isActive: editor.isActive('highlight'),
-      title: t.editor.toolbar.highlight,
-    }] : []),
-    {
-      icon: <Code size={14} />,
-      action: () => editor.chain().focus().toggleCode().run(),
-      isActive: editor.isActive('code'),
-      title: t.editor.toolbar.inlineCode,
-    },
-    {
-      icon: <Code2 size={14} />,
-      action: () => editor.chain().focus().toggleCodeBlock().run(),
-      isActive: editor.isActive('codeBlock'),
-      title: t.editor.toolbar.codeBlock,
-    },
-    'sep',
-    {
-      icon: <List size={14} />,
-      action: () => editor.chain().focus().toggleBulletList().run(),
-      isActive: editor.isActive('bulletList'),
-      title: t.editor.toolbar.bulletList,
-    },
-    {
-      icon: <ListOrdered size={14} />,
-      action: () => editor.chain().focus().toggleOrderedList().run(),
-      isActive: editor.isActive('orderedList'),
-      title: t.editor.toolbar.orderedList,
-    },
-    {
-      icon: <CheckSquare size={14} />,
-      action: () => editor.chain().focus().toggleTaskList().run(),
-      isActive: editor.isActive('taskList'),
-      title: t.editor.toolbar.taskList,
-    },
-    {
-      icon: <Quote size={14} />,
-      action: () => editor.chain().focus().toggleBlockquote().run(),
-      isActive: editor.isActive('blockquote'),
-      title: t.editor.toolbar.blockquote,
-    },
-    'sep',
-    {
-      icon: <Link size={14} />,
-      action: () => {
-        if (editor.isActive('link')) editor.chain().focus().unsetLink().run()
-        else openLinkInput()
-      },
-      isActive: editor.isActive('link'),
-      title: t.editor.toolbar.insertLink,
-    },
-    'table',
-    ...(nodes.kanbanBoard ? [{
-      icon: <SquareKanban size={14} />,
-      action: () => {
-        if (inTaskList) convertTaskListToBoard(editor, kanbanDefaultColumns(t))
-        else insertDefaultBoard(editor, kanbanDefaultColumns(t))
-      },
-      title: inTaskList ? t.editor.slash.convertToKanban : t.editor.toolbar.insertKanban,
-    }] : []),
-    // Same command as `/draw`: inserts the block and opens the canvas.
-    ...(nodes.drawingBlock && canDraw ? [{
-      icon: <PenTool size={14} />,
-      action: () => insertDrawing(editor),
-      title: t.editor.toolbar.insertDrawing,
-    }] : []),
-    'snippets',
-    'sep',
-    {
-      icon: <Undo2 size={14} />,
-      action: () => editor.chain().focus().undo().run(),
-      title: t.editor.toolbar.undo,
-    },
-    {
-      icon: <Redo2 size={14} />,
-      action: () => editor.chain().focus().redo().run(),
-      title: t.editor.toolbar.redo,
-    },
-    // Shortcut to Settings → Editor. Only the main window mounts the Settings modal
-    // (TitleBar listens to 'noteflow:open-settings'): a section window has none to open.
-    ...(getWindowRole() === 'main' ? ['sep' as const, {
-      icon: <Settings size={14} />,
-      action: () => window.dispatchEvent(new CustomEvent('noteflow:open-settings', { detail: { section: 'editor' } })),
-      title: t.editor.toolbar.editorSettings,
-    }] : []),
-  ]
+  const dropOpen = compact && drop.open
+  // After a switch to or from compact, the fades and the dropdown's place change with the row.
+  useLayoutEffect(() => {
+    updateFades()
+    placeDrop()
+  }, [compact, dropOpen, updateFades, placeDrop])
+  useDismiss(dropOpen, [oneRef, dropRef], () => drop.setOpen(false))
+  const hoverDrop = { onMouseEnter: () => drop.hover(true), onMouseLeave: () => drop.hover(false) }
+  const oneTitle = tf(t.editor.toolbar.lineType, { name: current.name })
 
   return (
-    <div className="border-b border-border bg-surface-1">
-      <div className="flex items-center gap-0.5 px-3 py-1.5 flex-wrap">
-        {buttons.map((btn, i) => {
-          if (btn === 'sep') {
-            return <div key={`sep-${i}`} className="w-px h-4 bg-border mx-1" />
-          }
-          if (btn === 'snippets') return <SnippetsButton key="snippets" editor={editor} />
-          if (btn === 'table') return <TableButton key="table" editor={editor} />
-          return (
+    <div className="ftb ftb-bar" role="toolbar" aria-label={t.editor.toolbar.label}>
+      <div ref={scrollRef} className="ftb-scroll">
+        {compact ? (
+          <div className="ftb-group" role="group" aria-label={t.editor.toolbar.groupBlocks}>
             <button
-              key={btn.title}
-              onClick={btn.action}
-              title={btn.title}
-              aria-label={btn.title}
-              className={`p-1.5 rounded text-xs transition-colors font-mono
-                ${btn.isActive
-                  ? 'bg-surface-3 text-text'
-                  : 'text-text-muted hover:text-text hover:bg-surface-3'
-                }`}
+              ref={oneRef}
+              type="button"
+              {...pressProps(() => drop.setOpen(!drop.open))}
+              {...hoverDrop}
+              title={oneTitle}
+              aria-label={oneTitle}
+              aria-haspopup="true"
+              aria-expanded={dropOpen}
+              className="ftb-cell ftb-one"
             >
-              {btn.icon}
+              <current.Icon size={15} />
+              <ChevronDown size={12} />
             </button>
-          )
-        })}
+          </div>
+        ) : (
+          <div className="ftb-group" role="group" aria-label={t.editor.toolbar.groupBlocks}>
+            {blocks.map((item) => <ToolCell key={item.id} item={item} />)}
+          </div>
+        )}
+        <div className="ftb-group" role="group" aria-label={t.editor.toolbar.groupFormat}>
+          {formatting.map((item) => <ToolCell key={item.id} item={item} />)}
+        </div>
+        <div className="ftb-group" role="group" aria-label={t.editor.toolbar.groupInsert}>
+          <TableButton editor={editor} />
+          {insert.map((item) => <ToolCell key={item.id} item={item} />)}
+          <SnippetsButton editor={editor} />
+        </div>
+        <div className="ftb-group is-quiet">
+          {quietCells.map((item) => <ToolCell key={item.id} item={item} />)}
+        </div>
       </div>
 
-      {linkInputOpen && (
-        <div className="flex items-center gap-2 px-3 py-1.5 border-t border-border">
-          <Link size={11} className="text-text-muted flex-shrink-0" />
-          <input
-            ref={linkInputRef}
-            type="url"
-            value={linkUrl}
-            onChange={(e) => setLinkUrl(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') { e.preventDefault(); commitLink() }
-              if (e.key === 'Escape') cancelLink()
-            }}
-            placeholder="https://..."
-            className="flex-1 bg-transparent text-xs font-mono text-text placeholder-text-muted/40 outline-none caret-text"
-          />
-          <button
-            onMouseDown={(e) => { e.preventDefault(); commitLink() }}
-            className="text-xs font-mono text-text/70 hover:text-text transition-colors px-1"
-          >
-            {t.editor.toolbar.set}
-          </button>
-          <button
-            onMouseDown={(e) => { e.preventDefault(); cancelLink() }}
-            className="text-xs font-mono text-text-muted hover:text-text transition-colors"
-          >
-            ✕
-          </button>
+      {compact && (
+        <div
+          ref={dropRef}
+          {...hoverDrop}
+          className={`ftb-pop ftb-drop${dropOpen ? ' is-open' : ''}`}
+        >
+          <BlockList blocks={blocks} onPick={() => drop.setOpen(false)} />
         </div>
       )}
+
+      <LinkField link={link} className="ftb-link-row" />
     </div>
   )
 }
