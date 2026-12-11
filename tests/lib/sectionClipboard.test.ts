@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { schemaExtensions } from '../../src/components/Editor/editorExtensions'
 import { htmlFromMarkdown } from '../../src/lib/markdownHtml'
@@ -27,11 +27,10 @@ describe('section clipboard text', () => {
     )
   })
 
-  it('requests TipTap text with a single-newline block separator', () => {
-    const getText = vi.fn(() => 'visible text')
+  it('adds no blank lines for list containers', () => {
+    const editor = editorFor('# Lista\n\n- uno\n- dos\n  - sub dos')
 
-    expect(sectionTextForClipboard(false, '', { getText })).toBe('visible text')
-    expect(getText).toHaveBeenCalledWith({ blockSeparator: '\n' })
+    expect(sectionTextForClipboard(false, '', editor)).toBe('Lista\nuno\ndos\nsub dos')
   })
 
   it('copies the text-mode view without leaking inline image data URIs', () => {

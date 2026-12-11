@@ -21,12 +21,16 @@
   una respuesta del chat, con «Copiar todo»). En el resto, ningún menú. Excalidraw queda fuera.
 - **Cortar/copiar/pegar = los comandos de Chromium** (`edit:command` → `webContents.cut/copy/paste`): lanzan
   los mismos eventos que Ctrl+X/C/V, así que pegar pasa por `handleEditorPaste` e `imagePasteOf` y se
-  deshace igual. `document.execCommand('paste')` no vale: Electron lo bloquea. En modo markdown, copiar o
-  cortar como texto plano pone un salto por límite de bloque: una línea vacía sigue siendo una sola línea.
+  deshace igual. `document.execCommand('paste')` no vale: Electron lo bloquea.
+- **Texto plano al copiar** (selección, «Copiar todo», copiar sección): una sola función,
+  `editorTextForClipboard` (`lib/sectionClipboard.ts`), con un salto por bloque de texto (también por celda
+  de tabla) y ninguno por contenedores (listas, ítems, filas). El serializador del core de TipTap
+  (`getTextBetween`) mete un separador por cada nodo de bloque, así que va desactivado
+  (`enableCoreExtensions`) y lo sustituye la extensión `ClipboardText`; una `CellSelection` la resuelve
+  antes `TableClipboard` como TSV.
 - **«Copiar todo»** no toca la selección: escribe en el evento `copy` el HTML de `serializeForClipboard` y el
-  texto del documento (`wholeEditorTextForClipboard`), un salto entre bloques de texto y sin saltos extra por
-  contenedores. «Copiar imagen» pone el PNG para otras apps; `Copiar` sobre la imagen conserva su ancho
-  dentro de NoteFlow.
+  texto del documento. «Copiar imagen» pone el PNG para otras apps; `Copiar` sobre la imagen conserva su
+  ancho dentro de NoteFlow.
 - **Foco y selección no se mueven** (`mousedown` + `preventDefault`); las teclas se leen en captura en
   `window`. Por eso va antes de `<App />`: su escucha, registrada la primera, se queda Escape, flechas y
   Enter sin que los vea nadie más. Cualquier otra tecla lo cierra y sigue su camino. Con la tecla de menú

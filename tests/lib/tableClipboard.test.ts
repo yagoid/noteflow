@@ -78,6 +78,31 @@ describe('copying text from the markdown editor', () => {
 
     expect(copy(ed).text).toBe('First\nSecond\nThird')
   })
+
+  // Position just inside the text `text`, `offset` characters from its start.
+  const at = (ed: ReturnType<typeof makeEditor>, text: string, offset = 0) => {
+    let found = -1
+    ed.state.doc.descendants((node, pos) => {
+      if (found < 0 && node.isText && node.text!.includes(text)) found = pos + node.text!.indexOf(text) + offset
+    })
+    return found
+  }
+
+  it('a partial selection over a nested list has one line per item, as copying all does', () => {
+    const ed = makeEditor('# Lista\n\n- uno\n- dos\n  - sub dos\n\nAfter')
+    ed.commands.setTextSelection({ from: at(ed, 'Lista', 1), to: at(ed, 'sub dos', 3) })
+
+    expect(copy(ed).text).toBe('ista\nuno\ndos\nsub')
+    ed.commands.selectAll()
+    expect(copy(ed).text).toBe('Lista\nuno\ndos\nsub dos\nAfter')
+  })
+
+  it('a text selection across a table has one line per cell, as copying all does', () => {
+    const ed = makeEditor('Before\n\n| A | B |\n| --- | --- |\n| a | b |\n\nAfter')
+    ed.commands.setTextSelection({ from: at(ed, 'Before', 2), to: at(ed, 'After', 2) })
+
+    expect(copy(ed).text).toBe('fore\nA\nB\na\nb\nAf')
+  })
 })
 
 describe('copying selected cells', () => {

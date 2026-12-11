@@ -25,7 +25,7 @@ import { TableColumnResize } from './TableColumnResize'
 import { TableKeymap } from './TableKeymap'
 import { TableClipboard, handleEditorPaste } from './tableClipboard'
 import { ImageCopy } from './ImageCopy'
-import { editorClipboardTextOptions } from '../../lib/sectionClipboard'
+import { ClipboardText } from '../../lib/sectionClipboard'
 import { TaskProgress } from './TaskProgress'
 import { TaskRowHover } from './TaskRowHover'
 import { SectionLinkPicker } from './SectionLinkPicker'
@@ -211,7 +211,8 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
   const [autoFocusOnMount] = useState(autoFocus)
 
   const editor = useEditor({
-    coreExtensionOptions: { clipboardTextSerializer: editorClipboardTextOptions },
+    // Plain-text copy comes from ClipboardText (lib/sectionClipboard.ts), not TipTap's own.
+    enableCoreExtensions: { clipboardTextSerializer: false },
     editorProps: {
       attributes: {
         spellcheck: 'false',
@@ -253,6 +254,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       // md<->editor round-trip tests (editorExtensions.ts).
       ...schemaExtensions(plain ? { plain, imageSrc: (src) => linkedImageSrc(noteId, src) } : {}),
       History,
+      ClipboardText,
       Placeholder.configure({ placeholder: () => placeholderRef.current }),
       SearchHighlight,
       // `(` → `()` with the caret inside, IDE-style (rules in lib/autoCloseBrackets.ts).
