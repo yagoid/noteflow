@@ -268,7 +268,9 @@ Cada post es una carpeta `src/content/notes/<slug>/` que se commitea; `pages.yml
 - **Tarjeta final:** `--cta-title`, `--cta-text` y `--cta-prompt` (en el idioma del post; un valor vacío
   quita el campo) sustituyen el texto por defecto de `src/i18n/docs/notes.{en,es}.ts` y añaden el paso 3
   de «Con NoteFlow» con el prompt copiable. `--cta-web-prompt` cambia el prompt de «Sin instalar nada»;
-  `{url}` se sustituye por la URL absoluta de `/notes/<slug>.md` (el script avisa si falta).
+  `{url}` se sustituye por la URL absoluta de `/notes/<slug>.md` (el script avisa si falta). Para una
+  tarjeta sin párrafo, `"text": ""` a mano en `publish.json` (el flag vacío vuelve al texto por defecto).
+  El texto no debe decir que hace falta la app: la pestaña «Sin instalar nada» comparte la tarjeta.
   «Contexto para agentes — Plan» lleva los dos propios.
 - **Markdown para agentes:** `/notes/<slug>.md` se genera solo con cada build; su cabecera sale de
   `markdown` en `notes.{en,es}.ts` (idioma del post).

@@ -232,7 +232,7 @@ const ICON = {
                both panels show one after another, each under its own label. -->
           <aside class="nfn-cta" aria-labelledby="nfn-cta-title" data-cta>
             <h2 id="nfn-cta-title" class="nfn-cta-title">{ctaTitle}</h2>
-            <p class="nfn-cta-text">{ctaText}</p>
+            {ctaText && <p class="nfn-cta-text">{ctaText}</p>}
             <div class="nfn-cta-tabs" role="tablist" aria-label={tc.tabs.label}>
               <button type="button" role="tab" id="nfn-cta-tab-app" aria-controls="nfn-cta-app" aria-selected="true" tabindex="0" data-cta-tab>{tc.tabs.app}</button>
               <button type="button" role="tab" id="nfn-cta-tab-web" aria-controls="nfn-cta-web" aria-selected="false" tabindex="-1" data-cta-tab>{tc.tabs.web}</button>
