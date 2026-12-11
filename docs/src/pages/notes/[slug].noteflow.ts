@@ -1,4 +1,4 @@
-// "Open in NoteFlow": the post as a .noteflow export (/noteflow/notes/<slug>.noteflow), the file
+// "Download note": the post as a .noteflow export (/noteflow/notes/<slug>.noteflow), the file
 // the app's Settings → Data → Import notes → NoteFlow file reads. One per post, shared by both
 // interface languages.
 import type { APIRoute } from 'astro';

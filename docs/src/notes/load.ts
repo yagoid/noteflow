@@ -2,8 +2,9 @@
 // copies of v2 note folders written by scripts/publish-note.mjs (note.md + one .md per section +
 // publish.json, the web-only metadata). Each section goes through the app's own renderer
 // (./lib/markdownHtml.ts, synced by scripts/notes-sync.mjs), so the page shows the HTML the editor
-// loads; this module only adds what a read-only page needs: ids on headings, disabled checkboxes,
-// links between published sections, a placeholder for drawings and images inlined from the folder.
+// loads; this module only adds what the page needs: ids on headings, disabled checkboxes (the
+// client script enables them: ./checklists.ts), links between published sections, a placeholder for
+// drawings and images inlined from the folder.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -76,7 +77,7 @@ export interface Post {
   created: string
   cta?: PostCta
   sections: PostSection[]
-  /** The note as a .noteflow export ({ dir, files }), for "Open in NoteFlow". */
+  /** The note as a .noteflow export ({ dir, files }), for "Download note". */
   bundle: { dir: string; files: Record<string, string> }
 }
 

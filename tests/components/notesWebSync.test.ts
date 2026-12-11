@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 // The same transformation `npm --prefix docs run notes` applies (plain JS, shared on purpose).
 import { COPIES, lf, toWebCopy } from '../../docs/scripts/notes-sync.mjs'
+import * as appRail from '../../src/lib/taskProgress'
+import * as webRail from '../../docs/src/notes/taskProgress'
 
 // The website's published notes (docs/, /notes/<slug>) are drawn with this app's Markdown → HTML
 // renderer: src/lib/markdownHtml.ts and the pure modules it imports, copied to
@@ -29,5 +31,33 @@ describe('web copy of the Markdown renderer (docs/src/notes/lib)', () => {
     expect(() => toWebCopy('x.ts', 'const m = await import("./kanban")\n')).toThrow(/dynamic import/)
     expect(() => toWebCopy('x.ts', "import { a } from './somethingNew'\n")).toThrow(/no web mapping/)
     expect(toWebCopy('drawing/drawingBlock.ts', "import { escapeHtml } from '../markdownInline'\n")).toContain("from './markdownInline'")
+  })
+})
+
+// The progress rail can't be a generated copy (the app's module takes a ProseMirror document), so
+// the web ports its numbers and labels (docs/src/notes/taskProgress.ts): they must answer the same.
+describe('web port of the checklist progress rail (docs/src/notes/taskProgress.ts)', () => {
+  it('has the same constants', () => {
+    for (const k of ['TASK_PROGRESS_MIN_TASKS', 'TASK_PROGRESS_OFFSET', 'TASK_PROGRESS_WIDTH', 'TASK_PROGRESS_MARGIN', 'TASK_PROGRESS_MIN_GUTTER'] as const) {
+      expect(webRail[k], k).toBe(appRail[k])
+    }
+  })
+
+  it('computes the same fit, room, fraction, label, percent, pop and tooltip split', () => {
+    for (const px of [0, 40, 77, 78, 79, 120.6, 400]) {
+      expect(webRail.fitsTaskProgressRail(px)).toBe(appRail.fitsTaskProgressRail(px))
+      expect(webRail.taskProgressTipRoom(px)).toBe(appRail.taskProgressTipRoom(px))
+    }
+    for (const [done, total] of [[0, 0], [0, 3], [1, 3], [3, 3], [5, 3], [2, 8]]) {
+      expect(webRail.taskProgressFraction(done, total)).toBe(appRail.taskProgressFraction(done, total))
+      expect(webRail.taskProgressLabel(done, total)).toBe(appRail.taskProgressLabel(done, total))
+      expect(webRail.taskProgressPercent(done, total)).toBe(appRail.taskProgressPercent(done, total))
+    }
+    for (const [prev, next] of [[undefined, 1], [0.5, 1], [1, 1], [0.2, 0.6]] as const) {
+      expect(webRail.taskProgressShouldPop(prev, next)).toBe(appRail.taskProgressShouldPop(prev, next))
+    }
+    for (const t of ['{progress} tasks done · {percent}%', '{progress} · list complete', 'no placeholder']) {
+      expect(webRail.splitProgressTemplate(t)).toEqual(appRail.splitProgressTemplate(t))
+    }
   })
 })

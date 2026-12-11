@@ -1,5 +1,6 @@
 // Copies the app's Markdown → HTML renderer into the web, so the published notes (/notes/<slug>)
-// are drawn with the very HTML the editor loads (tables with their widths, tasks, kanban…).
+// are drawn with the very HTML the editor loads (tables with their widths, tasks, kanban…), and the
+// section map's layout logic (sectionMap.ts), which caps the sidebar's section cells.
 //
 // htmlFromMarkdown (src/lib/markdownHtml.ts) and what it imports are pure modules: no React, no
 // DOM at load time (only htmlToMarkdown, which the web never calls, uses DOMParser). They are
@@ -23,6 +24,8 @@ export const COPIES = {
   'tableWidth.ts': 'tableWidth.ts',
   'drawing/drawingBlock.ts': 'drawingBlock.ts',
   'agentTasks.ts': 'agentTasks.ts',
+  // Not part of the renderer: the row cap of the open note's section cells in the sidebar ("+N").
+  'sectionMap.ts': 'sectionMap.ts',
 }
 
 /** relative imports the copies may have, and where they point on the web side (one flat folder) */

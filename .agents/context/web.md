@@ -166,7 +166,7 @@ métodos y evento de `<noteflow-brain>`: cabecera de `public/brain/nf-brain.js`.
 
 ## Notas publicadas
 
-`/notes/<slug>` y `/es/notes/<slug>`: una nota de NoteFlow como página de solo lectura dentro de la ventana
+`/notes/<slug>` y `/es/notes/<slug>`: una nota de NoteFlow como página de lectura (solo se pueden marcar sus casillas) dentro de la ventana
 de la app a pantalla completa (`src/layouts/NoteShell.astro` sobre `Base`, sin rail ni `DocsShell`). El
 contenido va en el idioma de la nota (`lang` de su `publish.json`); el espejo `es/` solo cambia el marco.
 `/notes` redirige a la más reciente (noindex, fuera del sitemap). Enlace en los pies (landing y docs), sin
@@ -178,7 +178,8 @@ rayita en el rail. Cómo publicar o republicar: `.agents/context/web/inventory.m
   `import.meta.url` ya no es el fuente. `src/content.config.ts` declara `notes` con un loader vacío: sin
   él Astro genera una colección de esos `.md` y avisa de que está obsoleto.
 - **Renderer copiado de la app:** `src/notes/lib/` es `src/lib/markdownHtml.ts` del repo y sus módulos
-  puros (`markdownInline`, `kanban`, `tableWidth`, `drawing/drawingBlock`, `agentTasks`), copiados por
+  puros (`markdownInline`, `kanban`, `tableWidth`, `drawing/drawingBlock`, `agentTasks`), más
+  `sectionMap` (el tope de filas de las celdas del sidebar), copiados por
   `npm run notes` (`scripts/notes-sync.mjs`, con el mismo `rewriteCopy` de `scripts/web-copy.mjs` que el
   cerebro: rechaza paquetes, `import()` y `require()`). `htmlFromMarkdown` corre en Node sin DOM; solo
   `htmlToMarkdown` usa `DOMParser` y la web no lo llama. **Tres guardas:** `notes:check`, el paso de
@@ -187,7 +188,7 @@ rayita en el rail. Cómo publicar o republicar: `.agents/context/web/inventory.m
   nuevo en esos módulos se añade a `IMPORTS` de `notes-sync.mjs` (el error lo dice).
 - **CSS del editor, copiado a mano y sin guarda:** `src/styles/notes-editor.css` es un subconjunto de
   `src/index.css` del repo (prosa, listas, tareas en el layout estático de `.note-preview`, tablas,
-  relaciones, kanban estático) y `src/notes/theme.ts` copia los valores de `noteflow-dark` y
+  relaciones, kanban estático, riel de progreso de las checklists) y `src/notes/theme.ts` copia los valores de `noteflow-dark` y
   `noteflow-light` de `src/lib/themes.ts`. Comprobarlo sería caro: si cambia el aspecto del editor o esos
   temas, portarlo aquí. Las variables de la app (`--accent`, `--text`…) viven solo en `.nfn`, porque la
   web usa algunos de esos nombres con otros valores. Fuentes como en la app por defecto: Inter en el texto
@@ -197,18 +198,32 @@ rayita en el rail. Cómo publicar o republicar: `.agents/context/web/inventory.m
   JS, se ven seguidas y las pestañas son anclas (`html.nfn-js` marca que hay JS). Anclas públicas:
   `#<sección>` y `#<sección>--<encabezado>`, slugs del nombre (un slug nunca lleva `--`). Renombrar una
   sección o un encabezado cambia su ancla y rompe los enlaces ya compartidos.
-- **«Abrir en NoteFlow» descarga `/notes/<slug>.noteflow`**, no un `.zip`: es la exportación v2 de la app
+- **«Descargar nota» (junto al título) baja `/notes/<slug>.noteflow`**, no un `.zip`: es la exportación v2 de la app
   (`{ version: 2, app, notes: [{ dir, files }] }`) y la lee Ajustes → Datos → Importar notas → Archivo
   NoteFlow con sus secciones. Motivo: el importador «Carpeta Markdown» haría una nota de cada sección. Ese
   importador solo escribe texto, así que las imágenes relativas van como data URI (en la página también).
-- **Solo lectura:** checkboxes `disabled`; las relaciones a secciones publicadas pasan a enlaces y las
+- **Lo que no es interactivo:** las relaciones a secciones publicadas pasan a enlaces y las
   demás a texto; un dibujo (Excalidraw o Mermaid) es un aviso «ábrela en NoteFlow» (Mermaid conserva su
-  código plegado); el kanban, columnas estáticas que se desplazan.
+  código plegado); el kanban, columnas estáticas que se desplazan (sus casillas siguen `disabled`).
+- **Casillas marcables (`src/notes/checklists.ts`):** el loader las escribe `disabled` (sin JS no se
+  tocan) y el script las activa. Lo marcado vive solo en el `localStorage` del lector, una clave por post y
+  sección y solo mientras difiere de lo publicado; la clave lleva una firma de las tareas (textos y estado
+  publicado) y se descarta si se republica con otras. El `.md` y el `.noteflow` no cambian. Marcar una
+  tarea marca sus subtareas y desmarcarla no las toca, como en la app. «Restablecer casillas» sale en la
+  línea de fecha y grupo solo cuando algo difiere, y vuelve todo el post a lo publicado.
+- **Riel de progreso:** el de la app (`TaskProgress.ts`): mismo DOM y CSS, en cada checklist hija directa
+  de la sección con ≥ 2 tareas. Sus números y textos son `src/notes/taskProgress.ts`, un **port a mano**
+  (el módulo de la app recibe un documento ProseMirror y no se puede copiar); el test del repo
+  `notesWebSync.test.ts` comprueba que responde igual. El hueco se mide desde `.nfn-main`: en móvil y en
+  anchos donde no cabe se oculta, igual que en la app.
+- **Sidebar como la app:** los grupos se pliegan con la animación de `.sbg-body`, y las celdas de la nota
+  abierta se limitan a dos filas con «+N» (`src/notes/sidebarMap.ts` con `planSectionMap`; la sección
+  abierta siempre visible). Sin JS se ven todas.
 - **La nota en Markdown para agentes:** `/notes/<slug>.md` (uno por post, como el `.noteflow`) es la nota
   entera en un fichero: cabecera en el idioma del post (título, URL de origen, fechas y una nota para
   agentes: es una copia, sin NoteFlow se guarda como copia local y lo que diga de las tareas de NoteFlow o
   del CLI no aplica) y las secciones en orden separadas por `---`; una sección que no empieza por
-  encabezado lleva `# <nombre>`. La página lo enlaza («Markdown» junto a «Abrir en NoteFlow»), lo declara
+  encabezado lleva `# <nombre>`. La página lo enlaza («Markdown» junto a «Descargar nota»), lo declara
   con `<link rel="alternate" type="text/markdown">` (prop `alternates` de `Base`) y en el JSON-LD
   (`encoding`). El `Content-Type` del endpoint solo vale en `astro dev`: el build escribe un fichero y
   GitHub Pages sirve `.md` como `text/markdown; charset=utf-8` por la extensión (`astro preview`, sin

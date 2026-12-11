@@ -28,20 +28,36 @@ export const notesEn = {
     clear: 'Clear search',
     privacy: 'Privacy',
     cookies: 'Cookies',
+    // The open note's section cells fold to two rows; "+N" unfolds the rest (the app's labels).
+    moreSections: { one: 'Show {count} more section', other: 'Show {count} more sections' },
+    lessSections: 'Fold the sections back to two rows',
   },
   post: {
     sections: 'Sections',
     // "{date}" is the first publication; the last edit of the note goes in the tooltip.
     published: '{date}',
     updated: 'Updated {date}',
-    openInApp: 'Open in NoteFlow',
-    openInAppTitle: 'Download this note (.noteflow) and import it in NoteFlow',
+    // Same verb as the closing card's "Download this note"; the tooltip says what it's for.
+    downloadNote: 'Download note',
+    downloadNoteTitle: 'To import it into NoteFlow',
+    // Accessible name: the visible text plus the tooltip (the text hides on narrow screens).
+    downloadNoteAria: 'Download note to import it into NoteFlow',
     markdown: 'Markdown',
     markdownTitle: 'The whole note as one Markdown file, for AI agents',
     copySection: 'Copy link to this section',
     copyHeading: 'Copy link to this heading',
     copied: 'Link copied',
     toc: 'Contents',
+  },
+  // Checklists: the reader can tick them; the state stays in this browser only.
+  checklist: {
+    // Tooltip of the progress rail (the app's editor.task.progress*): "{progress}" is the bold part.
+    progressCount: '{done} of {total}',
+    progressPartial: '{progress} tasks done · {percent}%',
+    progressComplete: '{progress} · list complete',
+    reset: 'Reset checkboxes',
+    resetTitle: 'Your ticks are saved only in this browser. Back to the note as published.',
+    resetDone: 'Checkboxes reset',
   },
   drawing: {
     title: 'Drawing',
