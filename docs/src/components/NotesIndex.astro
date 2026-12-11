@@ -1,0 +1,21 @@
+---
+// /notes and /es/notes: no list of its own, it opens the newest published note (the sidebar of
+// every note is the list). A static redirect: meta refresh + location.replace, noindex.
+import Base from '../layouts/Base.astro';
+import { getNotesContent } from '../i18n/docs/notes';
+import { getPosts, postUrl } from '../notes/load';
+import { getRelativeLocaleUrl } from 'astro:i18n';
+import type { Lang } from '../i18n';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = getNotesContent(lang);
+const latest = getPosts()[0];
+const target = latest ? postUrl(lang, latest.slug) : getRelativeLocaleUrl(lang, '/');
+---
+
+<Base lang={lang} path="/notes" title={t.meta.indexTitle} description={t.meta.indexDescription} noindex>
+  <meta http-equiv="refresh" content={`0; url=${target}`} />
+  <script is:inline define:vars={{ target }}>location.replace(target + location.hash);</script>
+  <p style="padding:40px;font-family:'JetBrains Mono',monospace;font-size:14px;"><a href={target}>{t.meta.redirecting}</a></p>
+</Base>

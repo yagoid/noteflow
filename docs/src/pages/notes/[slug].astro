@@ -1,0 +1,14 @@
+---
+// A published note, English interface (/noteflow/notes/<slug>/). The content is the post's own
+// language; the Spanish interface is src/pages/es/notes/[slug].astro. Layout: NoteShell.astro.
+import NoteShell from '../../layouts/NoteShell.astro';
+import { getPosts, type Post } from '../../notes/load';
+
+export function getStaticPaths() {
+  return getPosts().map((post) => ({ params: { slug: post.slug }, props: { post } }));
+}
+
+const { post } = Astro.props as { post: Post };
+---
+
+<NoteShell lang="en" post={post} />

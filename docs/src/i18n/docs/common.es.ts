@@ -22,6 +22,7 @@ export const commonEs: DocsCommon = {
     features: 'Funciones',
     agents: 'Agentes de IA',
     stickyLinux: 'Notas adhesivas para Linux',
+    notes: 'Notas',
     pricing: 'Precios',
     privacy: 'Privacidad',
     terms: 'Términos',

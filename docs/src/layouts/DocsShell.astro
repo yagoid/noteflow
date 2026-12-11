@@ -73,6 +73,8 @@ const footerLinks = [
   ...guidePages
     .filter((p) => p.key !== page)
     .map((p) => ({ href: getRelativeLocaleUrl(lang, `/${p.key}`), label: p.label })),
+  // Published notes: /notes opens the newest one (its own full-screen layout, NoteShell.astro).
+  { href: getRelativeLocaleUrl(lang, '/notes'), label: c.footer.notes },
   ...legalPages
     .filter((p) => p.key !== page)
     .map((p) => ({ href: getRelativeLocaleUrl(lang, `/${p.key}`), label: p.label })),

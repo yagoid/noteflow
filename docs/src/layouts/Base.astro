@@ -127,7 +127,8 @@ const privacyHref = getRelativeLocaleUrl(lang, '/privacy');
       })();
     </script>
 
-    {jsonLd && <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+    {/* `<` escaped: a `</script>` inside a text (a published note's title or description) would close the tag. */}
+    {jsonLd && <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, '\\u003c')} />}
 
     <!-- Brain web components: tell the loader where the modules live, then load it. -->
     <script is:inline define:vars={{ baseUrl }}>

@@ -4,6 +4,7 @@
 - [Páginas legales](#páginas-legales)
 - [Arquitectura](#arquitectura)
 - [Fondo "cerebro tech" (`public/brain/`)](#fondo-cerebro-tech-publicbrain)
+- [Notas publicadas](#notas-publicadas)
 - [Reglas y gotchas](#reglas-y-gotchas)
 - [Checklist al cerrar una feature de la app](#checklist-al-cerrar-una-feature-de-la-app)
 - [Añadir una página de docs nueva (patrón)](#añadir-una-página-de-docs-nueva-patrón)
@@ -24,6 +25,9 @@ npm run build        # → docs/dist/
 npm run check        # astro check (0 errores es lo esperado)
 npm run brain        # regenera la lógica del cerebro 3D desde la app (§ "Fondo cerebro tech")
 npm run brain:check  # falla si esa lógica está desfasada respecto a la app
+npm run notes        # regenera la copia del renderer Markdown de la app (§ "Notas publicadas")
+npm run notes:check  # falla si esa copia está desfasada respecto a la app
+npm run publish-note -- "<título>" …   # publica o republica una nota (inventario § "/notes")
 ```
 
 ## Mapa del sitio
@@ -43,6 +47,7 @@ Cada página EN tiene su espejo ES bajo `/es/` con el **mismo slug**. Componente
 | `/pricing` | Precios y planes gestionados | |
 | `/privacy`, `/terms`, `/delete-account` | Texto legal | § "Páginas legales" |
 | `/legal-notice` | Aviso legal LSSI-CE art. 10 | gateada por los datos del titular |
+| `/notes/<slug>` | Notas publicadas, con el aspecto del editor | § "Notas publicadas"; `/notes` abre la más reciente |
 
 Extras servidos desde `public/`: `cli.html` (redirect legacy → `/cli`), `mobile-privacy-policy.html`
 (redirect → `/privacy/#android`), `screenshots/`, `video/` (demo general), `mosaic/` (clips del mosaico
@@ -158,6 +163,50 @@ métodos y evento de `<noteflow-brain>`: cabecera de `public/brain/nf-brain.js`.
 - Malla, grafo colocado, fibras y detección de WebGL por software se calculan una vez por página y los
   comparten las tres instancias. Cada instancia tiene un solo renderer en toda su vida (el cambio de tema
   reconstruye la escena, no el contexto).
+
+## Notas publicadas
+
+`/notes/<slug>` y `/es/notes/<slug>`: una nota de NoteFlow como página de solo lectura dentro de la ventana
+de la app a pantalla completa (`src/layouts/NoteShell.astro` sobre `Base`, sin rail ni `DocsShell`). El
+contenido va en el idioma de la nota (`lang` de su `publish.json`); el espejo `es/` solo cambia el marco.
+`/notes` redirige a la más reciente (noindex, fuera del sitemap). Enlace en los pies (landing y docs), sin
+rayita en el rail. Cómo publicar o republicar: `.agents/context/web/inventory.md` § "`/notes`".
+
+- **Contenido:** `src/content/notes/<slug>/` = copia de la carpeta v2 de la nota (la escribe
+  `scripts/publish-note.mjs`) + `publish.json`. Lo lee `src/notes/load.ts` en el build con `fs`; la ruta
+  llega como `__NOTES_DIR__` (`vite.define` de `astro.config.mjs`) porque en un chunk empaquetado
+  `import.meta.url` ya no es el fuente. `src/content.config.ts` declara `notes` con un loader vacío: sin
+  él Astro genera una colección de esos `.md` y avisa de que está obsoleto.
+- **Renderer copiado de la app:** `src/notes/lib/` es `src/lib/markdownHtml.ts` del repo y sus módulos
+  puros (`markdownInline`, `kanban`, `tableWidth`, `drawing/drawingBlock`, `agentTasks`), copiados por
+  `npm run notes` (`scripts/notes-sync.mjs`, con el mismo `rewriteCopy` de `scripts/web-copy.mjs` que el
+  cerebro: rechaza paquetes, `import()` y `require()`). `htmlFromMarkdown` corre en Node sin DOM; solo
+  `htmlToMarkdown` usa `DOMParser` y la web no lo llama. **Tres guardas:** `notes:check`, el paso de
+  `pages.yml` y el test del repo `tests/components/notesWebSync.test.ts`. `pages.yml` no se dispara con
+  cambios en `src/lib/`: quien avisa de una copia desfasada es `npm test` del repo. Un import relativo
+  nuevo en esos módulos se añade a `IMPORTS` de `notes-sync.mjs` (el error lo dice).
+- **CSS del editor, copiado a mano y sin guarda:** `src/styles/notes-editor.css` es un subconjunto de
+  `src/index.css` del repo (prosa, listas, tareas en el layout estático de `.note-preview`, tablas,
+  relaciones, kanban estático) y `src/notes/theme.ts` copia los valores de `noteflow-dark` y
+  `noteflow-light` de `src/lib/themes.ts`. Comprobarlo sería caro: si cambia el aspecto del editor o esos
+  temas, portarlo aquí. Las variables de la app (`--accent`, `--text`…) viven solo en `.nfn`, porque la
+  web usa algunos de esos nombres con otros valores. Fuentes como en la app por defecto: Inter en el texto
+  y en el marco (la fuente del editor, `DEFAULT_FONT`, y la del tema NoteFlow Dark); JetBrains Mono en el
+  código, el prompt de la tarjeta y lo que la app pinta en mono.
+- **Todas las secciones van en el HTML** (Google las indexa); el script muestra una según el hash y, sin
+  JS, se ven seguidas y las pestañas son anclas (`html.nfn-js` marca que hay JS). Anclas públicas:
+  `#<sección>` y `#<sección>--<encabezado>`, slugs del nombre (un slug nunca lleva `--`). Renombrar una
+  sección o un encabezado cambia su ancla y rompe los enlaces ya compartidos.
+- **«Abrir en NoteFlow» descarga `/notes/<slug>.noteflow`**, no un `.zip`: es la exportación v2 de la app
+  (`{ version: 2, app, notes: [{ dir, files }] }`) y la lee Ajustes → Datos → Importar notas → Archivo
+  NoteFlow con sus secciones. Motivo: el importador «Carpeta Markdown» haría una nota de cada sección. Ese
+  importador solo escribe texto, así que las imágenes relativas van como data URI (en la página también).
+- **Solo lectura:** checkboxes `disabled`; las relaciones a secciones publicadas pasan a enlaces y las
+  demás a texto; un dibujo (Excalidraw o Mermaid) es un aviso «ábrela en NoteFlow» (Mermaid conserva su
+  código plegado); el kanban, columnas estáticas que se desplazan.
+- **Tarjeta final** (después de la sección activa, la misma en todas): en el idioma del post, con
+  «Descargar NoteFlow» → `#get` de la landing del idioma de la interfaz y «Descargar esta nota». Un post
+  puede cambiar su título y texto y añadir un prompt copiable (`cta` de `publish.json`).
 
 ## Reglas y gotchas
 

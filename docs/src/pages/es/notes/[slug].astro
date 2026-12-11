@@ -1,0 +1,14 @@
+---
+// Una nota publicada con la interfaz en español (/noteflow/es/notes/<slug>/): mismo contenido que
+// la versión en inglés, en el idioma de la nota.
+import NoteShell from '../../../layouts/NoteShell.astro';
+import { getPosts, type Post } from '../../../notes/load';
+
+export function getStaticPaths() {
+  return getPosts().map((post) => ({ params: { slug: post.slug }, props: { post } }));
+}
+
+const { post } = Astro.props as { post: Post };
+---
+
+<NoteShell lang="es" post={post} />

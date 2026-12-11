@@ -1,0 +1,804 @@
+---
+// A published note (/notes/<slug>, /es/notes/<slug>): the NoteFlow window at full screen — top bar,
+// sidebar of published notes grouped by topic, the section tabs and the note in the editor's look
+// (read-only). No rail and no DocsShell: it sits straight on Base (SEO, hreflang, theme, cookies).
+//
+// Every section is in the HTML (search engines index them all); the client script shows one at a
+// time from the URL hash (#<section> or #<section>--<heading>). Without JS all sections show one
+// after another and the tabs are plain anchors. Content, renderer and data: src/notes/load.ts.
+import '../styles/notes-editor.css';
+import Base from './Base.astro';
+import { getRelativeLocaleUrl } from 'astro:i18n';
+import { href } from '../lib/url';
+import { getNotesContent } from '../i18n/docs/notes';
+import { getGroups, postUrl, sectionHtml, type Post } from '../notes/load';
+import { themeCss } from '../notes/theme';
+import type { Lang } from '../i18n';
+
+interface Props {
+  lang: Lang;
+  post: Post;
+}
+
+const { lang, post } = Astro.props;
+const t = getNotesContent(lang);
+// The closing card belongs to the article: it speaks the post's language.
+const tc = getNotesContent(post.lang).cta;
+const otherLang: Lang = lang === 'en' ? 'es' : 'en';
+const groups = getGroups();
+
+const homeHref = getRelativeLocaleUrl(lang, '/');
+const getHref = `${homeHref}#get`;
+const switchHref = getRelativeLocaleUrl(otherLang, `/notes/${post.slug}`);
+const privacyHref = getRelativeLocaleUrl(lang, '/privacy');
+const noteFile = `${post.slug}.noteflow`;
+const noteHref = href(`/notes/${noteFile}`);
+const searchHref = href('/notes/search.json');
+const postsBase = getRelativeLocaleUrl(lang, '/notes/').replace(/\/?$/, '/');
+
+const locale = lang === 'es' ? 'es-ES' : 'en-US';
+const day = (iso: string, withYear = true) =>
+  new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' })
+    .format(new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso));
+const published = t.post.published.replace('{date}', day(post.date));
+const updatedTitle = t.post.updated.replace('{date}', day(post.updated));
+
+const tabStyle = (color: string) => `--sm-color: rgb(var(${color})); --sm-ink: var(--ink${color.slice(1)});`;
+const drawingLabels = getNotesContent(post.lang).drawing;
+const sections = post.sections.map((s) => ({ ...s, rendered: sectionHtml(post, s, lang, drawingLabels) }));
+const ctaTitle = post.cta?.title ?? tc.title;
+const ctaText = post.cta?.text ?? tc.text;
+const ctaPrompt = post.cta?.prompt;
+
+const pageUrl = new URL(postUrl(lang, post.slug).replace(/\/?$/, '/'), Astro.site).href;
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'BlogPosting',
+  headline: post.title,
+  description: post.description,
+  datePublished: post.date,
+  dateModified: post.updated,
+  inLanguage: post.lang,
+  articleSection: post.group,
+  url: pageUrl,
+  mainEntityOfPage: pageUrl,
+  image: new URL(href('/screenshots/noteflow-mosaico.png'), Astro.site).href,
+  author: { '@type': 'Organization', name: t.jsonLd.publisher, url: new URL(homeHref, Astro.site).href },
+  publisher: {
+    '@type': 'Organization',
+    name: t.jsonLd.publisher,
+    logo: { '@type': 'ImageObject', url: new URL(href('/favicon.png'), Astro.site).href },
+  },
+};
+
+const client = {
+  copied: t.post.copied,
+  copySection: t.post.copySection,
+  copyHeading: t.post.copyHeading,
+  copiedPrompt: tc.copied,
+  copyPrompt: tc.copy,
+  noResults: t.sidebar.noResults,
+  openSidebar: t.top.openSidebar,
+  closeSidebar: t.top.closeSidebar,
+  toc: t.post.toc,
+  searchHref,
+  postsBase,
+};
+const ICON = {
+  link: '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+  download: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>',
+  search: '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+  chevron: '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+};
+---
+
+<Base lang={lang} path={`/notes/${post.slug}`} title={`${post.title} — ${t.meta.titleSuffix}`} description={post.description} jsonLd={jsonLd}>
+  <style is:inline set:html={themeCss()}></style>
+  <script is:inline>document.documentElement.classList.add('nfn-js');</script>
+
+  <div class="nfn" data-nfn>
+    <header class="nfn-top">
+      <button type="button" class="nfn-icon-btn nfn-menu" data-side-toggle aria-controls="nfn-side" aria-expanded="false" aria-label={t.top.openSidebar} set:html={ICON.menu}></button>
+      <a class="nfn-brand" href={homeHref} aria-label={t.top.home}>NOTEFLOW<span aria-hidden="true">_</span></a>
+      <span class="nfn-sp"></span>
+      <a class="nfn-icon-btn nfn-lang" href={switchHref} aria-label={t.top.langSwitch.aria} hreflang={otherLang}>{t.top.langSwitch.label}</a>
+      <button type="button" class="nfn-icon-btn" data-theme-toggle aria-label={t.top.theme}><span class="nf-theme-icon">☀</span></button>
+      <a class="nfn-btn nfn-btn-primary nfn-get" href={getHref}><Fragment set:html={ICON.download} />{t.top.download}</a>
+    </header>
+
+    <div class="nfn-frame">
+      <aside class="nfn-side" id="nfn-side" aria-label={t.sidebar.label}>
+        <div class="nfn-search" data-search hidden>
+          <span class="nfn-search-icon" set:html={ICON.search}></span>
+          <input type="search" placeholder={t.sidebar.search} aria-label={t.sidebar.searchAria} autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="nfn-results" data-results hidden aria-live="polite"></div>
+        <nav class="nfn-groups" data-groups>
+          {groups.map((g, gi) => (
+            <div class="nfn-group" style={`--g: var(${g.color});`}>
+              <button type="button" class="nfn-gh" data-group-toggle aria-expanded="true" aria-controls={`nfn-g${gi}`}>
+                <span class="nfn-gtab" aria-hidden="true"></span>
+                <span class="nfn-gname">{g.name}</span>
+                <span class="nfn-sp"></span>
+                <span class="nfn-gcount">{g.posts.length}</span>
+                <span class="nfn-chev" set:html={ICON.chevron}></span>
+              </button>
+              <ul class="nfn-gbody" id={`nfn-g${gi}`}>
+                {g.posts.map((p) => p.slug === post.slug ? (
+                  <li class="nfn-item is-current" aria-current="page">
+                    <div class="nfn-item-row"><span class="nfn-item-title">{p.title}</span><time datetime={p.date}>{day(p.date, false)}</time></div>
+                    <div class="nfn-cells">
+                      {p.sections.map((s) => <a class="nfn-cell" href={`#${s.slug}`} data-tab={s.slug} style={tabStyle(s.color)}>{s.name}</a>)}
+                    </div>
+                  </li>
+                ) : (
+                  <li class="nfn-item">
+                    <a href={postUrl(lang, p.slug)}>
+                      <span class="nfn-item-row"><span class="nfn-item-title">{p.title}</span><time datetime={p.date}>{day(p.date, false)}</time></span>
+                      <span class="nfn-bar" aria-hidden="true">
+                        {p.sections.map((s) => <i style={`flex-grow:${Math.max(1, Math.round(Math.sqrt(s.size)))};background:rgb(var(${s.color}));`}></i>)}
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+        <footer class="nfn-side-foot">
+          <a href={homeHref}>NoteFlow</a>
+          <a href={privacyHref}>{t.sidebar.privacy}</a>
+          <a href={privacyHref} data-cookie-settings>{t.sidebar.cookies}</a>
+        </footer>
+      </aside>
+      <div class="nfn-scrim" data-side-scrim></div>
+
+      <main class="nfn-main">
+        <nav class="nfn-tabs" aria-label={t.post.sections}>
+          <div class="nfn-map">
+            {sections.map((s, i) => (
+              <div class={i === 0 ? 'nfn-tab is-active' : 'nfn-tab'} data-tab-cell={s.slug} style={tabStyle(s.color)}>
+                <a class="nfn-tab-main" href={`#${s.slug}`} data-tab={s.slug}>{s.name}</a>
+                <button type="button" class="nfn-tab-copy" data-copy-section={s.slug} aria-label={t.post.copySection} title={t.post.copySection} set:html={ICON.link}></button>
+                <span class="nfn-tab-corner" aria-hidden="true"></span>
+              </div>
+            ))}
+          </div>
+        </nav>
+
+        <article class="nfn-col" lang={post.lang}>
+          <header class="nfn-head">
+            <div class="nfn-head-row">
+              <h1 class="nfn-title">{post.title}</h1>
+              <a class="nfn-btn nfn-btn-ghost nfn-open" href={noteHref} download={noteFile} title={t.post.openInAppTitle}>
+                <Fragment set:html={ICON.download} /><span>{t.post.openInApp}</span>
+              </a>
+            </div>
+            <p class="nfn-meta" lang={lang}>
+              <time datetime={post.date} title={updatedTitle}>{published}</time><span aria-hidden="true"> · </span><span class="nfn-meta-group" style={`--g: var(${post.groupColor});`}>{post.group}</span>
+            </p>
+          </header>
+
+          <div class="prose-editor note-preview nfn-prose">
+            <div class="ProseMirror">
+              {sections.map((s, i) => (
+                <section class={i === 0 ? 'nfn-section is-active' : 'nfn-section'} id={s.slug} aria-label={s.name} set:html={s.rendered}></section>
+              ))}
+            </div>
+          </div>
+          <!-- Show the section the URL asks for before the first paint (the module script wires the rest). -->
+          <script is:inline>
+            (function () {
+              var root = document.querySelector('[data-nfn]');
+              var secs = root.querySelectorAll('.nfn-section');
+              var want = '';
+              try { want = decodeURIComponent(location.hash.slice(1)).split('--')[0]; } catch (e) { /* malformed hash */ }
+              var slug = secs[0].id;
+              secs.forEach(function (s) { if (s.id === want) slug = want; });
+              secs.forEach(function (s) { s.classList.toggle('is-active', s.id === slug); });
+              root.querySelectorAll('[data-tab-cell]').forEach(function (c) { c.classList.toggle('is-active', c.getAttribute('data-tab-cell') === slug); });
+            })();
+          </script>
+
+          <aside class="nfn-cta" aria-labelledby="nfn-cta-title">
+            <h2 id="nfn-cta-title" class="nfn-cta-title">{ctaTitle}</h2>
+            <p class="nfn-cta-text">{ctaText}</p>
+            <ol class="nfn-cta-steps">
+              <li><a class="nfn-btn nfn-btn-primary" href={getHref} lang={lang}><Fragment set:html={ICON.download} />{getNotesContent(lang).cta.primary}</a></li>
+              <li>
+                <a class="nfn-btn nfn-btn-ghost" href={noteHref} download={noteFile}>{tc.secondary}</a>
+                <span class="nfn-cta-hint">{tc.stepNote}</span>
+              </li>
+              {ctaPrompt && (
+                <li class="nfn-cta-prompt-step">
+                  <span class="nfn-cta-hint">{tc.stepPrompt}</span>
+                  <div class="nfn-prompt">
+                    <code>{tc.quotes.open}{ctaPrompt}{tc.quotes.close}</code>
+                    <button type="button" class="nfn-icon-btn" data-copy-text={ctaPrompt} aria-label={tc.copy} title={tc.copy} set:html={ICON.copy}></button>
+                  </div>
+                </li>
+              )}
+            </ol>
+            {ctaPrompt && <p class="nfn-cta-cli">{tc.cli}</p>}
+          </aside>
+        </article>
+
+        <nav class="nfn-toc" data-toc aria-label={t.post.toc} hidden>
+          <button type="button" class="nfn-toc-dashes" aria-label={t.post.toc} aria-expanded="false" aria-controls="nfn-toc-panel"></button>
+          <div class="nfn-toc-panel" id="nfn-toc-panel"></div>
+        </nav>
+      </main>
+    </div>
+    <div class="nfn-toast" role="status" aria-live="polite" data-toast></div>
+  </div>
+
+  <script is:inline type="application/json" data-nfn-i18n set:html={JSON.stringify(client)} />
+
+  <script>
+    type Client = {
+      copied: string; copySection: string; copyHeading: string; copiedPrompt: string; copyPrompt: string;
+      noResults: string; openSidebar: string; closeSidebar: string; toc: string; searchHref: string; postsBase: string;
+    };
+    const i18n = JSON.parse(document.querySelector('[data-nfn-i18n]')?.textContent || '{}') as Client;
+    const root = document.querySelector('[data-nfn]') as HTMLElement;
+    const docEl = document.documentElement;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sections = Array.from(root.querySelectorAll<HTMLElement>('.nfn-section'));
+    const tabsBar = root.querySelector('.nfn-tabs') as HTMLElement;
+    const topBar = root.querySelector('.nfn-top') as HTMLElement;
+    const LINK_ICON = (root.querySelector('.nfn-tab-copy') as HTMLElement | null)?.innerHTML ?? '';
+
+    // ── theme toggle (same storage and attribute as the rest of the site) ──
+    const THEME_KEY = 'noteflow:web-theme';
+    const themeIcons = Array.from(document.querySelectorAll('.nf-theme-icon'));
+    const syncThemeIcon = () => {
+      const dark = docEl.getAttribute('data-theme') !== 'light';
+      themeIcons.forEach((el) => (el.textContent = dark ? '☀' : '☾'));
+    };
+    syncThemeIcon();
+    document.querySelectorAll('[data-theme-toggle]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const next = docEl.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        docEl.setAttribute('data-theme', next);
+        try { localStorage.setItem(THEME_KEY, next); } catch { /* private mode */ }
+        syncThemeIcon();
+      }),
+    );
+
+    // ── toast + clipboard ──
+    const toast = root.querySelector('[data-toast]') as HTMLElement;
+    let toastTimer = 0;
+    const say = (msg: string) => {
+      toast.textContent = msg;
+      toast.classList.add('is-on');
+      window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => toast.classList.remove('is-on'), 1600);
+    };
+    const copy = async (text: string, msg: string) => {
+      try { await navigator.clipboard.writeText(text); say(msg); } catch { /* clipboard unavailable */ }
+    };
+    const pageUrl = (hash: string) => `${location.origin}${location.pathname}${hash ? `#${hash}` : ''}`;
+
+    // ── sections as tabs ──
+    const stickyOffset = () => topBar.offsetHeight + tabsBar.offsetHeight + 12;
+    const scrollToEl = (el: Element) => {
+      const y = el.getBoundingClientRect().top + window.scrollY - stickyOffset();
+      window.scrollTo({ top: Math.max(0, y), behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+    };
+    let active = sections.find((s) => s.classList.contains('is-active'))?.id ?? sections[0]?.id;
+    const activate = (slug: string) => {
+      if (!sections.some((s) => s.id === slug)) return false;
+      const changed = slug !== active;
+      active = slug;
+      sections.forEach((s) => s.classList.toggle('is-active', s.id === slug));
+      root.querySelectorAll('[data-tab-cell]').forEach((c) => c.classList.toggle('is-active', c.getAttribute('data-tab-cell') === slug));
+      root.querySelectorAll<HTMLAnchorElement>('a[data-tab]').forEach((a) => {
+        if (a.getAttribute('data-tab') === slug) a.setAttribute('aria-current', 'true');
+        else a.removeAttribute('aria-current');
+      });
+      if (changed) buildToc();
+      return true;
+    };
+    // Back to the top of the note when a tab changes and the reader had scrolled past it.
+    const showTop = () => {
+      const head = root.querySelector('.nfn-head') as HTMLElement;
+      if (head.getBoundingClientRect().top < topBar.offsetHeight + tabsBar.offsetHeight) {
+        window.scrollTo({ top: head.getBoundingClientRect().top + window.scrollY - topBar.offsetHeight - tabsBar.offsetHeight - 4, behavior: 'auto' });
+      }
+    };
+    const fromHash = (smooth: boolean) => {
+      let hash = '';
+      try { hash = decodeURIComponent(location.hash.slice(1)); } catch { /* malformed hash */ }
+      if (!hash) return;
+      const [slug] = hash.split('--');
+      if (!activate(slug)) return;
+      const target = hash.includes('--') ? document.getElementById(hash) : null;
+      if (target) {
+        if (smooth) scrollToEl(target);
+        else window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - stickyOffset() });
+      } else showTop();
+    };
+    root.addEventListener('click', (e) => {
+      const a = (e.target as Element).closest<HTMLAnchorElement>('a[data-tab]');
+      if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      const slug = a.getAttribute('data-tab') as string;
+      history.replaceState(null, '', `#${slug}`);
+      activate(slug);
+      showTop();
+      closeSide();
+    });
+    window.addEventListener('hashchange', () => fromHash(true));
+
+    // ── copy links: the active tab, each heading, the prompt of the closing card ──
+    root.querySelectorAll<HTMLButtonElement>('[data-copy-section]').forEach((b) =>
+      b.addEventListener('click', () => copy(pageUrl(b.dataset.copySection as string), i18n.copied)));
+    root.querySelectorAll<HTMLButtonElement>('[data-copy-text]').forEach((b) =>
+      b.addEventListener('click', () => copy(b.dataset.copyText as string, i18n.copiedPrompt)));
+    root.querySelectorAll<HTMLElement>('.nfn-section :is(h1, h2, h3)[id]').forEach((h) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nfn-hcopy';
+      b.setAttribute('aria-label', i18n.copyHeading);
+      b.title = i18n.copyHeading;
+      b.innerHTML = LINK_ICON;
+      b.addEventListener('click', () => {
+        history.replaceState(null, '', `#${h.id}`);
+        copy(pageUrl(h.id), i18n.copied);
+      });
+      h.appendChild(b);
+    });
+
+    // ── floating index of the active section (EditorToc of the app) ──
+    function buildToc() {
+      const toc = root.querySelector('[data-toc]') as HTMLElement | null;
+      const section = sections.find((s) => s.id === active);
+      if (!toc || !section) return;
+      const heads = Array.from(section.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id]'))
+        .filter((h) => !h.closest('blockquote') && (h.textContent || '').trim());
+      const dashes = toc.querySelector('.nfn-toc-dashes') as HTMLElement;
+      const panel = toc.querySelector('.nfn-toc-panel') as HTMLElement;
+      toc.hidden = heads.length < 2;
+      if (toc.hidden) return;
+      const levels = heads.map((h) => Number(h.tagName[1]));
+      const min = Math.min(...levels);
+      const DASH = [16, 11, 7];
+      dashes.innerHTML = heads.map((_, i) => `<span style="width:${DASH[Math.min(levels[i] - min, 2)]}px"></span>`).join('');
+      dashes.style.gap = heads.length > 20 ? '4px' : '7px';
+      panel.innerHTML = '';
+      heads.forEach((h, i) => {
+        const a = document.createElement('a');
+        a.href = `#${h.id}`;
+        a.textContent = (h.firstChild?.textContent ?? h.textContent ?? '').trim() || (h.textContent || '').trim();
+        a.title = a.textContent;
+        a.dataset.level = String(levels[i]);
+        a.style.paddingLeft = `${8 + (levels[i] - min) * 14}px`;
+        panel.appendChild(a);
+      });
+      spy();
+    }
+    const tocEl = root.querySelector('[data-toc]') as HTMLElement;
+    let hoverTimer = 0;
+    const setOpen = (open: boolean, delay: number) => {
+      window.clearTimeout(hoverTimer);
+      hoverTimer = window.setTimeout(() => {
+        tocEl.classList.toggle('is-open', open);
+        tocEl.querySelector('.nfn-toc-dashes')?.setAttribute('aria-expanded', String(open));
+      }, delay);
+    };
+    tocEl.addEventListener('mouseenter', () => setOpen(true, 90));
+    tocEl.addEventListener('mouseleave', () => setOpen(false, 160));
+    tocEl.addEventListener('focusin', () => setOpen(true, 0));
+    tocEl.addEventListener('focusout', (e) => { if (!tocEl.contains(e.relatedTarget as Node | null)) setOpen(false, 0); });
+    tocEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { (document.activeElement as HTMLElement | null)?.blur(); setOpen(false, 0); } });
+    tocEl.querySelector('.nfn-toc-dashes')?.addEventListener('click', () => setOpen(!tocEl.classList.contains('is-open'), 0));
+    tocEl.addEventListener('click', (e) => {
+      const a = (e.target as Element).closest<HTMLAnchorElement>('.nfn-toc-panel a');
+      if (!a) return;
+      e.preventDefault();
+      const id = (a.getAttribute('href') || '').slice(1);
+      history.replaceState(null, '', `#${id}`);
+      const target = document.getElementById(id);
+      if (target) scrollToEl(target);
+    });
+    let frame = 0;
+    function spy() {
+      frame = 0;
+      const section = sections.find((s) => s.id === active);
+      if (!section || tocEl.hidden) return;
+      const heads = Array.from(section.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id]')).filter((h) => !h.closest('blockquote'));
+      const limit = stickyOffset() + 48;
+      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+      let current = -1;
+      if (atBottom) {
+        for (let i = heads.length - 1; i >= 0; i--) if (heads[i].getBoundingClientRect().top < window.innerHeight) { current = i; break; }
+      } else {
+        heads.forEach((h, i) => { if (h.getBoundingClientRect().top <= limit) current = i; });
+      }
+      tocEl.querySelectorAll('.nfn-toc-dashes span').forEach((d, i) => d.classList.toggle('is-active', i === current));
+      tocEl.querySelectorAll('.nfn-toc-panel a').forEach((a, i) => {
+        if (i === current) a.setAttribute('aria-current', 'location');
+        else a.removeAttribute('aria-current');
+      });
+    }
+    window.addEventListener('scroll', () => { if (!frame) frame = requestAnimationFrame(spy); }, { passive: true });
+
+    // ── groups fold ──
+    root.querySelectorAll<HTMLButtonElement>('[data-group-toggle]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const open = b.getAttribute('aria-expanded') !== 'true';
+        b.setAttribute('aria-expanded', String(open));
+        b.closest('.nfn-group')?.classList.toggle('is-collapsed', !open);
+      }));
+
+    // ── sidebar as a sliding panel (narrow screens) ──
+    const sideBtn = root.querySelector('[data-side-toggle]') as HTMLButtonElement;
+    const side = root.querySelector('#nfn-side') as HTMLElement;
+    const setSide = (open: boolean) => {
+      root.classList.toggle('is-side-open', open);
+      sideBtn.setAttribute('aria-expanded', String(open));
+      sideBtn.setAttribute('aria-label', open ? i18n.closeSidebar : i18n.openSidebar);
+      if (open) (side.querySelector('input') as HTMLInputElement | null)?.focus({ preventScroll: true });
+    };
+    function closeSide() { if (root.classList.contains('is-side-open')) setSide(false); }
+    sideBtn.addEventListener('click', () => setSide(!root.classList.contains('is-side-open')));
+    root.querySelector('[data-side-scrim]')?.addEventListener('click', () => setSide(false));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && root.classList.contains('is-side-open')) { setSide(false); sideBtn.focus(); }
+    });
+
+    // ── search (index built at compile time: /notes/search.json) ──
+    type Entry = { p: string; t: string; s: string; n: string; x: string };
+    const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const searchBox = root.querySelector('[data-search]') as HTMLElement;
+    const input = searchBox.querySelector('input') as HTMLInputElement;
+    const results = root.querySelector('[data-results]') as HTMLElement;
+    const groupsNav = root.querySelector('[data-groups]') as HTMLElement;
+    searchBox.hidden = false;
+    let index: (Entry & { ft: string; fn: string; fx: string })[] | null = null;
+    let loading: Promise<void> | null = null;
+    const load = () => loading ??= fetch(i18n.searchHref).then((r) => r.json()).then((rows: Entry[]) => {
+      index = rows.map((r) => ({ ...r, ft: fold(r.t), fn: fold(r.n), fx: fold(r.x) }));
+    }).catch(() => { loading = null; });
+    // A slice of the section's text around the first hit, with every hit marked.
+    const snippet = (text: string, folded: string, words: string[]) => {
+      const at = Math.min(...words.map((w) => folded.indexOf(w)).filter((i) => i >= 0));
+      const start = Math.max(0, at - 40);
+      const end = Math.min(text.length, at + 90);
+      const part = text.slice(start, end);
+      const fpart = folded.slice(start, end);
+      let html = '';
+      let i = 0;
+      while (i < part.length) {
+        const w = words.find((x) => x && fpart.startsWith(x, i));
+        if (w) { html += `<mark>${esc(part.slice(i, i + w.length))}</mark>`; i += w.length; } else { html += esc(part[i]); i++; }
+      }
+      return (start > 0 ? '…' : '') + html + (end < text.length ? '…' : '');
+    };
+    const render = () => {
+      const q = input.value.trim();
+      const words = fold(q).split(/\s+/).filter(Boolean);
+      const searching = words.length > 0;
+      results.hidden = !searching;
+      groupsNav.hidden = searching;
+      if (!searching || !index) { results.innerHTML = ''; return; }
+      const hits = index
+        .filter((r) => words.every((w) => r.ft.includes(w) || r.fn.includes(w) || r.fx.includes(w)))
+        .map((r) => ({ r, score: words.reduce((n, w) => n + (r.ft.includes(w) ? 4 : 0) + (r.fn.includes(w) ? 2 : 0), 0) }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 24);
+      results.innerHTML = hits.length
+        ? hits.map(({ r }) => {
+          const textHit = words.some((w) => r.fx.includes(w));
+          return `<a class="nfn-hit" href="${esc(i18n.postsBase + r.p + '/#' + r.s)}" data-hit-post="${esc(r.p)}" data-hit-section="${esc(r.s)}">` +
+            `<span class="nfn-hit-title">${esc(r.n)}<span> · ${esc(r.t)}</span></span>` +
+            (textHit ? `<span class="nfn-hit-text">${snippet(r.x, r.fx, words)}</span>` : '') + '</a>';
+        }).join('')
+        : `<p class="nfn-noresults">${esc(i18n.noResults.replace('{q}', q))}</p>`;
+    };
+    input.addEventListener('focus', () => { load()?.then(render); });
+    input.addEventListener('input', () => { if (index) render(); else load()?.then(render); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Escape' && input.value) { e.stopPropagation(); input.value = ''; render(); } });
+    // A hit in this same note: switch tab instead of reloading.
+    results.addEventListener('click', (e) => {
+      const a = (e.target as Element).closest<HTMLAnchorElement>('.nfn-hit');
+      const path = (p: string) => p.replace(/\/$/, '');
+      if (!a || path(a.pathname) !== path(location.pathname)) return;
+      e.preventDefault();
+      const slug = a.dataset.hitSection as string;
+      history.replaceState(null, '', `#${slug}`);
+      activate(slug);
+      showTop();
+      closeSide();
+    });
+
+    // ── start: the section and heading of the URL, its index ──
+    fromHash(false);
+    activate(active);
+    buildToc();
+  </script>
+
+  <style is:global>
+    /* The NoteFlow window. Colours: the app's theme variables (src/notes/theme.ts) on .nfn only. */
+    .nfn {
+      --top-h: 46px;
+      --side-w: 284px;
+      --prose-font-size: 15px;
+      /* Inter, the app's default editor font (DEFAULT_FONT) and the chrome font of NoteFlow Dark;
+         code, the prompt and what the app draws in mono keep JetBrains Mono. */
+      --prose-font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      --mono: 'JetBrains Mono', 'Fira Code', monospace;
+      position: relative;
+      min-height: 100vh;
+      background: rgb(var(--bg-editor));
+      color: rgb(var(--text));
+      font-family: var(--prose-font-family);
+      font-size: 13px;
+      line-height: 1.6;
+      letter-spacing: 0;
+    }
+    .nfn a { color: inherit; }
+    .nfn button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+    .nfn :focus-visible { outline: 2px solid rgb(var(--accent) / 0.7); outline-offset: 2px; border-radius: 4px; }
+    .nfn-sp { flex: 1 1 0; min-width: 4px; }
+
+    /* Top bar: the app's title bar, with the site's way out (Download) as the one strong action. */
+    .nfn-top {
+      position: sticky; top: 0; z-index: 30;
+      height: var(--top-h);
+      display: flex; align-items: center; gap: 6px;
+      padding: 0 12px 0 16px;
+      background: rgb(var(--bg-0));
+      border-bottom: 1px solid rgb(var(--border) / 0.6);
+    }
+    .nfn-brand { font-family: var(--mono); font-weight: 700; font-size: 13px; letter-spacing: 0.14em; text-decoration: none; }
+    .nfn-brand span { color: rgb(var(--accent)); margin-left: 2px; }
+    .nfn-icon-btn {
+      display: inline-grid; place-items: center;
+      min-width: 32px; height: 32px; padding: 0 6px;
+      border-radius: 6px;
+      color: rgb(var(--text-muted));
+      font-size: 12px; font-weight: 600; text-decoration: none;
+      transition: background-color .15s ease, color .15s ease;
+    }
+    .nfn-icon-btn:hover { background: rgb(var(--text) / 0.08); color: rgb(var(--text)); }
+    .nfn-menu { display: none; margin-left: -6px; }
+    .nfn-btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      height: 32px; padding: 0 14px;
+      border-radius: 6px;
+      font-size: 12.5px; font-weight: 600; white-space: nowrap; text-decoration: none;
+      transition: background-color .15s ease, filter .15s ease, border-color .15s ease;
+    }
+    .nfn-btn-primary { background: rgb(var(--accent)); color: var(--ink-accent); }
+    .nfn-btn-primary:hover { filter: brightness(1.08); }
+    .nfn-btn-ghost { border: 1px solid rgb(var(--border)); color: rgb(var(--text)); }
+    .nfn-btn-ghost:hover { background: rgb(var(--text) / 0.06); border-color: rgb(var(--text-muted) / 0.6); }
+    .nfn-get { margin-left: 6px; }
+
+    .nfn-frame { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); }
+
+    /* Sidebar: groups with their folded-corner tab and colour guide (the app's .sbg-*). */
+    .nfn-side {
+      position: sticky; top: var(--top-h);
+      height: calc(100vh - var(--top-h));
+      display: flex; flex-direction: column;
+      overflow-y: auto;
+      background: rgb(var(--bg-1));
+      border-right: 1px solid rgb(var(--border) / 0.6);
+      padding: 12px 10px 0;
+    }
+    .nfn-search { position: relative; margin-bottom: 14px; }
+    .nfn-search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: rgb(var(--text-muted)); display: grid; }
+    .nfn-search input {
+      width: 100%; height: 34px; padding: 0 10px 0 30px;
+      border: 1px solid transparent; border-radius: 8px;
+      background: rgb(var(--text) / 0.06);
+      color: rgb(var(--text)); font: inherit; font-size: 12.5px;
+      outline: none;
+    }
+    .nfn-search input::placeholder { color: rgb(var(--text-muted) / 0.8); }
+    .nfn-search input:focus { border-color: rgb(var(--accent) / 0.6); background: rgb(var(--text) / 0.04); }
+    .nfn-groups { flex: 1 1 auto; }
+    .nfn-group { position: relative; margin-bottom: 6px; }
+    .nfn-gh { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 6px 0 4px; text-align: left; }
+    .nfn-gtab {
+      position: relative; flex: none; width: 13px; height: 10px; border-radius: 2.5px;
+      background: rgb(var(--text) / 0.15); overflow: hidden;
+    }
+    .nfn-gtab::after {
+      content: ''; position: absolute; top: 0; right: 0; width: 6px; height: 6px;
+      background: rgb(var(--g)); clip-path: polygon(0 0, 100% 0, 100% 100%);
+      transition: width .3s ease, height .3s ease;
+    }
+    .nfn-group.is-collapsed .nfn-gtab::after { width: 9px; height: 9px; }
+    .nfn-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 650; color: rgb(var(--text) / 0.92); }
+    .nfn-gcount { flex: none; font-size: 10.5px; color: rgb(var(--text-muted) / 0.6); font-variant-numeric: tabular-nums; }
+    .nfn-chev { display: grid; color: rgb(var(--text-muted)); opacity: 0; transform: rotate(90deg); transition: transform .3s ease, opacity .18s ease; }
+    .nfn-gh:hover .nfn-chev, .nfn-gh:focus-visible .nfn-chev { opacity: .75; }
+    .nfn-group.is-collapsed .nfn-chev { transform: none; }
+    .nfn-gbody { position: relative; list-style: none; margin: 0; padding: 0 0 6px; display: flex; flex-direction: column; gap: 2px; }
+    .nfn-gbody::before { content: ''; position: absolute; left: 9.25px; top: -6px; bottom: 8px; width: 1.5px; background: rgb(var(--g) / 0.38); }
+    .nfn-group.is-collapsed .nfn-gbody { display: none; }
+    .nfn-item { margin-left: 18px; border-radius: 8px; }
+    .nfn-item > a { display: block; padding: 7px 8px 8px; border-radius: 8px; text-decoration: none; transition: background-color .15s ease; }
+    .nfn-item > a:hover { background: rgb(var(--text) / 0.05); }
+    .nfn-item.is-current { background: rgb(var(--bg-2)); padding: 7px 8px 8px; box-shadow: inset 0 0 0 1px rgb(var(--border) / 0.7); }
+    .nfn-item-row { display: flex; align-items: baseline; gap: 8px; }
+    .nfn-item-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: rgb(var(--text) / 0.9); }
+    .nfn-item.is-current .nfn-item-title { color: rgb(var(--text)); }
+    .nfn-item time { flex: none; font-size: 11px; color: rgb(var(--text-muted) / 0.8); }
+    .nfn-bar { display: flex; gap: 3px; height: 3px; margin-top: 7px; }
+    .nfn-bar i { flex: 1 1 0; min-width: 4px; border-radius: 2px; opacity: .75; }
+    .nfn-cells { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; border-radius: 6px; overflow: hidden; }
+    .nfn-cell {
+      position: relative; flex: 1 1 auto; min-width: 0;
+      padding: 3px 8px; border-radius: 3px;
+      font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none;
+      background: rgb(var(--text) / 0.06); color: rgb(var(--text-muted));
+      transition: background-color .2s ease, color .2s ease;
+    }
+    .nfn-cell:hover { background: rgb(var(--text) / 0.1); color: rgb(var(--text)); }
+    .nfn-cell[aria-current] { background: var(--sm-color); color: var(--sm-ink); font-weight: 600; }
+    .nfn-side-foot { position: sticky; bottom: 0; display: flex; gap: 14px; padding: 12px 6px 14px; margin-top: 10px; background: rgb(var(--bg-1)); border-top: 1px solid rgb(var(--border) / 0.5); font-size: 11px; color: rgb(var(--text-muted)); }
+    .nfn-side-foot a { text-decoration: none; }
+    .nfn-side-foot a:hover { color: rgb(var(--text)); }
+
+    .nfn-results:not([hidden]) { display: flex; flex-direction: column; gap: 2px; padding-bottom: 12px; }
+    .nfn-hit { display: block; padding: 8px; border-radius: 8px; text-decoration: none; }
+    .nfn-hit:hover, .nfn-hit:focus-visible { background: rgb(var(--text) / 0.06); }
+    .nfn-hit-title { display: block; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .nfn-hit-title span { font-weight: 400; color: rgb(var(--text-muted)); }
+    .nfn-hit-text { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.5; color: rgb(var(--text-muted)); }
+    .nfn-hit-text mark { background: none; color: rgb(var(--accent)); font-weight: 600; }
+    .nfn-noresults { margin: 4px 8px; font-size: 12px; color: rgb(var(--text-muted)); }
+
+    /* Section tabs: the app's section map (Editor/SectionMap.tsx, .section-map-*). */
+    .nfn-main { position: relative; min-width: 0; }
+    .nfn-tabs { position: sticky; top: var(--top-h); z-index: 20; padding: 10px 24px 10px; background: rgb(var(--bg-editor)); }
+    .nfn-map { display: flex; flex-wrap: wrap; gap: 4px; border-radius: 8px; overflow: hidden; }
+    .nfn-tab {
+      position: relative; display: flex; align-items: stretch;
+      flex: 1 1 auto; min-width: 0; height: 30px; border-radius: 4px;
+      background: rgb(var(--text) / 0.06); color: rgb(var(--text-muted));
+      font-size: 12px; font-weight: 500;
+      transition: flex-grow .45s cubic-bezier(.22, .9, .24, 1), background-color .25s ease, color .25s ease;
+    }
+    .nfn-tab:not(.is-active):hover { background: rgb(var(--text) / 0.1); color: rgb(var(--text)); }
+    .nfn-js .nfn-tab.is-active { flex-grow: 2.6; background: var(--sm-color); color: var(--sm-ink); font-weight: 600; }
+    .nfn-tab-main { display: block; flex: 1 1 auto; min-width: 0; padding: 0 12px; line-height: 30px; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: inherit; }
+    .nfn-tab-copy { display: none; place-items: center; flex: none; width: 28px; opacity: .75; border-radius: inherit; }
+    .nfn-js .nfn-tab.is-active .nfn-tab-copy { display: grid; }
+    .nfn-tab-copy:hover { opacity: 1; background: color-mix(in srgb, currentColor 14%, transparent); }
+    .nfn-tab-corner {
+      position: absolute; top: 0; right: 0; width: 7px; height: 7px;
+      background: var(--sm-color); border-top-right-radius: 4px; clip-path: polygon(0 0, 100% 0, 100% 100%);
+      pointer-events: none; transition: width .2s ease, height .2s ease;
+    }
+    .nfn-tab:not(.is-active):hover .nfn-tab-corner { width: 11px; height: 11px; }
+    .nfn-js .nfn-tab.is-active .nfn-tab-corner { width: 0; height: 0; }
+
+    /* Title + the reading column (the app's readable width, ~52em of the prose font). */
+    .nfn-col { max-width: calc(52 * var(--prose-font-size) + 48px); margin: 0 auto; padding: 18px 24px 96px; }
+    .nfn-head { margin-bottom: 18px; }
+    .nfn-head-row { display: flex; align-items: flex-start; gap: 16px; }
+    .nfn-title { flex: 1 1 auto; margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; color: rgb(var(--text)); }
+    .nfn-open { flex: none; margin-top: 2px; color: rgb(var(--text-muted)); }
+    .nfn-open:hover { color: rgb(var(--text)); }
+    .nfn-meta { margin: 6px 0 0; font-size: 12px; color: rgb(var(--text-muted) / 0.85); }
+    .nfn-meta-group::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 99px; background: rgb(var(--g)); vertical-align: 1px; }
+
+    .nfn-prose .ProseMirror > .nfn-section > :first-child { margin-top: 0.5rem; }
+    .nfn-js .nfn-section:not(.is-active) { display: none; }
+    .nfn-section + .nfn-section { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid rgb(var(--border) / 0.7); }
+    .nfn-js .nfn-section + .nfn-section { margin-top: 0; padding-top: 0; border-top: 0; }
+    .nfn-section, .nfn-section :is(h1, h2, h3) { scroll-margin-top: calc(var(--top-h) + 64px); }
+    .nfn-section :is(h1, h2, h3)[id] { position: relative; }
+    .nfn-hcopy {
+      position: absolute; left: -26px; top: 50%; transform: translateY(-50%);
+      display: grid; place-items: center; width: 22px; height: 22px; border-radius: 4px;
+      color: rgb(var(--text-muted)); opacity: 0; transition: opacity .15s ease;
+    }
+    .nfn-section :is(h1, h2, h3):hover .nfn-hcopy, .nfn-hcopy:focus-visible { opacity: .8; }
+    .nfn-hcopy:hover { opacity: 1; color: rgb(var(--text)); background: rgb(var(--text) / 0.08); }
+    .nfn-rel-off { color: inherit; }
+    .nfn-prose .ProseMirror a:not([href]) { color: inherit; text-decoration: none; }
+    .nfn-drawing { margin: 0.9rem 0; }
+    .nfn-drawing-card { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border: 1px dashed rgb(var(--border)); border-radius: 10px; color: rgb(var(--text-muted)); font-size: 0.9em; }
+    .nfn-drawing-card svg { flex: none; margin-top: 3px; }
+    .nfn-drawing-card strong { color: rgb(var(--text)); font-weight: 600; }
+    .nfn-drawing-card p { margin: 2px 0 0 !important; }
+    .nfn-drawing-kind { margin-left: 4px; font-size: 0.85em; }
+    .nfn-drawing-src summary { cursor: pointer; margin-top: 6px; font-size: 0.85em; color: rgb(var(--text-muted)); }
+
+    /* Closing card: one quiet block after the active section, same on every tab. */
+    .nfn-cta { margin-top: 56px; padding-top: 24px; border-top: 1px solid rgb(var(--border) / 0.8); }
+    .nfn-cta-title { margin: 0; font-size: 16px; font-weight: 700; color: rgb(var(--text)); }
+    .nfn-cta-text { margin: 6px 0 0; max-width: 60ch; font-size: 13px; line-height: 1.65; color: rgb(var(--text-muted)); }
+    .nfn-cta-steps { margin: 18px 0 0; padding: 0; list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 14px; }
+    .nfn-cta-steps > li { counter-increment: step; position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-left: 30px; }
+    .nfn-cta-steps > li::before {
+      content: counter(step); position: absolute; left: 0; top: 6px;
+      width: 20px; height: 20px; display: grid; place-items: center;
+      border-radius: 99px; border: 1px solid rgb(var(--border)); font-size: 11px; color: rgb(var(--text-muted));
+    }
+    .nfn-cta-hint { font-size: 12px; line-height: 1.55; color: rgb(var(--text-muted)); }
+    .nfn-cta-prompt-step { flex-direction: column; align-items: flex-start !important; }
+    .nfn-cta-prompt-step::before { top: 0 !important; }
+    .nfn-prompt { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 6px 6px 6px 12px; border-radius: 8px; background: rgb(var(--bg-0)); border: 1px solid rgb(var(--border)); }
+    .nfn-prompt button { display: none; }
+    .nfn-js .nfn-prompt button { display: inline-grid; }
+    .nfn-prompt code { font-family: var(--mono); font-size: 13px; color: rgb(var(--text)); white-space: normal; }
+    .nfn-cta-cli { margin: 16px 0 0 30px; max-width: 64ch; font-size: 11.5px; line-height: 1.6; color: rgb(var(--text-muted) / 0.85); }
+
+    /* Floating index of the section (EditorToc of the app): dashes at rest, titles on hover. */
+    .nfn-toc { position: fixed; top: calc(var(--top-h) + 72px); right: 14px; z-index: 15; }
+    .nfn-toc-dashes { display: flex; flex-direction: column; align-items: flex-end; padding: 4px 0 4px 8px; opacity: .7; transition: opacity .15s ease; }
+    .nfn-toc-dashes:hover, .nfn-toc.is-open .nfn-toc-dashes { opacity: 1; }
+    .nfn-toc-dashes span { display: block; height: 2px; border-radius: 99px; background: rgb(var(--text-muted) / 0.5); transition: background-color .15s ease; }
+    .nfn-toc-dashes span.is-active { background: rgb(var(--text)); }
+    .nfn-toc-panel {
+      position: absolute; top: 0; right: 0; width: 272px; max-height: calc(100vh - var(--top-h) - 96px);
+      overflow-y: auto; padding: 6px;
+      background: rgb(var(--bg-1)); border: 1px solid rgb(var(--border)); border-radius: 8px;
+      box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
+      opacity: 0; visibility: hidden; transform: translateX(4px); pointer-events: none;
+      transition: opacity .15s ease-out, transform .15s ease-out, visibility .15s;
+    }
+    .nfn-toc.is-open .nfn-toc-panel { opacity: 1; visibility: visible; transform: none; pointer-events: auto; }
+    .nfn-toc-panel a { display: block; padding: 4px 8px; border-radius: 6px; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 1.45; color: rgb(var(--text-muted)); }
+    .nfn-toc-panel a[data-level="1"] { font-size: 13px; font-weight: 500; }
+    .nfn-toc-panel a:hover { background: rgb(var(--bg-2)); color: rgb(var(--text)); }
+    .nfn-toc-panel a[aria-current] { font-weight: 700; color: rgb(var(--text)); }
+
+    .nfn-toast {
+      position: fixed; left: 50%; bottom: 24px; z-index: 60; transform: translate(-50%, 8px);
+      padding: 8px 14px; border-radius: 8px; background: rgb(var(--text)); color: rgb(var(--bg-0));
+      font-size: 12px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease;
+    }
+    .nfn-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+    @media (max-width: 1180px) {
+      .nfn-toc { display: none; }
+    }
+    @media (max-width: 860px) {
+      .nfn { --prose-font-size: 14px; }
+      .nfn-frame { grid-template-columns: minmax(0, 1fr); }
+      .nfn-js .nfn-menu { display: inline-grid; }
+      /* Without JS the sidebar goes under the note; with JS it is a sliding panel. */
+      .nfn-side { position: static; height: auto; order: 2; border-right: 0; border-top: 1px solid rgb(var(--border) / 0.6); }
+      .nfn-js .nfn-side {
+        position: fixed; top: var(--top-h); bottom: 0; left: 0; z-index: 40;
+        width: min(86vw, 320px); height: auto; border-top: 0; border-right: 1px solid rgb(var(--border) / 0.6);
+        transform: translateX(-102%); visibility: hidden;
+        transition: transform .24s cubic-bezier(.22, .9, .24, 1), visibility .24s;
+      }
+      .nfn-js .nfn.is-side-open .nfn-side { transform: none; visibility: visible; box-shadow: 0 20px 60px rgb(0 0 0 / 0.4); }
+      .nfn-scrim { position: fixed; inset: var(--top-h) 0 0 0; z-index: 35; background: rgb(0 0 0 / 0.35); opacity: 0; pointer-events: none; transition: opacity .24s ease; }
+      .nfn.is-side-open .nfn-scrim { opacity: 1; pointer-events: auto; }
+      .nfn-tabs { padding: 8px 14px; }
+      .nfn-map { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+      .nfn-tab { flex: 0 0 auto; }
+      .nfn-js .nfn-tab.is-active { flex-grow: 0; }
+      .nfn-col { padding: 14px 16px 72px; }
+      .nfn-title { font-size: 21px; }
+      .nfn-open span { display: none; }
+      .nfn-open { padding: 0 9px; }
+      .nfn-hcopy { display: none; }
+    }
+    @media (max-width: 480px) {
+      .nfn-top { padding: 0 8px 0 12px; gap: 2px; }
+      .nfn-get { padding: 0 10px; font-size: 12px; }
+      .nfn-get svg { display: none; }
+    }
+    @media (min-width: 861px) {
+      .nfn-scrim { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .nfn *, .nfn *::before, .nfn *::after { transition: none !important; }
+    }
+  </style>
+</Base>

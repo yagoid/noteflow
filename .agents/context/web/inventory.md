@@ -7,6 +7,7 @@
 - [`/agents`](#agents)
 - [`/sticky-notes-linux`](#sticky-notes-linux)
 - [`/pricing`](#pricing)
+- [`/notes`](#notes)
 - [Textos legales y licencia](#textos-legales-y-licencia)
 
 Cuando cambie algo en la app, este mapa dice qué tocar en la web: página → fuente de verdad → qué vigilar.
@@ -23,8 +24,8 @@ visible o al hacer release con features destacables.
 
 - Orden: hero → `#what` (qué es + mosaico) → `#brain` (chat mock) → `#agents` → `#faq` → `#get`
   (descargas). CTAs a `/cli` y `/features` (bajo el mosaico), `/ai` (en `#brain`), `/agents` (en `#agents`).
-- Footer (columna Docs: CLI, AI, Features, AI agents, Pricing, Sticky notes for Linux) + `/privacy` y
-  `/terms`, todos **sin `data-nav`**: el script de sinapsis de la home no los conoce.
+- Footer (columna Docs: CLI, AI, Features, AI agents, Pricing, Sticky notes for Linux, Notes) +
+  `/privacy` y `/terms`, todos **sin `data-nav`**: el script de sinapsis de la home no los conoce.
 - Rail: home · `what` · brain · agents · download (`SPY` + `NAV_BRAIN`/`NAV_COLORS` del script de
   `Home.astro`, con las mismas claves `data-nav`). `#faq` **no tiene rayita a propósito**: mientras se lee
   sigue marcada `agents` y sus rayitas menores avanzan por el tramo agents+faq hasta `#get`.
@@ -246,6 +247,37 @@ cifras de precio (con IVA incluido: lo dicen la nota bajo las tarjetas, `#ai`/`#
 
 La ruta de alta en la app que cita la página está desfasada: ver `.agents/context/web.md` § "Páginas
 legales" (ruta de borrado de cuenta).
+
+## `/notes`
+
+Notas de NoteFlow publicadas como posts (arquitectura en `.agents/context/web.md` § "Notas publicadas").
+Cada post es una carpeta `src/content/notes/<slug>/` que se commitea; `pages.yml` la publica con el push.
+
+- **Publicar:** `npm run publish-note -- "<título>" --group "<grupo>" --slug <slug> --lang es
+  --description "…"` (desde `docs/`). Resuelve la nota con `noteflow path` (solo lectura: el CLI escribe
+  en la cuenta real de Cloud; sin shell, y en Windows ejecutando con Node el `noteflow.js` del CLI) o con
+  `--dir <carpeta>`; rechaza las cifradas; copia `note.md` y las secciones listadas (nunca `agent.md` ni
+  el historial), quita los marcadores 🤖 y las claves que solo valen en las notas del autor (`group`,
+  `folder`, `favorited`…); enseña las secciones, avisa de enlaces a secciones no publicadas y pide
+  confirmación (`--yes` la salta). `--hide "<sección>"` deja una fuera (ni se copia) y queda en
+  `hiddenSections`; `--show "<sección>"` la devuelve. De la carpeta solo copia, además, los ficheros de
+  imagen que enlazan las secciones.
+- **Republicar:** el mismo comando, sin más opciones: reemplaza la copia y conserva de `publish.json` la
+  fecha y lo que no cambien las opciones. Cambiar el slug exige despublicar antes.
+- **Despublicar:** borrar la carpeta del post.
+- **Tarjeta final:** `--cta-title`, `--cta-text` y `--cta-prompt` (en el idioma del post; un valor vacío
+  quita el campo) sustituyen el texto por defecto de `src/i18n/docs/notes.{en,es}.ts` y añaden el paso 3
+  con el prompt copiable. «Contexto para agentes — Plan» lleva uno propio.
+- **Barra lateral:** grupos por `group` de `publish.json`, ordenados por su post más reciente; dentro, por
+  `date` (primera publicación). El color de grupo y de sección sale de su nombre, como en la app sin color
+  propio.
+
+| Pieza | Sincronizar si cambia |
+|---|---|
+| Ruta de importación de la tarjeta (`stepNote`) | `src/i18n/{en,es}/settings.ts` (`nav.data`, `data.importNotes`) y `exportImport.ts` (`sources.noteflow.label`) de la app |
+| Línea del CLI de la tarjeta (`cli`) | qué instalador trae el CLI y su Node mínimo (igual que la FAQ de la landing) |
+| Formato del `.noteflow` | `notes:export` / `notes:parse-import-file` de `electron/main.ts` |
+| Aspecto del editor | `.agents/context/web.md` § "Notas publicadas" (CSS copiado a mano) |
 
 ## Textos legales y licencia
 

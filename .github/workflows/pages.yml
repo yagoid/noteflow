@@ -41,6 +41,10 @@ jobs:
       # a copy that has drifted from it (fix: `npm run brain` in docs/ and commit the result).
       - name: Check the brain is in sync with the app
         run: npm run brain:check
+      # The published notes (/notes) are drawn with a copy of the app's Markdown renderer
+      # (src/lib/markdownHtml.ts and its imports): same guard (fix: `npm run notes` in docs/).
+      - name: Check the notes renderer is in sync with the app
+        run: npm run notes:check
       - name: Build site
         run: npm run build
       - name: Upload Pages artifact

@@ -2,6 +2,7 @@ import { defineConfig } from 'astro/config';
 import react from '@astrojs/react';
 import tailwind from '@astrojs/tailwind';
 import sitemap from '@astrojs/sitemap';
+import { fileURLToPath } from 'node:url';
 
 // NoteFlow marketing site. Served from GitHub Pages under a project subpath,
 // so `base` must stay in sync with the repo name. When we move to a custom
@@ -21,10 +22,19 @@ export default defineConfig({
     locales: ['en', 'es'],
     routing: { prefixDefaultLocale: false },
   },
+  // The published notes (/notes) are read from disk at build time (src/notes/load.ts). The
+  // folder is resolved here, where import.meta.url is this file, not a bundled chunk.
+  vite: {
+    define: { __NOTES_DIR__: JSON.stringify(fileURLToPath(new URL('./src/content/notes', import.meta.url))) },
+  },
   integrations: [
     react(),
     // We manage our own design tokens in src/styles, so skip Tailwind's base reset injection.
     tailwind({ applyBaseStyles: false }),
-    sitemap({ i18n: { defaultLocale: 'en', locales: { en: 'en', es: 'es' } } }),
+    sitemap({
+      i18n: { defaultLocale: 'en', locales: { en: 'en', es: 'es' } },
+      // /notes and /es/notes only redirect to the newest note (noindex).
+      filter: (page) => !/\/notes\/$/.test(page),
+    }),
   ],
 });

@@ -11,19 +11,24 @@
     "check": "astro check",
     "sync": "astro sync",
     "brain": "node scripts/build-brain.mjs",
-    "brain:check": "node scripts/build-brain.mjs --check"
+    "brain:check": "node scripts/build-brain.mjs --check",
+    "notes": "node scripts/notes-sync.mjs",
+    "notes:check": "node scripts/notes-sync.mjs --check",
+    "publish-note": "node scripts/publish-note.mjs"
   },
   "dependencies": {
     "@astrojs/react": "^4.2.0",
     "@astrojs/sitemap": "^3.2.1",
     "@astrojs/tailwind": "^6.0.2",
     "astro": "^5.7.0",
+    "js-yaml": "^4.3.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwindcss": "^3.4.19"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.9",
+    "@types/js-yaml": "^4.0.9",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "esbuild": "0.27.7",

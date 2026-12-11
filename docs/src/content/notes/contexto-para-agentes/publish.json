@@ -1,0 +1,12 @@
+{
+  "slug": "contexto-para-agentes",
+  "group": "Agentes de IA",
+  "lang": "es",
+  "description": "Plan reutilizable para montar o mejorar el contexto de los agentes de IA en un proyecto: AGENTS.md, CLAUDE.md, documentos a demanda, skills, roles y comprobaciones automáticas.",
+  "date": "2026-12-11",
+  "cta": {
+    "title": "¿Vas a aplicar este plan con tus agentes?",
+    "text": "Hace falta tener NoteFlow y esta nota importada en él.",
+    "prompt": "aplica la nota Contexto para agentes — Plan a este proyecto"
+  }
+}
