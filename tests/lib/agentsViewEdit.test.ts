@@ -105,12 +105,29 @@ describe('the brief', () => {
 
 describe('a new task', () => {
   it('the first line is the title, the rest its brief; queued, at the end of the section', () => {
-    const content = md('- [ ] First', '  - [ ] its child', '- [x] Second', '', 'A closing paragraph')
+    const content = md('- [ ] First', '  - [ ] its child', '- [ ] Second', '', 'A closing paragraph')
     const added = agentAddTask(content, '\n  New task  \nwhat to do\n\n- step one', 'zz999')
     expect(added).toEqual({
-      content: md('- [ ] First', '  - [ ] its child', '- [x] Second', '- [ ] New task 🤖zz999:queued', 'what to do', '• step one', '', 'A closing paragraph'),
+      content: md('- [ ] First', '  - [ ] its child', '- [ ] Second', '- [ ] New task 🤖zz999:queued', 'what to do', '• step one', '', 'A closing paragraph'),
       index: 3,
     })
+  })
+
+  it('above the ticked tasks the last list ends with, as the editor keeps them', () => {
+    const content = md('- [ ] First', '  - [x] its child', '- [x] Second', '  - [ ] under it', '- [X] Third', '', 'After')
+    expect(agentAddTask(content, 'New', 'zz999')).toEqual({
+      content: md('- [ ] First', '  - [x] its child', '- [ ] New 🤖zz999:queued', '- [x] Second', '  - [ ] under it', '- [X] Third', '', 'After'),
+      index: 2,
+    })
+  })
+
+  it('a ticked task between unticked ones does not count: only the run at the end', () => {
+    const content = md('- [x] A', '- [ ] B', '- [x] C')
+    expect(agentAddTask(content, 'New', 'zz999')?.content).toBe(md('- [x] A', '- [ ] B', '- [ ] New 🤖zz999:queued', '- [x] C'))
+  })
+
+  it('a list of only ticked tasks takes it first', () => {
+    expect(agentAddTask(md('Intro', '- [x] A', '- [x] B'), 'New', 'zz999')?.content).toBe(md('Intro', '- [ ] New 🤖zz999:queued', '- [x] A', '- [x] B'))
   })
 
   it('after a text that is not a task: a blank line first (a list of its own)', () => {

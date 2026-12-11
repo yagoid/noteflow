@@ -346,7 +346,9 @@ Encima, de izquierda a derecha:
   título, la fecha o el %, la pregunta o el motivo del fallo, sus botones y, a la derecha, el estado en
   palabras. Se reordenan arrastrando ⋮⋮ o con **Alt+↑/↓** (también a otra sección), y *Run* sigue ese
   orden. «+ task in <sección>» y la tecla **/** crean tareas: Intro a la cola, Ctrl/⌘+Intro a la cola y a
-  ejecutar, Mayús+Intro otra línea (la primera línea es el título; el resto, el encargo).
+  ejecutar, Mayús+Intro otra línea (la primera línea es el título; el resto, el encargo). La tarea nueva va
+  al final de la sección, pero **encima de las tachadas** con que acabe su última lista (donde la deja el
+  editor con «Move checked items to the bottom»), activado o no ese ajuste.
 - **La ficha** de la tarea elegida: título y encargo editables, proyecto y sección (cambiarlos la
   **mueve**, con sus subtareas), su pregunta o fallo, la línea de tiempo, el informe y la acción que toca. Se
   cierra con su ✕, pulsando otra vez la tarjeta o con un clic en el fondo (arrastrar para girar el cerebro no

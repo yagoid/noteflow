@@ -1,8 +1,8 @@
 // The agents view of the brain — the edits of a section's markdown its actions
 // make, pure: a task's title (its first line), its brief (the continuation lines
-// under it), a new task at the end of a section, and moving a task — with what
-// hangs under it — before / after another one or to the end of a section, in
-// the same section or into another one (never a kanban card, nor into a board:
+// under it), a new task at the end of a section (above the ticked ones its last
+// list ends with), and moving a task — with what hangs under it — before /
+// after another one or to the end of a section, in the same section or into another one (never a kanban card, nor into a board:
 // a card is moved in its board). The view writes them through the notes
 // store (components/Brain/agents/agentsViewActions.ts); the editor reads them as
 // any external change. Covered by tests/lib/agentsViewEdit.test.ts.
@@ -194,6 +194,14 @@ interface Place {
   gap: boolean
 }
 
+/** The last task outside a kanban board among the least indented ones (the one appendPlace goes after); -1 without one. */
+function lastOuterTask(lines: readonly string[]): number {
+  const tasks = agentTaskLines(lines.join('\n')).filter((t) => !agentInKanbanBoard([...lines], t.index))
+  if (tasks.length === 0) return -1
+  const least = Math.min(...tasks.map((t) => widthOf(lines[t.index])))
+  return ([...tasks].reverse().find((t) => widthOf(lines[t.index]) === least) as (typeof tasks)[number]).index
+}
+
 /**
  * Where a task goes at the END of a section: after the last task outside a
  * kanban board among the least indented ones (with what hangs under it), at its
@@ -201,12 +209,8 @@ interface Place {
  * when that line is not a task (the task starts a list of its own).
  */
 function appendPlace(lines: readonly string[]): Place {
-  const tasks = agentTaskLines(lines.join('\n')).filter((t) => !agentInKanbanBoard([...lines], t.index))
-  if (tasks.length > 0) {
-    const least = Math.min(...tasks.map((t) => widthOf(lines[t.index])))
-    const last = [...tasks].reverse().find((t) => widthOf(lines[t.index]) === least) as (typeof tasks)[number]
-    return { at: agentTaskBlock(lines, last.index).end, indent: leadOf(lines[last.index]), gap: false }
-  }
+  const last = lastOuterTask(lines)
+  if (last >= 0) return { at: agentTaskBlock(lines, last).end, indent: leadOf(lines[last]), gap: false }
   let at = lines.length
   while (at > 0 && blank(lines[at - 1])) at--
   return { at, indent: '', gap: at > 0 && !TASK_LINE_RE.test(lines[at - 1]) }
@@ -259,9 +263,25 @@ export interface AgentTaskPlaced {
 }
 
 /**
- * A new task at the end of a section (appendPlace), queued with id `id`: the
- * first line of `text` is its title, the rest its brief
- * (agentDescriptionLines). Null without a title.
+ * Where a NEW task goes: at the end of the section (appendPlace) — but when the
+ * list it would close ends with ticked tasks, before the first of that run,
+ * where an unticked task sits with the editor's "Move checked items to the
+ * bottom" (and where the user looks for the pending ones either way).
+ */
+function addPlace(lines: readonly string[]): Place {
+  const place = appendPlace(lines)
+  const last = lastOuterTask(lines)
+  if (last < 0) return place
+  const list = agentTaskSiblings(lines, last)
+  let first = list.length
+  while (first > 0 && checkedLine(lines[list[first - 1]])) first--
+  return first === list.length ? place : { ...place, at: list[first] }
+}
+
+/**
+ * A new task at the end of a section, above the ticked tasks its last list
+ * ends with (addPlace), queued with id `id`: the first line of `text` is its
+ * title, the rest its brief (agentDescriptionLines). Null without a title.
  */
 export function agentAddTask(content: string, text: string, id: string): AgentTaskPlaced | null {
   const typed = String(text ?? '').replace(/\r\n?/g, '\n').split('\n')
@@ -271,7 +291,7 @@ export function agentAddTask(content: string, text: string, id: string): AgentTa
   if (!title || !marker) return null
   const block = [`- [ ] ${title} ${marker}`, ...agentDescriptionLines(typed.slice(1).join('\n'))]
   const doc = readLines(content)
-  const index = insertAt(doc.lines, appendPlace(doc.lines), block, '')
+  const index = insertAt(doc.lines, addPlace(doc.lines), block, '')
   return { content: writeLines(doc), index }
 }
 

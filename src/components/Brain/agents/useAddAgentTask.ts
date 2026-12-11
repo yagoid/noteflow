@@ -6,8 +6,9 @@ import { addAgentViewTask, runAgentViewTasks } from './agentsViewActions'
 import { useAgentsScene } from './sceneContext'
 
 // Adding a task from the agents view (SPEC § 7 "Alta de tarea"): written queued
-// at the end of its section, the brain answers with a ripple on the note, and —
-// Ctrl/⌘+Enter — it is run right away. Used by the fields of AgentTaskField.
+// at the end of its section, above the ticked tasks its last list ends with
+// (lib/agentsViewEdit.ts → agentAddTask), the brain answers with a ripple on
+// the note, and — Ctrl/⌘+Enter — it is run right away. Used by the fields of AgentTaskField.
 
 /** The modifier of "queue and run", as the keyboard of this machine names it. */
 export const RUN_MOD = isMac ? '⌘' : 'Ctrl'

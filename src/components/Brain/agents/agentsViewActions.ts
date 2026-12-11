@@ -233,7 +233,8 @@ export async function describeAgentViewTask(task: AgentViewTask, text: string): 
 
 /**
  * A new task in section `sectionId` of note `noteId`, queued, at the end of the
- * section (lib/agentsViewEdit.ts → agentAddTask: the first line of `text` is
+ * section — above the ticked tasks its last list ends with
+ * (lib/agentsViewEdit.ts → agentAddTask: the first line of `text` is
  * its title, the rest its brief). Its id and where it is, null when nothing was
  * written (no title, the section gone, the note locked).
  */
