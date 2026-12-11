@@ -80,15 +80,15 @@ describe('resolveConfig — model of the managed (curated) preset', () => {
     expect(resolveConfig(managed('openai/gpt-4o-mini')).model).toBe(NOTEFLOW_AI_MODELS[0])
   })
 
-  it('a model retired by the catalog renewal (ids of the pre-b74fad0 hardcoded catalog) falls back to the recommended default', () => {
-    for (const retired of ['deepseek/deepseek-v4-pro', 'x-ai/grok-4.5', 'moonshotai/kimi-k3', 'anthropic/claude-haiku-4.5']) {
+  it('a model retired by a catalog renewal (pre-b74fad0 hardcoded ids, the gpt-5.6 pair of 0019) falls back to the recommended default', () => {
+    for (const retired of ['deepseek/deepseek-v4-pro', 'x-ai/grok-4.5', 'moonshotai/kimi-k3', 'anthropic/claude-haiku-4.5', 'openai/gpt-5.6-luna', 'openai/gpt-5.6-sol']) {
       expect(resolveConfig(managed(retired)).model).toBe('deepseek/deepseek-v4.1-flash-1017')
     }
   })
 
   it('the default model of the backup catalog accepts images (attachments offered out of the box)', () => {
     expect(toPublic(managed()).capabilities.images).toBe(true)
-    expect(toPublic(managed('openai/gpt-5.6-sol')).capabilities).toEqual({ images: true, pdf: false })
+    expect(toPublic(managed('openai/gpt-6.2-sol')).capabilities).toEqual({ images: true, pdf: false })
   })
 
   it('uses the first curated model when nothing is stored yet', () => {

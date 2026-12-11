@@ -130,7 +130,10 @@ es la última que lo cambió); `deepseek/deepseek-v4.1-flash-1017` es el recomen
 - **Dos catálogos de respaldo idénticos:** `FALLBACK_MODEL_CATALOG` + `FALLBACK_MODEL_ALIASES`
   (`ai-proxy/logic.ts`) y `NOTEFLOW_AI_MODELS` + `NOTEFLOW_AI_MODEL_META` (`presets.ts`), fijados por
   `tests/supabase/ai-catalog-mirror.test.ts` (el `costIndex` del cliente = el `cost_index` del proxy).
-  Son el catálogo de la 0013, no el vivo; los modelos que se añaden a la tabla no se copian ahí.
+  Reflejan el catálogo que dejan las migraciones listadas en `CATALOG_MIGRATIONS` del test (hoy 0013
+  + 0019), no el vivo. Una migración de catálogo nueva no los rompe, pero el respaldo se queda atrás:
+  para ponerlo al día se añade la migración a esa lista y se cambian las dos constantes; la del proxy
+  solo llega con un redeploy de `ai-proxy` y la de la app con una release.
 - **Builds de QA anteriores al catálogo en BD** (`main` antes de b74fad0, que dicen "2.0.0") traen el
   catálogo hardcodeado; los alias `replaced_by` los mantienen funcionando. Ninguna release pública
   lleva el plan sin catálogo en BD, así que es comodidad para QA, no un contrato con usuarios.

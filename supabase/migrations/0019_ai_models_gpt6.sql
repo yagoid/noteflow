@@ -22,9 +22,10 @@
 --     quien tenga elegido un 5.6 pasa al PRIMER modelo del catálogo (deepseek), no a su
 --     sucesor (effectiveModel en electron/ai/llm/index.ts). Aceptado por el propietario.
 --
--- Las copias de RESPALDO (seed de la 0013, FALLBACK_MODEL_CATALOG de ai-proxy/logic.ts y
--- NOTEFLOW_AI_MODELS de electron/ai/llm/presets.ts) NO cambian: describen el catálogo de
--- la 0013 y solo se usan sin tabla o sin catálogo descargado (ver supabase/README.md § 6).
+-- Las copias de RESPALDO en código (FALLBACK_MODEL_CATALOG + FALLBACK_MODEL_ALIASES de
+-- ai-proxy/logic.ts y NOTEFLOW_AI_MODELS de electron/ai/llm/presets.ts) se pusieron después
+-- al día con este catálogo (tests/supabase/ai-catalog-mirror.test.ts aplica 0013 + 0019);
+-- solo se usan sin tabla o sin catálogo descargado (ver supabase/README.md § 6).
 --
 -- Idempotente: re-ejecutarla deja el mismo estado.
 

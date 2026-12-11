@@ -516,9 +516,10 @@ un máximo de peticiones simultáneas), que se **liquida** con el coste real al 
      (`functions/ai-proxy/logic.ts`) es lo que sirve el proxy si la tabla no se puede leer o no
      tiene filas habilitadas, y `NOTEFLOW_AI_MODELS`/`NOTEFLOW_AI_MODEL_META`
      (`electron/ai/llm/presets.ts`) lo que usa la app antes de haber descargado ningún catálogo. Son
-     iguales al catálogo de la 0013 (lo comprueba `tests/supabase/ai-catalog-mirror.test.ts`); **no
-     hace falta tocarlos al añadir modelos** — solo si se quiere cambiar el respaldo, y entonces los
-     tres a la vez (con una migración nueva para la tabla).
+     iguales al catálogo que dejan las migraciones listadas en `CATALOG_MIGRATIONS` de
+     `tests/supabase/ai-catalog-mirror.test.ts` (hoy 0013 + 0019), que lo comprueba; **no hace falta
+     tocarlos al añadir modelos**. Para poner el respaldo al día con una migración de catálogo nueva:
+     añadirla a esa lista y cambiar las dos constantes (la del proxy exige redeploy de `ai-proxy`).
 
    **Monitorización de gasto (desde la 0009).** Cada fila liquidada guarda en `cost_usd` lo que
    OpenRouter cobró por la petición (`usage.cost`, en créditos ≈ USD, sin el ~5,5 % de comisión de

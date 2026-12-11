@@ -55,28 +55,31 @@ export type ModelAliases = Readonly<Record<string, string>>
 
 /**
  * BACKUP catalog, used only when public.ai_models cannot be read or has no
- * enabled usable row. Mirrors the seed of migration 0013 (same ids, order,
- * prices, efforts, vision and recommended flags) and the client's own fallback
+ * enabled usable row. Mirrors the catalog the migrations leave in the table
+ * (0013 seed + the data-only 0019: same ids, order, prices, efforts, vision
+ * and recommended flags) and the client's own fallback
  * (NOTEFLOW_AI_MODELS + NOTEFLOW_AI_MODEL_META in electron/ai/llm/presets.ts)
  * — tests/supabase/ai-catalog-mirror.test.ts pins the three together. It is a
  * safety net, NOT where the catalog is managed: new models go into the table.
  * All curated models MUST support tool calling (the NoteFlow chat is agentic).
- * Prices: OpenRouter list prices (USD / 1M tokens) on 2026-10-24.
+ * Prices: OpenRouter list prices (USD / 1M tokens) on 2026-10-24 (gpt-6.x:
+ * 2026-12-02).
  */
 export const FALLBACK_MODEL_CATALOG: ModelCatalog = [
   // Recommended default. Weekday peak hours bill ×2 — usage.cost reflects it.
   { id: 'deepseek/deepseek-v4.1-flash-1017', images: true, priceInUsd: 0.15, priceOutUsd: 0.6, reasoningEffort: null, recommended: true },
-  { id: 'openai/gpt-5.6-luna', images: true, priceInUsd: 0.2, priceOutUsd: 1.2, reasoningEffort: null, recommended: false },
+  { id: 'openai/gpt-6-luna', images: true, priceInUsd: 0.1, priceOutUsd: 0.5, reasoningEffort: null, recommended: false },
   { id: 'anthropic/claude-haiku-5.5', images: true, priceInUsd: 0.1, priceOutUsd: 0.5, reasoningEffort: null, recommended: false },
   { id: 'xiaomi/mimo-v2.6-pro', images: true, priceInUsd: 0.435, priceOutUsd: 0.87, reasoningEffort: null, recommended: false },
   // The smartest — and by far the priciest — model: spends the allowance fastest.
-  { id: 'openai/gpt-5.6-sol', images: true, priceInUsd: 4, priceOutUsd: 20, reasoningEffort: 'low', recommended: false },
+  { id: 'openai/gpt-6.2-sol', images: true, priceInUsd: 2, priceOutUsd: 10, reasoningEffort: 'low', recommended: false },
 ]
 
 /**
  * BACKUP alias edges (retired id → successor), mirroring the `replaced_by`
- * updates of migration 0013. They keep internal/QA builds of main from before
- * the DB catalog (b74fad0) working — they ship a hardcoded catalog
+ * updates of migrations 0013 and 0019, already resolved to a served model
+ * (grok/kimi → gpt-5.6-sol → gpt-6.2-sol is stored as a single hop). They
+ * keep internal/QA builds of main from before the DB catalog (b74fad0) working — they ship a hardcoded catalog
  * (deepseek-v4-pro as their default) and know nothing about the table — and
  * cover cached client catalogs: requests for retired ids are rewritten to the
  * successor instead of failing with 400 model_not_allowed. (No public release
@@ -87,8 +90,10 @@ export const FALLBACK_MODEL_ALIASES: ModelAliases = {
   'deepseek/deepseek-v4-flash': 'deepseek/deepseek-v4.1-flash-1017',
   'xiaomi/mimo-v2.5-pro': 'xiaomi/mimo-v2.6-pro',
   'anthropic/claude-haiku-4.5': 'anthropic/claude-haiku-5.5',
-  'x-ai/grok-4.5': 'openai/gpt-5.6-sol',
-  'moonshotai/kimi-k3': 'openai/gpt-5.6-sol',
+  'x-ai/grok-4.5': 'openai/gpt-6.2-sol',
+  'moonshotai/kimi-k3': 'openai/gpt-6.2-sol',
+  'openai/gpt-5.6-luna': 'openai/gpt-6-luna',
+  'openai/gpt-5.6-sol': 'openai/gpt-6.2-sol',
 }
 
 /** Ids of the backup catalog, in order. */

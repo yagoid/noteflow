@@ -212,7 +212,10 @@ describe('model aliases (retired id → successor)', () => {
     expect(resolveRequestedModel('deepseek/deepseek-v4-pro', FALLBACK_MODEL_CATALOG, resolved)?.id).toBe(
       'deepseek/deepseek-v4.1-flash-1017'
     )
-    expect(resolveRequestedModel('x-ai/grok-4.5', FALLBACK_MODEL_CATALOG, resolved)?.id).toBe('openai/gpt-5.6-sol')
+    expect(resolveRequestedModel('x-ai/grok-4.5', FALLBACK_MODEL_CATALOG, resolved)?.id).toBe('openai/gpt-6.2-sol')
+    // The retired gpt-5.6 pair (migration 0019) lands on its gpt-6.x successor.
+    expect(resolveRequestedModel('openai/gpt-5.6-luna', FALLBACK_MODEL_CATALOG, resolved)?.id).toBe('openai/gpt-6-luna')
+    expect(resolveRequestedModel('openai/gpt-5.6-sol', FALLBACK_MODEL_CATALOG, resolved)?.id).toBe('openai/gpt-6.2-sol')
   })
 })
 
@@ -381,12 +384,12 @@ describe('computeQuota', () => {
     expect(computeQuota(2, 2, -1).exceeded).toBe(true)
   })
 
-  it('a typical sol request reserves ~8% of the default budget (blocked below that), deepseek a fraction of 1%', () => {
+  it('a typical sol request reserves ~4% of the default budget (blocked below that), deepseek a fraction of 1%', () => {
     const body = buildUpstreamBody({ model: 'x', messages: [{ role: 'user', content: 'x'.repeat(80_000) }], max_tokens: 4096 })
-    const sol = estimateReservationUsd(body, 'openai/gpt-5.6-sol')
+    const sol = estimateReservationUsd(body, 'openai/gpt-6.2-sol')
     const deepseek = estimateReservationUsd(body, 'deepseek/deepseek-v4.1-flash-1017')
-    expect(sol / DEFAULT_MONTHLY_BUDGET_USD).toBeGreaterThan(0.05)
-    expect(sol / DEFAULT_MONTHLY_BUDGET_USD).toBeLessThan(0.12)
+    expect(sol / DEFAULT_MONTHLY_BUDGET_USD).toBeGreaterThan(0.025)
+    expect(sol / DEFAULT_MONTHLY_BUDGET_USD).toBeLessThan(0.06)
     expect(deepseek / DEFAULT_MONTHLY_BUDGET_USD).toBeLessThan(0.01)
   })
 })
@@ -435,13 +438,13 @@ describe('openAiErrorBody / modelsListBody', () => {
     }
   })
 
-  it('cost_index of the backup catalog: deepseek 1, luna 2, haiku 1, mimo 2, sol 29', () => {
+  it('cost_index of the backup catalog: deepseek 1, luna 1, haiku 1, mimo 2, sol 14', () => {
     expect(costIndexes(FALLBACK_MODEL_CATALOG)).toEqual({
       'deepseek/deepseek-v4.1-flash-1017': 1,
-      'openai/gpt-5.6-luna': 2,
+      'openai/gpt-6-luna': 1,
       'anthropic/claude-haiku-5.5': 1,
       'xiaomi/mimo-v2.6-pro': 2,
-      'openai/gpt-5.6-sol': 29,
+      'openai/gpt-6.2-sol': 14,
     })
   })
 
@@ -479,7 +482,7 @@ describe('buildUpstreamBody — resolved model (alias rewrite + server-side reas
   })
 
   it("injects the catalog's reasoning effort, never the client's", () => {
-    const sol = FALLBACK_MODEL_CATALOG.find((m) => m.id === 'openai/gpt-5.6-sol')!
+    const sol = FALLBACK_MODEL_CATALOG.find((m) => m.id === 'openai/gpt-6.2-sol')!
     expect(buildUpstreamBody({ ...client(), model: sol.id }, sol).reasoning).toEqual({ effort: 'low' })
     expect(buildUpstreamBody(client(), model('x/y', { reasoningEffort: 'none' })).reasoning).toEqual({ effort: 'none' })
   })
@@ -551,8 +554,8 @@ describe('estimateReservationUsd', () => {
     const input = estimateInputTokens(body)
     close(estimateReservationUsd(body, 'new/model-x', TABLE_CATALOG), (input * 3 + 4096 * 15) / 1e6)
     close(estimateReservationUsd(body, 'cheap/base', TABLE_CATALOG), (input * 0.1 + 4096 * 0.4) / 1e6)
-    // The backup catalog by default (gpt-5.6-sol: $4 / $20).
-    close(estimateReservationUsd(body, 'openai/gpt-5.6-sol'), (input * 4 + 4096 * 20) / 1e6)
+    // The backup catalog by default (gpt-6.2-sol: $2 / $10).
+    close(estimateReservationUsd(body, 'openai/gpt-6.2-sol'), (input * 2 + 4096 * 10) / 1e6)
   })
 
   it('uses the clamped output cap when max_tokens is missing or absurd', () => {
@@ -563,8 +566,8 @@ describe('estimateReservationUsd', () => {
 
   it('a worst-case request stays bounded (8 MiB body on the priciest backup model)', () => {
     const body = { model: 'm', messages: [{ role: 'user', content: 'x'.repeat(MAX_BODY_BYTES) }], max_tokens: MAX_OUTPUT_TOKENS }
-    // ~2.1M input tokens × $4 + 8192 × $20 ≈ $8.55 — the reservation, not the real bill.
-    expect(estimateReservationUsd(body, 'openai/gpt-5.6-sol')).toBeLessThan(9)
+    // ~2.1M input tokens × $2 + 8192 × $10 ≈ $4.28 — the reservation, not the real bill.
+    expect(estimateReservationUsd(body, 'openai/gpt-6.2-sol')).toBeLessThan(5)
   })
 
   it('never throws on odd message shapes', () => {

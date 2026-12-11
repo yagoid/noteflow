@@ -21,8 +21,9 @@ function isSubscription(id) {
  * public.ai_models) and cached in settings.json — see ./managedCatalog.ts. These
  * constants are only used until a valid catalog has been downloaded once (fresh
  * install, never signed in, or a proxy too old to send the metadata), so they
- * must stay a sensible default: they mirror the seed of migration 0013 and the
- * proxy's FALLBACK_MODEL_CATALOG (tests/supabase/ai-catalog-mirror.test.ts).
+ * must stay a sensible default: they mirror the catalog the migrations leave in
+ * the table (0013 seed + the data-only 0019) and the proxy's
+ * FALLBACK_MODEL_CATALOG (tests/supabase/ai-catalog-mirror.test.ts).
  * Adding a model does NOT happen here — it is a row in the table.
  * All are tool-calling capable (the chat is agentic) and accept images (see
  * NOTEFLOW_AI_MODEL_META). The first entry is the de-facto default model for the
@@ -30,10 +31,10 @@ function isSubscription(id) {
  */
 exports.NOTEFLOW_AI_MODELS = [
     'deepseek/deepseek-v4.1-flash-1017',
-    'openai/gpt-5.6-luna',
+    'openai/gpt-6-luna',
     'anthropic/claude-haiku-5.5',
     'xiaomi/mimo-v2.6-pro',
-    'openai/gpt-5.6-sol',
+    'openai/gpt-6.2-sol',
 ];
 /**
  * Per-model metadata of the BACKUP catalog above (same role: only used until the
@@ -48,10 +49,10 @@ exports.NOTEFLOW_AI_MODELS = [
  */
 exports.NOTEFLOW_AI_MODEL_META = {
     'deepseek/deepseek-v4.1-flash-1017': { costIndex: 1, images: true, recommended: true },
-    'openai/gpt-5.6-luna': { costIndex: 2, images: true, recommended: false },
+    'openai/gpt-6-luna': { costIndex: 1, images: true, recommended: false },
     'anthropic/claude-haiku-5.5': { costIndex: 1, images: true, recommended: false },
     'xiaomi/mimo-v2.6-pro': { costIndex: 2, images: true, recommended: false },
-    'openai/gpt-5.6-sol': { costIndex: 29, images: true, recommended: false },
+    'openai/gpt-6.2-sol': { costIndex: 14, images: true, recommended: false },
 };
 exports.PRESETS = [
     // NoteFlow AI: the managed plan (subscription). The "key" is a fresh Supabase access token of

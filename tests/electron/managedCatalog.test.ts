@@ -249,12 +249,12 @@ describe('managed preset guards follow the effective catalog', () => {
 
   it('a model missing from the effective catalog keeps today\'s rule (first model, in memory only)', () => {
     setCachedManagedCatalog(SERVER_CATALOG)
-    const cfg = managed('openai/gpt-5.6-sol')
+    const cfg = managed('openai/gpt-6.2-sol')
     expect(resolveConfig(cfg).model).toBe(SERVER_CATALOG.models[0])
-    expect(cfg.byPreset.noteflow?.model).toBe('openai/gpt-5.6-sol')
+    expect(cfg.byPreset.noteflow?.model).toBe('openai/gpt-6.2-sol')
     // …and it becomes effective again as soon as a catalog brings it back.
     setCachedManagedCatalog(null)
-    expect(resolveConfig(cfg).model).toBe('openai/gpt-5.6-sol')
+    expect(resolveConfig(cfg).model).toBe('openai/gpt-6.2-sol')
   })
 
   it('the default model is the first of the effective catalog', () => {
