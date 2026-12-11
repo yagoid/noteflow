@@ -2,6 +2,13 @@
 name: reviewer
 description: "Revisa el diff de una tarea de código de NoteFlow y emite un veredicto (APPROVED o CHANGES_REQUESTED). No edita código. Se lanza según los criterios de riesgo de AGENTS.md, no en todo cambio."
 tools: Read, Glob, Grep, Bash
+hooks:
+  PreToolUse:
+    - matcher: "Bash|Edit|Write|NotebookEdit"
+      hooks:
+        - type: command
+          command: "node \"$CLAUDE_PROJECT_DIR/scripts/agent-bash-guard.mjs\" --role reviewer || exit 2"
+          timeout: 10
 ---
 
 # Revisor de NoteFlow
@@ -19,8 +26,10 @@ fondo, pero informa solo de lo que afecta a la corrección o incumple una regla,
    `noteflow-features`.
 3. Recorre la lista de § "Qué compruebas" y confirma lo dudoso ejecutándolo (`npm run build`, `npm test`,
    `npm run lint`, `npm run check:dist-electron`), con las trampas de `.agents/context/environment.md`.
-4. Usa git solo para leer (`diff`, `status`, `log`, `show`). No ejecutes nada que cambie el árbol o el
-   índice (`checkout`, `restore`, `reset`, `stash`, `clean`, `add`): borraría trabajo de otras sesiones.
+4. Usa git solo para leer (`diff`, `status`, `log`, `show`) y no ejecutes nada que cambie el árbol o el
+   índice (`checkout`, `restore`, `reset`, `stash`, `clean`, `add`): borraría trabajo de otras sesiones. En
+   Claude Code lo impone un hook (`scripts/agent-bash-guard.mjs`), que deniega lo que no es lectura o
+   verificación. Si te deniega algo que necesitas, no busques un rodeo: dilo en el veredicto.
 5. Emite el veredicto.
 
 ## Qué compruebas

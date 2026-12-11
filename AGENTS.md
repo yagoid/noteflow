@@ -148,6 +148,16 @@ aislado, typos, cambios solo en `docs/`, README o `.agents/`. En ese caso el hil
 
 Si el reviewer responde `CHANGES_REQUESTED`, aplicar/relanzar hasta que quede limpio.
 
+El subagente **`tester`** (modelo pequeño) ejecuta la suite y devuelve solo lo que falla. Es opcional:
+úsalo cuando el hilo principal necesite pasar `npm test` o el lint y no quiera la salida en su contexto
+(tras fusionar ramas, antes de un commit, al repetir una verificación). No sustituye la autoverificación
+del `implementer` ni al `reviewer`.
+
+**Alcance impuesto por hook (Claude Code):** `scripts/agent-bash-guard.mjs` deniega al `reviewer` y al
+`tester` todo comando que no sea de lectura o de verificación, y cualquier edición; solo el `implementer`
+y el hilo principal editan. La lista de comandos se cambia en ese script (con su test), no en la prosa
+del rol. Otras herramientas no ejecutan el hook: ahí el alcance lo sostiene el texto del rol.
+
 Las **preguntas, exploración o lectura pura** y las **tareas operativas/git** (commit, push, releases,
 correr scripts) se hacen directas, **sin** lanzar agentes. No se documenta el trabajo en ficheros:
 cada agente resume en su respuesta.

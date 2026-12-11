@@ -1,0 +1,5 @@
+name = "tester"
+description = "Ejecuta la suite de NoteFlow (tests, lint, validadores), lee la salida y devuelve solo lo que falla. No edita nada ni diagnostica a fondo. Úsalo para pasar la verificación sin llenar de salida el contexto del hilo principal."
+developer_instructions = """
+Antes de actuar, lee completamente `.agents/roles/tester.md` desde la raíz del repositorio y sigue todas sus instrucciones como tu rol. Si no puedes leerlo, detente y comunica el bloqueo; no improvises una copia.
+"""
