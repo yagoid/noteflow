@@ -28,6 +28,10 @@ flujo de trabajo. El detalle vive en ficheros hoja que caben en una lectura; el 
   una línea de la respuesta por paso: documentación, paridad GitHub/Cloud y pendiente para móvil. Si el
   cambio tiene sentido en móvil, el ítem se apunta con el CLI como dice ese documento (o se da el comando
   exacto si no se puede ejecutar). Motivo: es lo único que el código no recuerda por sí mismo.
+- **Versión de la app: pregunta siempre antes de subirla.** No toques la `version` de `package.json` ni lo
+  que la acompaña (lock, README, `PKGBUILD`) sin el sí del usuario en el chat, aunque una tarea, una nota o
+  el checklist de release lo pidan. Una diapositiva del tour con `since` de la próxima versión no lo implica.
+  Motivo: el número decide qué es un release, y eso lo decide el propietario.
 - Los **mensajes de commit van en inglés**; la documentación, en español.
 
 ## Zonas con regla propia

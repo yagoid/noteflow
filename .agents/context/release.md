@@ -61,7 +61,8 @@ release publicado antes de tiempo rompe la actualización de todos los usuarios 
    Desplegar funciones, tocar secretos de cobro o el catálogo es decisión del propietario: avisar y
    esperar su OK. Lo que se despliegue sin probar de punta a punta **no se anuncia** en las notas y se
    deja escrito como "sin probar" en `.agents/context/monetization.md` § "Roadmap y huecos abiertos".
-2. **Bump de versión** (actualiza `package.json` **y** `package-lock.json`, sin commit ni tag):
+2. **Bump de versión**, solo tras preguntar al usuario y recibir su sí (regla de `AGENTS.md`), aunque
+   la tarea ya lo pida (actualiza `package.json` **y** `package-lock.json`, sin commit ni tag):
    ```bash
    npm version X.Y.Z --no-git-tag-version
    ```

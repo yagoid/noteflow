@@ -191,7 +191,7 @@ ni repintados por fotograma.
 ## Añadir diapositivas en un release
 
 1. Entrada nueva en `WHATS_NEW_SLIDES` antes de `more` (que cierra el tour completo) con `since` = la versión
-   del release.
+   del release. Eso no sube la versión de la app: se pregunta antes (regla de `AGENTS.md`).
 2. Su copy en `src/i18n/en/whatsNew.ts` y `src/i18n/es/whatsNew.ts` (`slides.<id>`), con `{placeholders}` =
    sus `keys`.
 3. El clip `src/assets/whats-new/<id>.en.webm` / `<id>.es.webm` (o `<id>.webm` si no hay texto de UI
