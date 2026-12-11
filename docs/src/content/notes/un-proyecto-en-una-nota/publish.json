@@ -1,0 +1,13 @@
+{
+  "slug": "un-proyecto-en-una-nota",
+  "group": "Cómo trabajo",
+  "lang": "es",
+  "description": "Plantilla para llevar un proyecto en una sola nota: pendiente, errores, mejoras en kanban, comandos, documentación y registro, con el ejemplo de la web de un restaurante.",
+  "date": "2026-12-11",
+  "cta": {
+    "title": "¿La quieres como plantilla para tu proyecto?",
+    "text": "Las secciones valen para cualquier proyecto; el contenido de La Brasa es solo un ejemplo.",
+    "prompt": "crea una nota para este proyecto con la estructura de la nota Un proyecto en una nota y rellénala con lo que encuentres en el repo",
+    "webPrompt": "Lee {url} y crea en este repo un PROYECTO.md con esa estructura, rellenado con lo que encuentres en el proyecto."
+  }
+}
