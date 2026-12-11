@@ -16,7 +16,7 @@ import { useT } from '../../i18n/useT'
 import { tf } from '../../i18n/format'
 import type { Note, NoteSection } from '../../types'
 
-// The pane scrolls as a whole (.cv-pv-in), with the actions below the text: a small gap
+// The pane scrolls as a whole (.cv-pv-in), nothing below the text: a small gap
 // around the caret is enough (the main editor's leaves ~4 lines under it).
 const PANE_CARET_SCROLL_GAP: CaretScrollGap = { top: 24, bottom: 48 }
 // A note dragged from the list or the sidebar (the payload Editor.tsx's handleDrop also refuses).

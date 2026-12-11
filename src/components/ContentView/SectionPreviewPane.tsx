@@ -40,7 +40,7 @@ interface SectionPreviewPaneProps {
 /**
  * Column 3 of the content view: route, name, size and the content of the selected section,
  * EDITABLE in place while the pane is open (SectionPaneEditor: the real editor in Markdown
- * mode, a textarea in text mode; same saves as the editor), with "Open in the editor". Shown
+ * mode, a textarea in text mode; same saves as the editor), with "Open in the editor" top right. Shown
  * read-only (htmlFromMarkdown inside `.prose-editor`, like the note overview) where the editor
  * couldn't write either: a linked file that can't be written now, an encrypted note without
  * its password in this session — and while the pane closes. The X closes it and the list
@@ -97,12 +97,25 @@ export function SectionPreviewPane({
         {note && (
           // Keyed by note + section: switching replays the entry fade.
           <div key={`${note.id}:${sectionId ?? ''}`} className="cv-pv-card">
-            <div className="cv-pv-crumb">
-              <i className="sbg-tab is-small" style={{ '--g': groupChannels ?? 'var(--text-muted)' } as CSSProperties} aria-hidden />
-              <span>{groupName ?? t.contentView.ungrouped}</span>
-              {folderName && <><span className="cv-sl">/</span><FolderIcon icon={folderIcon} /><span>{folderName}</span></>}
-              <span className="cv-sl">/</span>
-              <span className="cv-pv-note">{note.title || t.common.untitled}</span>
+            {/* Route on the left, "Open in the editor" top right, beside the X (absolute). */}
+            <div className="cv-pv-head">
+              <div className="cv-pv-crumb">
+                <i className="sbg-tab is-small" style={{ '--g': groupChannels ?? 'var(--text-muted)' } as CSSProperties} aria-hidden />
+                <span>{groupName ?? t.contentView.ungrouped}</span>
+                {folderName && <><span className="cv-sl">/</span><FolderIcon icon={folderIcon} /><span>{folderName}</span></>}
+                <span className="cv-sl">/</span>
+                <span className="cv-pv-note">{note.title || t.common.untitled}</span>
+              </div>
+              <button
+                type="button"
+                className="cv-btn cv-pv-open"
+                onClick={onOpenInEditor}
+                title={`${t.contentView.openInEditor} (Enter)`}
+                tabIndex={open ? 0 : -1}
+              >
+                <ExternalLink size={13} aria-hidden />
+                {t.contentView.openInEditor}
+              </button>
             </div>
 
             {locked ? (
@@ -144,14 +157,6 @@ export function SectionPreviewPane({
             ) : (
               <p className="cv-pv-sub">{t.overview.noSections}</p>
             )}
-
-            <div className="cv-pv-acts">
-              <button type="button" className="cv-btn" onClick={onOpenInEditor} tabIndex={open ? 0 : -1}>
-                <ExternalLink size={13} aria-hidden />
-                {t.contentView.openInEditor}
-                <span className="cv-kbd">Enter</span>
-              </button>
-            </div>
           </div>
         )}
       </div>

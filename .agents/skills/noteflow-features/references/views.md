@@ -119,7 +119,8 @@ texto.
   coincidir.
 - Solo lectura donde el editor tampoco escribiría (archivo vinculado que no se puede escribir, nota
   cifrada sin desbloquear en esta sesión); cifrada bloqueada: aviso "This note is encrypted".
-- Botón **"Open in the editor"** (`Intro`). La **X** la cierra y la lista gana el ancho; no se reabre
+- Botón **"Open in the editor"** (`Intro`) arriba a la derecha, junto a la X, para no tener que bajar
+  al final de una sección larga. La **X** la cierra y la lista gana el ancho; no se reabre
   sola hasta que eliges otra sección o nota.
 
 ### Teclado

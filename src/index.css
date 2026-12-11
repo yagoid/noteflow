@@ -5362,8 +5362,12 @@ html[data-color-scheme="light"] .cv-menu { box-shadow: 0 0 0 1px rgb(var(--borde
 }
 .cv-pv-x:hover { background: rgb(var(--text) / 0.08); color: rgb(var(--text)); }
 .cv-pv-card { display: flex; flex-direction: column; gap: 12px; animation: cv-in 260ms var(--cv-ease) backwards; }
+/* Route + "Open in the editor", level with the X (absolute, 12px from the top: hence -6px). */
+.cv-pv-head { display: flex; align-items: flex-start; gap: 10px; margin-top: -6px; padding-right: 32px; }
+.cv-pv-head .cv-pv-crumb { flex: 1; min-width: 0; padding-top: 6px; }
+.cv-pv-open { flex: none; height: 28px; padding: 0 9px; font-size: 11.5px; }
 .cv-pv-crumb {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; padding-right: 34px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px;
   font-size: 12px; font-weight: 500; line-height: 1.3; color: rgb(var(--text-muted) / 0.85);
 }
 .cv-pv-note { color: rgb(var(--text) / 0.85); }
@@ -5407,7 +5411,6 @@ html[data-color-scheme="light"] .cv-menu { box-shadow: 0 0 0 1px rgb(var(--borde
 .cv-pv-sub { margin: 0; font-size: 12px; color: rgb(var(--text-muted) / 0.75); }
 .cv-pv-locked { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 0; font-size: 13px; color: rgb(var(--text-muted)); }
 .cv-pv-locked p { margin: 0; }
-.cv-pv-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .cv-kbd {
   padding: 3px 5px; border-radius: 4px; background: rgb(var(--text) / 0.08);
   font-size: 10.5px; line-height: 1; color: rgb(var(--text-muted));
