@@ -1,7 +1,7 @@
 ---
 name: noteflow-cli
 description: Guía del CLI de NoteFlow para agentes de IA. Úsala cuando necesites leer, crear, editar u organizar las notas del usuario (secciones, grupos, carpetas) desde la terminal, sincronizarlas con GitHub o NoteFlow Cloud, o integrar NoteFlow en scripts y flujos automatizados.
-version: 2.32.1
+version: 2.32.2
 ---
 
 # NoteFlow CLI — guía para agentes
@@ -11,12 +11,13 @@ de escritorio NoteFlow (los mismos ficheros). Esta guía recoge **lo que el CLI 
 solo**. La sintaxis completa de cada comando está en **`noteflow help <comando>`** (o
 `noteflow <comando> --help`; y en https://yagoid.github.io/noteflow/cli).
 
-**Si un comando falla, lee el error: dice qué hacer.** Nota, sección, grupo o carpeta inexistente
-(`Did you mean "…"?` con los parecidos), título ambiguo (lista las coincidencias con su nombre de
-carpeta), comando o flag desconocido o que ese comando no admite, flags incompatibles o uso incorrecto:
-salen con exit 1 sin escribir nada. Corrige con lo que te dice y reintenta. Los datos van a stdout y
-los avisos y errores a stderr; con `--json`, stdout lleva solo el JSON (también el error de nota o
-sección inexistente: `{ error, code: "note_not_found" | "section_not_found", …, suggestions }`).
+**Si un comando falla, lee el error: dice qué hacer.** Nota, sección, grupo o carpeta inexistente,
+título ambiguo (lista las coincidencias con su nombre de carpeta), comando o flag desconocido o no
+admitido, flags incompatibles o uso incorrecto: exit 1 sin escribir nada. Los datos van a stdout y los
+avisos y errores a stderr. Con `--json`, algunos errores van también a stdout como `{ error, code, … }`
+(`note_not_found`, `section_not_found` de `add --section`/`set`, `note_encrypted`, `task_not_found`,
+`run_failed`); otros (título ambiguo, sección de `read`, `history`) solo a stderr. **`get --section` con una
+sección inexistente sale con exit 0** (sin contenido; con `--json`, la nota entera): usa `read`.
 
 Índice: [Checklist](#checklist-para-agentes-en-cada-tarea) · [Modelo mental](#modelo-mental) ·
 [Fallos silenciosos](#fallos-silenciosos-el-cli-no-avisa-o-sale-con-exit-0) ·
@@ -57,7 +58,9 @@ sección inexistente: `{ error, code: "note_not_found" | "section_not_found", �
   varias coincidencias, también del mismo título, el comando falla y nunca elige; pasa entonces, en
   lugar del título, el **nombre de carpeta** que el error muestra entre paréntesis (`<slug>-<id>`, el
   `dirname` de `list --json`), que es único. Las secciones repetidas se eligen con sufijo 1-based,
-  `"Tasks#2"`. Entrecomilla los nombres con espacios.
+  `"Tasks#2"`. Entrecomilla los nombres con espacios. `read` y `path` aceptan una sección parcial si
+  solo coincide una (lo avisan en stderr); las escrituras (`add`, `set`, `section rename|delete`)
+  exigen el nombre exacto.
 - **Organización: grupos → carpetas → notas.** Una carpeta vive siempre dentro de un grupo (un solo
   nivel); una nota puede no tener grupo.
 - **Nota diaria:** `noteflow add "<texto>"` sin `--title` escribe en la nota de hoy (`DD-MM-YYYY`),
@@ -123,8 +126,9 @@ sección inexistente: `{ error, code: "note_not_found" | "section_not_found", �
 ## Chuleta de comandos
 
 Una línea por comando; el detalle, en **`noteflow help <comando>`**. `--json` (salida para máquina en
-stdout) solo existe en los comandos que lista `noteflow help` (los de lectura, `new`, `add`, `set`,
-`delete`, `history`, `status`, `origin`, `login --no-wait`, `task list`/`show`/`next`/`queue`…); en
+stdout) solo existe en `list`, `sections`, `get`, `read`, `path`, `new`, `add`, `set`, `delete`,
+`history`, `groups`, `group create`, `folders`, `folder create`, `status`, `cloud status`, `origin`,
+`login --no-wait`, `run --dry-run`, `task list|show|next|queue|request` y `devices [list|pair]`; en
 los demás es un error.
 
 ### Notas y secciones
@@ -145,7 +149,8 @@ los demás es un error.
   otra con ese título la crea igual y avisa (`another note is already titled …`; `rename` avisa
   igual): a partir de ahí distínguelas por nombre de carpeta.
 - `noteflow touch "<nota>"` — tras editar un `.md` a mano: actualiza `updated:` y sincroniza.
-- `noteflow section add|rename|delete …` (`delete` no borra la última) · `rename "<nota>" "<nuevo>"`
+- `noteflow section add "<nota>" "<nombre>" [--raw]` · `section rename "<nota>" "<viejo>" "<nuevo>"` ·
+  `section delete "<nota>" "<nombre>" --yes` (no borra la última) · `rename "<nota>" "<nuevo>"`
   · `delete "<nota>" --yes` (alias `rm`) · `move "<nota>" --group g [--folder f]` o `--ungroup` ·
   `favorite` (alias `pin`) y `archive` (toggles).
 - `noteflow history "<nota>" ["<sección>"]` (solo NoteFlow Cloud) — versiones anteriores de una
@@ -177,9 +182,8 @@ Protocolo en [Tareas para agentes](#tareas-para-agentes).
 
 - `noteflow groups` · `group create "<nombre>" [--color c]` · `group delete "<nombre>" --yes` (sus
   notas quedan sin grupo y sus carpetas se borran) · `noteflow folders [--group g]` · `folder create
-  "<nombre>" --group g` · `folder rename …` · `folder delete "<nombre>" [--group g] --yes` (sus notas
-  vuelven a la raíz del grupo). Sincronizan al momento, como las escrituras de notas: mira su línea
-  de sync.
+  "<nombre>" --group g` · `folder rename "<nombre>" "<nuevo>" [--group g]` · `folder delete
+  "<nombre>" [--group g] --yes` (sus notas vuelven a la raíz del grupo).
 - `noteflow status [--json]` · `noteflow pull` (alias `update`) · `noteflow push` — con el backend
   activo (NoteFlow Cloud si hay sesión, si no GitHub).
 - `noteflow login [repo] --no-wait --json` → `noteflow login --finish` (GitHub) y `noteflow cloud
