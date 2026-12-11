@@ -96,7 +96,10 @@ horizontal del split. **No** hay MutationObserver sobre el editor (coste por tec
 - **Trampa de Chromium:** no emite `blur` si el input enfocado se desmonta (rename confirmado con Enter); el
   `MutationObserver` suelta el foco si `document.activeElement` ya no está dentro.
 - **Trampa del drag:** el `dragend` puede no llegar si el drop re-parenta la fila; también cierran el drag un
-  `drop` en cualquier sitio y el primer `mousemove` posterior.
+  `drop` en cualquier sitio y el primer `mousemove` posterior. Lo mismo vale para el fin del arrastre de una
+  nota (refs, indicadores y el overlay de vista en paralelo de `App`): soltarla en un grupo o carpeta
+  desmonta su botón, así que `Sidebar` lo cierra también desde `window` (`dragend` y `drop` en captura, el
+  `drop` diferido para que los handlers de suelta lean antes las refs), como `ContentView`.
 - Escape (salvo en un input de rename o con un menú abierto) cierra, devuelve el foco al editor del pane
   activo (`focusContentAnchor`) y hace `stopPropagation`: si no, el Escape global de
   `ContentView`/`NoteOverview` (listener de `window` en burbuja) cerraría la vista. La franja no reabre hasta

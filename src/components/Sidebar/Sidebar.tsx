@@ -11,6 +11,7 @@ import { NoteContextMenu, type NoteContextMenuRequest } from '../NoteContextMenu
 import { GroupContextMenu, type GroupContextMenuRequest } from '../GroupContextMenu'
 import { FolderContextMenu, type FolderContextMenuRequest } from '../FolderContextMenu'
 import { openNoteWindowOnDragOut } from '../openNoteWindowOnDragOut'
+import type { DragEndPoint } from '../../lib/noteDragOut'
 import { colorChannels, NEW_GROUP_COLOR, resolveGroupColor } from '../../lib/tagColors'
 import { ALL_PLACE, groupPlace } from '../../lib/contentView'
 import {
@@ -329,6 +330,43 @@ export function Sidebar({ pinned, onTogglePinned, hideOnly = false, onMiniRows }
   const draggingNoteContextRef = useRef<string | null>(null)
   const draggingNoteIdRef = useRef<string | null>(null)
 
+  // Ends a sidebar note drag: refs, drop indicators and App's "open in parallel" overlay.
+  // Idempotent. With the dragend event, a note released outside the window (no drop target
+  // took it) opens in its own window.
+  const endNoteDrag = useCallback((e?: DragEndPoint & { dataTransfer: DataTransfer | null }) => {
+    const noteId = draggingNoteIdRef.current
+    if (!noteId) return
+    if (e) openNoteWindowOnDragOut(e, noteId)
+    draggingNoteContextRef.current = null
+    draggingNoteIdRef.current = null
+    setNoteDropTarget(null)
+    setNoteMoveTarget(null)
+    window.dispatchEvent(new CustomEvent('noteflow:note-drag', {
+      detail: { active: false },
+    }))
+  }, [])
+
+  // Safety net: a drop on a group or folder moves the note to another list, so its source
+  // button unmounts and its dragend never reaches React. Window-level, like ContentView:
+  // dragend in capture (source still mounted: Esc, drop outside) and drop in capture,
+  // deferred so the drop handlers (which read the refs and may stopPropagation) run first.
+  useEffect(() => {
+    let dropTimer: number | undefined
+    const onDragEnd = (e: globalThis.DragEvent) => endNoteDrag(e)
+    const onDrop = () => {
+      if (!draggingNoteIdRef.current) return
+      window.clearTimeout(dropTimer)
+      dropTimer = window.setTimeout(() => endNoteDrag(), 0)
+    }
+    window.addEventListener('dragend', onDragEnd, true)
+    window.addEventListener('drop', onDrop, true)
+    return () => {
+      window.clearTimeout(dropTimer)
+      window.removeEventListener('dragend', onDragEnd, true)
+      window.removeEventListener('drop', onDrop, true)
+    }
+  }, [endNoteDrag])
+
   // Live row callbacks (reassigned every render) behind a stable façade, so NoteRow's
   // memoization isn't defeated by new closure identities on each parent render.
   const rowApiRef = useRef<RowHandlers>({} as RowHandlers)
@@ -615,16 +653,7 @@ export function Sidebar({ pinned, onTogglePinned, hideOnly = false, onMiniRows }
   }
 
   function handleNoteDragEnd(e: React.DragEvent<HTMLButtonElement>) {
-    // Released outside the window (no drop target took it): the note opens in its own window.
-    const noteId = draggingNoteIdRef.current
-    if (noteId) openNoteWindowOnDragOut(e, noteId)
-    draggingNoteContextRef.current = null
-    draggingNoteIdRef.current = null
-    setNoteDropTarget(null)
-    setNoteMoveTarget(null)
-    window.dispatchEvent(new CustomEvent('noteflow:note-drag', {
-      detail: { active: false },
-    }))
+    endNoteDrag(e)
   }
 
   // ── Note move to a different group/folder via drag & drop ──────────────────
