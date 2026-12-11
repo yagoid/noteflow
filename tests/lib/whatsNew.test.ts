@@ -210,7 +210,8 @@ describe('the deck (whatsNewSlides.ts)', () => {
   it('keeps the fixed ids (stored in settings.json and used by the clip capture script)', () => {
     expect(WHATS_NEW_SLIDES.map((s) => s.id)).toEqual([
       'sections', 'brain', 'links-palette', 'quick-capture', 'windows', 'kanban', 'ai', 'agents', 'sync',
-      'section-map', 'snippets', 'agent-tasks', 'linked-files', 'drawings', 'release-2-3-0', 'mobile', 'more',
+      'section-map', 'snippets', 'agent-tasks', 'linked-files', 'drawings', 'release-2-3-0', 'mobile', 'release-2-4-0',
+      'more',
     ])
     expect(sanitizeSeenIds(WHATS_NEW_SLIDES.map((s) => s.id))).toHaveLength(WHATS_NEW_SLIDES.length)
   })

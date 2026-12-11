@@ -93,7 +93,7 @@ function parseArgs(argv) {
 
 // Plus the slides this script does not record: the release recaps (whatsNewSlides.ts,
 // `release: true`, chips only) and `mobile` (its clip comes from whats-new-mobile-clip.cjs).
-const WHATS_NEW_SEEN = [...CLIP_IDS, 'release-2-3-0', 'mobile']
+const WHATS_NEW_SEEN = [...CLIP_IDS, 'release-2-3-0', 'mobile', 'release-2-4-0']
 
 function seedProfile(profileDir, lang, extra = {}) {
   const settings = {

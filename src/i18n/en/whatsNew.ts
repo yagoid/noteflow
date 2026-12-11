@@ -89,6 +89,11 @@ export const whatsNew = {
       title: 'Also new in v2.3',
       body: 'Smaller improvements that came with this version. Click one to see what it does and where to find it.',
     },
+    // Release recap of v2.4.0 (same rules as the one above).
+    'release-2-4-0': {
+      title: 'Also new in v2.4',
+      body: 'More that came with this version. Click one to see what it does and where to find it.',
+    },
     more: {
       title: 'And much more',
       body: 'Small things that make a big difference. You will run into them as you go.',
@@ -105,7 +110,7 @@ export const whatsNew = {
     alarms: 'Tasks with alarms',
     split: 'Split view ({split})',
     cli: 'CLI for your terminal & agents',
-    import: 'Import from Notion & Keep',
+    import: 'Import from Notion, Keep & OneNote',
     // release-2-3-0
     tables: 'Spreadsheet-style tables',
     versionHistory: 'Section version history',
@@ -115,6 +120,15 @@ export const whatsNew = {
     taskDrag: 'Drag tasks to reorder',
     checkedToBottom: 'Done tasks drop to the bottom',
     taskProgress: 'Checklist progress',
+    // release-2-4-0
+    agentsView: 'Agents view over the brain',
+    remoteRun: 'Run tasks on another computer',
+    aiSubscription: 'Chat with your ChatGPT, Claude or Copilot plan',
+    aiOff: 'Turn the AI assistant off',
+    brain2d: 'Constellation, the new 2D brain',
+    oneNote: 'Import from OneNote',
+    textMenu: 'Right-click menu for text',
+    drawingImages: 'Paste images into drawings',
   },
 
   // What each chip of `extras` unfolds when clicked: what it does and where to find
@@ -126,7 +140,7 @@ export const whatsNew = {
     alarms: "Hover a task and click its calendar icon to set a deadline and an alarm time. You'll get a system notification right on time.",
     split: '{split} a note in the sidebar (or right-click it → Open alongside) to open it next to the current one.',
     cli: 'The noteflow command that ships with the app reads and writes your notes from any terminal. AI agents such as Claude Code or Codex get its skill too (Settings → AI → CLI skill).',
-    import: 'Go to Settings → Data → Import notes and choose Notion or Google Keep: it shows you how to export your notes from there.',
+    import: 'Go to Settings → Data → Import notes and choose Notion, Google Keep or OneNote: it shows you how to export your notes from there.',
     tables: "Insert one with /table. Hover a cell for its row and column handles (menus, drag to move), drag a column's right edge to resize it, select cells to see their sum, and copy or paste to and from Excel or Sheets.",
     versionHistory: "With NoteFlow Cloud, each section keeps its earlier versions for 30 days. Open the section's ⋯ menu in the editor (or right-click its tab) → Version history to compare, preview and restore one.",
     autocomplete: 'With a NoteFlow AI plan, turn it on in Settings → AI → Autocomplete. As you write, a short continuation shows up in grey: Tab accepts it, Esc dismisses it.',
@@ -135,6 +149,14 @@ export const whatsNew = {
     taskDrag: 'Hover a task and grab the ⋮⋮ handle on its left to drag it, subtasks included, anywhere in the list.',
     checkedToBottom: 'Turn on Settings → Editor → Move checked items to the bottom: ticking a task slides it to the end of its list, and unticking it brings it back above the done ones.',
     taskProgress: 'With the Readable width, every checklist of two or more tasks gets a thin rail in its left margin that fills up as you tick them off. Switch it off in Settings → Editor → Checklist progress.',
+    agentsView: "With agent tasks on, the agents button in the title bar opens the agents view over the brain: every project, its queued tasks and what each agent is doing, ready to run from there.",
+    remoteRun: 'On the computer that should run them, turn on Settings → Agent tasks → Requests from other devices and press Pair a device; paste that code on this one under Add a computer. The ▾ next to Run then offers Run on that computer: the task starts there when it syncs, so keep NoteFlow open on it.',
+    aiSubscription: 'In Settings → AI → Assistant, choose Your subscription: connect an eligible ChatGPT Plus or Pro plan or GitHub Copilot in your browser, or your Claude plan through the Claude Code CLI. The chat then counts toward that plan, with no API key.',
+    aiOff: "Settings → AI → Assistant → Off hides the AI chat and every button that opens it. Related notes keep working, and each provider keeps its settings for when you turn it back on.",
+    brain2d: 'The 2D brain is now a calm map: your groups around your AI profile, a legend that lights a group up, search (/) and zoom. It uses less of your computer than 3D: pick it in Settings → Appearance → Brain view.',
+    oneNote: 'In OneNote for Windows, go to File → Export and save a page or section as Single File Web Page (.mht). Then Settings → Data → Import notes → OneNote: a section becomes a group and its pages become notes.',
+    textMenu: 'Right-click text anywhere (a note, a table cell, a field) to cut, copy, paste or copy it all. On a link it adds Copy link address, and on a picture, Copy image.',
+    drawingImages: 'Copy a picture and paste it into an open drawing (/draw): it lands on the canvas, where you move and resize it like any other shape.',
   },
 
   // The "agent-tasks" slide asks right there whether to turn the feature on (a big

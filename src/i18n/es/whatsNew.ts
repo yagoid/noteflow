@@ -83,6 +83,10 @@ export const whatsNew: Messages['whatsNew'] = {
       title: 'También nuevo en la v2.3',
       body: 'Mejoras más pequeñas que llegan con esta versión. Pulsa una para ver qué hace y dónde está.',
     },
+    'release-2-4-0': {
+      title: 'También nuevo en la v2.4',
+      body: 'Más cosas que llegan con esta versión. Pulsa una para ver qué hace y dónde está.',
+    },
     more: {
       title: 'Y mucho más',
       body: 'Pequeños detalles que marcan la diferencia. Los irás encontrando por el camino.',
@@ -96,7 +100,7 @@ export const whatsNew: Messages['whatsNew'] = {
     alarms: 'Tareas con alarma',
     split: 'Vista dividida ({split})',
     cli: 'CLI para tu terminal y agentes',
-    import: 'Importar de Notion y Keep',
+    import: 'Importar de Notion, Keep y OneNote',
     tables: 'Tablas tipo hoja de cálculo',
     versionHistory: 'Historial de versiones',
     autocomplete: 'Autocompletado con IA (beta)',
@@ -105,6 +109,14 @@ export const whatsNew: Messages['whatsNew'] = {
     taskDrag: 'Arrastra tareas para ordenarlas',
     checkedToBottom: 'Las tareas hechas bajan al final',
     taskProgress: 'Progreso de las checklists',
+    agentsView: 'Vista de agentes sobre el cerebro',
+    remoteRun: 'Ejecuta tareas en otro equipo',
+    aiSubscription: 'Chatea con tu plan de ChatGPT, Claude o Copilot',
+    aiOff: 'Apaga el asistente de IA',
+    brain2d: 'Constelación, el nuevo cerebro 2D',
+    oneNote: 'Importar de OneNote',
+    textMenu: 'Menú de clic derecho para texto',
+    drawingImages: 'Pega imágenes en los dibujos',
   },
 
   extrasInfo: {
@@ -114,7 +126,7 @@ export const whatsNew: Messages['whatsNew'] = {
     alarms: 'Pasa el ratón por una tarea y pulsa su icono de calendario para ponerle fecha límite y hora de alarma. Te avisará una notificación del sistema a su hora.',
     split: '{split} sobre una nota del sidebar (o clic derecho → Abrir en paralelo) para abrirla junto a la actual.',
     cli: 'El comando noteflow, que viene con la app, lee y escribe tus notas desde cualquier terminal. Agentes de IA como Claude Code o Codex reciben también su skill (Ajustes → IA → Skill del CLI).',
-    import: 'Ve a Ajustes → Datos → Importar notas y elige Notion o Google Keep: te explica cómo exportar tus notas desde allí.',
+    import: 'Ve a Ajustes → Datos → Importar notas y elige Notion, Google Keep u OneNote: te explica cómo exportar tus notas desde allí.',
     tables: 'Inserta una con /table. Pasa el ratón por una celda para ver las asas de su fila y su columna (menús, arrastrar para mover), arrastra el borde derecho de una columna para cambiar su ancho, selecciona celdas para ver su suma y copia o pega desde y hacia Excel o Sheets.',
     versionHistory: 'Con NoteFlow Cloud, cada sección guarda sus versiones anteriores durante 30 días. Abre el menú ⋯ de la sección en el editor (o clic derecho en su pestaña) → Historial de versiones para compararlas, previsualizarlas y restaurar una.',
     autocomplete: 'Con un plan NoteFlow AI, actívalo en Ajustes → IA → Autocompletado. Mientras escribes aparece en gris una continuación corta: Tab la acepta y Esc la descarta.',
@@ -123,6 +135,14 @@ export const whatsNew: Messages['whatsNew'] = {
     taskDrag: 'Pasa el ratón por una tarea y arrastra el asa ⋮⋮ de su izquierda para moverla, con sus subtareas, a cualquier punto de la lista.',
     checkedToBottom: 'Activa Ajustes → Editor → Mover las tareas marcadas al final: al marcar una tarea baja al final de su lista, y al desmarcarla vuelve encima de las hechas.',
     taskProgress: 'Con el ancho Legible, cada checklist de dos o más tareas lleva en el margen izquierdo un riel fino que se va llenando al marcarlas. Se desactiva en Ajustes → Editor → Progreso de las checklists.',
+    agentsView: 'Con las tareas con agentes activadas, el botón «agentes» de la barra de título abre la vista de agentes sobre el cerebro: cada proyecto, sus tareas en cola y qué hace cada agente, listas para ejecutar desde ahí.',
+    remoteRun: 'En el equipo que debe ejecutarlas, activa Ajustes → Tareas con agentes → Peticiones de otros dispositivos y pulsa Emparejar un dispositivo; pega ese código en este equipo en Añadir un equipo. Desde entonces, el ▾ junto a Ejecutar ofrece Ejecutar en ese equipo: la tarea arranca allí cuando sincroniza, así que deja NoteFlow abierto en él.',
+    aiSubscription: 'En Ajustes → IA → Asistente, elige Tu suscripción: conecta en el navegador un plan ChatGPT Plus o Pro compatible o GitHub Copilot, o tu plan de Claude a través del CLI de Claude Code. El chat pasa a contar contra ese plan, sin clave de API.',
+    aiOff: 'Ajustes → IA → Asistente → Desactivado oculta el chat de IA y todos los botones que lo abren. Las notas relacionadas siguen funcionando y cada proveedor conserva sus ajustes para cuando lo vuelvas a encender.',
+    brain2d: 'El cerebro 2D es ahora un mapa tranquilo: tus grupos alrededor de tu perfil de IA, una leyenda que ilumina cada grupo, búsqueda (/) y zoom. Gasta menos recursos que el 3D: elígelo en Ajustes → Apariencia → Vista cerebro.',
+    oneNote: 'En OneNote para Windows, ve a Archivo → Exportar y guarda una página o sección como Página web de un solo archivo (.mht). Luego, Ajustes → Datos → Importar notas → OneNote: una sección se convierte en un grupo y sus páginas, en notas.',
+    textMenu: 'Haz clic derecho sobre cualquier texto (una nota, una celda de tabla, un campo) para cortar, copiar, pegar o copiarlo todo. Sobre un enlace añade Copiar dirección del enlace y, sobre una imagen, Copiar imagen.',
+    drawingImages: 'Copia una imagen y pégala en un dibujo abierto (/draw): aparece en el lienzo, donde la mueves y cambias de tamaño como cualquier otra forma.',
   },
 
   agentTasksAsk: {
