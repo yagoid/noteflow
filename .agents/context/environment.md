@@ -26,6 +26,10 @@ Léelo antes de ejecutar tests, el CLI, la app o git sobre un árbol que no es s
   `cliWrites`, `cliWritesConcurrent`, `sharedBasesCases` y `sharedBasesOldVersions` fallan por timeout o
   por carrera. Si solo fallan esos, repítelos solos (`npx vitest run tests/sync`) antes de sospechar de tu
   cambio. La CI los corre en un paso aparte con menos workers.
+- **`npm test` desde una sesión de `noteflow run`.** El agente hereda `NOTEFLOW_RUN_*`, y los CLI que
+  lanzan los tests de `tests/cli/` y `tests/sync/` los leen: más de cien fallan con «Nobody is at the
+  keyboard in this run» o con `exit 1`. Quita esas variables antes de lanzar la suite (`env -u
+  NOTEFLOW_RUN_TASKS -u NOTEFLOW_RUN_ID -u NOTEFLOW_RUN_EXPECT -u NOTEFLOW_RUN_AGENT …` en Git Bash).
 
 ## CLI y servicios reales
 
