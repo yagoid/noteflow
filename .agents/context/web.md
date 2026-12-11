@@ -172,6 +172,11 @@ contenido va en el idioma de la nota (`lang` de su `publish.json`); el espejo `e
 `/notes` redirige a la más reciente (noindex, fuera del sitemap). Enlace en los pies (landing y docs), sin
 rayita en el rail. Cómo publicar o republicar: `.agents/context/web/inventory.md` § "`/notes`".
 
+**Para qué sirve:** blog personal del propietario y recursos que se comparten con un enlace (guías,
+planes); cada post es además escaparate de la app (botón de descarga y tarjeta final con camino «con
+NoteFlow» y «sin instalar nada»). Al publicar un post nuevo, adapta la tarjeta a lo que el lector haría
+con él (`--cta-*`). Decisión, motivo y descartes: `.agents/decisions/web-published-notes.md`.
+
 - **Contenido:** `src/content/notes/<slug>/` = copia de la carpeta v2 de la nota (la escribe
   `scripts/publish-note.mjs`) + `publish.json`. Lo lee `src/notes/load.ts` en el build con `fs`; la ruta
   llega como `__NOTES_DIR__` (`vite.define` de `astro.config.mjs`) porque en un chunk empaquetado
