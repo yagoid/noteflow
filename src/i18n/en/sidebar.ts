@@ -29,10 +29,13 @@ export const sidebar = {
   panelLabel: 'Sidebar',
 
   // New-note / new-group toolbar.
-  newNoteTooltip: 'New note (Ctrl+N) · Right-click for temporary note',
+  newNoteTooltip: 'New note (Ctrl+N) · Right-click for a template, temporary note or linked file',
   newTempNoteTooltip: 'New temporary note (24h)',
   newGroup: 'New group',
   tempNote24h: 'Temporary note (24h)',
+  // New-note context menu: submenu with the saved templates (Settings → Templates).
+  fromTemplate: 'From template',
+  noTemplates: 'No saved templates. Save one from a note’s ⋯ menu.',
 
   // All-content entry.
   viewAllContent: 'View all content',

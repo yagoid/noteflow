@@ -2,7 +2,8 @@ import { Fragment, memo, useCallback, useMemo, useRef, useEffect, useLayoutEffec
 import { useNotesStore } from '../../stores/notesStore'
 import { useGroupsStore } from '../../stores/groupsStore'
 import { useSectionTagColorsStore } from '../../stores/sectionTagColorsStore'
-import { Search, PanelLeftClose, PanelLeftOpen, Lock, FolderPlus, X, Plus, Timer, LayoutGrid, Star, MoreHorizontal, FileSymlink } from 'lucide-react'
+import { createNoteFromTemplate, useTemplatesStore } from '../../stores/templatesStore'
+import { Search, PanelLeftClose, PanelLeftOpen, Lock, FolderPlus, X, Plus, Timer, LayoutGrid, Star, MoreHorizontal, FileSymlink, LayoutTemplate, ChevronRight } from 'lucide-react'
 import { LINKED_TONE_CLASS, linkedStatusLabel, linkedTone, requestLinkFile } from '../LinkedNote/linkedActions'
 import { LinkedFileIcon } from '../LinkedNote/LinkedFileIcon'
 import { isLinkedDirty, isLinkedNote } from '../../lib/linkedNotes'
@@ -314,6 +315,10 @@ export function Sidebar({ pinned, onTogglePinned, hideOnly = false, onMiniRows }
 
   const [keyboardResultIndex, setKeyboardResultIndex] = useState(-1)
   const [newNoteCtx, setNewNoteCtx] = useState<{ x: number; y: number } | null>(null)
+  // Template submenu of the new-note context menu: open state and which side it opens to.
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false)
+  const [templatePickerFlip, setTemplatePickerFlip] = useState<{ x: boolean; y: boolean }>({ x: false, y: false })
+  const templates = useTemplatesStore((s) => s.templates)
   // Footer ⋯ menu: opens upwards above its button (x = left edge, y = bottom edge).
   const [footerMenu, setFooterMenu] = useState<{ x: number; y: number } | null>(null)
   const closeFooterMenu = useCallback(() => setFooterMenu(null), [])
@@ -1218,7 +1223,11 @@ export function Sidebar({ pinned, onTogglePinned, hideOnly = false, onMiniRows }
         <div className="flex items-stretch gap-1.5">
           <button
             onClick={() => createNote()}
-            onContextMenu={(e) => { e.preventDefault(); setNewNoteCtx({ x: e.clientX, y: e.clientY }) }}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setTemplatePickerOpen(false)
+              setNewNoteCtx({ x: e.clientX, y: e.clientY })
+            }}
             title={t.sidebar.newNoteTooltip}
             aria-label={t.sidebar.newNoteTooltip}
             className="flex-1 flex items-center justify-center rounded-lg text-text transition-all
@@ -1467,6 +1476,59 @@ export function Sidebar({ pinned, onTogglePinned, hideOnly = false, onMiniRows }
           y={newNoteCtx.y}
           className="fixed z-50 bg-surface-2 border border-border rounded-lg shadow-xl py-1 w-52 animate-in fade-in zoom-in duration-100"
         >
+          {/* From a saved template: hover (or click) opens the template list beside the menu. */}
+          <div
+            className="relative"
+            onMouseEnter={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect()
+              const submenuW = 192
+              const submenuH = Math.max(templates.length, 1) * 30 + 8
+              setTemplatePickerFlip({
+                x: rect.right + submenuW > window.innerWidth,
+                y: rect.top + submenuH > window.innerHeight,
+              })
+              setTemplatePickerOpen(true)
+            }}
+            onMouseLeave={() => setTemplatePickerOpen(false)}
+          >
+            <button
+              onClick={() => setTemplatePickerOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={templatePickerOpen}
+              className="w-full text-left px-3 py-1.5 text-xs font-mono text-text hover:bg-surface-3 hover:text-text flex items-center gap-2 transition-colors"
+            >
+              <LayoutTemplate size={12} />
+              {t.sidebar.fromTemplate}
+              <ChevronRight size={10} className="ml-auto text-text-muted" />
+            </button>
+
+            {templatePickerOpen && (
+              <div
+                role="menu"
+                className="absolute z-50 bg-surface-2 border border-border rounded-lg shadow-xl py-1 w-48 max-h-[60vh] overflow-y-auto animate-in fade-in zoom-in duration-100"
+                style={{
+                  [templatePickerFlip.x ? 'right' : 'left']: '100%',
+                  [templatePickerFlip.y ? 'bottom' : 'top']: 0,
+                }}
+              >
+                {templates.length === 0 ? (
+                  <p className="px-3 py-1.5 text-[11px] font-mono text-text-muted leading-relaxed">
+                    {t.sidebar.noTemplates}
+                  </p>
+                ) : templates.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    role="menuitem"
+                    onClick={() => { setNewNoteCtx(null); void createNoteFromTemplate(tpl) }}
+                    title={tpl.title && tpl.title !== tpl.name ? tpl.title : undefined}
+                    className="w-full text-left px-3 py-1.5 text-xs font-mono text-text hover:bg-surface-3 truncate transition-colors"
+                  >
+                    {tpl.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <button
             onClick={() => { createTempNote(); setNewNoteCtx(null) }}
             className="w-full text-left px-3 py-1.5 text-xs font-mono text-text hover:bg-surface-3 hover:text-text flex items-center gap-2 transition-colors"

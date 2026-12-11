@@ -18,10 +18,12 @@ export const sidebar = {
   pinSidebar: "Fijar barra lateral ({key}+')",
   panelLabel: 'Barra lateral',
 
-  newNoteTooltip: 'Nueva nota (Ctrl+N) · Clic derecho para nota temporal',
+  newNoteTooltip: 'Nueva nota (Ctrl+N) · Clic derecho: plantilla, nota temporal o archivo vinculado',
   newTempNoteTooltip: 'Nueva nota temporal (24h)',
   newGroup: 'Nuevo grupo',
   tempNote24h: 'Nota temporal (24h)',
+  fromTemplate: 'Desde plantilla',
+  noTemplates: 'No hay plantillas guardadas. Guarda una desde el menú ⋯ de una nota.',
 
   viewAllContent: 'Ver todo el contenido',
 

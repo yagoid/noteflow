@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import { nanoid } from 'nanoid'
-import type { NoteTemplate, NoteSection } from '../types'
-import { sectionsForTemplate } from '../lib/sectionUtils'
+import type { Note, NoteTemplate, NoteSection } from '../types'
+import { sectionsForTemplate, sectionsFromTemplate } from '../lib/sectionUtils'
+import { defaultSectionName } from '../i18n/sectionNames'
+import { useNotesStore } from './notesStore'
 
 interface TemplatesState {
   templates: NoteTemplate[]
@@ -45,3 +47,16 @@ export const useTemplatesStore = create<TemplatesState>((set, get) => ({
     await window.noteflow.setTemplates(updated)
   },
 }))
+
+/**
+ * Creates (and opens) a note from a template, with fresh section ids. A template
+ * without sections makes a note with one empty section named in the UI language.
+ * Shared by Settings → Templates and the sidebar's new-note context menu.
+ */
+export function createNoteFromTemplate(tpl: NoteTemplate): Promise<Note> {
+  const sections =
+    tpl.sections.length > 0
+      ? sectionsFromTemplate(tpl.sections, () => nanoid(6))
+      : [{ id: nanoid(6), name: defaultSectionName(), content: '' }]
+  return useNotesStore.getState().createPopulatedNote({ title: tpl.title, sections })
+}

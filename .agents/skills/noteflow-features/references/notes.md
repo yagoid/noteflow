@@ -15,7 +15,8 @@
 
 - `Ctrl+N` → nota nueva instantánea. `Ctrl+Shift+N` → **nota temporal** (se autoelimina en 24 h).
 - Botón grande **`+`** (solo icono) en el sidebar, bajo el buscador. A su derecha, dos botones-icono
-  apilados: **nuevo grupo** y **nota temporal**. **Clic derecho** sobre el `+` → "Temporary note (24h)"
+  apilados: **nuevo grupo** y **nota temporal**. **Clic derecho** sobre el `+` → **"From template"**
+  (submenú con las plantillas guardadas; vacío, explica cómo guardar una), "Temporary note (24h)"
   y **"Link file…"** (§ "Notas vinculadas (archivos de texto externos)").
 - Desde el tray (menú o `New Note`), la paleta y el *New note* de un grupo o carpeta.
 

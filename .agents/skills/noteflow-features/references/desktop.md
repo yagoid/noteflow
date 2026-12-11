@@ -63,7 +63,8 @@ Notas reutilizables con título y secciones predefinidas, en `templates.json` de
 
 - **Crear:** `⋯` del editor → **Save as template**; captura título y secciones de la nota y pide un
   nombre (por defecto, el título). Oculto si la nota está cifrada y bloqueada.
-- **Usar:** Ajustes → **Templates** lista las plantillas con **New note** (crea la nota con ids de
+- **Usar:** clic derecho en el `+` del sidebar → **From template** (submenú con las plantillas), o
+  Ajustes → **Templates**, que las lista con **New note** (crea la nota con ids de
   sección nuevos, la abre y cierra Ajustes), renombrar (✎ o doble clic; también `F2`) y borrar (con
   confirmación). Una plantilla sin secciones crea una nota con una sección vacía con el nombre por
   defecto en el idioma de la app.

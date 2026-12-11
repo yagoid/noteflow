@@ -1,22 +1,17 @@
 import { useState } from 'react'
-import { nanoid } from 'nanoid'
 import { Check, FilePlus2, LayoutTemplate, Pencil, Trash2 } from 'lucide-react'
-import { useTemplatesStore } from '../../stores/templatesStore'
-import { useNotesStore } from '../../stores/notesStore'
+import { createNoteFromTemplate, useTemplatesStore } from '../../stores/templatesStore'
 import type { NoteTemplate } from '../../types'
 import { ConfirmModal } from '../ConfirmModal'
 import { tf } from '../../i18n/format'
 import { useT } from '../../i18n/useT'
 import { settingsRaisedButtonClass } from './ui'
-import { defaultSectionName } from '../../i18n/sectionNames'
-import { sectionsFromTemplate } from '../../lib/sectionUtils'
 
 export function TemplatesPanel({ onClose }: { onClose: () => void }) {
   const t = useT()
   const templates = useTemplatesStore((s) => s.templates)
   const renameTemplate = useTemplatesStore((s) => s.renameTemplate)
   const deleteTemplate = useTemplatesStore((s) => s.deleteTemplate)
-  const createPopulatedNote = useNotesStore((s) => s.createPopulatedNote)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draftName, setDraftName] = useState('')
@@ -35,11 +30,7 @@ export function TemplatesPanel({ onClose }: { onClose: () => void }) {
   }
 
   const createFromTemplate = async (tpl: NoteTemplate) => {
-    const sections =
-      tpl.sections.length > 0
-        ? sectionsFromTemplate(tpl.sections, () => nanoid(6))
-        : [{ id: nanoid(6), name: defaultSectionName(), content: '' }]
-    await createPopulatedNote({ title: tpl.title, sections })
+    await createNoteFromTemplate(tpl)
     onClose()
   }
 
