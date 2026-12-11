@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import yaml from 'js-yaml'
 import { getRelativeLocaleUrl } from 'astro:i18n'
+import { href } from '../lib/url'
 import { htmlFromMarkdown } from './lib/markdownHtml'
 import { colorOf, type TagColor } from './theme'
 import type { Lang } from '../i18n'
@@ -20,6 +21,8 @@ export interface PostCta {
   title?: string
   text?: string
   prompt?: string
+  /** Prompt of the "without installing anything" tab; `{url}` = the note's .md. */
+  webPrompt?: string
 }
 
 /** publish.json */
@@ -53,6 +56,8 @@ export interface PostSection {
   /** Plain text, for the search index. */
   text: string
   size: number
+  /** Its file in the folder (key of `bundle.files`, the Markdown with images inlined). */
+  file: string
 }
 
 export interface Post {
@@ -189,6 +194,7 @@ function readPost(postDir: string): Post | null {
       headings: rendered.headings,
       text: plainText(rendered.html),
       size: md.length,
+      file,
     })
   }
   if (!sections.length) return null
@@ -280,6 +286,42 @@ export function sectionHtml(post: Post, section: PostSection, lang: Lang, labels
           `<p>${escapeHtml(labels.hint)}</p></div></div>${source}</div>`
       },
     )
+}
+
+/** Absolute URL of a post's page in `lang` (site + base of astro.config.mjs). */
+export const postAbsUrl = (site: URL | undefined, lang: Lang, slug: string) => new URL(postUrl(lang, slug), site).href
+
+/** Absolute URL of a post as one Markdown file (/notes/<slug>.md, one per post). */
+export const postMdUrl = (site: URL | undefined, slug: string) => new URL(href(`/notes/${slug}.md`), site).href
+
+export interface MarkdownLabels {
+  source: string
+  published: string
+  updated: string
+  agents: string
+}
+
+/**
+ * The whole post as one Markdown file, for agents: a header (title, source, dates, a note on how
+ * to use it without NoteFlow) and the sections in order, separated by `---`. A section that does
+ * not start with a heading gets `# <its name>`, so every one can be told apart.
+ */
+export function postMarkdown(post: Post, site: URL | undefined, labels: MarkdownLabels): string {
+  const updated = post.updated.slice(0, 10)
+  const header = [
+    `# ${post.title}`,
+    '',
+    `> ${labels.source}: ${postAbsUrl(site, post.lang, post.slug)}`,
+    `> ${labels.published}: ${post.date}${updated > post.date ? ` · ${labels.updated}: ${updated}` : ''}`,
+    '>',
+    `> ${labels.agents}`,
+  ].join('\n')
+  const bodies = post.sections.map((s) => {
+    const md = (post.bundle.files[s.file] ?? '').trim()
+    const first = md.split('\n').find((l) => l.trim()) ?? ''
+    return /^#{1,3}\s/.test(first) ? md : `# ${s.name}\n\n${md}`
+  })
+  return [header, ...bodies].join('\n\n---\n\n') + '\n'
 }
 
 /** The .noteflow export of a post: what Settings → Data → Import notes → NoteFlow file reads. */

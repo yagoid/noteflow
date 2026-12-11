@@ -204,9 +204,21 @@ rayita en el rail. Cómo publicar o republicar: `.agents/context/web/inventory.m
 - **Solo lectura:** checkboxes `disabled`; las relaciones a secciones publicadas pasan a enlaces y las
   demás a texto; un dibujo (Excalidraw o Mermaid) es un aviso «ábrela en NoteFlow» (Mermaid conserva su
   código plegado); el kanban, columnas estáticas que se desplazan.
-- **Tarjeta final** (después de la sección activa, la misma en todas): en el idioma del post, con
-  «Descargar NoteFlow» → `#get` de la landing del idioma de la interfaz y «Descargar esta nota». Un post
-  puede cambiar su título y texto y añadir un prompt copiable (`cta` de `publish.json`).
+- **La nota en Markdown para agentes:** `/notes/<slug>.md` (uno por post, como el `.noteflow`) es la nota
+  entera en un fichero: cabecera en el idioma del post (título, URL de origen, fechas y una nota para
+  agentes: es una copia, sin NoteFlow se guarda como copia local y lo que diga de las tareas de NoteFlow o
+  del CLI no aplica) y las secciones en orden separadas por `---`; una sección que no empieza por
+  encabezado lleva `# <nombre>`. La página lo enlaza («Markdown» junto a «Abrir en NoteFlow»), lo declara
+  con `<link rel="alternate" type="text/markdown">` (prop `alternates` de `Base`) y en el JSON-LD
+  (`encoding`). El `Content-Type` del endpoint solo vale en `astro dev`: el build escribe un fichero y
+  GitHub Pages sirve `.md` como `text/markdown; charset=utf-8` por la extensión (`astro preview`, sin
+  charset). Es la URL que reciben los agentes: no renombrar el slug de un post publicado.
+- **Tarjeta final** (después de la sección activa, la misma en todas), en el idioma del post, con dos
+  pestañas (tabs WAI: flechas, Inicio y Fin; sin JS se ven seguidas con su rótulo): «Con NoteFlow»
+  (por defecto: «Descargar NoteFlow» → `#get` de la landing del idioma de la interfaz, «Descargar esta
+  nota» y el prompt del post si lo tiene) y «Sin instalar nada» (un prompt que pasa la URL del `.md` al
+  agente, con «Copiar prompt» como acción principal, y una invitación pequeña a la app). Un post puede
+  cambiar título, texto y los dos prompts (`cta` de `publish.json`; `{url}` en `webPrompt`).
 
 ## Reglas y gotchas
 

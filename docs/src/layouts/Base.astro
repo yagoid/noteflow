@@ -14,6 +14,8 @@ interface Props {
   image?: string;
   noindex?: boolean;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
+  /** Other formats of this page (`<link rel="alternate" type=…>`), e.g. a published note's .md. */
+  alternates?: { type: string; href: string }[];
 }
 
 const {
@@ -24,6 +26,7 @@ const {
   image = asset('/screenshots/noteflow-mosaico.png'),
   noindex = false,
   jsonLd,
+  alternates = [],
 } = Astro.props;
 
 // Canonical always ends in '/': GitHub Pages serves every page as a directory and
@@ -54,6 +57,7 @@ const privacyHref = getRelativeLocaleUrl(lang, '/privacy');
     <link rel="alternate" hreflang="en" href={enUrl} />
     <link rel="alternate" hreflang="es" href={esUrl} />
     <link rel="alternate" hreflang="x-default" href={enUrl} />
+    {alternates.map((a) => <link rel="alternate" type={a.type} href={a.href} />)}
 
     <title>{title}</title>
     <meta name="description" content={description} />

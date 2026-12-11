@@ -267,7 +267,11 @@ Cada post es una carpeta `src/content/notes/<slug>/` que se commitea; `pages.yml
 - **Despublicar:** borrar la carpeta del post.
 - **Tarjeta final:** `--cta-title`, `--cta-text` y `--cta-prompt` (en el idioma del post; un valor vacío
   quita el campo) sustituyen el texto por defecto de `src/i18n/docs/notes.{en,es}.ts` y añaden el paso 3
-  con el prompt copiable. «Contexto para agentes — Plan» lleva uno propio.
+  de «Con NoteFlow» con el prompt copiable. `--cta-web-prompt` cambia el prompt de «Sin instalar nada»;
+  `{url}` se sustituye por la URL absoluta de `/notes/<slug>.md` (el script avisa si falta).
+  «Contexto para agentes — Plan» lleva los dos propios.
+- **Markdown para agentes:** `/notes/<slug>.md` se genera solo con cada build; su cabecera sale de
+  `markdown` en `notes.{en,es}.ts` (idioma del post).
 - **Barra lateral:** grupos por `group` de `publish.json`, ordenados por su post más reciente; dentro, por
   `date` (primera publicación). El color de grupo y de sección sale de su nombre, como en la app sin color
   propio.
@@ -277,6 +281,7 @@ Cada post es una carpeta `src/content/notes/<slug>/` que se commitea; `pages.yml
 | Ruta de importación de la tarjeta (`stepNote`) | `src/i18n/{en,es}/settings.ts` (`nav.data`, `data.importNotes`) y `exportImport.ts` (`sources.noteflow.label`) de la app |
 | Línea del CLI de la tarjeta (`cli`) | qué instalador trae el CLI y su Node mínimo (igual que la FAQ de la landing) |
 | Formato del `.noteflow` | `notes:export` / `notes:parse-import-file` de `electron/main.ts` |
+| Requisito de «Sin instalar nada» (`webNeeds`) y nota para agentes del `.md` | qué agentes leen páginas web; lo que cuenta la propia nota de las tareas y del CLI |
 | Aspecto del editor | `.agents/context/web.md` § "Notas publicadas" (CSS copiado a mano) |
 
 ## Textos legales y licencia

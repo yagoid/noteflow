@@ -4,6 +4,7 @@
 //                           [--description "..."] [--hide "<section>"]... [--show "<section>"]...
 //                           [--yes] [--dir <note folder>]
 //                           [--cta-title "..."] [--cta-text "..."] [--cta-prompt "..."]
+//                           [--cta-web-prompt "... {url} ..."]
 //
 // 1. Finds the note folder with `noteflow path "<title>" --json` (read-only: the CLI writes to the
 //    real NoteFlow Cloud account, so this script never runs a command that writes). `--dir` skips
@@ -18,8 +19,9 @@
 //    localOnly, expiresAt). Images: only image files inside the folder.
 // 3. Writes publish.json (what only the web needs: { slug, group, lang, description, date,
 //    hiddenSections?, cta? }). `cta` replaces the title/text of the card at the end of the post
-//    and adds the prompt of its third step ({ title?, text?, prompt? }, in the post's language;
-//    an empty flag value removes that field). Republishing = running it again: the copy is
+//    and adds the prompt of its third step; `webPrompt` replaces the prompt of its "without
+//    installing anything" tab, where {url} becomes the note's .md ({ title?, text?, prompt?,
+//    webPrompt? }, in the post's language; an empty flag value removes that field). Republishing = running it again: the copy is
 //    replaced, publish.json keeps its date and whatever the flags don't change.
 // 4. Warns about links to notes or sections that are not published (the page draws them as text),
 //    lists the sections and asks for confirmation (--yes skips it). Nothing goes live until the
@@ -68,6 +70,7 @@ function parseArgs(argv) {
     else if (a === '--cta-title') opts.ctaTitle = value()
     else if (a === '--cta-text') opts.ctaText = value()
     else if (a === '--cta-prompt') opts.ctaPrompt = value()
+    else if (a === '--cta-web-prompt') opts.ctaWebPrompt = value()
     else if (a === '--yes' || a === '-y') opts.yes = true
     else if (a.startsWith('--')) fail(`unknown option ${a}`)
     else rest.push(a)
@@ -168,7 +171,7 @@ function localImages(md, noteDir) {
 }
 
 const opts = parseArgs(process.argv.slice(2))
-if (!opts.title && !opts.dir) fail('usage: npm run publish-note -- "<note title>" --group "<group>" --slug <slug> [--lang es] [--description "..."] [--hide/--show "<section>"] [--cta-title/--cta-text/--cta-prompt "..."] [--yes]')
+if (!opts.title && !opts.dir) fail('usage: npm run publish-note -- "<note title>" --group "<group>" --slug <slug> [--lang es] [--description "..."] [--hide/--show "<section>"] [--cta-title/--cta-text/--cta-prompt/--cta-web-prompt "..."] [--yes]')
 
 const noteDir = opts.dir ? resolve(opts.dir) : noteDirFromCli(opts.title)
 const noteRaw = await readFile(join(noteDir, 'note.md'), 'utf8')
@@ -271,11 +274,12 @@ for (const f of files) {
   else await writeFile(to, f.content)
 }
 const cta = { ...(old.cta ?? {}) }
-for (const [key, flag] of [['title', opts.ctaTitle], ['text', opts.ctaText], ['prompt', opts.ctaPrompt]]) {
+for (const [key, flag] of [['title', opts.ctaTitle], ['text', opts.ctaText], ['prompt', opts.ctaPrompt], ['webPrompt', opts.ctaWebPrompt]]) {
   if (flag === undefined) continue
   if (flag.trim()) cta[key] = flag.trim()
   else delete cta[key]
 }
+if (cta.webPrompt && !cta.webPrompt.includes('{url}')) console.warn('  ! --cta-web-prompt has no {url}: the agent will not get the address of the note')
 const meta = {
   slug,
   group,

@@ -11,7 +11,7 @@ import Base from './Base.astro';
 import { getRelativeLocaleUrl } from 'astro:i18n';
 import { href } from '../lib/url';
 import { getNotesContent } from '../i18n/docs/notes';
-import { getGroups, postUrl, sectionHtml, type Post } from '../notes/load';
+import { getGroups, postMdUrl, postUrl, sectionHtml, type Post } from '../notes/load';
 import { themeCss } from '../notes/theme';
 import type { Lang } from '../i18n';
 
@@ -49,6 +49,11 @@ const sections = post.sections.map((s) => ({ ...s, rendered: sectionHtml(post, s
 const ctaTitle = post.cta?.title ?? tc.title;
 const ctaText = post.cta?.text ?? tc.text;
 const ctaPrompt = post.cta?.prompt;
+// The .md of the note: what the "without installing anything" prompt hands to an agent.
+const mdUrl = postMdUrl(Astro.site, post.slug);
+const mdHref = href(`/notes/${post.slug}.md`);
+const webPrompt = (post.cta?.webPrompt ?? tc.webPrompt).replace(/\{url\}/g, mdUrl);
+const [inviteBefore, inviteAfter = ''] = tc.appInvite.split('{link}');
 
 const pageUrl = new URL(postUrl(lang, post.slug).replace(/\/?$/, '/'), Astro.site).href;
 const jsonLd = {
@@ -62,6 +67,7 @@ const jsonLd = {
   articleSection: post.group,
   url: pageUrl,
   mainEntityOfPage: pageUrl,
+  encoding: { '@type': 'MediaObject', encodingFormat: 'text/markdown', contentUrl: mdUrl },
   image: new URL(href('/screenshots/noteflow-mosaico.png'), Astro.site).href,
   author: { '@type': 'Organization', name: t.jsonLd.publisher, url: new URL(homeHref, Astro.site).href },
   publisher: {
@@ -90,11 +96,12 @@ const ICON = {
   copy: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>',
   search: '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
   chevron: '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
+  markdown: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13v4l2-2 2 2v-4"/><path d="M16 13v4m-1.5-1.5L16 17l1.5-1.5"/></svg>',
   menu: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
 };
 ---
 
-<Base lang={lang} path={`/notes/${post.slug}`} title={`${post.title} — ${t.meta.titleSuffix}`} description={post.description} jsonLd={jsonLd}>
+<Base lang={lang} path={`/notes/${post.slug}`} title={`${post.title} — ${t.meta.titleSuffix}`} description={post.description} jsonLd={jsonLd} alternates={[{ type: 'text/markdown', href: mdUrl }]}>
   <style is:inline set:html={themeCss()}></style>
   <script is:inline>document.documentElement.classList.add('nfn-js');</script>
 
@@ -172,9 +179,14 @@ const ICON = {
           <header class="nfn-head">
             <div class="nfn-head-row">
               <h1 class="nfn-title">{post.title}</h1>
-              <a class="nfn-btn nfn-btn-ghost nfn-open" href={noteHref} download={noteFile} title={t.post.openInAppTitle}>
-                <Fragment set:html={ICON.download} /><span>{t.post.openInApp}</span>
-              </a>
+              <div class="nfn-head-actions">
+                <a class="nfn-md" href={mdHref} type="text/markdown" title={t.post.markdownTitle}>
+                  <Fragment set:html={ICON.markdown} /><span>{t.post.markdown}</span>
+                </a>
+                <a class="nfn-btn nfn-btn-ghost nfn-open" href={noteHref} download={noteFile} title={t.post.openInAppTitle}>
+                  <Fragment set:html={ICON.download} /><span>{t.post.openInApp}</span>
+                </a>
+              </div>
             </div>
             <p class="nfn-meta" lang={lang}>
               <time datetime={post.date} title={updatedTitle}>{published}</time><span aria-hidden="true"> · </span><span class="nfn-meta-group" style={`--g: var(${post.groupColor});`}>{post.group}</span>
@@ -202,26 +214,49 @@ const ICON = {
             })();
           </script>
 
-          <aside class="nfn-cta" aria-labelledby="nfn-cta-title">
+          <!-- Closing card: two ways of using the note, as tabs ("With NoteFlow" first). Without JS
+               both panels show one after another, each under its own label. -->
+          <aside class="nfn-cta" aria-labelledby="nfn-cta-title" data-cta>
             <h2 id="nfn-cta-title" class="nfn-cta-title">{ctaTitle}</h2>
             <p class="nfn-cta-text">{ctaText}</p>
-            <ol class="nfn-cta-steps">
-              <li><a class="nfn-btn nfn-btn-primary" href={getHref} lang={lang}><Fragment set:html={ICON.download} />{getNotesContent(lang).cta.primary}</a></li>
-              <li>
-                <a class="nfn-btn nfn-btn-ghost" href={noteHref} download={noteFile}>{tc.secondary}</a>
-                <span class="nfn-cta-hint">{tc.stepNote}</span>
-              </li>
-              {ctaPrompt && (
-                <li class="nfn-cta-prompt-step">
-                  <span class="nfn-cta-hint">{tc.stepPrompt}</span>
-                  <div class="nfn-prompt">
-                    <code>{tc.quotes.open}{ctaPrompt}{tc.quotes.close}</code>
-                    <button type="button" class="nfn-icon-btn" data-copy-text={ctaPrompt} aria-label={tc.copy} title={tc.copy} set:html={ICON.copy}></button>
-                  </div>
+            <div class="nfn-cta-tabs" role="tablist" aria-label={tc.tabs.label}>
+              <button type="button" role="tab" id="nfn-cta-tab-app" aria-controls="nfn-cta-app" aria-selected="true" tabindex="0" data-cta-tab>{tc.tabs.app}</button>
+              <button type="button" role="tab" id="nfn-cta-tab-web" aria-controls="nfn-cta-web" aria-selected="false" tabindex="-1" data-cta-tab>{tc.tabs.web}</button>
+            </div>
+
+            <div class="nfn-cta-panel is-active" role="tabpanel" id="nfn-cta-app" aria-labelledby="nfn-cta-tab-app" data-cta-panel>
+              <h3 class="nfn-cta-panel-title">{tc.tabs.app}</h3>
+              <ol class="nfn-cta-steps">
+                <li><a class="nfn-btn nfn-btn-primary" href={getHref} lang={lang}><Fragment set:html={ICON.download} />{getNotesContent(lang).cta.primary}</a></li>
+                <li>
+                  <a class="nfn-btn nfn-btn-ghost" href={noteHref} download={noteFile}>{tc.secondary}</a>
+                  <span class="nfn-cta-hint">{tc.stepNote}</span>
                 </li>
-              )}
-            </ol>
-            {ctaPrompt && <p class="nfn-cta-cli">{tc.cli}</p>}
+                {ctaPrompt && (
+                  <li class="nfn-cta-prompt-step">
+                    <span class="nfn-cta-hint">{tc.stepPrompt}</span>
+                    <div class="nfn-prompt">
+                      <code>{tc.quotes.open}{ctaPrompt}{tc.quotes.close}</code>
+                      <button type="button" class="nfn-icon-btn" data-copy-text={ctaPrompt} aria-label={tc.copy} title={tc.copy} set:html={ICON.copy}></button>
+                    </div>
+                  </li>
+                )}
+              </ol>
+              {ctaPrompt && <p class="nfn-cta-cli">{tc.cli}</p>}
+            </div>
+
+            <div class="nfn-cta-panel" role="tabpanel" id="nfn-cta-web" aria-labelledby="nfn-cta-tab-web" data-cta-panel>
+              <h3 class="nfn-cta-panel-title">{tc.tabs.web}</h3>
+              <div class="nfn-cta-web">
+                <span class="nfn-cta-hint">{tc.webStep}</span>
+                <div class="nfn-prompt nfn-prompt-web">
+                  <code>{tc.quotes.open}{webPrompt}{tc.quotes.close}</code>
+                </div>
+                <button type="button" class="nfn-btn nfn-btn-primary nfn-copy-web" data-copy-text={webPrompt}><Fragment set:html={ICON.copy} />{tc.copy}</button>
+                <p class="nfn-cta-hint">{tc.webNeeds}</p>
+              </div>
+              <p class="nfn-cta-cli nfn-cta-invite">{inviteBefore}<a href={getHref} lang={lang}>{tc.appInviteLink}</a>{inviteAfter}</p>
+            </div>
           </aside>
         </article>
 
@@ -515,6 +550,29 @@ const ICON = {
       closeSide();
     });
 
+    // ── closing card: tabs (arrows, Home and End move between them, as in the WAI tabs pattern) ──
+    const ctaTabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-cta-tab]'));
+    const selectCta = (tab: HTMLButtonElement, focus: boolean) => {
+      ctaTabs.forEach((t) => {
+        const on = t === tab;
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+        document.getElementById(t.getAttribute('aria-controls') as string)?.classList.toggle('is-active', on);
+      });
+      if (focus) tab.focus();
+    };
+    ctaTabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => selectCta(tab, false));
+      tab.addEventListener('keydown', (e) => {
+        const n = ctaTabs.length;
+        const to = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i - 1 + n) % n
+          : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
+        if (to < 0) return;
+        e.preventDefault();
+        selectCta(ctaTabs[to], true);
+      });
+    });
+
     // ── start: the section and heading of the URL, its index ──
     fromHash(false);
     activate(active);
@@ -541,7 +599,7 @@ const ICON = {
       letter-spacing: 0;
     }
     .nfn a { color: inherit; }
-    .nfn button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+    :where(.nfn) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
     .nfn :focus-visible { outline: 2px solid rgb(var(--accent) / 0.7); outline-offset: 2px; border-radius: 4px; }
     .nfn-sp { flex: 1 1 0; min-width: 4px; }
 
@@ -686,7 +744,10 @@ const ICON = {
     .nfn-head { margin-bottom: 18px; }
     .nfn-head-row { display: flex; align-items: flex-start; gap: 16px; }
     .nfn-title { flex: 1 1 auto; margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; color: rgb(var(--text)); }
-    .nfn-open { flex: none; margin-top: 2px; color: rgb(var(--text-muted)); }
+    .nfn-head-actions { flex: none; display: flex; align-items: center; gap: 14px; margin-top: 2px; }
+    .nfn-md { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: rgb(var(--text-muted)); text-decoration: none; transition: color .15s ease; }
+    .nfn-md:hover { color: rgb(var(--text)); }
+    .nfn-open { flex: none; color: rgb(var(--text-muted)); }
     .nfn-open:hover { color: rgb(var(--text)); }
     .nfn-meta { margin: 6px 0 0; font-size: 12px; color: rgb(var(--text-muted) / 0.85); }
     .nfn-meta-group::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 99px; background: rgb(var(--g)); vertical-align: 1px; }
@@ -732,6 +793,31 @@ const ICON = {
     .nfn-prompt button { display: none; }
     .nfn-js .nfn-prompt button { display: inline-grid; }
     .nfn-prompt code { font-family: var(--mono); font-size: 13px; color: rgb(var(--text)); white-space: normal; }
+    .nfn-cta-tabs { display: none; gap: 2px; margin-top: 16px; border-bottom: 1px solid rgb(var(--border) / 0.8); }
+    .nfn-js .nfn-cta-tabs { display: flex; }
+    .nfn-cta-tabs [role="tab"] {
+      position: relative; padding: 8px 12px 9px; margin-bottom: -1px;
+      font-size: 12.5px; font-weight: 600; color: rgb(var(--text-muted));
+      border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0;
+      transition: color .15s ease, border-color .15s ease, background-color .15s ease;
+    }
+    .nfn-cta-tabs [role="tab"]:hover { color: rgb(var(--text)); background: rgb(var(--text) / 0.04); }
+    .nfn-cta-tabs [role="tab"][aria-selected="true"] { color: rgb(var(--text)); border-bottom-color: rgb(var(--accent)); }
+    .nfn-cta-panel { margin-top: 18px; }
+    .nfn-js .nfn-cta-panel:not(.is-active) { display: none; }
+    .nfn-cta-panel-title { margin: 24px 0 0; font-size: 13px; font-weight: 700; color: rgb(var(--text)); }
+    .nfn-js .nfn-cta-panel-title { display: none; }
+    .nfn-cta-panel > .nfn-cta-steps { margin-top: 0; }
+    .nfn-cta-panel-title + .nfn-cta-steps, .nfn-cta-panel-title + .nfn-cta-web { margin-top: 12px; }
+    .nfn-js .nfn-cta-panel-title + .nfn-cta-steps, .nfn-js .nfn-cta-panel-title + .nfn-cta-web { margin-top: 0; }
+    .nfn-cta-web { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+    .nfn-cta-web .nfn-cta-hint { margin: 0; }
+    .nfn-prompt-web { padding-right: 12px; }
+    .nfn-prompt-web code { overflow-wrap: anywhere; }
+    .nfn-copy-web { display: none; }
+    .nfn-js .nfn-copy-web { display: inline-flex; }
+    .nfn-cta-invite { margin-left: 0 !important; }
+    .nfn-cta-invite a { color: rgb(var(--text)); text-decoration: underline; text-underline-offset: 2px; }
     .nfn-cta-cli { margin: 16px 0 0 30px; max-width: 64ch; font-size: 11.5px; line-height: 1.6; color: rgb(var(--text-muted) / 0.85); }
 
     /* Floating index of the section (EditorToc of the app): dashes at rest, titles on hover. */
@@ -785,7 +871,9 @@ const ICON = {
       .nfn-js .nfn-tab.is-active { flex-grow: 0; }
       .nfn-col { padding: 14px 16px 72px; }
       .nfn-title { font-size: 21px; }
-      .nfn-open span { display: none; }
+      .nfn-open span, .nfn-md span { display: none; }
+      .nfn-head-actions { gap: 4px; }
+      .nfn-md { padding: 0 8px; height: 32px; }
       .nfn-open { padding: 0 9px; }
       .nfn-hcopy { display: none; }
     }

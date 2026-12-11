@@ -36,6 +36,8 @@ export const notesEn = {
     updated: 'Updated {date}',
     openInApp: 'Open in NoteFlow',
     openInAppTitle: 'Download this note (.noteflow) and import it in NoteFlow',
+    markdown: 'Markdown',
+    markdownTitle: 'The whole note as one Markdown file, for AI agents',
     copySection: 'Copy link to this section',
     copyHeading: 'Copy link to this heading',
     copied: 'Link copied',
@@ -60,7 +62,24 @@ export const notesEn = {
     quotes: { open: '“', close: '”' },
     copy: 'Copy prompt',
     copied: 'Copied',
+    // The two ways of using the note: tabs of the card ("With NoteFlow" first, selected).
+    tabs: { label: 'How to use this note', app: 'With NoteFlow', web: 'Without installing anything' },
+    // Prompt of the "without installing" tab; {url} is the note's .md. A post can replace it
+    // (publish.json cta.webPrompt).
+    webPrompt: 'Read {url}, save a local copy and apply it to this project.',
+    webStep: 'Give your agent this prompt:',
+    webNeeds: 'Your agent needs to be able to read web pages (Claude Code, Codex…).',
+    // "{link}" becomes appInviteLink, a link to the download section of the landing.
+    appInvite: 'To keep it on your computer, synced and with its tasks, {link}.',
+    appInviteLink: 'download NoteFlow',
     cli: 'The agent reads the note through the NoteFlow CLI, which comes with the Windows installer and the .deb package (Node.js 18 or later); the Microsoft Store version doesn’t include it.',
+  },
+  // Header of the note as one Markdown file (/notes/<slug>.md), for agents — in the post's language.
+  markdown: {
+    source: 'Source',
+    published: 'Published',
+    updated: 'updated',
+    agents: 'Note for agents: this is a published copy of a NoteFlow note. If you use it without NoteFlow, save it as a local copy where the user says (by default, outside version control) and tick its checkboxes there. Whatever the note says about NoteFlow tasks or its CLI does not apply in that case.',
   },
   jsonLd: {
     publisher: 'NoteFlow',
