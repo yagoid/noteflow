@@ -89,8 +89,8 @@ se monta sin `key` y se desmonta al cerrar), así el último orden vuelve al rea
   manual `noteOrder`; favoritas con `orderFavorites`. En un grupo, sueltas antes que carpetas (como el
   sidebar); en "todo", una sección por grupo con sus carpetas como subcabeceras y "Ungrouped" al final; no lista
   las favoritas aparte.
-- La hora en "In order" es la del item del sidebar (`formatNoteDate`) y, como allí, no se refresca sola al
-  cambiar de día (la fila es `memo`).
+- La hora en "In order" es la del item del sidebar (`formatNoteDate`), con el día de `useCurrentDay` (ver
+  `.agents/context/views/sidebar-note-item.md` § "Rendimiento").
 - Al cambiar de orden la nota elegida se mantiene y se trae a la vista; sin ella, la lista vuelve arriba.
 - **Reordenar notas** (solo "In order", solo una nota, no la multiselección): al empezar se guarda su contexto
   de orden manual (`noteOrderContext`: `favorites` en Favoritas; si no, `folder:`/`group:`/`ungrouped`) y solo
@@ -102,8 +102,8 @@ se monta sin `key` y se desmonta al cerrar), así el último orden vuelve al rea
 
 - **Por fecha:** `updated` desc en bloques `dateBlock` (today, yesterday, week = desde las 00:00 de hace 6
   días, month = últimos 30 días, older), con aritmética de calendario (DST); una hora futura (reloj de otro
-  dispositivo) cuenta como hoy. La hora se formatea en la fila con `formatDate` para seguir el idioma. `now` es
-  estado que solo cambia cuando cambia el día, así las filas no se re-renderizan cada minuto.
+  dispositivo) cuenta como hoy. La hora se formatea en la fila con `formatDate` para seguir el idioma. `now` sale de
+  `useCurrentDay` y solo cambia cuando cambia el día, así las filas no se re-renderizan cada minuto.
 - La línea de segmentos de la fila es **decorativa**: la fila no lleva `data-note-row`, así que no engorda al
   hover ni despliega. Va tras el título y solo ocupa lo que este deja libre.
 - **Acordeón (en los dos órdenes):** **solo la fila elegida** (con la vista previa abierta) monta

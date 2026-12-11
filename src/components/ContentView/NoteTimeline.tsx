@@ -5,6 +5,7 @@ import { SectionCell } from '../Sidebar/SectionCell'
 import { FolderIcon } from '../Sidebar/NoteFolderHeader'
 import { useSectionInk } from '../Sidebar/useSectionInk'
 import { formatNoteDate, renderHighlightedText } from '../Sidebar/rowText'
+import { useCurrentDay } from '../useCurrentDay'
 import { colorChannels, resolveGroupColor, type TagColorMap } from '../../lib/tagColors'
 import { sectionLineWeights } from '../../lib/sectionLine'
 import { sectionSearchMatch, type ParsedQuery } from '../../lib/searchUtils'
@@ -219,6 +220,7 @@ const TimelineRow = memo(function TimelineRow({
   dropPosition, parsed, highlight, sectionTagColors, handlers,
 }: TimelineRowProps) {
   const t = useT()
+  const today = useCurrentDay()
   const sections = note.sections
   const colors = useMemo(
     () => sections.map((s) => resolveGroupColor(s.name, sectionTagColors)),
@@ -276,7 +278,7 @@ const TimelineRow = memo(function TimelineRow({
       <span className="cv-time">
         <span className="cv-time-label">
           {timeKind === 'relative'
-            ? formatNoteDate(note.updated, t)
+            ? formatNoteDate(note.updated, t, today)
             : timeKind === 'date' ? formatDateStyle(time, 'dayMonth') : formatDate(time, TIME_FORMATS[timeKind])}
         </span>
         <span

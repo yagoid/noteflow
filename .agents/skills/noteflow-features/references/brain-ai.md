@@ -217,7 +217,8 @@ Igual en Ajustes → IA y en el panel del Cerebro (estrecho: etiquetas encima de
 
 - **Your subscription:** usar una cuenta de ChatGPT, Claude o GitHub Copilot. ChatGPT abre el
   consentimiento en el navegador; Claude requiere el CLI de Claude Code con sesión iniciada
-  (`claude auth login`); Copilot se autoriza con un código de dispositivo. Tras conectar, se elige
+  (`claude auth login`); Copilot se autoriza con un código de dispositivo. Mientras ChatGPT o Copilot
+  esperan al navegador, **Cancel** junto al botón ocupado aborta el intento sin mostrar error. Tras conectar, se elige
   modelo y **Use**. La cuota del proveedor cubre el chat y el perfil; admiten texto y las acciones
   sobre las notas. *Disconnect from NoteFlow* desvincula el proveedor en este equipo.
 - **Your API key** (proveedores con clave: Anthropic, OpenAI, DeepSeek, MiniMax, Moonshot, OpenRouter,

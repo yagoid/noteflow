@@ -5160,6 +5160,8 @@ function llmConfigFor(preset) {
     return llm.isKnownPreset(preset) ? llm.asActivePreset(cfg, preset) : cfg;
 }
 electron_1.ipcMain.handle('ai:chatgpt-accounts', () => (0, chatgpt_1.listChatGptAccounts)());
+/** Presets whose in-flight sign-in the user cancelled (see ai:llm-cancel-subscription-link). */
+const cancelledLinks = new Set();
 electron_1.ipcMain.handle('ai:llm-link-subscription', async (_event, preset, connect, registration) => {
     const lang = currentTrayLang();
     const msg = mainMessages().subscription;
@@ -5168,6 +5170,7 @@ electron_1.ipcMain.handle('ai:llm-link-subscription', async (_event, preset, con
         return { ok: false, error: msg.invalid };
     if (!subscriptionSessions_1.subscriptionSessions.beginChange(preset))
         return { ok: false, error: msg.pending };
+    cancelledLinks.delete(preset);
     try {
         let models;
         let claudeAccount;
@@ -5211,12 +5214,25 @@ electron_1.ipcMain.handle('ai:llm-link-subscription', async (_event, preset, con
         return { ok: true, models };
     }
     catch (err) {
+        if (cancelledLinks.has(preset))
+            return { ok: false, cancelled: true };
         return { ok: false, error: err instanceof Error ? err.message : msg.invalid };
     }
     finally {
+        cancelledLinks.delete(preset);
         subscriptionSessions_1.subscriptionSessions.endChange(preset);
         electron_1.BrowserWindow.getAllWindows().forEach(win => win.webContents.send('ai:llm-presets-changed'));
     }
+});
+// "Cancel" next to a sign-in still waiting for the browser. Only a sign-in really aborted marks
+// the pending link-subscription call `cancelled` (the UI hides its error); once the sign-in
+// finished (ChatGPT listing models) it answers false and the call keeps its real outcome.
+electron_1.ipcMain.handle('ai:llm-cancel-subscription-link', (_event, preset) => {
+    const lang = currentTrayLang();
+    const aborted = preset === 'chatgpt' ? (0, chatgpt_1.cancelChatGptSignIn)(lang) : preset === 'copilot' ? (0, copilot_1.cancelCopilotSignIn)(lang) : false;
+    if (aborted)
+        cancelledLinks.add(preset);
+    return aborted;
 });
 electron_1.ipcMain.handle('ai:llm-list-models', async (_event, preset) => {
     const cfg = llmConfigFor(preset);
@@ -5233,17 +5249,24 @@ electron_1.ipcMain.handle('ai:llm-list-models', async (_event, preset) => {
         return { ok: true, models };
     }
     catch (err) {
-        return { ok: false, models: [], error: err instanceof Error ? err.message : String(err) };
+        return { ok: false, models: [], error: llmConnectionError(cfg, err instanceof Error ? err.message : String(err)) };
     }
 });
+/** A provider error in the app language when its server couldn't be reached (else unchanged). */
+function llmConnectionError(cfg, raw) {
+    const m = mainMessages();
+    return llm.connectionErrorMessage(cfg, raw, { llmConnection: m.llmConnection, managedOffline: m.chatErrors.managedOffline });
+}
 electron_1.ipcMain.handle('ai:llm-test', async (_event, preset) => {
+    const cfg = llmConfigFor(preset);
     try {
         // resolveConfigAsync throws for the NoteFlow AI preset without a signed-in
         // session — surface that through the same {ok, error} contract as test().
-        return await llm.getProvider(await llm.resolveConfigAsync(llmConfigFor(preset), mainMessages().chatErrors), currentTrayLang()).test();
+        const res = await llm.getProvider(await llm.resolveConfigAsync(cfg, mainMessages().chatErrors), currentTrayLang()).test();
+        return res.ok || !res.error ? res : { ...res, error: llmConnectionError(cfg, res.error) };
     }
     catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        return { ok: false, error: llmConnectionError(cfg, err instanceof Error ? err.message : String(err)) };
     }
 });
 // Monthly consumption of the managed NoteFlow AI plan, read from the proxy's GET /usage
@@ -5499,6 +5522,7 @@ function buildToolContext() {
         search: aiIndex.isEnabled() ? (q, k) => aiIndex.search(q, k) : undefined,
         onNoteEdited: (noteId) => recordNoteEdit(noteId),
         linked: linkedToolApi(),
+        lang: currentTrayLang(),
     };
 }
 const MAX_AGENT_STEPS = 12;
@@ -5618,7 +5642,7 @@ electron_1.ipcMain.handle('ai:chat', async (event, req) => {
                     chatConfirms.delete(call.id);
                     signal.throwIfAborted();
                     if (!approved) {
-                        send('ai:chat-tool-result', { requestId, toolCallId: call.id, status: 'cancelled', summary: 'Cancelled' });
+                        send('ai:chat-tool-result', { requestId, toolCallId: call.id, status: 'cancelled', summary: mainMessages().chatTools.done.cancelled });
                         results.push({ toolCallId: call.id, content: 'The user declined this action. Do not retry it.' });
                         continue;
                     }
@@ -5654,7 +5678,7 @@ electron_1.ipcMain.handle('ai:chat', async (event, req) => {
         if (signal.aborted)
             send('ai:chat-done', { requestId, aborted: true });
         else
-            send('ai:chat-error', { requestId, error: friendlyChatError(err instanceof Error ? err.message : String(err), sentImages, stored.active === 'noteflow') });
+            send('ai:chat-error', { requestId, error: friendlyChatError(llmConnectionError(stored, err instanceof Error ? err.message : String(err)), sentImages, stored.active === 'noteflow') });
     }
     finally {
         for (const id of myConfirmIds)

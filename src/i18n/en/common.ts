@@ -58,6 +58,8 @@ export const common = {
   duplicateSection: 'Duplicate section',
   // Name of the copy created by "Duplicate section".
   sectionCopyName: '{name} (copy)',
+  // Title of the copy created by "Duplicate note" (`{title}` = the original's, or `untitled`).
+  noteCopyTitle: '{title} (copy)',
   // Date label of the editor's date line under the note title.
   // `createdAt` is the SECTION's creation date (falls back to the note's).
   createdAt: 'Created {date}',

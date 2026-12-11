@@ -114,6 +114,14 @@ export async function signInCopilot(lang: Lang = 'en'): Promise<void> {
   } finally { if (signingIn === controller) signingIn = undefined }
 }
 
+/** Settings → AI "Cancel" while GitHub waits for the device code (polling lasts up to 15 min).
+ *  True when it aborted a sign-in, which then always rejects. */
+export function cancelCopilotSignIn(lang: Lang = 'en'): boolean {
+  if (!signingIn || signingIn.signal.aborted) return false
+  signingIn.abort(new Error(copilotMessages(lang).cancelled))
+  return true
+}
+
 export function signOutCopilot(): void {
   signingIn?.abort()
   fs.rmSync(sessionPath(), { force: true })

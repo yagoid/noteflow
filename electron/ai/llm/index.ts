@@ -14,8 +14,9 @@ import { OpenAiCompatibleProvider } from './openaiCompatible'
 // settingsFile), never this module.
 import { getAccessTokenResult, getAccountStatus, invalidateAccessToken } from '../../account'
 import { isManagedAiUsable } from '../../entitlementsRetry'
-import { getMessages, type ChatErrorMessages, type Lang } from '../../i18n'
+import { getMessages, type ChatErrorMessages, type Lang, type LlmConnectionMessages } from '../../i18n'
 import { managedTokenFailureMessage } from './managedErrors'
+import { friendlyConnectionError } from './connectionErrors'
 import { MANAGED_PRESET_ID, sanitizeManagedCatalog, withManagedCatalog, type ManagedCatalog } from './managedCatalog'
 
 export type {
@@ -127,6 +128,17 @@ function effectiveBaseUrl(cfg: LlmConfigStored): string {
   if (!preset.editableBaseUrl) return preset.baseUrl
   const ps = cfg.byPreset[preset.id] ?? {}
   return ps.baseUrl?.trim() || preset.baseUrl
+}
+
+/** `raw` (an error of a request to `cfg`'s active provider) reworded when its server couldn't be
+ *  reached — instead of Node's bare `fetch failed` (see connectionErrors.ts). */
+export function connectionErrorMessage(
+  cfg: LlmConfigStored,
+  raw: string,
+  messages: { llmConnection: LlmConnectionMessages; managedOffline: string },
+): string {
+  const preset = presetOf(cfg.active)
+  return friendlyConnectionError(raw, { presetId: preset.id, impl: preset.impl, baseUrl: effectiveBaseUrl(cfg) }, messages)
 }
 
 /** Decrypt the active preset's key and fill defaults — in-memory only, never persisted.

@@ -59,6 +59,39 @@ export function noteOrderKey(groupId: string | null, folderId: string | null): s
   return 'ungrouped'
 }
 
+/** What was deleted, for `pruneNoteOrder`. */
+export interface NoteOrderRemoval {
+  groupIds?: Iterable<string>
+  folderIds?: Iterable<string>
+  noteIds?: Iterable<string>
+}
+
+/**
+ * `noteOrder` without what a deletion left behind: the contexts of the deleted groups and
+ * folders (`group:<id>`, `folder:<id>`) and the deleted notes' ids in every context (a list
+ * left empty goes too). Null when nothing changes, so the caller can skip the write.
+ */
+export function pruneNoteOrder(
+  noteOrder: Record<string, string[]>,
+  removed: NoteOrderRemoval,
+): Record<string, string[]> | null {
+  const deadKeys = new Set<string>()
+  for (const id of removed.groupIds ?? []) deadKeys.add(`group:${id}`)
+  for (const id of removed.folderIds ?? []) deadKeys.add(`folder:${id}`)
+  const deadNotes = new Set(removed.noteIds ?? [])
+
+  let changed = false
+  const next: Record<string, string[]> = {}
+  for (const [key, ids] of Object.entries(noteOrder)) {
+    if (deadKeys.has(key)) { changed = true; continue }
+    const kept = deadNotes.size > 0 && Array.isArray(ids) ? ids.filter((id) => !deadNotes.has(id)) : ids
+    if (kept.length !== ids.length) changed = true
+    if (kept.length === 0 && ids.length > 0) continue
+    next[key] = kept
+  }
+  return changed ? next : null
+}
+
 function applyOrder<N extends SidebarNoteLike>(notes: N[], orderedIds: string[] | undefined): N[] {
   if (!orderedIds || orderedIds.length === 0) return notes
   const idSet = new Set(orderedIds)

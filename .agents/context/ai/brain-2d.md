@@ -81,8 +81,14 @@ por fotograma.
   colocan después en abanico alrededor de su nota. Con ~420 notas + secciones tarda ~0,5 s en Node y
   bloquea el hilo al abrir: candidato a Worker si molesta.
 - `useConstellationLayout`: mismo grafo (`graphKey`: ids de nodos y aristas) ⇒ **mismas posiciones**,
-  solo se refrescan los datos; grafo distinto ⇒ parte de las posiciones previas y se asienta poco. La
-  cámara solo se reencaja si el usuario no la había movido.
+  solo se refrescan los datos. Grafo distinto ⇒ **solo se mueve lo nuevo** (y lo que cambió de grupo
+  o de padre): el resto va fijado (`fx`/`fy`) en un asentado corto y cada grupo conserva su ancla
+  previa, porque el anillo y el orden por tamaño cambian con el recuento. Un grupo nuevo, o las
+  primeras sueltas (también las de un grupo borrado), van al mayor hueco angular entre las anclas en
+  uso: su hueco recalculado puede caer encima de un grupo existente. Quitar nodos o aristas no mueve
+  nada, y una arista nueva entre nodos que ya estaban (de contenido o una relación) tampoco. El polvo
+  se siembra por id de nodo para que no cambie el de los demás. La cámara solo se reencaja si el usuario no la
+  había movido.
 - `useBrainGraph.ts` aporta dos campos que solo usa el 2D: `updated` y `textLength` (palabras ≈
   caracteres/6 para el polvo y el tamaño de la nota).
 

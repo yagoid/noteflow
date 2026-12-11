@@ -12,6 +12,7 @@ import { SelectionBar } from '../SelectionBar'
 import { openNoteWindowOnDragOut } from '../openNoteWindowOnDragOut'
 import { sidebarAnchorRef } from '../Sidebar/sidebarAnchor'
 import { formatNoteDate } from '../Sidebar/rowText'
+import { useCurrentDay } from '../useCurrentDay'
 import { PlacesRail, type RailEdit, type RailGroup } from './PlacesRail'
 import { NoteTimeline, type TimeKind, type TimelineDropMark, type TimelineEntry, type TimelineHandlers } from './NoteTimeline'
 import { SectionPreviewPane } from './SectionPreviewPane'
@@ -47,7 +48,6 @@ const EMPTY_IDS: ReadonlySet<string> = new Set()
 // How long the anchor gap holds a clicked row under the pointer: the double-click window
 // (500 ms is the Windows default), so a second click still lands on the same row.
 const ANCHOR_GAP_HOLD_MS = 500
-const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString()
 
 function readColumnWidths(): ColumnWidths {
   try {
@@ -131,14 +131,7 @@ export function ContentView({ place, onClose }: ContentViewProps) {
   // matching — else the edit would drop it from the list and close the preview mid-typing.
   const [editKeep, setEditKeep] = useState<{ noteId: string; query: string } | null>(null)
   // Day boundaries of the date blocks: refreshed when the date changes, not every render.
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const current = Date.now()
-      setNow((prev) => (sameDay(prev, current) ? prev : current))
-    }, 60_000)
-    return () => window.clearInterval(id)
-  }, [])
+  const now = useCurrentDay()
 
   // ── Notes of the place ───────────────────────────────────────────────────────
   const shownNotes = useMemo(
@@ -797,7 +790,7 @@ export function ContentView({ place, onClose }: ContentViewProps) {
   const summary = [
     plural(t.common.notesPlural, placeNotes.length),
     folderCount > 0 ? plural(t.common.foldersPlural, folderCount) : null,
-    lastEdited ? tf(t.contentView.lastEdited, { date: formatNoteDate(lastEdited.updated, t) }) : null,
+    lastEdited ? tf(t.contentView.lastEdited, { date: formatNoteDate(lastEdited.updated, t, now) }) : null,
   ].filter(Boolean).join(' · ')
 
   const movePatch = placeMovePatch(place, ctx)

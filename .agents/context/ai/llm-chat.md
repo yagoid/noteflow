@@ -51,6 +51,14 @@ estado de conexión y los modelos.
 
 - **ChatGPT:** OAuth en el navegador (PKCE, nonce, callback de loopback), tokens cifrados con el
   llavero, renovación y revocación; Responses API con streaming.
+- **Cancelar la conexión:** mientras ChatGPT espera el callback (hasta 5 min) o Copilot sondea el
+  código de dispositivo (hasta 15 min), el botón queda ocupado y la cuenta bloqueada. «Cancelar» llama
+  a `ai:llm-cancel-subscription-link`. Solo si de verdad abortó un inicio de sesión, la llamada de
+  conectar responde `cancelled: true` y la interfaz calla su error. Pasado ese punto (ChatGPT ya guardó
+  la cuenta y lista modelos) responde `false` y la conexión termina con su resultado real, error
+  incluido. Si OpenAI ya había emitido los tokens de una cuenta nueva, se revocan; en una
+  reautorización de una cuenta guardada no se revocan, porque no está confirmado que revocar el token
+  nuevo deje vivo el secreto guardado del mismo `client_id`.
 - **Claude:** usa el binario oficial de Claude Code que instaló el usuario, con su sesión de
   claude.ai. Cada turno arranca en un directorio temporal con las herramientas nativas, las
   personalizaciones y MCP **desactivados**, y recibe el contexto por stdin. Las acciones sobre notas
@@ -189,6 +197,11 @@ El chat **no usa el CLI**: actúa con function calling nativo ejecutado en main.
 - **Solo las destructivas** (`delete_note`, `delete_section`, `delete_group`, `delete_folder`) piden
   confirmación: main emite `ai:chat-confirm-request` y espera `ai:chat-confirm`; si se cancela,
   devuelve un `ToolResult` «user declined» sin abortar el turno.
+- Lo que ve el usuario de cada tool (etiqueta en curso, `summary` de la fila, destino de la
+  confirmación) sale de `electron/i18n.ts` → `chatTools` en el idioma de la app (`ctx.lang`); el
+  `content` que vuelve al modelo sigue en inglés, porque es para él (incluidos los errores que le
+  dicen cómo corregirse). El `summary` se guarda en el historial tal cual: no cambia si después se
+  cambia de idioma.
 - Las notas cifradas se listan pero no se leen ni se editan; las secciones `aiHidden` no se exponen.
 - Las ediciones de una nota existente avisan a `ctx.onNoteEdited`, que las apunta en el log de
   actividad por dispositivo (`userData/activity-log.json`). Bumpean el `updated` de la nota, pero la

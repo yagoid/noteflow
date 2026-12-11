@@ -1,16 +1,19 @@
 // Text helpers shared by the sidebar note rows (Sidebar.tsx) and the collapsed-group
 // peek (GroupPeek.tsx), so both show dates and search highlights the same way.
-import { isToday, isYesterday } from 'date-fns'
+import { isSameDay, subDays } from 'date-fns'
 import { escapeRegExp } from '../../lib/searchUtils'
 import { formatDate, formatDateStyle } from '../../i18n/formatDate'
 import { tf } from '../../i18n/format'
 import type { Messages } from '../../i18n'
 
-/** Relative note date: time today, "Yesterday", else month + day. */
-export function formatNoteDate(iso: string, t: Messages): string {
+/**
+ * Relative note date: time today, "Yesterday", else month + day. `today` is any time of the
+ * current day; components pass `useCurrentDay()` so the label changes at midnight.
+ */
+export function formatNoteDate(iso: string, t: Messages, today: number): string {
   const d = new Date(iso)
-  if (isToday(d)) return formatDate(d, 'HH:mm')
-  if (isYesterday(d)) return t.sidebar.yesterday
+  if (isSameDay(d, today)) return formatDate(d, 'HH:mm')
+  if (isSameDay(d, subDays(today, 1))) return t.sidebar.yesterday
   return formatDateStyle(d, 'dayMonth')
 }
 

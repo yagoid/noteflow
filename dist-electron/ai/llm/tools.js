@@ -46,6 +46,7 @@ exports.executeTool = executeTool;
 const node_crypto_1 = require("node:crypto");
 const noteFormat = __importStar(require("../../noteFormat"));
 const drawingText_1 = require("../../drawingText");
+const i18n_1 = require("../../i18n");
 /**
  * How the model colours a drawing (part of DRAWING_HOWTO). Only syntax that survives the conversion
  * to Excalidraw, checked per diagram type (`.agents/context/ai/editor-chat.md` § "Dibujos y la IA"): themes, hex
@@ -322,11 +323,15 @@ async function writeNoteRecord(ctx, dir, before, after) {
     await ctx.writeNote({ dir, files, deleteFiles: [...beforeFiles] });
     ctx.onNoteEdited?.(after.id);
 }
+/** The chat's labels for this tool context, in the app language. */
+const msgs = (ctx) => (0, i18n_1.getMessages)(ctx.lang ?? 'en').chatTools;
+/** `summary` = the localized label of the chat row; `content` = what the model reads (English). */
 function ok(summary, content) {
-    return { summary, content: content ?? summary };
+    return { summary, content };
 }
-function fail(message) {
-    return { summary: message, content: message, isError: true };
+/** `message` goes to the model; `summary` is its short localized form for the chat row. */
+function fail(message, summary) {
+    return { summary, content: message, isError: true };
 }
 /** Compact id↔title listing of the current notes, embedded in "not found" errors so the model can
  *  self-correct in the same step instead of reusing a stale/mistyped id. */
@@ -345,41 +350,44 @@ function noteNotFound(ctx, id) {
     const listing = listNotesBrief(ctx);
     return fail(`No note with id "${id}". Note ids are stable and never change, so this id is stale or mistyped — ` +
         `do not retry it verbatim. ` +
-        (listing ? `Use the correct id from the current notes below:\n${listing}` : 'There are currently no notes.'));
+        (listing ? `Use the correct id from the current notes below:\n${listing}` : 'There are currently no notes.'), msgs(ctx).failed.noteNotFound);
 }
 /** Self-correcting error for a missing section id — lists the note's real section ids. */
-function sectionNotFound(note, sid) {
+function sectionNotFound(ctx, note, sid) {
     const secs = note.sections.map((s) => `${s.name} [section_id=${s.id}]`).join(', ');
-    return fail(`No section "${sid}" in note "${note.title || 'Untitled'}". Its sections are: ${secs || '(none)'}.`);
+    const m = msgs(ctx);
+    return fail(`No section "${sid}" in note "${note.title || 'Untitled'}". Its sections are: ${secs || '(none)'}.`, (0, i18n_1.tf)(m.failed.sectionNotFound, { title: note.title || m.untitled }));
 }
 /** Human-readable description of what a destructive tool call will affect, resolved from the live
  *  store — for the in-chat confirmation prompt, so the user sees the actual target (a title) rather
  *  than an opaque id and can catch a wrong-target deletion before approving it. */
 function describeTarget(name, rawInput, ctx) {
     const input = (rawInput && typeof rawInput === 'object' ? rawInput : {});
+    const m = msgs(ctx).target;
+    const untitled = msgs(ctx).untitled;
     switch (name) {
         case 'delete_note': {
             const found = loadNote(ctx, asStr(input.note_id));
             if (found?.linked)
-                return `linked note "${found.note.title || 'Untitled'}" (it is only unlinked from NoteFlow — the file is not deleted)`;
+                return (0, i18n_1.tf)(m.linkedNote, { title: found.note.title || untitled });
             return found
-                ? `note "${found.note.title || 'Untitled'}"`
-                : `an unknown note (id ${asStr(input.note_id)} not found — it may already be gone)`;
+                ? (0, i18n_1.tf)(m.note, { title: found.note.title || untitled })
+                : (0, i18n_1.tf)(m.unknownNote, { id: asStr(input.note_id) });
         }
         case 'delete_section': {
             const found = loadNote(ctx, asStr(input.note_id));
             const sec = found?.note.sections.find((s) => s.id === asStr(input.section_id));
             return found && sec
-                ? `section "${sec.name}" in note "${found.note.title || 'Untitled'}"`
-                : 'a section that no longer exists';
+                ? (0, i18n_1.tf)(m.section, { name: sec.name, title: found.note.title || untitled })
+                : m.sectionGone;
         }
         case 'delete_group': {
             const g = ctx.readGroups().find((x) => x.id === asStr(input.group_id));
-            return g ? `group "${g.name}" (its notes are kept, just ungrouped)` : 'a group that no longer exists';
+            return g ? (0, i18n_1.tf)(m.group, { name: g.name }) : m.groupGone;
         }
         case 'delete_folder': {
             const f = ctx.readFolders().find((x) => x.id === asStr(input.folder_id));
-            return f ? `folder "${f.name}" (its notes keep their group)` : 'a folder that no longer exists';
+            return f ? (0, i18n_1.tf)(m.folder, { name: f.name }) : m.folderGone;
         }
         default:
             return name;
@@ -390,47 +398,41 @@ function describeTarget(name, rawInput, ctx) {
  *  ids→titles from the live store; falls back to a generic verb when the target can't be named. */
 function describeAction(name, rawInput, ctx) {
     const input = (rawInput && typeof rawInput === 'object' ? rawInput : {});
-    const noteTitle = (id) => loadNote(ctx, id)?.note.title?.trim() || 'note';
-    const groupName = (id) => ctx.readGroups().find((g) => g.id === id)?.name?.trim() || 'group';
-    const folderName = (id) => ctx.readFolders().find((f) => f.id === id)?.name?.trim() || 'folder';
+    const all = msgs(ctx);
+    const m = all.running;
+    const title = () => ({ title: loadNote(ctx, asStr(input.note_id))?.note.title?.trim() || all.someNote });
+    const group = () => ({ name: ctx.readGroups().find((g) => g.id === asStr(input.group_id))?.name?.trim() || all.someGroup });
+    const folder = () => ({ name: ctx.readFolders().find((f) => f.id === asStr(input.folder_id))?.name?.trim() || all.someFolder });
+    // `named` when the call names what it creates/searches, `plain` otherwise.
+    const optional = (value, key, named, plain) => {
+        const v = asStr(value).trim();
+        return v ? (0, i18n_1.tf)(named, { [key]: v }) : plain;
+    };
     switch (name) {
-        case 'list_notes': return 'Listing notes…';
-        case 'get_note': return `Reading "${noteTitle(asStr(input.note_id))}"…`;
-        case 'list_groups': return 'Listing groups…';
-        case 'search_notes': {
-            const q = asStr(input.query).trim();
-            return q ? `Searching for "${q}"…` : 'Searching notes…';
-        }
-        case 'create_note': {
-            const t = asStr(input.title).trim();
-            return t ? `Creating note "${t}"…` : 'Creating note…';
-        }
-        case 'update_note': return `Updating "${noteTitle(asStr(input.note_id))}"…`;
-        case 'add_section': {
-            const n = asStr(input.name).trim();
-            return n ? `Adding section "${n}"…` : 'Adding section…';
-        }
-        case 'update_section': return `Editing section of "${noteTitle(asStr(input.note_id))}"…`;
-        case 'rename_section': return `Renaming section of "${noteTitle(asStr(input.note_id))}"…`;
-        case 'create_group': {
-            const n = asStr(input.name).trim();
-            return n ? `Creating group "${n}"…` : 'Creating group…';
-        }
-        case 'create_folder': {
-            const n = asStr(input.name).trim();
-            return n ? `Creating folder "${n}"…` : 'Creating folder…';
-        }
-        case 'rename_group': return `Renaming group "${groupName(asStr(input.group_id))}"…`;
-        case 'rename_folder': return `Renaming folder "${folderName(asStr(input.folder_id))}"…`;
-        case 'delete_note': return `Deleting "${noteTitle(asStr(input.note_id))}"…`;
-        case 'delete_section': return `Deleting section of "${noteTitle(asStr(input.note_id))}"…`;
-        case 'delete_group': return `Deleting group "${groupName(asStr(input.group_id))}"…`;
-        case 'delete_folder': return `Deleting folder "${folderName(asStr(input.folder_id))}"…`;
+        case 'list_notes': return m.listNotes;
+        case 'get_note': return (0, i18n_1.tf)(m.readNote, title());
+        case 'list_groups': return m.listGroups;
+        case 'search_notes': return optional(input.query, 'query', m.searchFor, m.searchNotes);
+        case 'create_note': return optional(input.title, 'title', m.createNoteNamed, m.createNote);
+        case 'update_note': return (0, i18n_1.tf)(m.updateNote, title());
+        case 'add_section': return optional(input.name, 'name', m.addSectionNamed, m.addSection);
+        case 'update_section': return (0, i18n_1.tf)(m.editSection, title());
+        case 'rename_section': return (0, i18n_1.tf)(m.renameSection, title());
+        case 'create_group': return optional(input.name, 'name', m.createGroupNamed, m.createGroup);
+        case 'create_folder': return optional(input.name, 'name', m.createFolderNamed, m.createFolder);
+        case 'rename_group': return (0, i18n_1.tf)(m.renameGroup, group());
+        case 'rename_folder': return (0, i18n_1.tf)(m.renameFolder, folder());
+        case 'delete_note': return (0, i18n_1.tf)(m.deleteNote, title());
+        case 'delete_section': return (0, i18n_1.tf)(m.deleteSection, title());
+        case 'delete_group': return (0, i18n_1.tf)(m.deleteGroup, group());
+        case 'delete_folder': return (0, i18n_1.tf)(m.deleteFolder, folder());
         default: return name;
     }
 }
 async function executeTool(name, rawInput, ctx) {
     const input = (rawInput && typeof rawInput === 'object' ? rawInput : {});
+    const m = msgs(ctx);
+    const untitled = (title) => title || m.untitled;
     try {
         switch (name) {
             case 'list_notes': {
@@ -451,7 +453,7 @@ async function executeTool(name, rawInput, ctx) {
                     if (rows.length >= 60)
                         break;
                 }
-                return ok(`Listed ${rows.length} notes`, rows.length ? rows.join('\n') : 'No notes found.');
+                return ok((0, i18n_1.plural)(m.done.listedNotes, rows.length), rows.length ? rows.join('\n') : 'No notes found.');
             }
             case 'get_note': {
                 const found = loadNote(ctx, asStr(input.note_id));
@@ -459,9 +461,9 @@ async function executeTool(name, rawInput, ctx) {
                     return noteNotFound(ctx, asStr(input.note_id));
                 const { note, linked } = found;
                 if (note.encryption)
-                    return ok(`Read "${note.title}"`, `Note "${note.title}" is encrypted; its content is not readable.`);
+                    return ok((0, i18n_1.tf)(m.done.readNote, { title: untitled(note.title) }), `Note "${note.title}" is encrypted; its content is not readable.`);
                 if (linked && note.sections.every((s) => s.aiHidden))
-                    return ok(`Read "${note.title}"`, `Note "${note.title}" is hidden from the AI.`);
+                    return ok((0, i18n_1.tf)(m.done.readNote, { title: untitled(note.title) }), `Note "${note.title}" is hidden from the AI.`);
                 const body = note.sections
                     .filter((s) => !s.aiHidden) // sections hidden from the AI are never exposed to the model
                     .map((s) => {
@@ -477,7 +479,7 @@ async function executeTool(name, rawInput, ctx) {
                     : isPlainTextLinked(note)
                         ? `\n(Linked note: an external plain-text file (${note.sections[0]?.name ?? ''}), NOT Markdown, with a single section. Edit it with update_section, keeping the file's exact format (no Markdown); sections cannot be added, deleted or renamed.)`
                         : '\n(Linked note: an external Markdown file with a single section. Edit it with update_section; sections cannot be added, deleted or renamed.)';
-                return ok(`Read "${note.title}"`, `# ${note.title} [id=${note.id}]${linkedNote}\n${body}`);
+                return ok((0, i18n_1.tf)(m.done.readNote, { title: untitled(note.title) }), `# ${note.title} [id=${note.id}]${linkedNote}\n${body}`);
             }
             case 'list_groups': {
                 const groups = ctx.readGroups();
@@ -486,21 +488,21 @@ async function executeTool(name, rawInput, ctx) {
                     const subs = folders.filter((f) => f.groupId === g.id).map((f) => `${f.name}#${f.id}`).join(', ');
                     return `- ${g.name} [id=${g.id}]${g.archived ? ' (archived)' : ''}${subs ? ` folders: ${subs}` : ''}`;
                 });
-                return ok(`Listed ${groups.length} groups`, lines.length ? lines.join('\n') : 'No groups yet.');
+                return ok((0, i18n_1.plural)(m.done.listedGroups, groups.length), lines.length ? lines.join('\n') : 'No groups yet.');
             }
             case 'search_notes': {
                 if (!ctx.search)
-                    return ok('Search unavailable', 'Semantic search is unavailable (the local AI index is off).');
+                    return ok(m.done.searchUnavailable, 'Semantic search is unavailable (the local AI index is off).');
                 const k = typeof input.k === 'number' ? input.k : 6;
                 const hits = await ctx.search(asStr(input.query), k);
                 if (!hits.length)
-                    return ok('No matches', 'No relevant notes found.');
+                    return ok(m.done.noMatches, 'No relevant notes found.');
                 const lines = hits.map((h) => {
                     const found = loadNote(ctx, h.noteId);
                     const title = found?.note.title || 'Untitled';
                     return `- ${title} [id=${h.noteId}] :: ${stripBase64(h.snippet).slice(0, 200)}`;
                 });
-                return ok(`Found ${hits.length} matches`, lines.join('\n'));
+                return ok((0, i18n_1.plural)(m.done.foundMatches, hits.length), lines.join('\n'));
             }
             case 'create_note': {
                 const title = asStr(input.title).trim() || defaultNoteTitle();
@@ -523,7 +525,7 @@ async function executeTool(name, rawInput, ctx) {
                 const dir = noteFormat.noteDirname(id, title);
                 const { files } = noteFormat.serializeNoteFolder(note);
                 await ctx.writeNote({ dir, files });
-                return { ...ok(`Created note "${title}"`, `Created note "${title}" with id ${id} and ${sections.length} section(s).`), noteId: id };
+                return { ...ok((0, i18n_1.tf)(m.done.createdNote, { title }), `Created note "${title}" with id ${id} and ${sections.length} section(s).`), noteId: id };
             }
             case 'update_note': {
                 const found = loadNote(ctx, asStr(input.note_id));
@@ -552,19 +554,19 @@ async function executeTool(name, rawInput, ctx) {
                         favorited: !!after.favorited, archived: !!after.archived,
                     });
                     ctx.onNoteEdited?.(note.id);
-                    return ok(`Updated "${after.title}"`);
+                    return ok((0, i18n_1.tf)(m.done.updatedNote, { title: untitled(after.title) }), `Updated "${after.title}"`);
                 }
                 await writeNoteRecord(ctx, dir, note, after);
-                return ok(`Updated "${after.title}"`);
+                return ok((0, i18n_1.tf)(m.done.updatedNote, { title: untitled(after.title) }), `Updated "${after.title}"`);
             }
             case 'add_section': {
                 const found = loadNote(ctx, asStr(input.note_id));
                 if (!found)
                     return noteNotFound(ctx, asStr(input.note_id));
                 if (found.linked)
-                    return fail(LINKED_STRUCTURE_ERROR);
+                    return fail(LINKED_STRUCTURE_ERROR, m.failed.linkedStructure);
                 if (found.note.encryption)
-                    return fail('Cannot edit an encrypted note.');
+                    return fail('Cannot edit an encrypted note.', m.failed.encrypted);
                 const sid = makeId(6);
                 const now = new Date().toISOString();
                 const after = {
@@ -572,7 +574,7 @@ async function executeTool(name, rawInput, ctx) {
                     sections: [...found.note.sections, { id: sid, name: asStr(input.name).trim() || 'Section', content: asStr(input.content), isRawMode: asBool(input.raw) ?? false, created: now, updated: now }],
                 };
                 await writeNoteRecord(ctx, found.dir, found.note, after);
-                return ok(`Added section "${asStr(input.name)}"`, `Added section "${asStr(input.name)}" (id ${sid}).`);
+                return ok((0, i18n_1.tf)(m.done.addedSection, { name: asStr(input.name) }), `Added section "${asStr(input.name)}" (id ${sid}).`);
             }
             case 'update_section':
             case 'rename_section': {
@@ -580,21 +582,21 @@ async function executeTool(name, rawInput, ctx) {
                 if (!found)
                     return noteNotFound(ctx, asStr(input.note_id));
                 if (found.note.encryption)
-                    return fail('Cannot edit an encrypted note.');
+                    return fail('Cannot edit an encrypted note.', m.failed.encrypted);
                 const sid = asStr(input.section_id);
                 if (!found.note.sections.some((s) => s.id === sid))
-                    return sectionNotFound(found.note, sid);
+                    return sectionNotFound(ctx, found.note, sid);
                 if (found.linked) {
                     if (name === 'rename_section')
-                        return fail(LINKED_STRUCTURE_ERROR);
+                        return fail(LINKED_STRUCTURE_ERROR, m.failed.linkedStructure);
                     const section = found.note.sections.find((s) => s.id === sid);
                     if (section.aiHidden)
-                        return fail('This note is hidden from the AI; it cannot be edited by the assistant.');
+                        return fail('This note is hidden from the AI; it cannot be edited by the assistant.', m.failed.hiddenFromAi);
                     const res = await ctx.linked.writeBody(found.note.id, restoreStrippedImages(section.content, asStr(input.content)));
                     if (!res.ok)
-                        return fail(`Could not write the linked file: ${res.error}. Nothing was changed.`);
+                        return fail(`Could not write the linked file: ${res.error}. Nothing was changed.`, (0, i18n_1.tf)(m.failed.linkedWrite, { error: res.error }));
                     ctx.onNoteEdited?.(found.note.id);
-                    return ok('Updated section');
+                    return ok(m.done.updatedSection, 'Updated section');
                 }
                 const after = {
                     ...found.note,
@@ -604,40 +606,42 @@ async function executeTool(name, rawInput, ctx) {
                             : { content: restoreStrippedImages(s.content, asStr(input.content)) })),
                 };
                 await writeNoteRecord(ctx, found.dir, found.note, after);
-                return ok(name === 'rename_section' ? `Renamed section` : `Updated section`);
+                return name === 'rename_section'
+                    ? ok(m.done.renamedSection, 'Renamed section')
+                    : ok(m.done.updatedSection, 'Updated section');
             }
             case 'create_group': {
                 const groups = ctx.readGroups();
                 const id = makeId(8);
                 groups.push({ id, name: asStr(input.name).trim() || 'Group', color: normalizeGroupColor(asStr(input.color)), order: groups.length });
                 await ctx.writeGroups(groups);
-                return ok(`Created group "${asStr(input.name)}"`, `Created group "${asStr(input.name)}" with id ${id}.`);
+                return ok((0, i18n_1.tf)(m.done.createdGroup, { name: asStr(input.name) }), `Created group "${asStr(input.name)}" with id ${id}.`);
             }
             case 'create_folder': {
                 const groupId = asStr(input.group_id);
                 if (!ctx.readGroups().some((g) => g.id === groupId))
-                    return fail(`No group with id ${groupId}`);
+                    return fail(`No group with id ${groupId}`, m.failed.groupNotFound);
                 const folders = ctx.readFolders();
                 const id = makeId(8);
                 folders.push({ id, name: asStr(input.name).trim() || 'Folder', groupId, order: folders.filter((f) => f.groupId === groupId).length });
                 await ctx.writeFolders(folders);
-                return ok(`Created folder "${asStr(input.name)}"`, `Created folder "${asStr(input.name)}" with id ${id}.`);
+                return ok((0, i18n_1.tf)(m.done.createdFolder, { name: asStr(input.name) }), `Created folder "${asStr(input.name)}" with id ${id}.`);
             }
             case 'rename_group': {
                 const id = asStr(input.group_id);
                 const groups = ctx.readGroups();
                 if (!groups.some((g) => g.id === id))
-                    return fail(`No group with id ${id}`);
+                    return fail(`No group with id ${id}`, m.failed.groupNotFound);
                 await ctx.writeGroups(groups.map((g) => g.id === id ? { ...g, name: asStr(input.name).trim() || g.name } : g));
-                return ok(`Renamed group`);
+                return ok(m.done.renamedGroup, 'Renamed group');
             }
             case 'rename_folder': {
                 const id = asStr(input.folder_id);
                 const folders = ctx.readFolders();
                 if (!folders.some((f) => f.id === id))
-                    return fail(`No folder with id ${id}`);
+                    return fail(`No folder with id ${id}`, m.failed.folderNotFound);
                 await ctx.writeFolders(folders.map((f) => f.id === id ? { ...f, name: asStr(input.name).trim() || f.name } : f));
-                return ok(`Renamed folder`);
+                return ok(m.done.renamedFolder, 'Renamed folder');
             }
             case 'delete_note': {
                 if (isLinkedId(asStr(input.note_id))) {
@@ -646,7 +650,7 @@ async function executeTool(name, rawInput, ctx) {
                     if (!found)
                         return noteNotFound(ctx, asStr(input.note_id));
                     ctx.linked?.unlink(found.note.id);
-                    return ok(`Unlinked "${found.note.title}"`, `Unlinked the linked note "${found.note.title}" from NoteFlow. Its file was NOT deleted.`);
+                    return ok((0, i18n_1.tf)(m.done.unlinkedNote, { title: untitled(found.note.title) }), `Unlinked the linked note "${found.note.title}" from NoteFlow. Its file was NOT deleted.`);
                 }
                 const dir = findNoteDir(ctx, asStr(input.note_id));
                 if (!dir)
@@ -654,28 +658,28 @@ async function executeTool(name, rawInput, ctx) {
                 // Resolve the title before deleting so the summary names what was removed (catches wrong-target deletes).
                 const title = noteFormat.parseNoteDir(`${ctx.notesDir}/${dir}`)?.title || asStr(input.note_id);
                 ctx.deleteNoteDir(dir);
-                return ok(`Deleted note "${title}"`);
+                return ok((0, i18n_1.tf)(m.done.deletedNote, { title }), `Deleted note "${title}"`);
             }
             case 'delete_section': {
                 const found = loadNote(ctx, asStr(input.note_id));
                 if (!found)
                     return noteNotFound(ctx, asStr(input.note_id));
                 if (found.linked)
-                    return fail(LINKED_STRUCTURE_ERROR);
+                    return fail(LINKED_STRUCTURE_ERROR, m.failed.linkedStructure);
                 if (found.note.encryption)
-                    return fail('Cannot edit an encrypted note.');
+                    return fail('Cannot edit an encrypted note.', m.failed.encrypted);
                 const sid = asStr(input.section_id);
                 if (!found.note.sections.some((s) => s.id === sid))
-                    return sectionNotFound(found.note, sid);
+                    return sectionNotFound(ctx, found.note, sid);
                 const after = { ...found.note, sections: found.note.sections.filter((s) => s.id !== sid) };
                 await writeNoteRecord(ctx, found.dir, found.note, after);
-                return ok(`Deleted section`);
+                return ok(m.done.deletedSection, 'Deleted section');
             }
             case 'delete_group': {
                 const id = asStr(input.group_id);
                 const groups = ctx.readGroups();
                 if (!groups.some((g) => g.id === id))
-                    return fail(`No group with id ${id}`);
+                    return fail(`No group with id ${id}`, m.failed.groupNotFound);
                 // ungroup every note that lived in this group (keep the note, drop group+folder)
                 for (const { dir, note, linked } of allNotes(ctx)) {
                     if (note.group !== id)
@@ -687,13 +691,13 @@ async function executeTool(name, rawInput, ctx) {
                 }
                 await ctx.writeGroups(groups.filter((g) => g.id !== id));
                 await ctx.writeFolders(ctx.readFolders().filter((f) => f.groupId !== id));
-                return ok(`Deleted group`);
+                return ok(m.done.deletedGroup, 'Deleted group');
             }
             case 'delete_folder': {
                 const id = asStr(input.folder_id);
                 const folders = ctx.readFolders();
                 if (!folders.some((f) => f.id === id))
-                    return fail(`No folder with id ${id}`);
+                    return fail(`No folder with id ${id}`, m.failed.folderNotFound);
                 for (const { dir, note, linked } of allNotes(ctx)) {
                     if (note.folder !== id)
                         continue;
@@ -703,13 +707,14 @@ async function executeTool(name, rawInput, ctx) {
                         await writeNoteRecord(ctx, dir, note, { ...note, folder: undefined });
                 }
                 await ctx.writeFolders(folders.filter((f) => f.id !== id));
-                return ok(`Deleted folder`);
+                return ok(m.done.deletedFolder, 'Deleted folder');
             }
             default:
-                return fail(`Unknown tool: ${name}`);
+                return fail(`Unknown tool: ${name}`, (0, i18n_1.tf)(m.failed.unknownTool, { name }));
         }
     }
     catch (err) {
-        return fail(`Tool ${name} failed: ${err instanceof Error ? err.message : String(err)}`);
+        const error = err instanceof Error ? err.message : String(err);
+        return fail(`Tool ${name} failed: ${error}`, (0, i18n_1.tf)(m.failed.toolFailed, { error }));
     }
 }

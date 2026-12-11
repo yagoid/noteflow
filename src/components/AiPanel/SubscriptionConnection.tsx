@@ -15,6 +15,9 @@ export function SubscriptionConnection({ id, linked, revision, onChanged }: {
   const [accounts, setAccounts] = useState<ChatGptAccount[]>([])
   const [selection, select] = useState('')
   const [busy, setBusy] = useState(false)
+  // A sign-in that waits for the user in the browser (ChatGPT) or on GitHub (Copilot) can be
+  // cancelled; 'sent' once pressed. Main marks the result `cancelled` only if it really aborted it.
+  const [cancel, setCancel] = useState<'off' | 'ready' | 'sent'>('off')
   const [error, setError] = useState('')
   const [welcome, showWelcome] = useState(false)
   const isChatGpt = id === 'chatgpt'
@@ -33,9 +36,10 @@ export function SubscriptionConnection({ id, linked, revision, onChanged }: {
   const update = async (connect: boolean) => {
     setBusy(true)
     setError('')
+    setCancel(connect && (isChatGpt || id === 'copilot') ? 'ready' : 'off')
     try {
       const res = await window.noteflow.aiLlmLinkSubscription(id, connect, isChatGpt ? selection || null : undefined)
-      if (!res.ok) setError(res.error || t.aiPanel.provider.error)
+      if (!res.ok && !res.cancelled) setError(res.error || t.aiPanel.provider.error)
       if (isChatGpt) {
         const list = await window.noteflow.aiChatGptAccounts()
         setAccounts(list)
@@ -51,7 +55,16 @@ export function SubscriptionConnection({ id, linked, revision, onChanged }: {
       }
       await onChanged(res.models ?? [])
     } catch { setError(t.aiPanel.provider.error) }
-    finally { setBusy(false) }
+    finally {
+      setBusy(false)
+      setCancel('off')
+    }
+  }
+  const cancelSignIn = () => {
+    setCancel('sent')
+    // Too late (the sign-in already finished): hide Cancel and let the connection end as it will.
+    void window.noteflow.aiLlmCancelSubscriptionLink(id)
+      .then(aborted => { if (!aborted) setCancel('off') }, () => setCancel('off'))
   }
   const connect = !linked || (isChatGpt && selection !== active?.id)
   return (
@@ -72,11 +85,17 @@ export function SubscriptionConnection({ id, linked, revision, onChanged }: {
           <code className="select-all text-text">claude auth login</code>
         </p>
       )}
-      <button type="button" disabled={busy} onClick={() => void update(connect)}
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md ${settingsButtonClass}`}>
-        {busy && <Loader2 size={12} className="animate-spin" />}
-        {busy ? s.working : connect ? isChatGpt ? s.continueChatGpt : id === 'copilot' ? s.continueGitHub : s.linkSession : s.disconnect}
-      </button>
+      <div className="flex items-center gap-2">
+        <button type="button" disabled={busy} onClick={() => void update(connect)}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md ${settingsButtonClass}`}>
+          {busy && <Loader2 size={12} className="animate-spin" />}
+          {busy ? s.working : connect ? isChatGpt ? s.continueChatGpt : id === 'copilot' ? s.continueGitHub : s.linkSession : s.disconnect}
+        </button>
+        {busy && cancel !== 'off' && <button type="button" disabled={cancel === 'sent'} onClick={cancelSignIn}
+          className="px-1 py-1 hover:text-text disabled:opacity-40 disabled:cursor-not-allowed">
+          {t.common.cancel}
+        </button>}
+      </div>
       {error && <span role="alert" className="text-red break-words">{error}</span>}
       {welcome && linked && <div role="status" className="flex flex-col items-start gap-1">
         <p className="text-text">{s.welcome}</p>

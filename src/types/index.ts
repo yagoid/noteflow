@@ -1222,7 +1222,9 @@ declare global {
       aiLlmGetConfig: (preset?: string) => Promise<LlmConfigPublic>
       aiLlmPresets: () => Promise<LlmPreset[]>
       aiChatGptAccounts: () => Promise<{ id: string; label: string; active: boolean; connected: boolean }[]>
-      aiLlmLinkSubscription: (id: string, connect: boolean, registration?: string | null) => Promise<{ ok: boolean; error?: string; models?: string[] }>
+      aiLlmLinkSubscription: (id: string, connect: boolean, registration?: string | null) => Promise<{ ok: boolean; error?: string; models?: string[]; cancelled?: boolean }>
+      /** True when it aborted the sign-in in flight; false once it finished (too late to cancel). */
+      aiLlmCancelSubscriptionLink: (id: string) => Promise<boolean>
       // Fired when NoteFlow AI's model catalog (the managed preset's suggestedModels/modelMeta)
       // changes after main downloads it from the proxy — re-pull aiLlmPresets/aiLlmGetConfig
       onAiLlmPresetsChanged: (cb: () => void) => () => void

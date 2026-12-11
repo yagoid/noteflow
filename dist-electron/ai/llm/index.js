@@ -7,6 +7,7 @@ exports.byoFallbackProvider = byoFallbackProvider;
 exports.listPresets = listPresets;
 exports.acceptsModel = acceptsModel;
 exports.acceptsBaseUrl = acceptsBaseUrl;
+exports.connectionErrorMessage = connectionErrorMessage;
 exports.resolveConfig = resolveConfig;
 exports.resolveConfigAsync = resolveConfigAsync;
 exports.fetchManagedCatalog = fetchManagedCatalog;
@@ -32,6 +33,7 @@ const account_1 = require("../../account");
 const entitlementsRetry_1 = require("../../entitlementsRetry");
 const i18n_1 = require("../../i18n");
 const managedErrors_1 = require("./managedErrors");
+const connectionErrors_1 = require("./connectionErrors");
 const managedCatalog_1 = require("./managedCatalog");
 var presets_2 = require("./presets");
 Object.defineProperty(exports, "isSubscription", { enumerable: true, get: function () { return presets_2.isSubscription; } });
@@ -140,6 +142,12 @@ function effectiveBaseUrl(cfg) {
         return preset.baseUrl;
     const ps = cfg.byPreset[preset.id] ?? {};
     return ps.baseUrl?.trim() || preset.baseUrl;
+}
+/** `raw` (an error of a request to `cfg`'s active provider) reworded when its server couldn't be
+ *  reached — instead of Node's bare `fetch failed` (see connectionErrors.ts). */
+function connectionErrorMessage(cfg, raw, messages) {
+    const preset = (0, presets_1.presetOf)(cfg.active);
+    return (0, connectionErrors_1.friendlyConnectionError)(raw, { presetId: preset.id, impl: preset.impl, baseUrl: effectiveBaseUrl(cfg) }, messages);
 }
 /** Decrypt the active preset's key and fill defaults — in-memory only, never persisted.
  *  NOTE: for the managed `noteflow` preset this leaves apiKey empty — use

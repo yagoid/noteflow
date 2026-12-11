@@ -30,7 +30,7 @@ vi.mock('electron', () => ({
   shell: { openExternal: mocks.open },
 }))
 
-import { ChatGptProvider, hasChatGptSession, listChatGptAccounts, signInChatGpt, signOutChatGpt } from '../../electron/ai/llm/chatgpt'
+import { cancelChatGptSignIn, ChatGptProvider, hasChatGptSession, listChatGptAccounts, signInChatGpt, signOutChatGpt } from '../../electron/ai/llm/chatgpt'
 
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const clientId = 'oaiapp_testonly1'
@@ -161,6 +161,50 @@ describe('ChatGPT plan connections', () => {
     expect(auth().searchParams.get('id_token_hint')).toBeTruthy()
     expect(listChatGptAccounts()).toHaveLength(1)
     expect(hasChatGptSession()).toBe(true)
+  })
+
+  it('cancels a sign-in still waiting for the browser and frees the account lock', async () => {
+    expect(cancelChatGptSignIn()).toBe(false)
+    mocks.open.mockResolvedValue(undefined)
+    const pending = signInChatGpt()
+    await vi.waitFor(() => expect(mocks.open).toHaveBeenCalled())
+    expect(cancelChatGptSignIn()).toBe(true)
+    expect(cancelChatGptSignIn()).toBe(false)
+    await expect(pending).rejects.toThrow('cancelled')
+    expect(hasChatGptSession()).toBe(false)
+    mockOAuth()
+    await signInChatGpt()
+    expect(hasChatGptSession()).toBe(true)
+    // Once the sign-in finished there is nothing left to cancel: main keeps the real outcome.
+    expect(cancelChatGptSignIn()).toBe(false)
+  })
+
+  it('revokes the tokens instead of saving the account when cancelled after the callback', async () => {
+    const { http } = mockOAuth()
+    const exchange = http.getMockImplementation()!
+    http.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === endpoint) cancelChatGptSignIn()
+      return exchange(url, init)
+    })
+    await expect(signInChatGpt()).rejects.toThrow('cancelled')
+    expect(hasChatGptSession()).toBe(false)
+    expect(listChatGptAccounts()).toHaveLength(0)
+    await vi.waitFor(() => expect(http.mock.calls.find(([u]) => u.endsWith('/revoke'))?.[1]?.body?.toString())
+      .toContain('token=synthetic-refresh'))
+  })
+
+  it('keeps the saved connection and revokes nothing when a re-authorization is cancelled after the callback', async () => {
+    mockOAuth()
+    await signInChatGpt()
+    const { http } = mockOAuth()
+    const exchange = http.getMockImplementation()!
+    http.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === endpoint) cancelChatGptSignIn()
+      return exchange(url, init)
+    })
+    await expect(signInChatGpt()).rejects.toThrow('cancelled')
+    expect(hasChatGptSession()).toBe(true)
+    expect(http.mock.calls.some(([u]) => u.endsWith('/revoke'))).toBe(false)
   })
 
   it('still signs out locally when remote revocation cannot be confirmed', async () => {

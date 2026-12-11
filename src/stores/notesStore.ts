@@ -41,6 +41,10 @@ import { mergeContent, mergeInEditorForm, rebaseContent, sameTextInEditor } from
 import type { SectionSave } from '../lib/externalContentSync'
 import { keepNotesChangedDuringLoad } from '../lib/reloadGuard'
 import type { ContentPlace } from '../lib/contentView'
+// Cycle with groupsStore (it imports this store): both only read the other inside actions.
+import { useGroupsStore } from './groupsStore'
+import { useLanguageStore } from './languageStore'
+import { tf } from '../i18n/format'
 import {
   type OpenPane,
   type PaneLayout,
@@ -113,6 +117,12 @@ export async function closeWindowAfterSaving(): Promise<void> {
 
 const newPaneId = () => nanoid(8)
 
+/** Title of the copy made by duplicateNote, in the app language at the moment of duplicating. */
+function noteCopyTitle(title: string): string {
+  const t = useLanguageStore.getState().dict.common
+  return tf(t.noteCopyTitle, { title: title || t.untitled })
+}
+
 /** Store slice for a pane layout: the layout plus the derived activeNoteId. */
 function layoutState(layout: PaneLayout): Pick<NotesState, 'openPanes' | 'activePaneId' | 'activeNoteId'> {
   return { openPanes: layout.panes, activePaneId: layout.activePaneId, activeNoteId: activeNoteOf(layout) }
@@ -124,6 +134,13 @@ function layoutOf(s: NotesState): PaneLayout {
 
 function isPrunable(note: Note): boolean {
   return isDefaultNoteTitle(note.title) && note.sections.every((s) => !s.content.trim())
+}
+
+/** A deleted note's id leaves every manual order (note-order.json). Its file is already gone: a failure only logs. */
+function forgetDeletedNoteOrder(id: string): void {
+  useGroupsStore.getState().forgetNotesInOrder([id]).catch((err) => {
+    console.error('[notes] failed to drop a deleted note from note-order.json:', String(err))
+  })
 }
 
 const alarmSignature = (note: Note) => JSON.stringify(collectAlarms([note]))
@@ -1524,7 +1541,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
     const now = new Date().toISOString()
     const draft: Omit<Note, 'filePath' | 'raw'> = {
       id: newId,
-      title: source.title ? `${source.title} (copy)` : 'Untitled (copy)',
+      title: noteCopyTitle(source.title),
       tags: [...source.tags],
       created: now,
       updated: now,
@@ -1601,6 +1618,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
         sessionPasswords,
       }
     })
+    forgetDeletedNoteOrder(id)
   },
 
   archiveNote: (id) => noteWriteQueue.run(id, async () => {
@@ -1817,6 +1835,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
         ...layoutState(removeNotesFromLayout(layoutOf(s), new Set([id]), fallback, newPaneId())),
       }
     })
+    forgetDeletedNoteOrder(id)
   }),
 
   encryptNote: (id, password, options) => {

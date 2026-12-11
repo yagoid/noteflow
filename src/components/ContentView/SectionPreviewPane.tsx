@@ -3,6 +3,7 @@ import type { CSSProperties, Ref } from 'react'
 import { ExternalLink, Lock, X } from 'lucide-react'
 import { FolderIcon } from '../Sidebar/NoteFolderHeader'
 import { formatNoteDate } from '../Sidebar/rowText'
+import { useCurrentDay } from '../useCurrentDay'
 import { rawPreviewText, sectionCardStats, sectionPreviewHtml } from '../../lib/noteOverviewGrid'
 import { isLinkedReadOnly, linkedPreviewOptions, sectionShowsRaw } from '../../lib/linkedNotes'
 import { colorChannels, resolveGroupColor, type TagColorMap } from '../../lib/tagColors'
@@ -50,6 +51,7 @@ export function SectionPreviewPane({
   paneRef, open, note, sectionId, groupName, groupChannels, folderName, folderIcon, sectionTagColors, onClose, onOpenInEditor, onEdit,
 }: SectionPreviewPaneProps) {
   const t = useT()
+  const today = useCurrentDay()
   const proseFont = proseFontStack(useEditorSettingsStore((s) => s.fontFamily))
   const index = note && sectionId ? note.sections.findIndex((s) => s.id === sectionId) : -1
   const section = index === -1 || !note ? null : note.sections[index]
@@ -118,7 +120,7 @@ export function SectionPreviewPane({
                 <div className="cv-pv-meta">
                   {tf(t.contentView.sectionPosition, { index: index + 1, total: note.sections.length })}
                   {' · '}{statLabel}
-                  {edited && <>{' · '}{tf(t.contentView.editedAt, { date: formatNoteDate(edited.toISOString(), t) })}</>}
+                  {edited && <>{' · '}{tf(t.contentView.editedAt, { date: formatNoteDate(edited.toISOString(), t, today) })}</>}
                 </div>
                 {editable ? (
                   <div className="cv-pv-body" style={{ '--prose-font-family': proseFont } as CSSProperties}>

@@ -624,6 +624,7 @@ const api = {
   aiChatGptAccounts: () => ipcRenderer.invoke('ai:chatgpt-accounts'),
   aiLlmLinkSubscription: (id: string, connect: boolean, registration?: string | null) =>
     ipcRenderer.invoke('ai:llm-link-subscription', id, connect, registration),
+  aiLlmCancelSubscriptionLink: (id: string) => ipcRenderer.invoke('ai:llm-cancel-subscription-link', id),
   // NoteFlow AI's model catalog changed (downloaded from the proxy) → re-pull the presets.
   onAiLlmPresetsChanged: (cb: () => void) => {
     const wrapper = () => cb()

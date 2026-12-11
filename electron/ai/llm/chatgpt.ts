@@ -4,7 +4,7 @@ import { chatGptAccountSignal, getChatGptAccess } from './chatgptAccounts'
 import { assertChatGptResponse, ChatGptHttpError, chatGptMessages } from './chatgptMessages'
 import { chatGptApi } from './chatgptOAuth'
 
-export { hasChatGptSession, listChatGptAccounts, signInChatGpt, signOutChatGpt } from './chatgptAccounts'
+export { cancelChatGptSignIn, hasChatGptSession, listChatGptAccounts, signInChatGpt, signOutChatGpt } from './chatgptAccounts'
 
 type Item = Record<string, unknown>
 const toolNamespace = 'noteflow'

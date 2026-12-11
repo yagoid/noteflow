@@ -1,10 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ChatGptProvider = exports.signOutChatGpt = exports.signInChatGpt = exports.listChatGptAccounts = exports.hasChatGptSession = void 0;
+exports.ChatGptProvider = exports.signOutChatGpt = exports.signInChatGpt = exports.listChatGptAccounts = exports.hasChatGptSession = exports.cancelChatGptSignIn = void 0;
 const chatgptAccounts_1 = require("./chatgptAccounts");
 const chatgptMessages_1 = require("./chatgptMessages");
 const chatgptOAuth_1 = require("./chatgptOAuth");
 var chatgptAccounts_2 = require("./chatgptAccounts");
+Object.defineProperty(exports, "cancelChatGptSignIn", { enumerable: true, get: function () { return chatgptAccounts_2.cancelChatGptSignIn; } });
 Object.defineProperty(exports, "hasChatGptSession", { enumerable: true, get: function () { return chatgptAccounts_2.hasChatGptSession; } });
 Object.defineProperty(exports, "listChatGptAccounts", { enumerable: true, get: function () { return chatgptAccounts_2.listChatGptAccounts; } });
 Object.defineProperty(exports, "signInChatGpt", { enumerable: true, get: function () { return chatgptAccounts_2.signInChatGpt; } });

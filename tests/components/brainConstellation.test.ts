@@ -61,16 +61,109 @@ describe('buildConstellation', () => {
     expect(R.byId.get(m.nodes[1].id)!.node.label).toBe('renamed')
   })
 
-  it('moves the old nodes only a little when a note is added', () => {
+  const moved = (from: ReturnType<typeof buildConstellation>, to: ReturnType<typeof buildConstellation>, skip = new Set<string>()) =>
+    from.nodes.filter((n) => !skip.has(n.id) && to.byId.has(n.id))
+      .filter((n) => { const m = to.byId.get(n.id)!; return m.x !== n.x || m.y !== n.y })
+      .map((n) => n.id)
+
+  it('moves only the new note when one is added, and lays it by its group', () => {
     const L = buildConstellation(vault())
     const M = buildConstellation(vault(1), L)
-    expect(M.byId.has('n:work-new0')).toBe(true)
-    let far = 0
-    for (const n of L.nodes) {
-      const m = M.byId.get(n.id)!
-      far = Math.max(far, Math.hypot(m.x - n.x, m.y - n.y))
+    expect(moved(L, M)).toEqual([])
+    const added = M.byId.get('n:work-new0')!, hub = M.byId.get('g:work')!
+    expect(Math.hypot(added.x - hub.x, added.y - hub.y)).toBeLessThan(80)
+    // Its neighbours' dust stays too: each grain is seeded by its own node.
+    for (const b of L.dust) {
+      const same = M.dust.find((d) => d.group === b.group && d.alpha === b.alpha)!
+      expect(Array.from(same.pts.slice(0, b.pts.length))).toEqual(Array.from(b.pts))
     }
-    expect(far).toBeLessThan(40)
+  })
+
+  it('moves nothing when a note or an edge goes', () => {
+    const L = buildConstellation(vault(1))
+    const m = vault()
+    m.contentEdges = []
+    const M = buildConstellation(m, L)
+    expect(M.key).not.toBe(L.key)
+    expect(moved(L, M)).toEqual([])
+  })
+
+  it('keeps the old groups where they were when a group is added', () => {
+    const L = buildConstellation(vault())
+    const m = vault()
+    m.nodes.push({ id: 'g:trip', kind: 'group', label: 'trip', colorVar: '--accent', refId: 'trip' })
+    for (let i = 0; i < 3; i++) {
+      m.nodes.push({ id: `n:trip${i}`, kind: 'note', label: `trip${i}`, colorVar: '--accent', refId: `trip${i}`, noteId: `trip${i}`, groupId: 'g:trip' })
+      m.structureEdges.push({ source: 'g:trip', target: `n:trip${i}` })
+    }
+    const M = buildConstellation(m, L)
+    expect(moved(L, M)).toEqual([])
+    expect(M.groups.find((g) => g.id === 'g:trip')!.notes).toBe(3)
+  })
+
+  // How far a point is from the nearest hub of a group other than `but` (the AI profile's, at the
+  // core, aside).
+  const nearestHub = (L: ReturnType<typeof buildConstellation>, x: number, y: number, but?: string) =>
+    Math.min(...L.groups.filter((g) => g.id !== but && g.id !== 'g:ai').map((g) => Math.hypot(g.hub.x - x, g.hub.y - y)))
+  const centroid = (L: ReturnType<typeof buildConstellation>, ids: string[]) => {
+    const pts = ids.map((id) => L.byId.get(id)!)
+    return [pts.reduce((a, p) => a + p.x, 0) / pts.length, pts.reduce((a, p) => a + p.y, 0) / pts.length] as const
+  }
+  const withoutLoose = (m: BrainGraphModel): BrainGraphModel => ({ ...m, nodes: m.nodes.filter((n) => n.kind !== 'note' || n.groupId) })
+
+  it('puts a new group, even the biggest, in a place of its own', () => {
+    const L = buildConstellation(vault())
+    const m = vault()
+    m.nodes.push({ id: 'g:trip', kind: 'group', label: 'trip', colorVar: '--accent', refId: 'trip' })
+    const trip: string[] = []
+    for (let i = 0; i < 12; i++) {
+      trip.push(`n:trip${i}`)
+      m.nodes.push({ id: `n:trip${i}`, kind: 'note', label: `trip${i}`, colorVar: '--accent', refId: `trip${i}`, noteId: `trip${i}`, groupId: 'g:trip' })
+      m.structureEdges.push({ source: 'g:trip', target: `n:trip${i}` })
+    }
+    const M = buildConstellation(m, L)
+    const hub = M.byId.get('g:trip')!
+    expect(nearestHub(M, hub.x, hub.y, 'g:trip')).toBeGreaterThan(60)
+    for (const id of trip) {
+      const n = M.byId.get(id)!
+      expect(Math.hypot(n.x - hub.x, n.y - hub.y), id).toBeLessThan(nearestHub(M, n.x, n.y, 'g:trip'))
+    }
+  })
+
+  it('puts the first ungrouped notes in a place of their own', () => {
+    const L = buildConstellation(withoutLoose(vault()))
+    const M = buildConstellation(vault(), L)
+    const [x, y] = centroid(M, ['n:inbox', 'n:loose'])
+    expect(nearestHub(M, x, y)).toBeGreaterThan(60)
+  })
+
+  it('gives the notes of a deleted group a place of their own, as ungrouped', () => {
+    const L = buildConstellation(withoutLoose(vault()))
+    const m = withoutLoose(vault())
+    const work = m.nodes.filter((n) => n.groupId === 'g:work').map((n) => n.id)
+    m.nodes = m.nodes.filter((n) => n.id !== 'g:work').map((n) => n.groupId === 'g:work' ? { ...n, groupId: undefined } : n)
+    m.structureEdges = m.structureEdges.filter((e) => e.source !== 'g:work')
+    const M = buildConstellation(m, L)
+    const [x, y] = centroid(M, work)
+    expect(nearestHub(M, x, y)).toBeGreaterThan(60)
+  })
+
+  it('lays out from scratch over an empty previous layout', () => {
+    const empty = buildConstellation({ nodes: [], structureEdges: [], contentEdges: [], relationEdges: [] })
+    const M = buildConstellation(vault(), empty)
+    expect(M.nodes.map((n) => [n.x, n.y])).toEqual(buildConstellation(vault()).nodes.map((n) => [n.x, n.y]))
+  })
+
+  it('lays a note moved to another group again, by its new group', () => {
+    const L = buildConstellation(vault())
+    const m = vault()
+    const i = m.nodes.findIndex((n) => n.id === 'n:work0')
+    m.nodes[i] = { ...m.nodes[i], groupId: 'g:home' }
+    m.structureEdges = m.structureEdges.map((e) => e.target === 'n:work0' ? { source: 'g:home', target: 'n:work0' } : e)
+    const M = buildConstellation(m, L)
+    expect(moved(L, M)).toEqual(['n:work0'])
+    const note = M.byId.get('n:work0')!, home = M.byId.get('g:home')!
+    expect(Math.hypot(note.x - home.x, note.y - home.y)).toBeLessThan(80)
   })
 })
 

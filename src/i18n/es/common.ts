@@ -51,6 +51,7 @@ export const common = {
   deleteSection: 'Eliminar sección',
   duplicateSection: 'Duplicar sección',
   sectionCopyName: '{name} (copia)',
+  noteCopyTitle: '{title} (copia)',
   createdAt: 'Creado {date}',
   defaultSectionName: 'Nota',
   newSectionName: 'Nueva',

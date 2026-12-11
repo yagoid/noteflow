@@ -78,7 +78,7 @@ async function verifyIdentity(token, clientId, nonce, lang) {
         throw invalid();
     return { subject: p.sub, email: typeof p.email === 'string' ? p.email : '' };
 }
-async function authorizeChatGpt(hostId, previous, openBrowser, lang) {
+async function authorizeChatGpt(hostId, previous, openBrowser, lang, cancel) {
     const m = (0, chatgptMessages_1.chatGptMessages)(lang);
     const state = (0, node_crypto_1.randomBytes)(32).toString('base64url');
     const nonce = (0, node_crypto_1.randomBytes)(32).toString('base64url');
@@ -87,11 +87,17 @@ async function authorizeChatGpt(hostId, previous, openBrowser, lang) {
     const server = (0, node_http_1.createServer)();
     server.requestTimeout = 10000;
     const timeout = setTimeout(() => controller.abort(new Error(m.timeout)), 5 * 60 * 1000);
+    // The user cancels from Settings while the browser is still open: stop waiting for the callback.
+    const onCancel = () => controller.abort(cancel?.reason);
+    cancel?.addEventListener('abort', onCancel, { once: true });
     try {
+        cancel?.throwIfAborted();
         await new Promise((resolve, reject) => {
             server.once('error', reject);
             server.listen(0, '127.0.0.1', resolve);
         });
+        // Cancelled while listening: don't open the browser. No await from here to the Promise.all below.
+        controller.signal.throwIfAborted();
         const origin = 'http://127.0.0.1:' + server.address().port;
         const redirect = origin + callbackPath;
         const url = new URL(issuer + '/api/accounts/authorize');
@@ -144,6 +150,7 @@ async function authorizeChatGpt(hostId, previous, openBrowser, lang) {
     }
     finally {
         clearTimeout(timeout);
+        cancel?.removeEventListener('abort', onCancel);
         server.close();
         server.closeAllConnections();
     }

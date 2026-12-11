@@ -19,6 +19,7 @@ import { GROUP_PEEK_PORTAL_ATTR, SIDEBAR_SURFACE_ATTR } from './sidebarAnchor'
 import { useOpenNoteSection } from './useOpenNoteSection'
 import { resolveOpenSectionId } from '../../lib/sectionLine'
 import { formatExpiry, formatNoteDate, renderHighlightedText } from './rowText'
+import { useCurrentDay } from '../useCurrentDay'
 import { useT } from '../../i18n/useT'
 import { tf } from '../../i18n/format'
 import type { SidebarItem } from './useSidebarGroups'
@@ -683,6 +684,7 @@ const PeekRow = memo(function PeekRow({
   onOpenSection,
 }: PeekRowProps) {
   const t = useT()
+  const today = useCurrentDay()
   return (
     // data-note-row: what NoteSectionMap treats as its row (resting on it opens the section
     // peek, beside this panel; [data-peeking] while it is up).
@@ -714,7 +716,7 @@ const PeekRow = memo(function PeekRow({
             </span>
           )}
           <span className="flex-shrink-0 ml-0.5 text-[10px] font-mono text-text-muted/50">
-            {formatNoteDate(note.updated, t)}
+            {formatNoteDate(note.updated, t, today)}
           </span>
         </div>
         {sectionsStyle === 'row' ? (

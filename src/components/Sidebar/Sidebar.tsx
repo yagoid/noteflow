@@ -40,6 +40,7 @@ import { GroupPeek, type GroupPeekController } from './GroupPeek'
 import { SidebarFooterMenu } from './SidebarFooterMenu'
 import { SidebarIdentity } from './SidebarIdentity'
 import { formatExpiry, formatNoteDate, renderHighlightedText } from './rowText'
+import { useCurrentDay } from '../useCurrentDay'
 import { useT } from '../../i18n/useT'
 import { tf } from '../../i18n/format'
 import type { GroupColor, Note } from '../../types'
@@ -129,6 +130,7 @@ const NoteRow = memo(function NoteRow({
   handlers,
 }: NoteRowProps) {
   const t = useT()
+  const today = useCurrentDay()
   return (
     <li
       data-note-row
@@ -195,7 +197,7 @@ const NoteRow = memo(function NoteRow({
             </span>
           )}
           <span className="text-xs font-mono text-text-muted/50 flex-shrink-0 ml-1">
-            {formatNoteDate(note.updated, t)}
+            {formatNoteDate(note.updated, t, today)}
           </span>
         </div>
         {sectionsStyle === 'row' ? (

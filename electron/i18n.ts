@@ -87,6 +87,96 @@ export interface ChatErrorMessages {
   assistantOff: string
 }
 
+// "Couldn't connect" of a BYO / local LLM server (Test, Load list, chat): `{url}` = its base URL.
+// `local` for an address on this computer (Ollama, LM Studio…), `remote` for the rest.
+export interface LlmConnectionMessages {
+  local: string
+  remote: string
+}
+
+type Plural = { one: string; other: string }
+
+// What the chat agent's tool calls show in the chat activity rows and the confirmation card
+// (electron/ai/llm/tools.ts). Only these UI labels: what the tools answer to the model stays
+// in English. `{title}` = note title, `{name}` = section/group/folder name, `{count}` = number.
+export interface ChatToolMessages {
+  untitled: string
+  someNote: string
+  someGroup: string
+  someFolder: string
+  running: {
+    listNotes: string
+    readNote: string
+    listGroups: string
+    searchFor: string
+    searchNotes: string
+    createNoteNamed: string
+    createNote: string
+    updateNote: string
+    addSectionNamed: string
+    addSection: string
+    editSection: string
+    renameSection: string
+    createGroupNamed: string
+    createGroup: string
+    createFolderNamed: string
+    createFolder: string
+    renameGroup: string
+    renameFolder: string
+    deleteNote: string
+    deleteSection: string
+    deleteGroup: string
+    deleteFolder: string
+  }
+  done: {
+    listedNotes: Plural
+    listedGroups: Plural
+    readNote: string
+    searchUnavailable: string
+    noMatches: string
+    foundMatches: Plural
+    createdNote: string
+    updatedNote: string
+    addedSection: string
+    updatedSection: string
+    renamedSection: string
+    createdGroup: string
+    createdFolder: string
+    renamedGroup: string
+    renamedFolder: string
+    unlinkedNote: string
+    deletedNote: string
+    deletedSection: string
+    deletedGroup: string
+    deletedFolder: string
+    cancelled: string
+  }
+  failed: {
+    noteNotFound: string
+    sectionNotFound: string
+    groupNotFound: string
+    folderNotFound: string
+    encrypted: string
+    linkedStructure: string
+    hiddenFromAi: string
+    linkedWrite: string
+    unknownTool: string
+    toolFailed: string
+  }
+  // Confirmation card of a destructive tool: what it will affect.
+  target: {
+    linkedNote: string
+    note: string
+    unknownNote: string
+    section: string
+    sectionGone: string
+    group: string
+    groupGone: string
+    folder: string
+    folderGone: string
+  }
+}
+
 export interface SyncMessages {
   // Suffix of the title of a conflict copy made by the NoteFlow Cloud pull:
   // '<title> (<conflictCopy> YYYY-MM-DD HH:mm)'.
@@ -110,6 +200,8 @@ export interface Messages {
   notifications: NotificationMessages
   dialogs: DialogMessages
   chatErrors: ChatErrorMessages
+  llmConnection: LlmConnectionMessages
+  chatTools: ChatToolMessages
   sync: SyncMessages
 }
 
@@ -188,6 +280,86 @@ const en: Messages = {
     managedKeychainLocked: "Couldn't unlock your saved NoteFlow session — your system keychain may be locked. Unlock it and try again.",
     managedServiceUnavailable: 'The NoteFlow account service is temporarily unavailable. Please try again in a moment.',
     assistantOff: 'The AI assistant is turned off. Turn it back on in Settings → AI.',
+  },
+  llmConnection: {
+    local: "Couldn't connect to {url}. Check that the server is running (for Ollama, open the app or run ollama serve) and that the address is right.",
+    remote: "Couldn't connect to {url}. Check your internet connection and the server address.",
+  },
+  chatTools: {
+    untitled: 'Untitled',
+    someNote: 'note',
+    someGroup: 'group',
+    someFolder: 'folder',
+    running: {
+      listNotes: 'Listing notes…',
+      readNote: 'Reading "{title}"…',
+      listGroups: 'Listing groups…',
+      searchFor: 'Searching for "{query}"…',
+      searchNotes: 'Searching notes…',
+      createNoteNamed: 'Creating note "{title}"…',
+      createNote: 'Creating note…',
+      updateNote: 'Updating "{title}"…',
+      addSectionNamed: 'Adding section "{name}"…',
+      addSection: 'Adding section…',
+      editSection: 'Editing section of "{title}"…',
+      renameSection: 'Renaming section of "{title}"…',
+      createGroupNamed: 'Creating group "{name}"…',
+      createGroup: 'Creating group…',
+      createFolderNamed: 'Creating folder "{name}"…',
+      createFolder: 'Creating folder…',
+      renameGroup: 'Renaming group "{name}"…',
+      renameFolder: 'Renaming folder "{name}"…',
+      deleteNote: 'Deleting "{title}"…',
+      deleteSection: 'Deleting section of "{title}"…',
+      deleteGroup: 'Deleting group "{name}"…',
+      deleteFolder: 'Deleting folder "{name}"…',
+    },
+    done: {
+      listedNotes: { one: 'Listed 1 note', other: 'Listed {count} notes' },
+      listedGroups: { one: 'Listed 1 group', other: 'Listed {count} groups' },
+      readNote: 'Read "{title}"',
+      searchUnavailable: 'Search unavailable',
+      noMatches: 'No matches',
+      foundMatches: { one: 'Found 1 match', other: 'Found {count} matches' },
+      createdNote: 'Created note "{title}"',
+      updatedNote: 'Updated "{title}"',
+      addedSection: 'Added section "{name}"',
+      updatedSection: 'Updated section',
+      renamedSection: 'Renamed section',
+      createdGroup: 'Created group "{name}"',
+      createdFolder: 'Created folder "{name}"',
+      renamedGroup: 'Renamed group',
+      renamedFolder: 'Renamed folder',
+      unlinkedNote: 'Unlinked "{title}"',
+      deletedNote: 'Deleted note "{title}"',
+      deletedSection: 'Deleted section',
+      deletedGroup: 'Deleted group',
+      deletedFolder: 'Deleted folder',
+      cancelled: 'Cancelled',
+    },
+    failed: {
+      noteNotFound: 'Note not found',
+      sectionNotFound: 'Section not found in "{title}"',
+      groupNotFound: 'Group not found',
+      folderNotFound: 'Folder not found',
+      encrypted: "Can't edit an encrypted note",
+      linkedStructure: 'A linked note only lets its content be edited',
+      hiddenFromAi: 'This note is hidden from the AI',
+      linkedWrite: "Couldn't write the linked file: {error}",
+      unknownTool: 'Unknown tool: {name}',
+      toolFailed: 'Failed: {error}',
+    },
+    target: {
+      linkedNote: 'linked note "{title}" (it is only unlinked from NoteFlow — the file is not deleted)',
+      note: 'note "{title}"',
+      unknownNote: 'an unknown note (id {id} not found — it may already be gone)',
+      section: 'section "{name}" in note "{title}"',
+      sectionGone: 'a section that no longer exists',
+      group: 'group "{name}" (its notes are kept, just ungrouped)',
+      groupGone: 'a group that no longer exists',
+      folder: 'folder "{name}" (its notes keep their group)',
+      folderGone: 'a folder that no longer exists',
+    },
   },
   sync: {
     conflictCopy: 'conflict copy',
@@ -277,6 +449,86 @@ const es: Messages = {
     managedServiceUnavailable: 'El servicio de cuentas de NoteFlow no está disponible en este momento. Inténtalo de nuevo en un momento.',
     assistantOff: 'El asistente de IA está desactivado. Vuelve a activarlo en Ajustes → IA.',
   },
+  llmConnection: {
+    local: 'No se pudo conectar con {url}. Comprueba que el servidor está en marcha (con Ollama, abre la app o ejecuta ollama serve) y que la dirección es correcta.',
+    remote: 'No se pudo conectar con {url}. Comprueba tu conexión a internet y la dirección del servidor.',
+  },
+  chatTools: {
+    untitled: 'Sin título',
+    someNote: 'nota',
+    someGroup: 'grupo',
+    someFolder: 'carpeta',
+    running: {
+      listNotes: 'Listando notas…',
+      readNote: 'Leyendo «{title}»…',
+      listGroups: 'Listando grupos…',
+      searchFor: 'Buscando «{query}»…',
+      searchNotes: 'Buscando notas…',
+      createNoteNamed: 'Creando la nota «{title}»…',
+      createNote: 'Creando nota…',
+      updateNote: 'Actualizando «{title}»…',
+      addSectionNamed: 'Añadiendo la sección «{name}»…',
+      addSection: 'Añadiendo sección…',
+      editSection: 'Editando una sección de «{title}»…',
+      renameSection: 'Renombrando una sección de «{title}»…',
+      createGroupNamed: 'Creando el grupo «{name}»…',
+      createGroup: 'Creando grupo…',
+      createFolderNamed: 'Creando la carpeta «{name}»…',
+      createFolder: 'Creando carpeta…',
+      renameGroup: 'Renombrando el grupo «{name}»…',
+      renameFolder: 'Renombrando la carpeta «{name}»…',
+      deleteNote: 'Borrando «{title}»…',
+      deleteSection: 'Borrando una sección de «{title}»…',
+      deleteGroup: 'Borrando el grupo «{name}»…',
+      deleteFolder: 'Borrando la carpeta «{name}»…',
+    },
+    done: {
+      listedNotes: { one: '1 nota listada', other: '{count} notas listadas' },
+      listedGroups: { one: '1 grupo listado', other: '{count} grupos listados' },
+      readNote: 'Leída «{title}»',
+      searchUnavailable: 'Búsqueda no disponible',
+      noMatches: 'Sin resultados',
+      foundMatches: { one: '1 resultado', other: '{count} resultados' },
+      createdNote: 'Nota «{title}» creada',
+      updatedNote: '«{title}» actualizada',
+      addedSection: 'Sección «{name}» añadida',
+      updatedSection: 'Sección actualizada',
+      renamedSection: 'Sección renombrada',
+      createdGroup: 'Grupo «{name}» creado',
+      createdFolder: 'Carpeta «{name}» creada',
+      renamedGroup: 'Grupo renombrado',
+      renamedFolder: 'Carpeta renombrada',
+      unlinkedNote: '«{title}» desvinculada',
+      deletedNote: 'Nota «{title}» borrada',
+      deletedSection: 'Sección borrada',
+      deletedGroup: 'Grupo borrado',
+      deletedFolder: 'Carpeta borrada',
+      cancelled: 'Cancelado',
+    },
+    failed: {
+      noteNotFound: 'Nota no encontrada',
+      sectionNotFound: 'Sección no encontrada en «{title}»',
+      groupNotFound: 'Grupo no encontrado',
+      folderNotFound: 'Carpeta no encontrada',
+      encrypted: 'No se puede editar una nota cifrada',
+      linkedStructure: 'De una nota vinculada solo se puede editar el contenido',
+      hiddenFromAi: 'Esta nota está oculta para la IA',
+      linkedWrite: 'No se pudo escribir el archivo vinculado: {error}',
+      unknownTool: 'Herramienta desconocida: {name}',
+      toolFailed: 'Error: {error}',
+    },
+    target: {
+      linkedNote: 'la nota vinculada «{title}» (solo se desvincula de NoteFlow: el archivo no se borra)',
+      note: 'la nota «{title}»',
+      unknownNote: 'una nota desconocida (no hay ninguna con id {id}: puede que ya no exista)',
+      section: 'la sección «{name}» de la nota «{title}»',
+      sectionGone: 'una sección que ya no existe',
+      group: 'el grupo «{name}» (sus notas se conservan, sin grupo)',
+      groupGone: 'un grupo que ya no existe',
+      folder: 'la carpeta «{name}» (sus notas mantienen su grupo)',
+      folderGone: 'una carpeta que ya no existe',
+    },
+  },
   sync: {
     conflictCopy: 'copia en conflicto',
     unencryptedCopy: 'copia sin cifrar',
@@ -300,6 +552,18 @@ export function resolveLang(setting: LanguageSetting | undefined, getLocale: () 
 
 export function getMessages(lang: Lang): Messages {
   return lang === 'es' ? es : en
+}
+
+/** Fills `{key}` placeholders (same contract as the renderer's `tf` in src/i18n/format.ts). */
+export function tf(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : match,
+  )
+}
+
+/** Picks the singular/plural form by `count` (English and Spanish share the 1/other rule). */
+export function plural(p: { one: string; other: string }, count: number): string {
+  return tf(count === 1 ? p.one : p.other, { count })
 }
 
 export function getTrayMessages(lang: Lang): TrayMessages {

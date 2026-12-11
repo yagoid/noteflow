@@ -62,6 +62,7 @@ export function hasChatGptSession() {
 }
 
 let changing: 'signIn' | 'signOut' | null = null
+let signingIn: AbortController | undefined
 let generation = new AbortController()
 const renewing = new Map<string, Promise<string>>()
 const unusableRefreshCodes = new Set([
@@ -77,6 +78,8 @@ function invalidateRequests() {
 export async function signInChatGpt(lang: Lang = 'en', registrationId?: string | null) {
   if (changing) throw new Error(chatGptMessages(lang).busy)
   changing = 'signIn'
+  const cancel = new AbortController()
+  signingIn = cancel
   try {
     requireKeychain(lang)
     const registry = readAccounts(lang)
@@ -86,7 +89,16 @@ export async function signInChatGpt(lang: Lang = 'en', registrationId?: string |
     saveAccounts(registry) // The host ID must survive a declined/interrupted first registration.
     const hint = previous && { ...previous, idToken: previous.secret ? unseal(previous, lang).idToken : undefined,
       plan: previous.secret ? previous.enabled : undefined }
-    const result = await authorizeChatGpt(registry.hostId, hint, url => shell.openExternal(url), lang)
+    const result = await authorizeChatGpt(registry.hostId, hint, url => shell.openExternal(url), lang, cancel.signal)
+    if (cancel.signal.aborted) {
+      // Cancelled after OpenAI had already issued the tokens: drop them instead of saving the account.
+      // Revoke only a brand-new registration: on a re-authorization the grant may be the one behind
+      // the saved secret, and revoking it could disconnect the account the user meant to keep.
+      if (!readAccounts(lang).accounts.find(a => a.id === result.id)?.secret) {
+        void revokeChatGptTokens(result.id, result.tokens.refresh)
+      }
+      throw cancel.signal.reason
+    }
     // Merge with a refresh of the current/other accounts while the browser was open.
     const current = readAccounts(lang)
     const matching = current.accounts.find(a => a.id === result.id)
@@ -99,7 +111,20 @@ export async function signInChatGpt(lang: Lang = 'en', registrationId?: string |
     saveAccounts(current)
     if (current.active === account.id) invalidateRequests()
     if (!account.enabled) throw new Error(chatGptMessages(lang).denied)
-  } finally { changing = null }
+  } finally {
+    changing = null
+    if (signingIn === cancel) signingIn = undefined
+  }
+}
+
+/** Settings → AI "Cancel" while the browser sign-in is open. Without it the sign-in (and the
+ *  account lock) waits for the callback until the 5-minute timeout. True when it aborted one: that
+ *  sign-in then always rejects (nothing awaits between its last abort check and saving). False once
+ *  the sign-in finished, e.g. while main lists the new account's models. */
+export function cancelChatGptSignIn(lang: Lang = 'en'): boolean {
+  if (!signingIn || signingIn.signal.aborted) return false
+  signingIn.abort(new Error(chatGptMessages(lang).cancelled))
+  return true
 }
 
 export async function signOutChatGpt(lang: Lang = 'en') {

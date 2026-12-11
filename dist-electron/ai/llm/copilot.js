@@ -7,6 +7,7 @@ exports.CopilotProvider = void 0;
 exports.hasCopilotSession = hasCopilotSession;
 exports.limitedCopilotGrant = limitedCopilotGrant;
 exports.signInCopilot = signInCopilot;
+exports.cancelCopilotSignIn = cancelCopilotSignIn;
 exports.signOutCopilot = signOutCopilot;
 const electron_1 = require("electron");
 const node_crypto_1 = require("node:crypto");
@@ -135,6 +136,14 @@ async function signInCopilot(lang = 'en') {
         if (signingIn === controller)
             signingIn = undefined;
     }
+}
+/** Settings → AI "Cancel" while GitHub waits for the device code (polling lasts up to 15 min).
+ *  True when it aborted a sign-in, which then always rejects. */
+function cancelCopilotSignIn(lang = 'en') {
+    if (!signingIn || signingIn.signal.aborted)
+        return false;
+    signingIn.abort(new Error((0, copilotMessages_1.copilotMessages)(lang).cancelled));
+    return true;
 }
 function signOutCopilot() {
     signingIn?.abort();

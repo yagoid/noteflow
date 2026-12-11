@@ -219,6 +219,10 @@ Contenido (formato de las notas en `.agents/context/note-format.md`):
 - **Campos nuevos en estos JSON:** el CLI, las tools de la IA y el móvil hacen `{...f, name}` al
   renombrar y conservan los campos que no conocen, así que añadir un campo opcional es compatible en los
   dos sentidos.
+- **`note-order.json` admite referencias colgantes** (un id sin nota o un contexto sin grupo se ignoran
+  al ordenar), pero la app las poda al borrar: `deleteGroup`/`deleteFolder` quitan sus contextos y
+  `deleteNote`/`pruneEmptyNote` el id de la nota en todos (`pruneNoteOrder`, `src/lib/sidebarGroups.ts`).
+  No lo hacen el CLI (`group`/`folder delete`, `delete`) ni los borrados que llegan por sync.
 - No reintroduzcas un validador solo-var en `sanitizeSectionColors`: borraría los colores
   personalizados (hex) al guardar.
 - `snippets.json`: array plano de `{id, name, content, createdAt, isDefault?}` en orden de

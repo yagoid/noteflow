@@ -155,6 +155,10 @@ anterior se pliega **en el mismo commit**.
 ## Rendimiento
 
 - `NoteRow` sigue memoizada con `handlers` estables.
+- Por ser `memo`, una fila no se entera sola de que cambió el día: toda etiqueta que dependa del día
+  («HH:mm» hoy, «Ayer»: `formatNoteDate`) lee el día de `useCurrentDay` (un intervalo por ventana, más foco y
+  `visibilitychange` para volver de suspensión) y lo pasa a `formatNoteDate`. Lo usan también el peek de
+  grupo y la vista de contenido.
 - El estado del despliegue es **local** de `NoteSectionMap` (un `setState` al abrir y otro al cerrar, nunca por
   `pointermove`); los temporizadores viven en el motor (módulo, no React) y las animaciones van por refs / Web
   Animations: el hover no re-renderiza la lista.

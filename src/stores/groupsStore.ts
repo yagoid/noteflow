@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { nanoid } from 'nanoid'
 import type { NoteGroup, NoteFolder, GroupColor } from '../types'
 import { useNotesStore } from './notesStore'
+import { pruneNoteOrder } from '../lib/sidebarGroups'
 
 interface GroupsState {
   groups: NoteGroup[]
@@ -19,6 +20,8 @@ interface GroupsState {
   reorderGroups: (orderedIds: string[]) => Promise<void>
   toggleGroupCollapsed: (id: string) => void
   setContextNoteOrder: (contextKey: string, ids: string[]) => Promise<void>
+  /** Drops deleted notes from every manual order (note-order.json); no write when none is listed. */
+  forgetNotesInOrder: (noteIds: string[]) => Promise<void>
 
   createFolder: (groupId: string, name: string) => Promise<NoteFolder>
   renameFolder: (id: string, name: string) => Promise<void>
@@ -59,6 +62,13 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
     const updated = { ...get().noteOrder, [contextKey]: ids }
     set({ noteOrder: updated })
     await window.noteflow.setNoteOrder(updated)
+  },
+
+  forgetNotesInOrder: async (noteIds) => {
+    const pruned = pruneNoteOrder(get().noteOrder, { noteIds })
+    if (!pruned) return
+    set({ noteOrder: pruned })
+    await window.noteflow.setNoteOrder(pruned)
   },
 
   createGroup: async (name, color) => {
@@ -104,12 +114,15 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
     nextCollapsed.delete(id)
     const nextCollapsedFolders = new Set(get().collapsedFolderIds)
     for (const fid of removedFolderIds) nextCollapsedFolders.delete(fid)
+    // The manual orders of the group and its folders go with them.
+    const prunedOrder = pruneNoteOrder(get().noteOrder, { groupIds: [id], folderIds: removedFolderIds })
 
     set({
       groups: updated,
       folders: updatedFolders,
       collapsedGroupIds: nextCollapsed,
       collapsedFolderIds: nextCollapsedFolders,
+      ...(prunedOrder ? { noteOrder: prunedOrder } : {}),
     })
     // Persist the metadata BEFORE the per-note awaits: a loadGroups() fired in
     // between (groups-updated from the CLI, a pull's notes-updated) would reread
@@ -120,6 +133,7 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
     await Promise.all([
       window.noteflow.setGroups(updated),
       window.noteflow.setFolders(updatedFolders),
+      prunedOrder ? window.noteflow.setNoteOrder(prunedOrder) : null,
     ])
     await window.noteflow.setUiState({
       collapsedGroupIds: [...nextCollapsed],
@@ -214,10 +228,15 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
     const updated = get().folders.filter((f) => f.id !== id)
     const nextCollapsed = new Set(get().collapsedFolderIds)
     nextCollapsed.delete(id)
+    // Its notes fall back to the group root and are appended to the group's order.
+    const prunedOrder = pruneNoteOrder(get().noteOrder, { folderIds: [id] })
 
-    set({ folders: updated, collapsedFolderIds: nextCollapsed })
+    set({ folders: updated, collapsedFolderIds: nextCollapsed, ...(prunedOrder ? { noteOrder: prunedOrder } : {}) })
     // Metadata first, before the per-note awaits — see deleteGroup.
-    await window.noteflow.setFolders(updated)
+    await Promise.all([
+      window.noteflow.setFolders(updated),
+      prunedOrder ? window.noteflow.setNoteOrder(prunedOrder) : null,
+    ])
     await window.noteflow.setUiState({ collapsedFolderIds: [...nextCollapsed] })
 
     // Notes inside this folder fall back to the group root (keep their group)
