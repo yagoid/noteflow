@@ -23,7 +23,8 @@ visible o al hacer release con features destacables.
 ### Estructura y rail
 
 - Orden: hero → `#what` (qué es + mosaico) → `#brain` (chat mock) → `#agents` → `#faq` → `#get`
-  (descargas). CTAs a `/cli` y `/features` (bajo el mosaico), `/ai` (en `#brain`), `/agents` (en `#agents`).
+  (descargas). CTAs a `/notes` (tras «Recomendado para», `t.intro.bestForCta`), `/cli` y `/features` (bajo el
+  mosaico), `/ai` (en `#brain`), `/agents` (en `#agents`).
 - Footer (columna Docs: CLI, AI, Features, AI agents, Pricing, Sticky notes for Linux, Notes) +
   `/privacy` y `/terms`, todos **sin `data-nav`**: el script de sinapsis de la home no los conoce.
 - Rail: home · `what` · brain · agents · download (`SPY` + `NAV_BRAIN`/`NAV_COLORS` del script de

@@ -46,6 +46,7 @@ export const es: Content = {
     p: 'Un cuaderno de escritorio para personas técnicas, con modo oscuro de serie. Vive en la bandeja del sistema, escribe Markdown plano en tu propio disco y no estorba hasta que lo necesitas. El cerebro es opcional; la velocidad, no.',
     bestForLabel: 'Recomendado para',
     bestFor: 'Documentación y progreso de proyectos en tiempo real.',
+    bestForCta: 'Míralo en notas reales →',
     mosaicAria: 'NoteFlow en clips cortos',
     toggleTheme: 'Cambia de tema',
     pauseClips: 'Pausar clips',

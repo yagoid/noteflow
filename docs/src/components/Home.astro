@@ -232,6 +232,7 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
             <p style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:26px 0 0;padding-left:14px;border-left:2px solid rgb(var(--accent));font-size:clamp(17px,1.3vw,19px);line-height:1.5;color:var(--ink-strong);">
               <span style={label}>{t.intro.bestForLabel}</span>
               <span>{t.intro.bestFor}</span>
+              <a href={notesHref} class="nf-bestfor-link">{t.intro.bestForCta}</a>
             </p>
           </div>
 
@@ -742,6 +743,8 @@ const brainCardColors = ['rgb(var(--accent))', 'rgb(var(--accent-2))', 'rgb(var(
       margin-top: clamp(56px, 6vw, 76px);
     }
     .nf-what-controls, .nf-what-ctas { display: flex; flex-wrap: wrap; gap: 12px; }
+    .nf-bestfor-link { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 500; letter-spacing: .02em; color: rgb(var(--accent)); text-decoration: none; border-bottom: 1px solid transparent; transition: border-color .2s ease; }
+    .nf-bestfor-link:hover, .nf-bestfor-link:focus-visible { border-bottom-color: currentColor; }
     .nf-what-btn {
       display: inline-flex;
       align-items: center;

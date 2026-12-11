@@ -60,6 +60,8 @@ export const en = {
     // What the app is recommended for (the user's own words), under the intro paragraph.
     bestForLabel: 'Best for',
     bestFor: 'Documentation and tracking project progress in real time.',
+    // Link after bestFor → the published notes (/notes, the blog view with the editor's look).
+    bestForCta: 'See it in real notes →',
     mosaicAria: 'NoteFlow in short clips',
     toggleTheme: 'Switch theme',
     // Global pause/play for the stage and its auto-rotation (WCAG 2.2.2).
