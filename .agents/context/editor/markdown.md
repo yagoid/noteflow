@@ -43,7 +43,7 @@ El esquema del editor web móvil se mantiene a la par (por ejemplo, ítems de li
 ### Markdown plano (notas vinculadas)
 
 `htmlFromMarkdown(md, { plain: true })` y `schemaExtensions({ plain: true })` no leen ni escriben la
-sintaxis propia de NoteFlow (kanban, `++`, `==`, 📅⏰🔺, pills de relación, ancho de columna): queda como
+sintaxis propia de NoteFlow (kanban, `++`, `==`, 📅⏰🔺, enlaces a sección, ancho de columna): queda como
 texto, y `htmlToMarkdown(html, { plain: true })` no escapa `++`/`==`. La opción `imageSrc` es solo para
 previews de solo lectura. `Editor.tsx` pasa `{ plain }` en todas sus llamadas (normalizador de
 `setLinkedNormalizer`, `saveContent`, snapshot del historial, comparación y normalización del sync
@@ -145,7 +145,7 @@ el que cierra no va seguido de letra, dígito ni del propio carácter (toma los 
   recargar.
 - **Spans protegidos:** en `inlineToHtml` los code spans se procesan primero (`` `[a](b)` `` es código
   literal) y, antes de las regex de marcas, los code spans y las etiquetas generadas (`<img>`, `<a>`,
-  pill de relación) se apartan tras placeholders de uso privado (`\uE000n\uE001`) y se restauran al
+  enlace a sección) se apartan tras placeholders de uso privado (`\uE000n\uE001`) y se restauran al
   final. Evita que dos code spans en una línea (`` `i++` y `j++` ``) se emparejen entre sí o que `*`,
   `__`, `++` de una URL abran marcas.
 - **Vuelta (`writeInline`/`spreadMarks`/`writeLine`):** los delimitadores se resuelven con la línea

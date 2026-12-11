@@ -120,7 +120,9 @@ export function inlineLiteralSpans(s: string): InlineLiteralSpan[] {
 // The link-like syntax and the emphasis delimiters, in the order inlineToHtml
 // applies them (readInline replays the same regexes).
 const IMAGE_RE = /!\[([^\]]*)\]\(([^)]+)\)(?:\{width=(\d+)\})?/g
-const RELATION_RE = /\[([^\]]+)\]\(noteflow:\/\/([^/)]+)\/([^)]+)\)/g
+// A section relation, with its optional title (`"card"`: shown as a card): the section id
+// is lazy so the title never ends up in it. Same pattern as RELATION_LINK_RE in sectionRelations.ts.
+const RELATION_RE = /\[([^\]]+)\]\(noteflow:\/\/([^/)]+)\/([^)]+?)(?:[ \t]+"([^"\n]*)")?\)/g
 const LINK_RE = /\[([^\]]+)\]\(([^)]+)\)/g
 const EMPHASIS: { re: RegExp; delim: number; open: string; close: string }[] = [
   { re: /\*\*\*(.+?)\*\*\*/g, delim: 3, open: '<strong><em>', close: '</em></strong>' },
@@ -240,13 +242,14 @@ export function inlineToHtml(s: string, opts?: InlineHtmlOptions): string {
         m,
       )
     })
-    // Section relation: `[Name](noteflow://noteId/sectionId)` → inline pill. Must
-    // run BEFORE the generic link regex below (it would otherwise capture it as a
-    // plain <a>). Rendered as a span the SectionRelation node parses back.
-    .replace(RELATION_RE, (m, name, noteId, sectionId) => plain ? m :
-      hold(`<span data-type="section-relation" data-note-id="${attr(source(noteId))}" data-section-id="${attr(source(sectionId))}">`, '[') +
+    // Section relation: `[Name](noteflow://noteId/sectionId "title")` → span (the
+    // title, how the editor shows it, in data-view). Must run BEFORE the generic link
+    // regex below (it would otherwise capture it as a plain <a>). Rendered as a span
+    // the SectionRelation node parses back.
+    .replace(RELATION_RE, (m, name, noteId, sectionId, title: string | undefined) => plain ? m :
+      hold(`<span data-type="section-relation" data-note-id="${attr(source(noteId))}" data-section-id="${attr(source(sectionId))}"${title ? ` data-view="${attr(source(title))}"` : ''}>`, '[') +
       name +
-      hold('</span>', `](noteflow://${noteId}/${sectionId})`))
+      hold('</span>', `](noteflow://${noteId}/${sectionId}${title ? ` "${title}"` : ''})`))
     .replace(LINK_RE, (_, text, href) =>
       hold(`<a href="${attr(source(href))}">`, '[') + text + hold('</a>', `](${href})`))
   // Bold-italic, bold, italic, `__bold__`, strike — in this order.

@@ -263,19 +263,32 @@ renombrar la nota (su carpeta) el panel deja de ver las versiones anteriores.
 
 ## Relaciones sección↔sección (slash command + cerebro)
 
-Enlaces que el usuario crea inline con `/` → «Link section» → buscador: una **pill** que enlaza a otra
-sección de cualquier nota. Click navega, hover muestra la vista previa y aparece como arista en el cerebro
-**aunque la IA esté apagada**.
+Enlaces que el usuario crea inline con `/` → «Link section» → buscador: un enlace a otra sección de
+cualquier nota. Click navega y aparece como arista en el cerebro **aunque la IA esté apagada**.
 
 - **Fuente única de verdad = inline en el markdown:** `[Nombre](noteflow://<noteId>/<sectionId>)`. No toca
   el frontmatter ni los tres espejos del formato: es texto plano, sincroniza y se degrada a un link inocuo
   en editores externos, CLI y móvil. Helpers en `src/lib/sectionRelations.ts`.
+- **Dos aspectos por enlace, en su título Markdown:** sin título = discreto (texto subrayado en el color de
+  la pestaña destino, con flechita; el de los enlaces nuevos); `"card"` = tarjeta (barra con el avance de
+  las tareas, «Nota › Sección», extracto y estadísticas). Otro título se conserva y se pinta discreto.
+  Motivo y descartes: `.agents/decisions/editor-section-link-view-title.md`. Todo lector de la relación
+  (`RELATION_LINK_RE`, `RELATION_RE` de `markdownInline.ts`, `docs/scripts/publish-note.mjs`) lee el título
+  aparte: el id de sección es perezoso. Una versión sin esto mete ` "card"` en el id (enlace roto) pero lo
+  reescribe igual, así que no se pierde.
 - **Round-trip md↔html** (`src/lib/markdownHtml.ts`): el link `noteflow://` se convierte en
-  `<span data-type="section-relation">` **antes** del regex genérico de links, y vuelve en `inlineElToMd`.
-  Por eso las vistas previas pintan la pill sin código extra.
-- **Editor:** nodo inline atom `SectionRelation.ts` con NodeView que lee el nombre en vivo y marca el enlace
-  roto si el destino no existe. El slash usa `@tiptap/suggestion` (`SlashCommands.ts`, desactivado en
-  bloques de código). Solo en modo markdown.
+  `<span data-type="section-relation">` (título en `data-view`) **antes** del regex genérico de links, y
+  vuelve en `inlineElToMd`. Las vistas previas estáticas (vista de nota, hover card, kanban…) pintan ese
+  span siempre discreto y en el acento: allí no se resuelve el color de la sección ni existe la tarjeta.
+- **Editor:** nodo inline atom `SectionRelation.ts` (atributo `view`) con NodeView que lee nombre y color
+  en vivo y marca el enlace roto si el destino no existe. La tarjeta sigue siendo un nodo inline: se pinta
+  como bloque y, a mitad de frase, parte el párrafo visualmente. Su extracto quita `data-type="taskItem"` a
+  las tareas estáticas, porque vive dentro del DOM del editor y `TaskRowHover` las tomaría por tareas del
+  documento. El discreto muestra la vista previa al pasar el ratón; la tarjeta no (ya lo es). El slash usa
+  `@tiptap/suggestion` (`SlashCommands.ts`, desactivado en bloques de código). Solo en modo markdown.
+- **Menú del clic derecho** (`SectionRelationMenu.tsx`): abrir, «Ver como» discreto/tarjeta, copiar el
+  markdown del enlace y quitarlo (queda su nombre como texto). Funciona como el de las tablas: el foco se
+  queda en el editor y las teclas se leen en captura. Cambiar de aspecto es un paso normal de deshacer.
 - **Navegación:** `notesStore.navigateToSection(noteId, sectionId)` encapsula el patrón
   pending + `request-section` (el mismo de vistas generales y cerebro).
 - **Cerebro:** `useBrainGraph` deriva `relationEdges` del contenido de las secciones visibles, sin depender

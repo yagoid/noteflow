@@ -125,7 +125,7 @@ export const featuresEn = {
 
   links: {
     title: 'Link sections to sections',
-    lede: 'Type <kbd>/</kbd> → <strong>Link section</strong>, pick any section of any note, and a live <strong>pill</strong> lands in your text.',
+    lede: 'Type <kbd>/</kbd> → <strong>Link section</strong>, pick any section of any note, and a live <strong>link</strong> lands in your text. Right-click it to show it as a <strong>card</strong> with the section\'s progress.',
     clipLabel:
       'Screen recording: typing / and choosing Link section, searching for a section and inserting it as a pill; then Ctrl+P opens the command palette and jumps to another note.',
     clipCaption: '/ link section · ctrl+p',
@@ -140,7 +140,7 @@ export const featuresEn = {
     },
     facts: [
       { title: 'Click · hover', desc: 'Click jumps to the section; hover shows its preview.' },
-      { title: 'Always live', desc: 'Rename the target and every pill follows; delete it and the pill breaks.' },
+      { title: 'Always live', desc: 'Rename the target and every link follows; delete it and the link breaks.' },
       { title: 'No AI needed', desc: 'Plain markdown links, drawn as edges in the brain view even with AI off.' },
     ],
     kanban: {

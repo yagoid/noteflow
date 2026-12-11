@@ -7,6 +7,11 @@
 // harmless link in external editors / CLI / mobile, and the brain graph DERIVES
 // its edges by scanning section content (works with the AI index disabled).
 //
+// How the link looks in the editor travels in the link itself, as its standard
+// Markdown title: none = inline link, `"card"` = card
+// (`[Name](noteflow://<noteId>/<sectionId> "card")`). Any other title is kept
+// as written and shown inline.
+//
 // Kept framework-free so it can be imported from lib/, components/ and the brain
 // graph alike.
 
@@ -30,11 +35,21 @@ export function parseRelationUrl(url: string): { noteId: string; sectionId: stri
   return { noteId, sectionId }
 }
 
-// Matches a full relation markdown link: `[label](noteflow://noteId/sectionId)`.
-// The label is captured but ids are what callers care about. Ids are restricted
-// to "not a slash and not a closing paren" so the pattern stays anchored.
+/** Title of a relation link shown as a card (`[Name](noteflow://n/s "card")`). */
+export const RELATION_CARD_VIEW = 'card'
+
+/** Whether a relation link's title (`view`) asks for the card look. */
+export function isRelationCard(view: string | null | undefined): boolean {
+  return view === RELATION_CARD_VIEW
+}
+
+// Matches a full relation markdown link: `[label](noteflow://noteId/sectionId)`,
+// with an optional title (`[label](noteflow://noteId/sectionId "card")`). Groups:
+// label, noteId, sectionId, title (undefined without one). Ids are "not a slash
+// and not a closing paren"; the section id is lazy so a title never ends up in it.
+// Same pattern as RELATION_RE in markdownInline.ts (a leaf the mobile app copies).
 export const RELATION_LINK_RE =
-  /\[([^\]]+)\]\(noteflow:\/\/([^/)]+)\/([^)]+)\)/g
+  /\[([^\]]+)\]\(noteflow:\/\/([^/)]+)\/([^)]+?)(?:[ \t]+"([^"\n]*)")?\)/g
 
 export interface SectionRelationRef {
   targetNoteId: string

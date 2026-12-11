@@ -785,7 +785,12 @@ function inlineElTokens(el: Element, out: InlineToken[]): InlineToken[] {
         const relNoteId = c.getAttribute('data-note-id') ?? ''
         const relSectionId = c.getAttribute('data-section-id') ?? ''
         const relName = (c.textContent ?? '').replace(/\u00A0/g, ' ')
-        out.push({ held: '[', link: 'open' }, relName, { held: `](noteflow://${relNoteId}/${relSectionId})`, link: 'close' })
+        // How the editor shows it, as the link's Markdown title (`"card"`); none = inline.
+        // A quote or line break can't go in a title RELATION_RE reads back; runs of spaces
+        // come as &nbsp; (inlineToHtml), like in the name.
+        const relView = (c.getAttribute('data-view') ?? '').replace(/\u00A0/g, ' ').replace(/["\r\n]/g, '')
+        const relTitle = relView ? ` "${relView}"` : ''
+        out.push({ held: '[', link: 'open' }, relName, { held: `](noteflow://${relNoteId}/${relSectionId}${relTitle})`, link: 'close' })
       }
       else if (tag === 'a') {
         out.push({ held: '[', link: 'open' })

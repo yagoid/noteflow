@@ -34,6 +34,16 @@ describe('inlineToHtml — attribute escaping', () => {
     expect(attrNames(html)).toEqual(['data-type', 'data-note-id', 'data-section-id'])
   })
 
+  it('a section-relation title goes to data-view, never into the section id', () => {
+    const html = inlineToHtml('[S](noteflow://n1/s1 "card")')
+    expect(html).toBe('<span data-type="section-relation" data-note-id="n1" data-section-id="s1" data-view="card">S</span>')
+    expect(attrNames(inlineToHtml('[S](noteflow://n1/s1 "a&b <c>")'))).toEqual(['data-type', 'data-note-id', 'data-section-id', 'data-view'])
+  })
+
+  it('plain Markdown leaves a titled relation as text', () => {
+    expect(inlineToHtml('[S](noteflow://n1/s1 "card")', { plain: true })).not.toContain('section-relation')
+  })
+
   it('also in a kanban card', () => {
     const board = parseKanbanMarkdown('<!-- kanban -->\n- A\n  - [ ] ![x](x" onerror="alert(1))\n<!-- /kanban -->')!
     const html = kanbanDataToHtml(board)
@@ -49,6 +59,10 @@ describe('inline links/images round-trip (md → html → md)', () => {
     'See [docs](https://example.com/a?b=1&c=2) and ![logo](data:image/png;base64,AAA=){width=120}.',
     'Quote in url [q](https://x.com/"a") and alt ![say "hi"](pic.png)',
     'A relation [Spec & plan](noteflow://n1/s1) here',
+    'A card [Spec & plan](noteflow://n1/s1 "card") here',
+    'Two [A](noteflow://n1/s1 "card") and [B](noteflow://n2/s2) in a line',
+    'Other title [A](noteflow://n1/s1 "big (old) & <new>") kept',
+    'Spaces in a title [A](noteflow://n1/s1 "a  b   c") kept',
     '- [ ] task with [link](http://a.b/<c>) 📅2026-01-01',
   ]
   for (const md of cases) {

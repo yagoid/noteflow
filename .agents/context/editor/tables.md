@@ -118,7 +118,7 @@ estándar. El selector toma las teclas en captura en `window` porque el foco sig
 - **Rango:** el contorno del rectángulo se hace solo con CSS (`:has()` sobre vecinos no seleccionados),
   posible porque una CellSelection en markdown siempre es rectangular. El `::selection` transparente de
   `.ProseMirror-hideselection` se refuerza solo dentro de `table`: toda NodeSelection pone esa clase y
-  los pills de relación dependen de ese tinte para verse seleccionados.
+  los enlaces a sección dependen de ese tinte para verse seleccionados.
 
 ## Operaciones de tabla
 

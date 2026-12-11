@@ -207,6 +207,17 @@ export const editor = {
   sectionLink: {
     placeholder: 'Enlazar a una sección…',
     noSectionsFound: 'No se encontraron secciones',
+    notFound: 'Sección no encontrada',
+    gone: 'Esta sección ya no existe. Quita el enlace o vuelve a enlazarla.',
+    open: 'Abrir',
+    menuLabel: 'Enlace a sección',
+    openSection: 'Abrir sección',
+    openHint: 'Clic',
+    viewAs: 'Ver como',
+    viewInline: 'Discreto',
+    viewCard: 'Tarjeta',
+    copyLink: 'Copiar enlace',
+    removeLink: 'Quitar enlace',
   },
 
   codeBlock: {

@@ -275,14 +275,14 @@ const pseudoCipher = (s: string, seed: number) =>
         pauseLabel={t.clip.pause}
       />
       <div class="nf-feat-stack">
-        <!-- Pill mock: a live pill in flowing text, a broken one, and the raw form -->
+        <!-- Link mock: a live link in flowing text (the app's inline look), a broken one, and the raw form -->
         <div class="nf-linkmock nf-edge">
           <p class="nf-linkmock-line">
-            {t.links.mock.before}<span class="nf-pill"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>{t.links.mock.pill}</span>{t.links.mock.after}
+            {t.links.mock.before}<span class="nf-pill">{t.links.mock.pill}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></span>{t.links.mock.after}
           </p>
           <div class="nf-linkmock-row">
             <span class="nf-linkmock-rawlabel">{t.links.mock.brokenLabel}</span>
-            <span class="nf-pill is-broken"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>{t.links.mock.brokenPill}</span>
+            <span class="nf-pill is-broken">{t.links.mock.brokenPill}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></span>
           </div>
           <div class="nf-linkmock-row is-raw">
             <span class="nf-linkmock-rawlabel">{t.links.mock.rawLabel}</span>
@@ -987,7 +987,7 @@ const pseudoCipher = (s: string, seed: number) =>
     .nf-feat-duo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   }
 
-  /* Section-link pill mock */
+  /* Section-link mock */
   .nf-linkmock {
     padding: 16px 18px 6px;
     border: 1px solid var(--line-2);
@@ -995,31 +995,31 @@ const pseudoCipher = (s: string, seed: number) =>
     background: var(--card);
   }
   .nf-linkmock-line { margin: 0 0 10px; font-size: 15px; line-height: 1.9; color: var(--ink-dim); }
+  /* The app's inline section link: plain text, underlined in the accent, with a small raised arrow */
   .nf-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin: 0 2px;
-    padding: 2px 10px;
-    border-radius: 999px;
-    font-size: 13px;
-    font-weight: 500;
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: rgb(var(--orange) / .7);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+  }
+  [data-theme='light'] .nf-pill { text-decoration-color: color-mix(in srgb, var(--detail) 70%, transparent); }
+  .nf-pill svg {
+    display: inline-block;
+    width: .7em;
+    height: .7em;
+    margin-left: 1px;
+    vertical-align: .32em;
     color: rgb(var(--orange));
-    background: rgb(var(--orange) / .12);
-    border: 1px solid rgb(var(--orange) / .32);
-    white-space: nowrap;
-    vertical-align: baseline;
+    opacity: .85;
   }
-  [data-theme='light'] .nf-pill { color: var(--detail); }
-  .nf-pill svg { flex: 0 0 auto; opacity: .8; }
+  [data-theme='light'] .nf-pill svg { color: var(--detail); }
   .nf-pill.is-broken {
-    margin: 0;
     color: var(--ink-faint);
-    background: var(--card-2);
-    border-color: var(--line-2);
     text-decoration: line-through;
-    text-decoration-color: rgb(var(--red) / .6);
+    text-decoration-color: var(--ink-faint);
   }
+  .nf-pill.is-broken svg { color: var(--ink-faint); }
   .nf-linkmock-row {
     display: flex;
     flex-wrap: wrap;

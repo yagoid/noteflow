@@ -127,7 +127,7 @@ export const featuresEs: FeaturesContent = {
 
   links: {
     title: 'Enlaza secciones con secciones',
-    lede: 'Teclea <kbd>/</kbd> → <strong>Enlazar sección</strong>, elige cualquier sección de cualquier nota y una <strong>píldora</strong> viva cae en tu texto.',
+    lede: 'Teclea <kbd>/</kbd> → <strong>Enlazar sección</strong>, elige cualquier sección de cualquier nota y un <strong>enlace</strong> vivo cae en tu texto. Con el clic derecho lo ves como <strong>tarjeta</strong>, con el avance de la sección.',
     clipLabel:
       'Grabación de pantalla: se teclea / y se elige Enlazar sección, se busca una sección y se inserta como píldora; después Ctrl+P abre la paleta de comandos y salta a otra nota.',
     clipCaption: '/ enlazar sección · ctrl+p',
@@ -142,7 +142,7 @@ export const featuresEs: FeaturesContent = {
     },
     facts: [
       { title: 'Clic · al pasar el ratón', desc: 'Un clic salta a la sección; al pasar el ratón ves su vista previa.' },
-      { title: 'Siempre vivas', desc: 'Renombra el destino y todas las píldoras lo siguen; bórralo y la píldora queda rota.' },
+      { title: 'Siempre vivos', desc: 'Renombra el destino y todos los enlaces lo siguen; bórralo y el enlace queda roto.' },
       { title: 'Sin IA', desc: 'Enlaces markdown normales, dibujados como aristas en el cerebro aunque la IA esté apagada.' },
     ],
     kanban: {

@@ -249,14 +249,25 @@ Tablas y dibujo (Excalidraw/Mermaid) están en [tables-drawing.md](tables-drawin
 
 - En **Modo markdown**, `/` abre el **menú de comandos** con **"Link section"**: un buscador de todas
   las secciones (por nombre de sección o título de nota; excluye notas cifradas, archivadas y temporales)
-  inserta una **pill** con el nombre de la sección donde estabas escribiendo.
-- **Clic** en la pill navega a la sección; **hover** muestra la previsualización de sección. Muestra el
-  nombre **en vivo** (si renombras la sección, se actualiza); si la sección se borra, queda **"rota"**
-  (atenuada, tachada, sin navegar).
+  inserta un **enlace** con el nombre de la sección donde estabas escribiendo.
+- Cada enlace se ve de **dos formas**, que se cambian con el **clic derecho → Ver como**:
+  - **Discreto** (por defecto): el nombre como texto normal, subrayado en el color de la pestaña de la
+    sección destino y con una flechita volada. **Hover** muestra la previsualización de sección.
+  - **Tarjeta**: un bloque con una barra arriba que es el avance de las tareas de la sección (entera si no
+    tiene), «Nota › Sección» con el porcentaje, el principio de su contenido y sus estadísticas
+    («2/5 tareas · editada ayer»). A mitad de frase corta el párrafo y el texto sigue debajo; si el editor
+    es estrecho, se oculta la nota.
+- **Clic** navega a la sección. Muestra nombre y color **en vivo** (si renombras la sección, se
+  actualiza); si la sección se borra, queda **"rota"** (apagada, tachada, sin navegar; la tarjeta dice que
+  ya no existe).
+- El menú del clic derecho también tiene **Abrir sección**, **Copiar enlace** (su markdown) y **Quitar
+  enlace** (deja el nombre como texto). Cambiar el aspecto se deshace con Ctrl+Z.
+- En las vistas previas (vista de nota, hover, tarjetas de kanban…) se ve siempre discreto.
 - Estas relaciones son **aristas en la Vista Cerebro** y **funcionan aunque la IA local esté
   desactivada** (no dependen del modelo).
 - La relación se guarda **dentro del texto** (un enlace markdown), así que sincroniza, sobrevive a
-  export/import y en Modo texto se ve como `[Nombre](noteflow://…)`.
+  export/import y en Modo texto se ve como `[Nombre](noteflow://…)`; la tarjeta añade el título
+  `"card"` al enlace.
 
 ### Tablero kanban dentro de la nota
 
@@ -268,7 +279,7 @@ Tablas y dibujo (Excalidraw/Mermaid) están en [tables-drawing.md](tables-drawin
   que sincronice y lo lean el CLI, el móvil y otros editores.
 - **Ocupa todo el ancho** del editor (no respeta *Readable*); si las columnas no caben, el tablero hace
   scroll horizontal propio. Columnas de ancho fijo, con contador.
-- **Tarjetas:** casilla, texto con formato (negrita, links, resaltado, pills de "Link section") y la
+- **Tarjetas:** casilla, texto con formato (negrita, links, resaltado, enlaces de "Link section") y la
   misma fecha, alarma e importancia que las tareas. Clic en el texto → edición en línea; escribir
   `📅2026-10-12` o `🔺high` lo convierte en chips. Las sub-viñetas de una tarjeta se conservan (chip "≡ n";
   se editan en Modo texto). **+ Add card** al pie de cada columna y **+ Add column** al final.

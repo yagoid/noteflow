@@ -42,7 +42,8 @@ const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const LANGS = ['en', 'es']
 /** note.md keys that only mean something in the author's notes folder (single-line scalars). */
 const PRIVATE_KEYS = ['group', 'folder', 'favorited', 'archived', 'localOnly', 'expiresAt']
-const RELATION_RE = /\[([^\]]+)\]\(noteflow:\/\/([^/)]+)\/([^)]+)\)/g
+// Same pattern as the app (src/lib/sectionRelations.ts): an optional title ("card") never ends up in the section id.
+const RELATION_RE = /\[([^\]]+)\]\(noteflow:\/\/([^/)]+)\/([^)]+?)(?:[ \t]+"([^"\n]*)")?\)/g
 const IMAGE_RE = /!\[[^\]]*\]\(([^)\s]+)\)/g
 /** What a section may pull in as an image: image files only (same list as MIME of src/notes/load.ts). */
 const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|avif)$/i

@@ -122,7 +122,7 @@ function breakRun(rng: Rng, blankLine: number): JNode[] {
 
 function inlineSegment(rng: Rng, o: InlineOptions): JNode {
   if (o.atoms && rng.chance(0.05)) {
-    return { type: 'sectionRelation', attrs: { noteId: 'n1', sectionId: 's1', sectionName: 'Other section' } }
+    return { type: 'sectionRelation', attrs: { noteId: 'n1', sectionId: 's1', sectionName: 'Other section', view: rng.chance(0.4) ? 'card' : '' } }
   }
   if (o.atoms && rng.chance(0.04)) {
     return { type: 'image', attrs: { src: 'https://example.com/a.png', alt: 'pic', title: null, width: rng.chance(0.5) ? 120 : null } }
@@ -566,7 +566,7 @@ function flowAmbiguity(flow: PMNode, flag: (reason: string) => void): void {
 const MD_LINES = [
   'alpha beta', '**bold** text', 'x ==hl== y', 'text with `code`', '[link](https://example.com)',
   '++under++ line', 'a * b', 'C++ and a == b', '![img](https://example.com/a.png)',
-  '![img](https://example.com/a.png){width=50}', '[Sec](noteflow://n1/s1)', 'café ñ',
+  '![img](https://example.com/a.png){width=50}', '[Sec](noteflow://n1/s1)', '[Sec](noteflow://n1/s1 "card")', 'café ñ',
   '# Title', '## Sub **b**', '### Third', '#### four', '#nospace',
   '---', '***',
   '- item', '* star', '+ plus', '-', '- ', '1. one', '2. two', '10. ten', '1) paren',
@@ -614,7 +614,7 @@ const MD_SNIPPETS = [
 const MD_TEXT = new Set([
   'alpha beta', '**bold** text', 'x ==hl== y', 'text with `code`', '[link](https://example.com)',
   '++under++ line', 'a * b', 'C++ and a == b', '![img](https://example.com/a.png)',
-  '![img](https://example.com/a.png){width=50}', '[Sec](noteflow://n1/s1)', 'café ñ', '#nospace',
+  '![img](https://example.com/a.png){width=50}', '[Sec](noteflow://n1/s1)', '[Sec](noteflow://n1/s1 "card")', 'café ñ', '#nospace',
   '1) paren', '  continued', 'lazy continuation', ' leading space', 'trailing space ',
 ])
 const isListLine = (line: string) => /^\s*(?:[-*+]|\d+\.)(?:[ \t]|$)/.test(line)

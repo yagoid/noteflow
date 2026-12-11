@@ -4,6 +4,9 @@ import {
   buildRelationUrl,
   parseRelationUrl,
   extractSectionRelations,
+  isRelationCard,
+  RELATION_CARD_VIEW,
+  RELATION_LINK_RE,
 } from '../../src/lib/sectionRelations'
 
 describe('buildRelationUrl / parseRelationUrl', () => {
@@ -75,5 +78,41 @@ describe('extractSectionRelations', () => {
     const second = extractSectionRelations(content)
     expect(first).toEqual(second)
     expect(second).toHaveLength(2)
+  })
+})
+
+describe('relation links with a title (the card look)', () => {
+  const groups = (md: string) => {
+    RELATION_LINK_RE.lastIndex = 0
+    const m = RELATION_LINK_RE.exec(md)
+    return m && { label: m[1], noteId: m[2], sectionId: m[3], title: m[4] }
+  }
+
+  it('reads the title apart from the section id', () => {
+    expect(groups('[Plan](noteflow://n1/s1 "card")')).toEqual({ label: 'Plan', noteId: 'n1', sectionId: 's1', title: 'card' })
+    expect(groups('[Plan](noteflow://n1/s1)')).toEqual({ label: 'Plan', noteId: 'n1', sectionId: 's1', title: undefined })
+  })
+
+  it('keeps any other title, and a title with a closing paren', () => {
+    expect(groups('[Plan](noteflow://n1/s1 "big (old)")')?.title).toBe('big (old)')
+    expect(groups('[Plan](noteflow://n1/s1 "x")')?.sectionId).toBe('s1')
+  })
+
+  it('extracts the same relation with and without a title', () => {
+    expect(extractSectionRelations('[A](noteflow://n1/s1 "card") and [B](noteflow://n2/s2)')).toEqual([
+      { targetNoteId: 'n1', targetSectionId: 's1' },
+      { targetNoteId: 'n2', targetSectionId: 's2' },
+    ])
+    // Inline and card links to one section are one relation.
+    expect(extractSectionRelations('[A](noteflow://n1/s1) [A](noteflow://n1/s1 "card")')).toEqual([
+      { targetNoteId: 'n1', targetSectionId: 's1' },
+    ])
+  })
+
+  it('only "card" is the card look', () => {
+    expect(isRelationCard(RELATION_CARD_VIEW)).toBe(true)
+    expect(isRelationCard('')).toBe(false)
+    expect(isRelationCard('Card')).toBe(false)
+    expect(isRelationCard(undefined)).toBe(false)
   })
 })

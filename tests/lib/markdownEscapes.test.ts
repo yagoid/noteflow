@@ -127,6 +127,14 @@ describe('text next to the editor\'s own syntax', () => {
 
   it('section relations', () => {
     roundTrip(docOf([p(text('see '), { type: 'sectionRelation', attrs: { noteId: 'n1', sectionId: 's1', sectionName: 'a]*b*' } })]))
+    // Shown as a card: the look is the link's Markdown title.
+    expect(roundTrip(docOf([p(text('see '), { type: 'sectionRelation', attrs: { noteId: 'n1', sectionId: 's1', sectionName: 'Plan', view: 'card' } }, text(' next'))])))
+      .toBe('see [Plan](noteflow://n1/s1 "card") next')
+    expect(roundTrip(docOf([p({ type: 'sectionRelation', attrs: { noteId: 'n1', sectionId: 's1', sectionName: 'Plan', view: 'other title' } })])))
+      .toBe('[Plan](noteflow://n1/s1 "other title")')
+    // Runs of spaces in a title (read back through &nbsp;) stay spaces.
+    expect(roundTrip(docOf([p({ type: 'sectionRelation', attrs: { noteId: 'n1', sectionId: 's1', sectionName: 'Plan', view: 'a  b   c' } })])))
+      .toBe('[Plan](noteflow://n1/s1 "a  b   c")')
   })
 
   it('underline and highlight', () => {

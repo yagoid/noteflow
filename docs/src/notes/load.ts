@@ -265,7 +265,7 @@ export function sectionHtml(post: Post, section: PostSection, lang: Lang, labels
   const posts = getPosts()
   return section.html
     .replace(
-      /<span data-type="section-relation" data-note-id="([^"]*)" data-section-id="([^"]*)">([\s\S]*?)<\/span>/g,
+      /<span data-type="section-relation" data-note-id="([^"]*)" data-section-id="([^"]*)"(?: data-view="[^"]*")?>([\s\S]*?)<\/span>/g,
       (_m, noteId: string, sectionId: string, label: string) => {
         const target = decode(noteId) === post.noteId ? post : posts.find((p) => p.noteId === decode(noteId))
         const sec = target?.sections.find((s) => s.id === decode(sectionId))

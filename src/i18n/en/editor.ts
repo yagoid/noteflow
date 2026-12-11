@@ -252,10 +252,25 @@ export const editor = {
     snippet: 'Snippet',
   },
 
-  // Section-link picker overlay.
+  // Section-link picker overlay, and the link itself (inline or as a card).
   sectionLink: {
     placeholder: 'Link to section…',
     noSectionsFound: 'No sections found',
+    // Tooltip of a link whose section no longer exists.
+    notFound: 'Section not found',
+    // Body of a card whose section no longer exists.
+    gone: 'This section no longer exists. Remove the link or link it again.',
+    // Card foot, on hover: opens the section.
+    open: 'Open',
+    // Right-click menu of a link.
+    menuLabel: 'Section link',
+    openSection: 'Open section',
+    openHint: 'Click',
+    viewAs: 'View as',
+    viewInline: 'Inline',
+    viewCard: 'Card',
+    copyLink: 'Copy link',
+    removeLink: 'Remove link',
   },
 
   // Code-block language selector.
