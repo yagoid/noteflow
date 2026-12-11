@@ -219,7 +219,9 @@ con él (`--cta-*`). Decisión, motivo y descartes: `.agents/decisions/web-publi
 - **Riel de progreso:** el de la app (`TaskProgress.ts`): mismo DOM y CSS, en cada checklist hija directa
   de la sección con ≥ 2 tareas. Sus números y textos son `src/notes/taskProgress.ts`, un **port a mano**
   (el módulo de la app recibe un documento ProseMirror y no se puede copiar); el test del repo
-  `notesWebSync.test.ts` comprueba que responde igual. El hueco se mide desde `.nfn-main`: en móvil y en
+  `notesWebSync.test.ts` comprueba que responde igual. La CI solo instala las dependencias de la raíz: el
+  TS de `docs/` que importe un test no puede tirar de los paquetes del sitio, y `vitest.config.ts` lo
+  transpila sin leer `docs/tsconfig.json` (hereda de `astro`). El hueco se mide desde `.nfn-main`: en móvil y en
   anchos donde no cabe se oculta, igual que en la app.
 - **Sidebar como la app:** los grupos se pliegan con la animación de `.sbg-body`, y las celdas de la nota
   abierta se limitan a dos filas con «+N» (`src/notes/sidebarMap.ts` con `planSectionMap`; la sección
