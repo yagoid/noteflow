@@ -608,7 +608,7 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     // list / show.
     expect(list()[0]).toMatchObject({ id, progress: 'writing the fix', percent: 60 })
     expect(ok(['task', 'list']).stdout).toContain('… 60% · writing the fix')
-    expect(JSON.parse(ok(['task', 'show', id, '--json']).stdout)).toMatchObject({ percent: 60, meta: { percent: '60' } })
+    expect(JSON.parse(ok(['task', 'show', id, '--json']).stdout)).toMatchObject({ percent: 60, meta: { percent: 60 } }) // a number in meta too (it went out as the string "60")
     // Not a flag of the other commands.
     expect(fails(['task', 'ask', id, 'q', '--percent', '10']).stderr).toContain('--percent')
     // finish keeps it, like the progress line (the app only shows it while the agent works).

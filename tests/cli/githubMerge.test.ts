@@ -336,6 +336,18 @@ describe('noteflow pull: file by file against the bases', () => {
     expect(done()).toBe('  Done: 0 pulled')
   })
 
+  it('push: files GitHub already holds are not counted as pushed', async () => {
+    logs = []
+    await cli.cmdPush()
+    const pushDone = () => logs.find((l) => l.includes('Done:') && l.includes('pushed')) ?? ''
+    // note.md + s1.md + s2.md, identical on GitHub: no PUT, none "pushed".
+    expect(pushDone()).toBe('\n  Done: 0 pushed, 3 already on GitHub, 0 errors')
+    fs.writeFileSync(localPath(`${DIR}/s2.md`), 'call dad')
+    logs = []
+    await cli.cmdPush()
+    expect(pushDone()).toBe('\n  Done: 1 pushed, 2 already on GitHub, 0 errors')
+  })
+
   it('identical notes are not counted as skipped', async () => {
     logs = []
     await cli.cmdPull()

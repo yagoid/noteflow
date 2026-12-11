@@ -215,6 +215,9 @@ bases".
 - Un fichero borrado allí y sin cambios aquí no se sube (`goneThere`: el borrado de otro se respeta); una
   nota borrada allí con algún fichero cambiado aquí vuelve entera (`noteGone`).
 - Una nota borrada aquí por otro medio (la app, a mano) nunca se borra en GitHub desde el `push`.
+- El resumen `Done: N pushed` cuenta solo lo que un PUT o un borrado envió; lo que GitHub ya tenía igual
+  (`identical`, sin PUT) sale aparte como `already on GitHub`. Cloud no lo necesita: filtra antes por la
+  base (`unchanged since the last sync`).
 
 ## Borrados desde comandos
 

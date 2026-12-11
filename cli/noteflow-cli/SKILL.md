@@ -1,7 +1,7 @@
 ---
 name: noteflow-cli
 description: Guía del CLI de NoteFlow para agentes de IA. Úsala cuando necesites leer, crear, editar u organizar las notas del usuario (secciones, grupos, carpetas) desde la terminal, sincronizarlas con GitHub o NoteFlow Cloud, o integrar NoteFlow en scripts y flujos automatizados.
-version: 2.32.2
+version: 2.33.0
 ---
 
 # NoteFlow CLI — guía para agentes
@@ -14,10 +14,9 @@ solo**. La sintaxis completa de cada comando está en **`noteflow help <comando>
 **Si un comando falla, lee el error: dice qué hacer.** Nota, sección, grupo o carpeta inexistente,
 título ambiguo (lista las coincidencias con su nombre de carpeta), comando o flag desconocido o no
 admitido, flags incompatibles o uso incorrecto: exit 1 sin escribir nada. Los datos van a stdout y los
-avisos y errores a stderr. Con `--json`, algunos errores van también a stdout como `{ error, code, … }`
-(`note_not_found`, `section_not_found` de `add --section`/`set`, `note_encrypted`, `task_not_found`,
-`run_failed`); otros (título ambiguo, sección de `read`, `history`) solo a stderr. **`get --section` con una
-sección inexistente sale con exit 0** (sin contenido; con `--json`, la nota entera): usa `read`.
+avisos y errores a stderr. Con `--json`, todo error deja también en stdout un único `{ error, code, … }`:
+`note_not_found`, `note_ambiguous` (con `matches`: título y nombre de carpeta), `section_not_found`,
+`section_ambiguous`, `note_encrypted`, `task_not_found`, `run_failed`…, y `code: "error"` para el resto.
 
 Índice: [Checklist](#checklist-para-agentes-en-cada-tarea) · [Modelo mental](#modelo-mental) ·
 [Fallos silenciosos](#fallos-silenciosos-el-cli-no-avisa-o-sale-con-exit-0) ·
@@ -97,8 +96,9 @@ sección inexistente sale con exit 0** (sin contenido; con `--json`, la nota ent
   siempre una sección nueva aunque ya exista una con ese nombre (queda duplicada).
 - **La app de escritorio abierta en v2.1.0 o anterior pierde los grupos y carpetas que el CLI crea,
   renombra o borra** (reescribe `groups.json`/`folders.json` desde memoria; las notas no se pierden).
-  El CLI avisa por stderr si ve la app abierta (en el directorio de notas por defecto): si no sabes su
-  versión, pide al usuario que la cierre antes o que haga esos cambios desde la app.
+  El CLI avisa por stderr si ve la app abierta (en el directorio de notas por defecto), **una vez al día
+  como mucho**: que no salga el aviso no significa que la app esté cerrada. Si no sabes su versión, pide
+  al usuario que la cierre antes o que haga esos cambios desde la app.
 - **`pull --force` pisa notas locales más nuevas** (con GitHub, también los grupos y carpetas sin
   subir). No lo uses sin que el usuario lo pida, aunque el pull diga `skipped (local is newer — use
   --force to override)`: eso es normal y el `push` las sube.

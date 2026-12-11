@@ -28,6 +28,7 @@ const cliNoteDirname = cli.noteDirname as (id: string, title: string) => string
 const linesLabel = cli.linesLabel as (n: number) => string
 const desktopAppSharesNotesDir = cli.desktopAppSharesNotesDir as (notesDir: string, defaultDir: string, platform: string) => boolean
 const COMMAND_FLAGS = cli.COMMAND_FLAGS as Record<string, string[]>
+const desktopWarningDue = cli.desktopWarningDue as (lastAt: unknown, nowMs: number) => boolean
 
 // Each test spawns the CLI several times (a new Node process each): give them room.
 const SPAWN_TIMEOUT = { timeout: 60_000 }
@@ -72,9 +73,17 @@ describe('help', SPAWN_TIMEOUT, () => {
     expect(fs.existsSync(path.join(tmp, 'notes'))).toBe(false)
   })
 
-  it('a command without a page of its own gets the general help (exit 0)', () => {
-    expect(ok(['logout', '--help']).stdout).toContain('NoteFlow CLI — quick notes from your terminal')
-    expect(ok(['help', 'logout']).stdout).toContain('NoteFlow CLI — quick notes from your terminal')
+  it('help help gets the general help (exit 0)', () => {
+    expect(ok(['help', 'help']).stdout).toContain('NoteFlow CLI — quick notes from your terminal')
+  })
+
+  it('logout and version have a page of their own (they used to get the general help)', () => {
+    for (const [topic, line] of [['logout', '  noteflow logout\n'], ['version', '  noteflow version']]) {
+      const page = ok(['help', topic]).stdout
+      expect(page, topic).toContain(line)
+      expect(page, topic).not.toContain('NoteFlow CLI — quick notes from your terminal')
+    }
+    expect(ok(['logout', '--help']).stdout).toBe(ok(['help', 'logout']).stdout)
   })
 
   it('-h as the value of a value flag is that value, not a help request', () => {
@@ -97,6 +106,25 @@ describe('origin (text)', SPAWN_TIMEOUT, () => {
     expect(r.stdout).toContain('  GitHub:  not connected · origin none\n')
     expect(r.stdout).toContain('  Cloud:   not signed in · origin none\n')
     expect(r.stdout).not.toContain('connected to not connected')
+  })
+
+  it('notes that would sync read as such — not "has synced notes" with nothing connected', () => {
+    expect(ok(['origin']).stdout).toContain('(no notes to sync)')
+    ok(['new', 'Alpha'])
+    const r = ok(['origin'])
+    expect(r.stdout).toContain('(has notes to sync)')
+    expect(r.stdout).not.toContain('synced notes')
+  })
+})
+
+describe('desktop app warning', () => {
+  it('is due when never said, a day after, or with a date from the future — not within the day', () => {
+    const now = Date.parse('2026-12-11T12:00:00.000Z')
+    expect(desktopWarningDue(null, now)).toBe(true)
+    expect(desktopWarningDue('garbage', now)).toBe(true)
+    expect(desktopWarningDue('2026-12-11T11:00:00.000Z', now)).toBe(false)
+    expect(desktopWarningDue('2026-12-10T12:00:00.000Z', now)).toBe(true)
+    expect(desktopWarningDue('2026-12-12T12:00:00.000Z', now)).toBe(true)
   })
 })
 

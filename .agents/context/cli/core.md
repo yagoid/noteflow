@@ -34,7 +34,7 @@ su id; una sección repetida, por un sufijo 1-based `#n` (`Tasks#2`).
 - **Una sola regla para todos los comandos** (`matchSectionOrNull`): nombre exacto sin distinguir
   mayúsculas + `#n`. Varios homónimos sin `#n` fallan en vez de adivinar.
 - **La coincidencia laxa es solo de lectura.** `looseSectionMatches` (subcadena y, si no hay ninguna,
-  `fuzzySectionMatches`) es opt-in con `{ loose: true }` y solo la usan `read` y `path`; gana si el
+  `fuzzySectionMatches`) es opt-in con `{ loose: true }` y solo la usan `read`, `path` y `get --section`; gana si el
   candidato es único y avisa por stderr para no ensuciar el stdout verbatim. Los comandos que escriben o
   destruyen nunca la usan. Motivo: `set <nota> EN` sobrescribió `Comentario` porque
   `"comentario".includes("en")`.
@@ -51,10 +51,12 @@ su id; una sección repetida, por un sufijo 1-based `#n` (`Tasks#2`).
   dos ramas. Sin `--section` escribe en la única sección de la nota, si no en la llamada `Note` o `Nota`
   (la app en español llama `Nota` a la primera sección; `defaultAddSection`) y solo si no hay ninguna crea
   `Note`.
-- **Errores en JSON.** Con `--json`, el de sección inexistente sale además en stdout como `{ error, code:
-  "section_not_found", note, section, sections, suggestions }`; junto con `note_not_found`,
-  `note_encrypted` y los de `task`/`run`, son la vía de autocorrección de un agente. `--dry-run` lo
-  reproduce.
+- **Errores en JSON.** Con `--json`, **todo** fallo deja un único documento en stdout: el de sección
+  inexistente (escritura o lectura) es `{ error, code: "section_not_found", note, section, sections,
+  suggestions }`; con `note_not_found`, `note_ambiguous` (`matches` con `dirname`), `section_ambiguous`,
+  `note_encrypted` y los de `task`/`run`, son la vía de autocorrección de un agente. El resto lo cubre la
+  red del handler final (`{ error, code: "error" }`, solo si el comando no imprimió ya JSON). `--dry-run`
+  lo reproduce. Tests: `tests/cli/jsonErrors.test.ts`.
 - **Modo de las secciones nuevas: modo markdown** (no se escribe `isRawMode`), el mismo default que
   `defaultSections()` de la app y las tools `create_note`/`add_section` del agente. `--raw` fuerza modo
   texto; `--markdown` y `--rich` (alias histórico, se mantiene) son el default explícito. Las secciones
@@ -228,7 +230,10 @@ contra un servidor local).
 - **Aviso de app abierta** (`warnIfDesktopRunning`): solo si el dir de notas del CLI es el por defecto
   (`desktopAppSharesNotesDir`). Motivo: la app instalada siempre usa el por defecto, así que con un
   override (tests, scripts) el aviso era falso; una app lanzada a mano con el mismo override no se detecta
-  (la lista de procesos no enseña su entorno). `NOTEFLOW_NO_APP_CHECK` lo silencia.
+  (la lista de procesos no enseña su entorno). `NOTEFLOW_NO_APP_CHECK` lo silencia. Sale **una vez al día
+  como mucho** (`desktopWarningDue`, fecha en `cli-desktop-warning.json` del dir de ajustes): solo afecta a
+  la app v2.1.0 o anterior y el CLI no ve la versión de la app en marcha, así que repetirlo en cada
+  comando `group`/`folder` era ruido.
 
 Tests: `tests/cli/commandSurface.test.ts`.
 

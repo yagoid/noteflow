@@ -144,7 +144,12 @@ describe('same-titled notes are ambiguous, never a silent pick', SPAWN_TIMEOUT, 
       expect(text).toContain(`(${a.dirname}/)`)
       expect(text).toContain(`(${b.dirname}/)`)
       expect(text).toContain('pass its folder name (in parentheses) instead of the title')
-      if (args.includes('--json')) expect(r.stdout).toBe('') // stdout stays clean for the JSON reader
+      if (args.includes('--json')) {
+        // stdout carries only the JSON error, with the folder names to pick from
+        const doc = JSON.parse(r.stdout)
+        expect(doc.code).toBe('note_ambiguous')
+        expect(doc.matches.map((m: { dirname: string }) => m.dirname).sort()).toEqual([a.dirname, b.dirname].sort())
+      }
     }
     // Nothing was written, renamed, archived, deleted or created.
     const notes = listed('--archived')

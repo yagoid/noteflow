@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict'
-// v2.32.2 — human-readable version marker (keep in sync with CLI_VERSION below)
+// v2.33.0 — human-readable version marker (keep in sync with CLI_VERSION below)
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -14,7 +14,7 @@ const readline = require('node:readline')
 
 // ⚠️ keep in sync with the "// v" header comment above (informational marker;
 // self-update compares full file contents, not this version).
-const CLI_VERSION = '2.32.2'
+const CLI_VERSION = '2.33.0'
 
 const GITHUB_CLIENT_ID = 'Ov23liut9QOJ2pJFF0KR'
 const DEFAULT_REPO = 'noteflow-notes'
@@ -8077,7 +8077,7 @@ function extractUpdatedTimestamp(content) {
 function resolveNote(titleQuery) {
   const matches = findNoteByTitle(titleQuery)
   if (!matches.length) failUnknownNote(titleQuery)
-  failIfAmbiguousNote(matches)
+  failIfAmbiguousNote(matches, titleQuery)
   return matches[0]
 }
 
@@ -8085,13 +8085,21 @@ function resolveNote(titleQuery) {
  * Several matches — partial ones, or notes sharing the very same title: list
  * them and exit 1, never pick one. The folder name in parentheses is unique and
  * resolves like a title (matchNotesByTitle), which is the only way to tell
- * same-titled notes apart.
+ * same-titled notes apart. With --json the same facts also go to stdout as
+ * { error, code: "note_ambiguous", note, matches: [{ title, dirname, archived }] }.
  */
-function failIfAmbiguousNote(matches) {
+function failIfAmbiguousNote(matches, titleQuery) {
   if (matches.length <= 1) return
   out('  Multiple matches — be more specific:')
   matches.forEach(n => out(`    ${n.title}${n.archived ? ' [archived]' : ''}  (${n.dirname}/)`))
   out('  To pick one, pass its folder name (in parentheses) instead of the title.')
+  if (jsonMode) {
+    jsonOut({
+      error: `Multiple notes match "${titleQuery}" — pass the folder name (dirname) of the one you mean`,
+      code: 'note_ambiguous', note: titleQuery,
+      matches: matches.map(n => ({ title: n.title, dirname: n.dirname, archived: Boolean(n.archived) })),
+    })
+  }
   exit(1)
 }
 
@@ -8178,13 +8186,16 @@ function matchSectionOrNull(note, name, { loose = false } = {}) {
   const exact = (note.sections || []).filter(s => s.name.toLowerCase() === q)
   if (ordinal != null) {
     if (exact[ordinal - 1]) return exact[ordinal - 1]
-    err(`"${baseName}#${ordinal}" out of range in "${note.title}" — there ${exact.length === 1 ? 'is' : 'are'} ${exact.length} section(s) named "${baseName}"`)
-    exit(1)
+    if (!exact.length) failSectionNotFound(note, baseName)
+    failSectionLookup(note, baseName, 'section_out_of_range',
+      `"${baseName}#${ordinal}" out of range in "${note.title}" — there ${exact.length === 1 ? 'is' : 'are'} ${exact.length} section(s) named "${baseName}"`,
+      exact.map((s, i) => `${s.name}#${i + 1}`))
   }
   if (exact.length === 1) return exact[0]
   if (exact.length > 1) {
-    err(`Multiple sections named "${baseName}" in "${note.title}". Disambiguate with "${baseName}#1" … "${baseName}#${exact.length}".`)
-    exit(1)
+    failSectionLookup(note, baseName, 'section_ambiguous',
+      `Multiple sections named "${baseName}" in "${note.title}". Disambiguate with "${baseName}#1" … "${baseName}#${exact.length}".`,
+      exact.map((s, i) => `${s.name}#${i + 1}`))
   }
   if (loose) {
     const candidates = looseSectionMatches(note.sections, baseName)
@@ -8194,8 +8205,9 @@ function matchSectionOrNull(note, name, { loose = false } = {}) {
       return candidates[0]
     }
     if (candidates.length > 1) {
-      err(`Ambiguous section "${baseName}" in "${note.title}" — matches: ${candidates.map(s => s.name).join(', ')}. Use the exact name.`)
-      exit(1)
+      failSectionLookup(note, baseName, 'section_ambiguous',
+        `Ambiguous section "${baseName}" in "${note.title}" — matches: ${candidates.map(s => s.name).join(', ')}. Use the exact name.`,
+        candidates.map(s => s.name))
     }
   }
   return null
@@ -8209,10 +8221,34 @@ function matchSectionOrNull(note, name, { loose = false } = {}) {
 function resolveSection(note, name, opts = {}) {
   const sec = matchSectionOrNull(note, name, opts)
   if (sec) return sec
-  const { baseName } = parseSectionRef(name)
-  const similar = opts.loose ? [] : looseSectionMatches(note.sections, baseName)
-  const hint = similar.length ? ` Did you mean: ${similar.map(s => `"${s.name}"`).join(', ')}?` : ''
-  err(`No section "${baseName}" in "${note.title}". Sections: ${sectionNamesOf(note)}.${hint}`)
+  failSectionNotFound(note, parseSectionRef(name).baseName, { hint: !opts.loose })
+}
+
+/**
+ * Exits 1: no section of `note` is called `baseName` (read-only lookups and the
+ * like; the write commands use failUnknownSection, which adds the --create hint).
+ * With --json, also { error, code: "section_not_found", note, section, sections,
+ * suggestions } on stdout — the same shape as failUnknownSection's.
+ */
+function failSectionNotFound(note, baseName, { hint = true } = {}) {
+  // The stderr hint offers the loose candidates (none left after a loose lookup);
+  // the JSON suggestions also carry the near-misses by spelling.
+  const similar = hint ? looseSectionMatches(note.sections, baseName) : []
+  const suggestions = sectionSuggestions(note.sections, baseName)
+  const message = `No section "${baseName}" in "${note.title}". Sections: ${sectionNamesOf(note)}.`
+    + (similar.length ? ` Did you mean: ${similar.map(s => `"${s.name}"`).join(', ')}?` : '')
+  err(message)
+  if (jsonMode) {
+    jsonOut({ error: message, code: 'section_not_found', note: note.title, section: baseName,
+      sections: (note.sections || []).map(s => s.name), suggestions })
+  }
+  exit(1)
+}
+
+/** Exits 1 on a section name that picks no single section (`code`: section_ambiguous / section_out_of_range); with --json also { error, code, note, section, matches } on stdout. */
+function failSectionLookup(note, baseName, code, message, matches) {
+  err(message)
+  if (jsonMode) jsonOut({ error: message, code, note: note.title, section: baseName, matches })
   exit(1)
 }
 
@@ -14680,12 +14716,28 @@ function desktopAppSharesNotesDir(notesDir = NOTES_DIR, defaultDir = DEFAULT_NOT
   return sameNotesDir(notesDir, defaultDir, platform)
 }
 
-/** Warn (to stderr) before mutating shared metadata the desktop app may clobber. */
+// The "desktop app running" warning is said at most once in this long: it only
+// concerns an app at v2.1.0 or older, whose version the process list doesn't
+// show, so repeating it on every group / folder command was noise.
+const DESKTOP_WARNING_EVERY_MS = 24 * 60 * 60 * 1000
+const DESKTOP_WARNING_PATH = path.join(getSettingsDir(), 'cli-desktop-warning.json')
+
+/** Pure: is the desktop-app warning due, given when it was last said (`lastAt`, ISO or anything else)? */
+function desktopWarningDue(lastAt, nowMs) {
+  const at = Date.parse(typeof lastAt === 'string' ? lastAt : '')
+  return !Number.isFinite(at) || nowMs - at >= DESKTOP_WARNING_EVERY_MS || at > nowMs
+}
+
+/** Warn (to stderr) before mutating shared metadata the desktop app may clobber — once a day at most (desktopWarningDue). */
 function warnIfDesktopRunning(opts) {
   if ((opts && opts.json) || process.env.NOTEFLOW_NO_APP_CHECK) return
   if (!desktopAppSharesNotesDir()) return
-  if (isDesktopAppRunning())
-    console.error('  ⚠ NoteFlow desktop appears to be running — v2.1.0 and older may overwrite group/folder changes made here. Close or update it first, or these changes may be lost on its next sync.')
+  let lastAt = null
+  try { lastAt = JSON.parse(fs.readFileSync(DESKTOP_WARNING_PATH, 'utf-8')).warnedAt } catch { /* never said */ }
+  if (!desktopWarningDue(lastAt, Date.now())) return
+  if (!isDesktopAppRunning()) return
+  console.error('  ⚠ NoteFlow desktop appears to be running — v2.1.0 and older may overwrite group/folder changes made here. Close or update it first, or these changes may be lost on its next sync. (Shown once a day.)')
+  try { writeFileAtomicSync(DESKTOP_WARNING_PATH, JSON.stringify({ warnedAt: new Date().toISOString() }) + '\n') } catch { /* said again next time */ }
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────
@@ -14730,7 +14782,7 @@ async function cmdAdd(positionalText, opts) {
   let existing = null
   if (opts.title) {
     const matches = findNoteByTitle(opts.title)
-    failIfAmbiguousNote(matches) // also with --create: a near-miss must not spawn a sibling note
+    failIfAmbiguousNote(matches, opts.title) // also with --create: a near-miss must not spawn a sibling note
     existing = matches[0] || null
     // An encrypted note the title names is not "nothing matched": --create
     // would spawn a second note with its title next to it.
@@ -14919,12 +14971,17 @@ function cmdList(opts) {
 // noteflow get <title> [--section <s>] [--json]
 function cmdGet(titleQuery, opts) {
   const note = resolveNote(titleQuery) // also with --json: several matches used to return the first one
+  // --section resolves like `read` (exact, '#n', else a unique loose match) and
+  // fails on no match: it used to print nothing with exit 0, and --json ignored it.
+  const sections = opts.section
+    ? [resolveSection(note, opts.section, { loose: true })]
+    : note.sections || []
 
   if (opts.json) {
     const result = {
       id: note.id, title: note.title, tags: note.tags, group: note.group, folder: note.folder,
       created: note.created, updated: note.updated, archived: note.archived, favorited: note.favorited ?? note.pinned ?? false,
-      sections: note.sections?.map(s => ({ id: s.id, name: s.name, content: s.content, isRawMode: s.isRawMode })),
+      sections: sections.map(s => ({ id: s.id, name: s.name, content: s.content, isRawMode: s.isRawMode })),
       dirname: note.dirname,
     }
     jsonOut(result)
@@ -14935,10 +14992,7 @@ function cmdGet(titleQuery, opts) {
   out(`  ${'─'.repeat(note.title.length)}`)
   if (note.tags?.length) out(`  Tags: ${note.tags.join(', ')}`)
   out('')
-  const sections = opts.section
-    ? note.sections?.filter(s => s.name.toLowerCase() === opts.section.toLowerCase())
-    : note.sections
-  for (const s of sections || []) {
+  for (const s of sections) {
     out(`  [${s.name}]`)
     out(s.content ? s.content.split('\n').map(l => '    ' + l).join('\n') : '    (empty)')
     out('')
@@ -15794,13 +15848,13 @@ async function cmdGroupDelete(name, opts) {
     if (remainingFolders.length !== folders.length) writeFolders(remainingFolders)
     return remainingFolders.length !== folders.length
   })
+  out(`  Deleted group "${g.name}"`) // before its sync lines, like every other write
   await syncMetadataWrite(foldersToo ? ['groups.json', 'folders.json'] : ['groups.json'])
   // Ungroup notes that were in this group (clear both group and folder)
   const writes = loadAllNotes().filter(n => n.group === g.id).map(n => noteTransaction(n.dirname, fresh => {
     delete fresh.group
     delete fresh.folder
   }).write)
-  out(`  Deleted group "${g.name}"`)
   for (const write of writes) await syncNoteWrite(write)
 }
 
@@ -15877,12 +15931,12 @@ async function cmdFolderDelete(name, opts) {
     if (!ok) { out('  Cancelled'); return }
   }
   withMetadataFiles(['folders.json'], () => writeFolders(readFolders().filter(f => f.id !== folder.id)))
+  out(`  Deleted folder "${folder.name}"`) // before its sync lines, like every other write
   await syncMetadataWrite(['folders.json'])
   // Notes in this folder keep their group but lose the folder
   for (const n of loadAllNotes().filter(n => n.folder === folder.id)) {
     await syncNoteWrite(noteTransaction(n.dirname, fresh => { delete fresh.folder }).write)
   }
-  out(`  Deleted folder "${folder.name}"`)
 }
 
 // noteflow move <title> --group <g> [--folder <f>]  |  --ungroup
@@ -18978,7 +19032,9 @@ function cmdTaskShow(id, opts) {
     jsonOut({
       id, state, markerState: lineHere ? t.state : null, checked: lineHere ? t.task.checked : null,
       note: t.note.title, dirname: t.note.dirname, section, text, percent: parseAgentPercent(meta.percent), ...agentUsageJson(meta),
-      progressLog: parseAgentProgressLog(meta.progressLog), files: parseAgentGitFiles(meta.gitFiles), meta, report,
+      progressLog: parseAgentProgressLog(meta.progressLog), files: parseAgentGitFiles(meta.gitFiles), report,
+      // The raw keys of agent.md, but `percent` as the number it is (as at the top level): it went out as "85".
+      meta: 'percent' in meta ? { ...meta, percent: parseAgentPercent(meta.percent) } : meta,
       remote: (() => {
         const r = t.state === 'queued' ? agentRequestStatus(meta, remoteHostNames()) : null
         return r ? { kind: r.kind, host: r.host, hostId: r.hostId, at: r.at, ...(r.kind === 'rejected' ? { code: r.code } : {}) } : null
@@ -21143,10 +21199,11 @@ async function githubMetadataToPush(token, sync, bases, rels = METADATA_FILES, p
  * Root metadata files to GitHub, each merged with GitHub's version
  * (githubMetadataToPush) and put only over that version (upsertRemoteFile,
  * conditional): one that moved there meanwhile is merged again, up to 3 rounds
- * — as on NoteFlow Cloud. → { uploaded, left (still moving), failed: [[file, error]] }.
+ * — as on NoteFlow Cloud. → { uploaded (on GitHub now), written (of those, the
+ * ones a PUT sent: the rest GitHub already held), left (still moving), failed: [[file, error]] }.
  */
 async function githubSendMetadata(token, sync, bases, rels) {
-  const uploaded = [], failed = []
+  const uploaded = [], written = [], failed = []
   let left = rels.filter(rel => fs.existsSync(path.join(NOTES_DIR, rel)))
   for (let round = 0; round < 3 && left.length; round++) {
     const again = []
@@ -21154,12 +21211,15 @@ async function githubSendMetadata(token, sync, bases, rels) {
       try {
         const outcome = await upsertRemoteFile(token, sync.owner, sync.repo, rel, fs.readFileSync(path.join(NOTES_DIR, rel), 'utf-8'), bases)
         if (outcome === 'conflict') again.push(rel)
-        else uploaded.push(rel)
+        else {
+          uploaded.push(rel)
+          if (outcome === 'written') written.push(rel)
+        }
       } catch (e) { failed.push([rel, e]) }
     }
     left = again
   }
-  return { uploaded, left, failed }
+  return { uploaded, written, left, failed }
 }
 
 async function cmdPush() {
@@ -21197,7 +21257,9 @@ async function cmdPush() {
   const conflictDirs = new Set()
   const failedDirs = new Set() // a file of the folder failed to go up (its note.md, maybe)
   const restoredDirs = new Set() // deleted on GitHub: uploaded again whole
-  let pushed = 0, errors = 0, done = 0
+  // `pushed` counts what a PUT (or a deletion) sent; a file GitHub already held
+  // ('identical': no PUT) is `unchanged` — it used to count as pushed.
+  let pushed = 0, unchanged = 0, errors = 0, done = 0
   const up = [] // pending uploads of earlier commands that this carries
   const decrypted = decryptedFolders(relPaths, rel => (bases[rel] ? githubStore(sync).getContent(bases[rel]) : null))
   const anchorUp = new Set(), waiting = []
@@ -21218,7 +21280,8 @@ async function cmdPush() {
         if (whole.failed.length) failedDirs.add(dir)
         else if (!whole.conflicted) up.push(`${dir}/`)
         pushed++
-      } else if (outcome !== 'goneThere') { pushed++; up.push(relPath) }
+      } else if (outcome === 'identical') { unchanged++; up.push(relPath) }
+      else if (outcome !== 'goneThere') { pushed++; up.push(relPath) }
       // (goneThere: its note was deleted on GitHub and nothing of this file changed here
       // since — the deletion stands; a changed file of the same note brings it back whole.)
       done++; process.stdout.write(`\r  ${done}/${relPaths.length}`)
@@ -21231,7 +21294,8 @@ async function cmdPush() {
   ${waiting.length} file(s) wait for the note.md of their note to go up first (its password was taken off) — run 'noteflow push' again`)
   // Root metadata: merged with GitHub's and put only over that version (githubSendMetadata).
   const meta = await githubSendMetadata(token, sync, bases, METADATA_FILES)
-  pushed += meta.uploaded.length
+  pushed += meta.written.length
+  unchanged += meta.uploaded.length - meta.written.length
   up.push(...meta.uploaded)
   errors += meta.failed.length + meta.left.length
   for (const [rel, e] of meta.failed) console.error(`\n  Failed: ${rel} — ${e.message}`)
@@ -21270,7 +21334,7 @@ async function cmdPush() {
   settleGithubPending(sync, readGithubState(sync).pendingUpserts.filter(rel =>
     up.some(u => rel === u || (u.endsWith('/') && rel.startsWith(u))) || !fs.existsSync(path.join(NOTES_DIR, rel))))
   const held = conflictDirs.size - merged
-  out(`\n  Done: ${pushed} pushed, ${errors} errors${merged ? `, ${merged} merged with GitHub` : ''}${held ? `, ${held} changed on GitHub` : ''}`)
+  out(`\n  Done: ${pushed} pushed, ${unchanged ? `${unchanged} already on GitHub, ` : ''}${errors} errors${merged ? `, ${merged} merged with GitHub` : ''}${held ? `, ${held} changed on GitHub` : ''}`)
   // A failed file may be a note.md the repo still lacks — same rule as the pull.
   if (writeGithubLastSync(sync, errors, startedAt) === null) {
     out(errors > 0
@@ -22013,7 +22077,9 @@ function cmdOriginStatus(opts) {
     })
     return
   }
-  out(`\n  Notes dir origin — ${NOTES_DIR} (${localNotes ? 'has synced notes' : 'no synced notes'})`)
+  // `localNotes` = notes that WOULD sync (not local-only), synced yet or not:
+  // "has synced notes" read as if a sync had run, also with nothing connected.
+  out(`\n  Notes dir origin — ${NOTES_DIR} (${localNotes ? 'has notes to sync' : 'no notes to sync'})`)
   const row = (backend, gate, current, extra) => {
     const name = backend === 'github' ? 'GitHub:' : 'Cloud: '
     const stored = gate.stored
@@ -22202,8 +22268,9 @@ function cmdHelp(topic) {
   For machine/agent reading use 'noteflow read' instead (raw, unindented).
 
   Options:
-    --section <name>   Show only this section
-    --json             Output as JSON
+    --section <name>   Show only this section (matched like in 'read'; a name
+                       that matches none is an error, exit 1)
+    --json             Output as JSON (with --section, only that section)
 
   Example:
     noteflow get "Project Alpha" --section Tasks --json
@@ -22223,7 +22290,7 @@ function cmdHelp(topic) {
   Duplicate section names: target one with a 1-based suffix, e.g. "Tasks#2".
   Section names match exactly, then by substring, and finally by words ignoring
   accents/case/filler ("Variables de entorno" finds "Variables Entorno"); a loose
-  hit is announced on stderr. Only 'read' and 'path' are that forgiving —
+  hit is announced on stderr. Only 'read', 'path' and 'get --section' are that forgiving —
   add/set/section rename/delete demand the exact name (see 'noteflow sections').
 `,
     path: `
@@ -22709,6 +22776,21 @@ function cmdHelp(topic) {
   activeBackend, github: { connected, mirror, state, pending, blocked, stored,
   … }, cloud: { signedIn, state, pending, blocked, stored, … } }.
 `,
+    logout: `
+  noteflow logout
+
+  Disconnects GitHub sync: removes the GitHub connection (repo and token) from
+  settings.json and forgets this CLI's sync state for that repo. Notes on disk
+  and the notes dir origin stay as they are. On Windows settings.json is the
+  desktop app's own file, so the app's GitHub connection goes too. NoteFlow
+  Cloud has its own: 'noteflow cloud logout'.
+`,
+    version: `
+  noteflow version   (also --version, -v)
+
+  Prints the version of this CLI (it has its own, apart from the desktop
+  app's). 'noteflow self-update' brings the latest one.
+`,
     migrate: `
   noteflow migrate
 
@@ -23067,7 +23149,7 @@ function cmdHelp(topic) {
   if (topic && topics[topic]) { out(topics[topic]); return }
   // A topic that is neither a help page nor a command (`help lsit`) is an
   // error, like an unknown command — not the general help with exit 0. A real
-  // command without a page of its own (logout, version, help) gets the general one.
+  // command without a page of its own ('help' itself) gets the general one.
   if (topic && topic !== '--help' && topic !== '-h') {
     const unknown = unknownCommandError(topic)
     if (unknown) {
@@ -23403,6 +23485,12 @@ async function main() {
   switch (cmd) {
     case 'add': {
       // Content may come as a positional arg or via --text/--file/--stdin — cmdAdd validates
+      // A text argument given but empty (`add "" --title X`) is no content — not a
+      // cue to wait for stdin, whose timeout error would blame the pipe.
+      if (positional.length && !positional.join(' ').trim()) {
+        err('The text to add is empty. Nothing was written. Pass the text as an argument, or with --text "...", --file <path> or --stdin')
+        exit(1)
+      }
       await cmdAdd(positional.join(' '), flags)
       break
     }
@@ -23612,6 +23700,12 @@ if (require.main === module) {
     .catch(e => {
       if (!(e instanceof CliExit)) err(e.message)
       process.exitCode = e instanceof CliExit ? e.exitCode : 1
+      // --json promises a JSON document on stdout, also on failure: an error that
+      // brought none of its own (a usage error, a Cloud call, history…) goes out
+      // as { error, code: "error" } — the agent reading stdout never gets nothing.
+      if (jsonMode && process.exitCode !== 0 && jsonOutCount === 0) {
+        jsonOut({ error: lastErrorText || String((e && e.message) || 'The command failed'), code: 'error' })
+      }
       // Safety net, never a delay: unref'd, so it only fires if some stray
       // handle keeps the loop alive — then a late hard exit beats hanging.
       setTimeout(() => process.exit(), 3000).unref()
@@ -23682,7 +23776,7 @@ if (require.main === module) {
     // YAML scalar writer / reader (exact inverses), the folder-name slug and
     // the pure note / command resolution helpers
     yamlQuote: q, unquote, noteDirname, matchNotesByTitle, noteSuggestions, duplicateTitleNote,
-    unknownCommandError, desktopAppSharesNotesDir, linesLabel,
+    unknownCommandError, desktopAppSharesNotesDir, desktopWarningDue, linesLabel,
     // Agent tasks (noteflow task …): the marker, the task lines and agent.md
     AGENT_MD, AGENT_TASK_STATES, AGENT_MARKER_RE, parseAgentTaskLine, agentTaskText, withAgentMarker,
     withAgentTaskChecked, agentTaskLines, agentTaskContinues, agentTaskChildren, agentDisplayState, parseAgentDoc, serializeAgentDoc,

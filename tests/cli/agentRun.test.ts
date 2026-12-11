@@ -696,8 +696,10 @@ describe('noteflow run (real runs, isolated, a fake agent)', SPAWN_TIMEOUT, () =
       expect(noSection.error).toContain('Nope')
       // Exactly one JSON document, never two.
       expect(run(['run', 'zzzzz', '--agent', FAKE, '--dry-run', '--json']).stdout.trim().split('\n')).toHaveLength(1)
-      // Without --dry-run --json stays an error of its own, with nothing on stdout.
-      expect(run(['run', '--json']).stdout).toBe('')
+      // Without --dry-run --json is an error of its own (no run starts): the generic JSON error.
+      const realRun = run(['run', '--json'])
+      expect(realRun.status).toBe(1)
+      expect(JSON.parse(realRun.stdout)).toMatchObject({ code: 'error' })
     })
   })
 
