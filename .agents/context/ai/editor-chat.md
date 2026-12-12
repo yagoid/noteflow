@@ -24,9 +24,11 @@ El mismo chat del cerebro, accesible desde el editor. Renderer en `src/component
 
 - `AiChatButton` pinta un ancla (`aiChatAnchor.ts`, mismo patrón que `sidebarAnchor.ts`) que el call
   site estira a **toda la cabecera** de la nota (o de la nota cifrada bloqueada), y dentro una
-  lengüeta pegada a la derecha, centrada en la fila del título. El centrado depende del `pt-3` y de la
-  línea de 28 px de esa fila: si cambian, hay que retocar el `padding-top` del ancla
-  (`AiPanel/aiChatTab.css`, solo tokens de tema).
+  lengüeta pegada a la derecha, centrada en la fila del título. El centrado depende del `pt-3` de esa
+  fila y de su línea, `--title-line`, que el ancla lee en su `padding-top` (`AiPanel/aiChatTab.css`,
+  solo tokens de tema). La pone el bloque del título (`.note-title-block` en `src/index.css`): el título
+  mide lo que un H1 al tamaño de letra del editor y su línea nunca baja de 28 px, la de los botones de la
+  barra de agentes. La nota cifrada bloqueada no la pone: su título es fijo y vale el defecto, 28 px.
 - Solo se pinta en el panel único o en el **más a la derecha** del split (prop `aiChatButton` de
   `NoteEditor`). Las filas de título y fecha reservan su hueco (`pr-3`; `pr-7` en la nota cifrada).
 - Pulsarla es la **única** forma de plegar el sidebar. Estados: abierto, respondiendo con el sidebar

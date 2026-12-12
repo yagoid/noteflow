@@ -68,6 +68,10 @@ atributo `width` (`![alt](src){width=N}`).
 - **Arrastre** (`resizeBounds`): mientras cabe se ancla a la izquierda y al romper la columna al centro, para
   que el tirador siga al cursor. El ancho se acota con los **mismos términos que el tope CSS** y exige los
   mismos bloques que el selector CSS, así lo guardado coincide con lo pintado.
+- **Título alineado con la columna** (`useReadableTitleInset.ts`): el título y la fecha están fuera de
+  `.editor-readable`, así que el borde de la columna se **mide** (padding del `.ProseMirror` + columna
+  centrada en su content box; en modo texto, el padding del textarea) y se escribe como `--title-inset`.
+  Si cambia cómo se centra la columna (otro selector, otro padding), esa fórmula tiene que seguirlo.
 
 ## Editor: hueco bajo el caret al escribir cerca del borde
 

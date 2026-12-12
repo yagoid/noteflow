@@ -30,6 +30,7 @@ import { navKeyDirection } from '../useNavHistory'
 import { sidebarAnchorRef } from '../Sidebar/sidebarAnchor'
 import { TempNoteExpiryMenu } from './TempNoteExpiryMenu'
 import { SectionMap } from './SectionMap'
+import { useReadableTitleInset } from './useReadableTitleInset'
 import { AiChatButton } from '../AiPanel/AiChatButton'
 import { useAiChatStore } from '../../stores/aiChatStore'
 import { createDebouncedSave } from '../../lib/pendingEdits'
@@ -246,6 +247,13 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
   const agentTasksOn = useAgentTasksEnabled()
   const [agentBarSlot, setAgentBarSlot] = useState<HTMLElement | null>(null)
   const agentBar = agentTasksOn && !rawMode && !isLinked && !note?.encryption
+  // The rich editor remounts with it; a linked note turning read-only (or back) remounts it too.
+  const editorKey = `${note?.id}-${activeSection?.id ?? 'none'}${linkedReadOnly ? '-ro' : ''}`
+  // Readable width: the title + date rows start at the reading column (--title-inset).
+  const { titleBlockRef, editorPaneRef } = useReadableTitleInset(
+    readableWidth,
+    `${fontSize}|${rawMode ? 'raw' : editorKey}`,
+  )
   // What the textarea shows for a section's text (see rawSectionDisplayText).
   const rawDisplay = (text: string) => (plainTextLinked ? text : rawSectionDisplayText(text))
 
@@ -1250,6 +1258,7 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
   // Active section's creation date for the line under the title; a hand-edited,
   // unparseable `created` falls back to the note's, and if that is bad too the date is hidden.
   const createdDate = firstValidDate(activeSection?.created, note.created)
+  const titleRowPx = readableWidth ? 'pl-[var(--title-inset,1rem)] pr-4' : 'px-4'
 
   return (
     <>
@@ -1400,7 +1409,7 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
         }}
       >
         {/* Section map + note actions. No band of its own: it sits on the editor background. */}
-        <div className="flex items-start px-3 pt-2.5 pb-0.5 flex-shrink-0 gap-1.5">
+        <div className="flex items-start px-3 pt-2.5 pb-3 flex-shrink-0 gap-1.5">
           <div ref={tabsRef} className="flex-1 min-w-0">
             <SectionMap
               key={note.id}
@@ -1611,12 +1620,18 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
         )}
 
         {/* Title + date block. The chat tab sits on its right edge, level with the title row and its
-            agent queue bar (aiChatTab.css counts on that row's pt-3 and 28 px line). Its anchor spans
+            agent queue bar (aiChatTab.css counts on that row's pt-3 and its --title-line, index.css
+            .note-title-block: the title is an H1's size at the editor's font size). Its anchor spans
             the whole band between the tabs row and the formatting toolbar, so the chat panel hangs
             below it; pr-3 plus the rows' own px-4 keeps both rows — the agent queue bar included —
-            clear of the tab, also when it grows on hover. */}
-        <div className={`relative flex-shrink-0${aiChatButton ? ' pr-3' : ''}`}>
-        <div className={`px-4 pt-3 pb-1 flex-shrink-0 flex items-center gap-2${agentBar ? ' agent-title-row' : ''}`}>
+            clear of the tab, also when it grows on hover. Readable width: both rows start where
+            the text starts (useReadableTitleInset). */}
+        <div
+          ref={titleBlockRef}
+          className={`note-title-block relative flex-shrink-0${aiChatButton ? ' pr-3' : ''}`}
+          style={{ '--editor-font-size': `${fontSize}px` } as React.CSSProperties}
+        >
+        <div className={`${titleRowPx} pt-3 pb-1 flex-shrink-0 flex items-center gap-2${agentBar ? ' agent-title-row' : ''}`}>
           <input
             ref={titleRef}
             type="text"
@@ -1625,7 +1640,7 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
             onBlur={handleTitleBlur}
             onKeyDown={handleTitleKeyDown}
             placeholder={t.common.untitled}
-            className="flex-1 min-w-0 bg-transparent text-xl font-bold font-mono text-text
+            className="note-title-input flex-1 min-w-0 bg-transparent font-bold font-mono text-text
                        placeholder-text-muted/30 border-none outline-none caret-text"
           />
           {/* Agent tasks of the open section (AgentQueueBar.tsx, drawn here by the Editor through
@@ -1636,9 +1651,9 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
 
 
         {(createdDate || note.expiresAt) && (
-          <div className="px-4 pb-2 flex-shrink-0 flex items-center gap-2">
+          <div className={`${titleRowPx} pb-2 flex-shrink-0 flex items-center gap-2`}>
             {createdDate && (
-              <span className="text-xs font-mono text-text-muted/50">
+              <span className="text-xs font-mono text-text-muted/70">
                 {/* Creation date of THIS pane's active section (older sections without
                     their own `created` fall back to the note's) */}
                 {tf(t.common.createdAt, { date: formatDateStyle(createdDate, 'dateTime') })}
@@ -1660,6 +1675,7 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
         {isLinkedNote(note) && <LinkedNoteHeader note={note} />}
 
         <div
+          ref={editorPaneRef}
           // task-progress-on: shows the checklist progress rails (Editor/TaskProgress.ts, Readable only).
           // agent-pane: the container the agent chips measure to drop their text (agentTasks.css).
           className={`flex-1 overflow-hidden mr-1 relative agent-pane${readableWidth ? ' editor-readable' : ''}${readableWidth && showTaskProgress ? ' task-progress-on' : ''}`}
@@ -1724,8 +1740,7 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
             <>
               <Editor
                 ref={editorRef}
-                // A linked note turning read-only (or back) remounts the editor with it.
-                key={`${note.id}-${activeSection?.id ?? 'none'}${linkedReadOnly ? '-ro' : ''}`}
+                key={editorKey}
                 content={activeSection?.content ?? ''}
                 linked={isLinked}
                 readOnly={linkedReadOnly}

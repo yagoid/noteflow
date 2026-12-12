@@ -109,9 +109,12 @@
   flex-shrink: 0;
   padding: 0 1rem 2px;
 }
+/* Centred in the editor while it fits; `safe` falls back to the start when it overflows, so
+   the row still scrolls from its first cell. */
 .ftb-scroll {
   display: flex;
   align-items: center;
+  justify-content: safe center;
   gap: 10px;
   padding: 1px;
   overflow-x: auto;

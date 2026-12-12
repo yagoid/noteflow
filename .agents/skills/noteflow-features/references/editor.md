@@ -335,12 +335,15 @@ verticalmente**, también al escribir la consulta. En ambos modos.
 ### Tamaño de fuente
 
 `Ctrl++` / `Ctrl+-` / `Ctrl+0` (reset), o Settings → Editor (fuente y tamaño).
+El **título de la nota** sigue a ese tamaño: mide lo mismo que un título 1 del texto.
 
 ### Ancho del contenido (Full / Readable)
 
 - Settings → Editor → **Content width**: `Full` (todo el ancho del editor) o `Readable` (**por
   defecto**: columna de lectura centrada de unos 72 caracteres, estilo Obsidian/iA Writer). Se
   sincroniza en `ui-settings.json`. Aplica a ambos modos; no a las stickies.
+- En `Readable` el **título de la nota** y su fila de fecha empiezan donde empieza el texto (el borde
+  izquierdo de la columna, también en modo texto); en `Full` quedan en su margen fijo.
 - En `Readable` se centran los bloques de texto **y los de código**. Las **tablas** empiezan en el borde
   izquierdo de la columna y, si son más anchas, crecen centradas sobre ella hasta el ancho del editor (y
   luego scroll propio); los **tableros kanban** ocupan el editor de borde a borde.

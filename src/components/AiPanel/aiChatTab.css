@@ -8,14 +8,15 @@
 
 /* The anchor (stretched over the header's full height by NoteEditor; the panel
    hangs below it). The tab sits on the title row's center line: both headers'
-   title rows have a 12 px top padding (pt-3) and a 28 px line — the title, and
-   the agent queue bar's 28 px buttons — so that line is 26 px down, and a 32 px
-   tab starts 10 px down. */
+   title rows have a 12 px top padding (pt-3) and a --title-line high line — the
+   note title's, at least the agent queue bar's 28 px buttons (index.css,
+   .note-title-block); the locked encrypted note's header doesn't set it and
+   keeps 28 px — so a 32 px tab starts 12 + line/2 - 16 px down (10 px at 28). */
 .ai-chat-anchor {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  padding-top: 10px;
+  padding-top: calc(var(--title-line, 28px) / 2 - 4px);
   pointer-events: none;
 }
 

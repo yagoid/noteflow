@@ -293,6 +293,13 @@ button {
   caret-color: rgb(var(--accent));
 }
 
+/* Note editor with no pinned toolbar row below the title (folded or hidden): the first line
+   of text sits as far below the title + date block as the title sits below the section
+   map. Not the content view's panes nor the sticky, which have no title above. */
+.agent-pane:not(.cv-pv-edit, .sticky-editor) [data-sidebar-anchor]:not(.ftb-bar + *) > .editor-scroll > .prose-editor .ProseMirror {
+  padding-top: 0.875rem;
+}
+
 /* Readable line-length column (optional, toggled in Editor settings).
    Text-level blocks and code blocks are constrained and centered; tables start
    at the column but a wide one can grow past it (see the table rule below), and
@@ -463,9 +470,30 @@ button {
   line-height: 1.3;
 }
 
-.prose-editor .ProseMirror h1 { font-size: 1.85em; color: rgb(var(--heading-1, var(--accent))); letter-spacing: -0.02em; }
+/* A heading that opens the section sits flush with the top, like any first line: its top
+   margin only separates it from content above (an image paragraph above keeps it). */
+.prose-editor .ProseMirror > :is(h1, h2, h3):first-child {
+  margin-top: 0;
+}
+
+/* H1 size relative to the editor's font size; the note title (.note-title-block below) uses it too. */
+:root { --h1-scale: 1.85; }
+
+.prose-editor .ProseMirror h1 { font-size: calc(var(--h1-scale) * 1em); color: rgb(var(--heading-1, var(--accent))); letter-spacing: -0.02em; }
 .prose-editor .ProseMirror h2 { font-size: 1.45em; color: rgb(var(--heading-2, var(--cyan))); letter-spacing: -0.02em; }
 .prose-editor .ProseMirror h3 { font-size: 1.2em;  color: rgb(var(--heading-3, var(--text))); letter-spacing: -0.02em; }
+
+/* Note title (NoteEditor's title + date block): an H1's size at the editor's font size, which
+   NoteEditor writes inline as --editor-font-size. Its line never drops below 28 px, the height of
+   the agent queue bar's buttons on the same row; the chat tab centres on it (aiChatTab.css). */
+.note-title-block {
+  --title-size: calc(var(--h1-scale) * var(--editor-font-size, 13px));
+  --title-line: max(28px, calc(var(--title-size) * 1.15));
+}
+.note-title-input {
+  font-size: var(--title-size);
+  line-height: var(--title-line);
+}
 
 .prose-editor .ProseMirror p { margin-bottom: 0.25rem; }
 
@@ -1734,9 +1762,6 @@ html[data-color-scheme="light"] .task-menu {
   --pm-pad-l: 0.75rem;
   --pm-pad-r: 0.75rem;
   padding: 0.5rem var(--pm-pad-r) 2.5rem var(--pm-pad-l);
-}
-.sticky-editor .ProseMirror > :is(h1, h2, h3):first-child {
-  margin-top: 0;
 }
 
 /* Sticky note: a smaller deadline so it fits inline without wrapping */
