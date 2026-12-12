@@ -9,7 +9,8 @@
 // Differences, all because the web has no React tree and adds a keyboard path the app lacks: the
 // peek lives inside its row (its <li>), so keys pressed inside that row don't close it (the row's
 // script handles Tab, Escape…), `openSectionPeekNow` opens one at once for keyboard focus, and the
-// pointer leaving doesn't close a peek whose cell has the keyboard focus.
+// pointer leaving doesn't close a peek whose cell has the keyboard focus. Rows come and go with the
+// soft navigation between posts (`unregisterSectionPeek`).
 
 import { aimTriangle, pointInTriangle, scrollMovesRows, type Point } from './lib/sectionPeek'
 
@@ -196,6 +197,31 @@ export function registerSectionPeek(target: SectionPeekTarget): void {
     window.addEventListener('contextmenu', onContextMenu, true)
   }
   targets.set(target.row, target)
+}
+
+/**
+ * Web only: `target`'s row stops being a closed note (the soft navigation between posts swaps it
+ * for the open note's row). Drops its pending or open peek and, with no rows left, the listeners.
+ */
+export function unregisterSectionPeek(target: SectionPeekTarget): void {
+  if (targets.get(target.row) !== target) return
+  if (pendTarget === target) cancelPending()
+  if (openTarget === target) dismissNow()
+  targets.delete(target.row)
+  if (targets.size > 0) return
+  window.removeEventListener('pointermove', onPointerMove, { capture: true })
+  document.documentElement.removeEventListener('pointerleave', onWindowLeave)
+  window.removeEventListener('keydown', onKeyDown, true)
+  window.removeEventListener('scroll', onScroll, true)
+  window.removeEventListener('blur', dismissNow)
+  window.removeEventListener('resize', dismissNow)
+  window.removeEventListener('dragstart', dismissNow, true)
+  window.removeEventListener('contextmenu', onContextMenu, true)
+}
+
+/** Web only: closes whatever peek is up or about to open, at once (a soft navigation starts). */
+export function dismissSectionPeeks(): void {
+  dismissNow()
 }
 
 /** Web only: opens `target`'s peek now (keyboard focus on its row), closing any other. */

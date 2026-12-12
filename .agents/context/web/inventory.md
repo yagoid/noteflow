@@ -286,8 +286,9 @@ Cada post es una carpeta `src/content/notes/<slug>/` que se commitea; `pages.yml
 | Formato del `.noteflow` | `notes:export` / `notes:parse-import-file` de `electron/main.ts` |
 | Requisito de «Sin instalar nada» (`webNeeds`) y nota para agentes del `.md` | qué agentes leen páginas web; lo que cuenta la propia nota de las tareas y del CLI |
 | Aspecto del editor | `.agents/context/web.md` § "Notas publicadas" (CSS copiado a mano) |
-| Textos del riel de progreso y del sidebar (`checklist.progress*`, `sidebar.moreSections`, `lessSections`, `sectionsSummary`) | `editor.task.progress*` y `sidebar.moreSections`/`showAllSections`/`showLessSections`/`sectionsSummary` de `src/i18n/{en,es}/` de la app |
+| Textos del riel de progreso y del sidebar (`checklist.progress*`, `sidebar.moreSections`, `lessSections`, `sectionsSummary`, `groupPeek*`) | `editor.task.progress*` y `sidebar.moreSections`/`showAllSections`/`showLessSections`/`sectionsSummary`/`peekLabel`/`peekSearchPlaceholder`/`peekNoMatches` de `src/i18n/{en,es}/` de la app |
 | Ítem de nota del sidebar (CSS `.nsm-*` y `.nfn-row-*` de `NoteShell.astro`, `src/notes/sidebarRows.ts`) | `NoteRow` de `Sidebar.tsx`, `NoteSectionMap.tsx` y § Sidebar note row de `src/index.css` |
+| Grupos y su cursor, peek de grupo, cambio de nota, ocultar (CSS `.nfn-g*`, `.nfn-cur`, `.nfn-gpeek`; `src/notes/groupGuides.ts`, `groupPeek.ts`, `noteSwitch.ts`, `shell.ts`) | bloque `.sbg-*` de `src/index.css`, `GroupGuides.tsx`, `GroupPeek.tsx`, `NoteSectionFlip.tsx`, el botón junto al buscador de `Sidebar.tsx`, `DOCK_TRANSITION_MS` de `SidebarShell.tsx` y el atajo `Ctrl+'` de `App.tsx` |
 
 ## Textos legales y licencia
 

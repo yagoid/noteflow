@@ -184,7 +184,7 @@ con él (`--cta-*`). Decisión, motivo y descartes: `.agents/decisions/web-publi
   él Astro genera una colección de esos `.md` y avisa de que está obsoleto.
 - **Renderer copiado de la app:** `src/notes/lib/` es `src/lib/markdownHtml.ts` del repo y sus módulos
   puros (`markdownInline`, `kanban`, `tableWidth`, `drawing/drawingBlock`, `agentTasks`), más los del
-  ítem de nota del sidebar (`sectionMap`, `sectionLine`, `sectionPeek`, `flip`), copiados por
+  sidebar (`sectionMap`, `sectionLine`, `sectionPeek`, `flip`, `sidebarGuides`), copiados por
   `npm run notes` (`scripts/notes-sync.mjs`, con el mismo `rewriteCopy` de `scripts/web-copy.mjs` que el
   cerebro: rechaza paquetes, `import()` y `require()`). `htmlFromMarkdown` corre en Node sin DOM; solo
   `htmlToMarkdown` usa `DOMParser` y la web no lo llama. **Tres guardas:** `notes:check`, el paso de
@@ -203,7 +203,7 @@ con él (`--cta-*`). Decisión, motivo y descartes: `.agents/decisions/web-publi
   JS, se ven seguidas y las pestañas son anclas (`html.nfn-js` marca que hay JS). Anclas públicas:
   `#<sección>` y `#<sección>--<encabezado>`, slugs del nombre (un slug nunca lleva `--`). Renombrar una
   sección o un encabezado cambia su ancla y rompe los enlaces ya compartidos.
-- **«Descargar nota» (junto al título) baja `/notes/<slug>.noteflow`**, no un `.zip`: es la exportación v2 de la app
+- **«Descargar esta nota» (en la tarjeta final; junto al título solo va «Markdown») baja `/notes/<slug>.noteflow`**, no un `.zip`: es la exportación v2 de la app
   (`{ version: 2, app, notes: [{ dir, files }] }`) y la lee Ajustes → Datos → Importar notas → Archivo
   NoteFlow con sus secciones. Motivo: el importador «Carpeta Markdown» haría una nota de cada sección. Ese
   importador solo escribe texto, así que las imágenes relativas van como data URI (en la página también).
@@ -223,22 +223,46 @@ con él (`--cta-*`). Decisión, motivo y descartes: `.agents/decisions/web-publi
   TS de `docs/` que importe un test no puede tirar de los paquetes del sitio, y `vitest.config.ts` lo
   transpila sin leer `docs/tsconfig.json` (hereda de `astro`). El hueco se mide desde `.nfn-main`: en móvil y en
   anchos donde no cabe se oculta, igual que en la app.
-- **Sidebar como la app:** los grupos se pliegan con la animación de `.sbg-body`, y cada nota es el ítem
-  de la app (`NoteRow` + `NoteSectionMap`, CSS `.nsm-*` portado con sus tamaños, curvas y tiempos): la
-  abierta con su marca en la guía y sus celdas en dos filas con «+N» (`src/notes/sidebarMap.ts`); las
-  demás, con la línea de segmentos y el despliegue a la derecha al dejar el ratón
-  (`src/notes/sidebarRows.ts`). Elegir una celda o un segmento navega a `/notes/<slug>/#<sección>`.
-  El motor del despliegue es un **port a mano** de `sectionPeekEngine.ts` (sin el registro de
-  overlays de la app, que la web no tiene); el test del repo compara sus tiempos.
+- **Sidebar como la app:** cabeceras de grupo `.sbg-*` (pegajosas en el scroller `.nfn-side-in`, con el
+  título de la nota abierta junto al nombre si el grupo está plegado), plegado con la animación de
+  `.sbg-body` y el cursor de la guía (`src/notes/groupGuides.ts`, geometría de `sidebarGuides`). Cada nota
+  es el ítem de la app (`NoteRow` + `NoteSectionMap`, CSS `.nsm-*` portado): la abierta con sus celdas en
+  dos filas y «+N» (`src/notes/sidebarMap.ts`); las demás, con la línea y el despliegue a la derecha
+  (`src/notes/sidebarRows.ts`). El motor del despliegue (`sectionPeekEngine.ts`), el movimiento al
+  cambiar de nota (`noteSwitch.ts`, de `NoteSectionFlip.tsx`) y el peek de grupo (`groupPeek.ts`) son
+  **ports a mano**; el test del repo compara sus tiempos y las funciones puras del peek de grupo.
+- **Navegación sin recarga entre posts** (`src/notes/shell.ts`): un clic izquierdo sin modificadores en
+  un enlace a otro post del mismo idioma de interfaz (filas, segmentos, celdas, peek de grupo, búsqueda,
+  enlaces de la prosa) descarga su página y trae su `<head>`, el contenido de `.nfn-main`, el JSON
+  `[data-nfn-i18n]`, el enlace de idioma y **solo las dos filas que cambian**; el sidebar no se
+  sustituye y conserva su scroll y su estado. Cualquier sorpresa (red, estado HTTP, marcado de otro build:
+  se comprueba todo antes de tocar nada) cae a una carga normal. Invariantes:
+  - Lo que vive dentro de `.nfn-main` se inicia por post en `src/notes/post.ts` y se destruye al salir;
+    lo que no (sidebar, buscador, tema, listeners de ventana) se inicia una vez. Un listener nuevo va
+    con lo que vive lo mismo que él: si no, queda atado a elementos que ya no existen o se duplica.
+  - Medir, mutar (incluido el tope de 2 filas, síncrono) y animar van en la misma tarea, sin pintar en
+    medio, como `FlipScope`/`RowShiftFlip`. Las celdas de un despliegue **encima de la línea** se miden en
+    el clic (en captura: el propio clic lo cierra).
+  - Atrás/adelante repiten el cambio; el scroll de cada entrada va en `history.state` (`nfnY`) y desde el
+    primer cambio `scrollRestoration` es `manual`. Los `replaceState` del post conservan `history.state`.
+  - **GA no necesita nada:** la medición mejorada de GA4 cuenta los cambios de historial como páginas
+    vistas. No añadir un `page_view` a mano (contaría doble).
+- **Estado local del lector (`localStorage`):** los grupos plegados (por nombre) y el sidebar oculto en
+  escritorio se aplican con scripts en línea antes del primer pintado, sin animación.
+- **Peek de grupo plegado:** el de la app sin carpetas, sin menú contextual y **sin despliegue de
+  secciones dentro** (las filas solo muestran su línea; un segmento abre su sección).
+- **Ocultar el sidebar (solo > 860 px):** botón junto al buscador y `Ctrl/Cmd+'` (detección de tecla de
+  `App.tsx`); la columna pasa a 0 en 220 ms con el contenido a su ancho y recortado. En móvil sigue el
+  panel deslizante.
 - **Lo que la web añade al ítem:** el despliegue de la app no se alcanza con teclado; aquí va justo
   después de la fila en el DOM, así que el foco de teclado en la fila lo abre, Tab entra en sus celdas y
-  Escape vuelve a la fila. En táctil no hay despliegue y tocar la fila abre la nota (los segmentos no
-  capturan el toque). Sin JS, la fila es un enlace y el despliegue no existe.
+  Escape vuelve a la fila. En táctil no hay despliegue ni peek de grupo, y tocar la fila abre la nota (los
+  segmentos no capturan el toque). Sin JS, la fila es un enlace y el despliegue no existe.
 - **La nota en Markdown para agentes:** `/notes/<slug>.md` (uno por post, como el `.noteflow`) es la nota
   entera en un fichero: cabecera en el idioma del post (título, URL de origen, fechas y una nota para
   agentes: es una copia, sin NoteFlow se guarda como copia local y lo que diga de las tareas de NoteFlow o
   del CLI no aplica) y las secciones en orden separadas por `---`; una sección que no empieza por
-  encabezado lleva `# <nombre>`. La página lo enlaza («Markdown» junto a «Descargar nota»), lo declara
+  encabezado lleva `# <nombre>`. La página lo enlaza («Markdown», junto al título), lo declara
   con `<link rel="alternate" type="text/markdown">` (prop `alternates` de `Base`) y en el JSON-LD
   (`encoding`). El `Content-Type` del endpoint solo vale en `astro dev`: el build escribe un fichero y
   GitHub Pages sirve `.md` como `text/markdown; charset=utf-8` por la extensión (`astro preview`, sin

@@ -19,6 +19,9 @@ export const notesEn = {
     langSwitch: { label: 'ES', aria: 'Ver en español' },
     openSidebar: 'Show notes',
     closeSidebar: 'Hide notes',
+    // Desktop: the sidebar hidden with the button beside the search box (or {key}+'), back from here.
+    showSidebar: "Show sidebar ({key}+')",
+    showSidebarAria: 'Show sidebar',
   },
   sidebar: {
     label: 'Published notes',
@@ -34,17 +37,19 @@ export const notesEn = {
     // A closed note's folded line (role="img"), and the map that floats beside the sidebar.
     sectionsSummary: 'Sections: {names}',
     peekLabel: 'Sections of {title}',
+    // Desktop: hides the sidebar (the app's collapse button; {key} = Ctrl or ⌘).
+    hide: "Hide sidebar ({key}+')",
+    hideAria: 'Hide sidebar',
+    // The window a folded group pops when the pointer rests on its header (the app's labels).
+    groupPeekLabel: '{group} notes',
+    groupPeekSearch: 'Search in {group}…',
+    groupPeekNoMatches: 'No matches',
   },
   post: {
     sections: 'Sections',
     // "{date}" is the first publication; the last edit of the note goes in the tooltip.
     published: '{date}',
     updated: 'Updated {date}',
-    // Same verb as the closing card's "Download this note"; the tooltip says what it's for.
-    downloadNote: 'Download note',
-    downloadNoteTitle: 'To import it into NoteFlow',
-    // Accessible name: the visible text plus the tooltip (the text hides on narrow screens).
-    downloadNoteAria: 'Download note to import it into NoteFlow',
     markdown: 'Markdown',
     markdownTitle: 'The whole note as one Markdown file, for AI agents',
     copySection: 'Copy link to this section',

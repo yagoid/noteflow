@@ -1,6 +1,6 @@
 // Copies the app's Markdown → HTML renderer into the web, so the published notes (/notes/<slug>)
 // are drawn with the very HTML the editor loads (tables with their widths, tasks, kanban…), and the
-// pure modules of the sidebar's note rows (section map, line, peek, FLIP).
+// pure modules of the sidebar's note rows (section map, line, peek, FLIP) and group guides.
 //
 // htmlFromMarkdown (src/lib/markdownHtml.ts) and what it imports are pure modules: no React, no
 // DOM at load time (only htmlToMarkdown, which the web never calls, uses DOMParser). They are
@@ -31,6 +31,8 @@ export const COPIES = {
   'sectionLine.ts': 'sectionLine.ts',
   'sectionPeek.ts': 'sectionPeek.ts',
   'flip.ts': 'flip.ts',
+  // The groups' "index with guides": where the open note's cursor sits on the guide and its timings.
+  'sidebarGuides.ts': 'sidebarGuides.ts',
 }
 
 /** relative imports the copies may have, and where they point on the web side (one flat folder) */

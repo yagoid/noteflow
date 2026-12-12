@@ -112,16 +112,22 @@ export function initSidebarMap(map: HTMLElement, labels: SidebarMapLabels, reduc
 
   // The sidebar's width (window, the mobile panel) and late font loads change what fits.
   let width = -1
-  new ResizeObserver(() => {
+  let alive = true
+  const observer = new ResizeObserver(() => {
     const w = map.getBoundingClientRect().width
     if (w === width) return
     width = w
     render()
-  }).observe(map)
-  document.fonts?.ready.then(() => { signature = ''; render() })
+  })
+  observer.observe(map)
+  document.fonts?.ready.then(() => { if (alive) { signature = ''; render() } })
 
   return {
-    /** The open section changed (its cell is wider and must stay visible). */
+    /** The open section changed (its cell is wider and must stay visible). Synchronous. */
     refresh: () => render(),
+    /** The map leaves the page (another note opened). */
+    destroy: () => { alive = false; observer.disconnect() },
   }
 }
+
+export type SidebarMap = ReturnType<typeof initSidebarMap>

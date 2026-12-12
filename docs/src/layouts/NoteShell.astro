@@ -5,7 +5,8 @@
 //
 // Every section is in the HTML (search engines index them all); the client script shows one at a
 // time from the URL hash (#<section> or #<section>--<heading>). Without JS all sections show one
-// after another and the tabs are plain anchors. Content, renderer and data: src/notes/load.ts.
+// after another and the tabs are plain anchors. Content, renderer and data: src/notes/load.ts;
+// client side (and the soft navigation between posts): src/notes/shell.ts.
 import '../styles/notes-editor.css';
 import Base from './Base.astro';
 import { getRelativeLocaleUrl } from 'astro:i18n';
@@ -97,6 +98,9 @@ const client = {
   moreSections: t.sidebar.moreSections,
   lessSections: t.sidebar.lessSections,
   checklist: t.checklist,
+  groupPeekLabel: t.sidebar.groupPeekLabel,
+  groupPeekSearch: t.sidebar.groupPeekSearch,
+  groupPeekNoMatches: t.sidebar.groupPeekNoMatches,
 };
 const ICON = {
   link: '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
@@ -107,15 +111,25 @@ const ICON = {
   reset: '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>',
   markdown: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13v4l2-2 2 2v-4"/><path d="M16 13v4m-1.5-1.5L16 17l1.5-1.5"/></svg>',
   menu: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  // lucide PanelLeftClose / PanelLeftOpen, as the app's sidebar button (14px, stroke 2.5).
+  panelClose: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>',
+  panelOpen: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>',
 };
+// Shortcut shown in the hide / show titles; the client script swaps it for ⌘ on a Mac.
+const sideKey = { key: 'Ctrl' };
 ---
 
 <Base lang={lang} path={`/notes/${post.slug}`} title={`${post.title} — ${t.meta.titleSuffix}`} description={post.description} jsonLd={jsonLd} alternates={[{ type: 'text/markdown', href: mdUrl }]}>
   <style is:inline set:html={themeCss()}></style>
-  <script is:inline>document.documentElement.classList.add('nfn-js');</script>
+  <!-- JS on (html.nfn-js) and, on desktop, the sidebar the reader hid (src/notes/shell.ts), before the first paint. -->
+  <script is:inline>
+    document.documentElement.classList.add('nfn-js');
+    try { if (localStorage.getItem('noteflow:web-notes-sidebar-hidden') === '1') document.documentElement.classList.add('nfn-side-hidden'); } catch (e) { /* storage blocked */ }
+  </script>
 
   <div class="nfn" data-nfn>
     <header class="nfn-top">
+      <button type="button" class="nfn-icon-btn nfn-show-side" data-side-show aria-controls="nfn-side" aria-label={t.top.showSidebarAria} title={fill(t.top.showSidebar, sideKey)} set:html={ICON.panelOpen}></button>
       <button type="button" class="nfn-icon-btn nfn-menu" data-side-toggle aria-controls="nfn-side" aria-expanded="false" aria-label={t.top.openSidebar} set:html={ICON.menu}></button>
       <a class="nfn-brand" href={homeHref} aria-label={t.top.home}>NOTEFLOW<span aria-hidden="true">_</span></a>
       <span class="nfn-sp"></span>
@@ -126,21 +140,33 @@ const ICON = {
 
     <div class="nfn-frame">
       <aside class="nfn-side" id="nfn-side" aria-label={t.sidebar.label}>
-        <div class="nfn-search" data-search hidden>
-          <span class="nfn-search-icon" set:html={ICON.search}></span>
-          <input type="search" placeholder={t.sidebar.search} aria-label={t.sidebar.searchAria} autocomplete="off" spellcheck="false" />
+        <!-- The scroller, at the sidebar's full width: hiding the sidebar clips it instead of squeezing it. -->
+        <div class="nfn-side-in">
+        <div class="nfn-side-tools">
+          <div class="nfn-search" data-search hidden>
+            <span class="nfn-search-icon" set:html={ICON.search}></span>
+            <input type="search" placeholder={t.sidebar.search} aria-label={t.sidebar.searchAria} autocomplete="off" spellcheck="false" />
+          </div>
+          <button type="button" class="nfn-hide-side" data-side-hide aria-controls="nfn-side" aria-label={t.sidebar.hideAria} title={fill(t.sidebar.hide, sideKey)} set:html={ICON.panelClose}></button>
         </div>
         <div class="nfn-results" data-results hidden aria-live="polite"></div>
         <nav class="nfn-groups" data-groups>
-          {groups.map((g, gi) => (
-            <div class="nfn-group" style={`--g: var(${g.color});`}>
-              <button type="button" class="nfn-gh" data-group-toggle aria-expanded="true" aria-controls={`nfn-g${gi}`}>
-                <span class="nfn-gtab" aria-hidden="true"></span>
-                <span class="nfn-gname">{g.name}</span>
-                <span class="nfn-sp"></span>
-                <span class="nfn-gcount">{g.posts.length}</span>
-                <span class="nfn-chev" set:html={ICON.chevron}></span>
-              </button>
+          {groups.map((g, gi) => {
+            // The open note's title beside the name while the group is folded (the app's .sbg-gact).
+            const openHere = g.posts.find((p) => p.slug === post.slug);
+            return (
+            <div class={openHere ? 'nfn-group has-open' : 'nfn-group'} data-group={g.name} style={`--g: var(${g.color});`}>
+              <!-- Sticky header (the app's .sbg-gh) around the button that folds the group (.sbg-ghb). -->
+              <div class="nfn-gh">
+                <button type="button" class="nfn-ghb" data-group-toggle aria-expanded="true" aria-controls={`nfn-g${gi}`}>
+                  <span class="nfn-gtab" aria-hidden="true"></span>
+                  <span class="nfn-gname">{g.name}</span>
+                  <span class="nfn-gact" aria-hidden="true">{openHere?.title ?? ''}</span>
+                  <span class="nfn-sp"></span>
+                  <span class="nfn-gcount">{g.posts.length}</span>
+                  <span class="nfn-chev" set:html={ICON.chevron}></span>
+                </button>
+              </div>
               <!-- Folds like the app's .sbg-body: grid rows 1fr ↔ 0fr, the clip hides what's folded. -->
               <div class="nfn-gbody" id={`nfn-g${gi}`}>
               <div class="nfn-gclip">
@@ -149,6 +175,8 @@ const ICON = {
                   // The app's NoteRow + NoteSectionMap: title and date, then the open note's map
                   // (cells, two rows at most) or a closed note's folded line (+ its peek).
                   const names = p.sections.map((s) => s.name).join(', ');
+                  // What the group peek's search box matches (title and section names).
+                  const find = [p.title, ...p.sections.map((s) => s.name)].join('\n');
                   const weights = sectionLineWeights(p.sections.map((s) => s.size));
                   const base = postUrl(lang, p.slug).replace(/\/?$/, '/');
                   const head = (
@@ -158,7 +186,7 @@ const ICON = {
                     </span>
                   );
                   return p.slug === post.slug ? (
-                    <li class="nfn-item is-current" data-note-row style={`--i: ${Math.min(pi, 10)};`}>
+                    <li class="nfn-item is-current" data-note-row data-slug={p.slug} data-find={find} style={`--i: ${Math.min(pi, 10)};`}>
                       <div class="nfn-row-btn" aria-current="page" data-current-row>
                         {head}
                         <div class="nsm">
@@ -174,7 +202,7 @@ const ICON = {
                       </div>
                     </li>
                   ) : (
-                    <li class="nfn-item" data-note-row data-peekable={p.sections.length > 1 ? '' : undefined} style={`--i: ${Math.min(pi, 10)};`}>
+                    <li class="nfn-item" data-note-row data-slug={p.slug} data-find={find} data-peekable={p.sections.length > 1 ? '' : undefined} style={`--i: ${Math.min(pi, 10)};`}>
                       <a class="nfn-row-btn" href={base}>
                         {head}
                         <span class="nsm">
@@ -206,13 +234,29 @@ const ICON = {
               </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </nav>
+        <!-- The groups the reader folded (src/notes/groupGuides.ts), before the first paint and without animation. -->
+        <script is:inline>
+          (function () {
+            var names = [];
+            try { names = JSON.parse(localStorage.getItem('noteflow:web-notes-collapsed') || '[]'); } catch (e) { /* storage blocked or malformed */ }
+            if (!Array.isArray(names) || !names.length) return;
+            document.querySelectorAll('[data-groups] .nfn-group').forEach(function (g) {
+              if (names.indexOf(g.getAttribute('data-group')) < 0) return;
+              g.classList.add('is-collapsed');
+              var b = g.querySelector('[data-group-toggle]');
+              if (b) b.setAttribute('aria-expanded', 'false');
+            });
+          })();
+        </script>
         <footer class="nfn-side-foot">
           <a href={homeHref}>NoteFlow</a>
           <a href={privacyHref}>{t.sidebar.privacy}</a>
           <a href={privacyHref} data-cookie-settings>{t.sidebar.cookies}</a>
         </footer>
+        </div>
       </aside>
       <div class="nfn-scrim" data-side-scrim></div>
 
@@ -236,9 +280,6 @@ const ICON = {
               <div class="nfn-head-actions">
                 <a class="nfn-md" href={mdHref} type="text/markdown" title={t.post.markdownTitle}>
                   <Fragment set:html={ICON.markdown} /><span>{t.post.markdown}</span>
-                </a>
-                <a class="nfn-btn nfn-btn-ghost nfn-open" href={noteHref} download={noteFile} title={t.post.downloadNoteTitle} aria-label={t.post.downloadNoteAria}>
-                  <Fragment set:html={ICON.download} /><span>{t.post.downloadNote}</span>
                 </a>
               </div>
             </div>
@@ -326,363 +367,9 @@ const ICON = {
   <script is:inline type="application/json" data-nfn-i18n set:html={JSON.stringify(client)} />
 
   <script>
-    import { initSidebarMap, type SidebarMapLabels } from '../notes/sidebarMap';
-    import { initSidebarRows } from '../notes/sidebarRows';
-    import { initChecklists, type ChecklistLabels } from '../notes/checklists';
-
-    type Client = SidebarMapLabels & {
-      copied: string; copySection: string; copyHeading: string; copiedPrompt: string; copyPrompt: string;
-      noResults: string; openSidebar: string; closeSidebar: string; toc: string; searchHref: string; postsBase: string;
-      post: string; checklist: ChecklistLabels & { resetDone: string };
-    };
-    const i18n = JSON.parse(document.querySelector('[data-nfn-i18n]')?.textContent || '{}') as Client;
-    const root = document.querySelector('[data-nfn]') as HTMLElement;
-    const docEl = document.documentElement;
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const sections = Array.from(root.querySelectorAll<HTMLElement>('.nfn-section'));
-    const tabsBar = root.querySelector('.nfn-tabs') as HTMLElement;
-    const topBar = root.querySelector('.nfn-top') as HTMLElement;
-    const LINK_ICON = (root.querySelector('.nfn-tab-copy') as HTMLElement | null)?.innerHTML ?? '';
-
-    // ── theme toggle (same storage and attribute as the rest of the site) ──
-    const THEME_KEY = 'noteflow:web-theme';
-    const themeIcons = Array.from(document.querySelectorAll('.nf-theme-icon'));
-    const syncThemeIcon = () => {
-      const dark = docEl.getAttribute('data-theme') !== 'light';
-      themeIcons.forEach((el) => (el.textContent = dark ? '☀' : '☾'));
-    };
-    syncThemeIcon();
-    document.querySelectorAll('[data-theme-toggle]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const next = docEl.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-        docEl.setAttribute('data-theme', next);
-        try { localStorage.setItem(THEME_KEY, next); } catch { /* private mode */ }
-        syncThemeIcon();
-      }),
-    );
-
-    // ── toast + clipboard ──
-    const toast = root.querySelector('[data-toast]') as HTMLElement;
-    let toastTimer = 0;
-    const say = (msg: string) => {
-      toast.textContent = msg;
-      toast.classList.add('is-on');
-      window.clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(() => toast.classList.remove('is-on'), 1600);
-    };
-    const copy = async (text: string, msg: string) => {
-      try { await navigator.clipboard.writeText(text); say(msg); } catch { /* clipboard unavailable */ }
-    };
-    const pageUrl = (hash: string) => `${location.origin}${location.pathname}${hash ? `#${hash}` : ''}`;
-
-    // ── sections as tabs ──
-    const stickyOffset = () => topBar.offsetHeight + tabsBar.offsetHeight + 12;
-    const scrollToEl = (el: Element) => {
-      const y = el.getBoundingClientRect().top + window.scrollY - stickyOffset();
-      window.scrollTo({ top: Math.max(0, y), behavior: reduceMotion.matches ? 'auto' : 'smooth' });
-    };
-    let active = sections.find((s) => s.classList.contains('is-active'))?.id ?? sections[0]?.id;
-    const activate = (slug: string) => {
-      if (!sections.some((s) => s.id === slug)) return false;
-      const changed = slug !== active;
-      active = slug;
-      sections.forEach((s) => s.classList.toggle('is-active', s.id === slug));
-      root.querySelectorAll('[data-tab-cell]').forEach((c) => c.classList.toggle('is-active', c.getAttribute('data-tab-cell') === slug));
-      root.querySelectorAll<HTMLAnchorElement>('a[data-tab]').forEach((a) => {
-        if (a.getAttribute('data-tab') === slug) a.setAttribute('aria-current', 'true');
-        else a.removeAttribute('aria-current');
-      });
-      if (changed) {
-        buildToc();
-        sideMap?.refresh();
-        checklists.refresh();
-      }
-      return true;
-    };
-    // Back to the top of the note when a tab changes and the reader had scrolled past it.
-    const showTop = () => {
-      const head = root.querySelector('.nfn-head') as HTMLElement;
-      if (head.getBoundingClientRect().top < topBar.offsetHeight + tabsBar.offsetHeight) {
-        window.scrollTo({ top: head.getBoundingClientRect().top + window.scrollY - topBar.offsetHeight - tabsBar.offsetHeight - 4, behavior: 'auto' });
-      }
-    };
-    const fromHash = (smooth: boolean) => {
-      let hash = '';
-      try { hash = decodeURIComponent(location.hash.slice(1)); } catch { /* malformed hash */ }
-      if (!hash) return;
-      const [slug] = hash.split('--');
-      if (!activate(slug)) return;
-      const target = hash.includes('--') ? document.getElementById(hash) : null;
-      if (target) {
-        if (smooth) scrollToEl(target);
-        else window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - stickyOffset() });
-      } else showTop();
-    };
-    root.addEventListener('click', (e) => {
-      const a = (e.target as Element).closest<HTMLAnchorElement>('a[data-tab]');
-      if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
-      e.preventDefault();
-      const slug = a.getAttribute('data-tab') as string;
-      history.replaceState(null, '', `#${slug}`);
-      activate(slug);
-      showTop();
-      closeSide();
-    });
-    window.addEventListener('hashchange', () => fromHash(true));
-
-    // ── copy links: the active tab, each heading, the prompt of the closing card ──
-    root.querySelectorAll<HTMLButtonElement>('[data-copy-section]').forEach((b) =>
-      b.addEventListener('click', () => copy(pageUrl(b.dataset.copySection as string), i18n.copied)));
-    root.querySelectorAll<HTMLButtonElement>('[data-copy-text]').forEach((b) =>
-      b.addEventListener('click', () => copy(b.dataset.copyText as string, i18n.copiedPrompt)));
-    root.querySelectorAll<HTMLElement>('.nfn-section :is(h1, h2, h3)[id]').forEach((h) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'nfn-hcopy';
-      b.setAttribute('aria-label', i18n.copyHeading);
-      b.title = i18n.copyHeading;
-      b.innerHTML = LINK_ICON;
-      b.addEventListener('click', () => {
-        history.replaceState(null, '', `#${h.id}`);
-        copy(pageUrl(h.id), i18n.copied);
-      });
-      h.appendChild(b);
-    });
-
-    // ── floating index of the active section (EditorToc of the app) ──
-    function buildToc() {
-      const toc = root.querySelector('[data-toc]') as HTMLElement | null;
-      const section = sections.find((s) => s.id === active);
-      if (!toc || !section) return;
-      const heads = Array.from(section.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id]'))
-        .filter((h) => !h.closest('blockquote') && (h.textContent || '').trim());
-      const dashes = toc.querySelector('.nfn-toc-dashes') as HTMLElement;
-      const panel = toc.querySelector('.nfn-toc-panel') as HTMLElement;
-      toc.hidden = heads.length < 2;
-      if (toc.hidden) return;
-      const levels = heads.map((h) => Number(h.tagName[1]));
-      const min = Math.min(...levels);
-      const DASH = [16, 11, 7];
-      dashes.innerHTML = heads.map((_, i) => `<span style="width:${DASH[Math.min(levels[i] - min, 2)]}px"></span>`).join('');
-      dashes.style.gap = heads.length > 20 ? '4px' : '7px';
-      panel.innerHTML = '';
-      heads.forEach((h, i) => {
-        const a = document.createElement('a');
-        a.href = `#${h.id}`;
-        a.textContent = (h.firstChild?.textContent ?? h.textContent ?? '').trim() || (h.textContent || '').trim();
-        a.title = a.textContent;
-        a.dataset.level = String(levels[i]);
-        a.style.paddingLeft = `${8 + (levels[i] - min) * 14}px`;
-        panel.appendChild(a);
-      });
-      spy();
-    }
-    const tocEl = root.querySelector('[data-toc]') as HTMLElement;
-    let hoverTimer = 0;
-    const setOpen = (open: boolean, delay: number) => {
-      window.clearTimeout(hoverTimer);
-      hoverTimer = window.setTimeout(() => {
-        tocEl.classList.toggle('is-open', open);
-        tocEl.querySelector('.nfn-toc-dashes')?.setAttribute('aria-expanded', String(open));
-      }, delay);
-    };
-    tocEl.addEventListener('mouseenter', () => setOpen(true, 90));
-    tocEl.addEventListener('mouseleave', () => setOpen(false, 160));
-    tocEl.addEventListener('focusin', () => setOpen(true, 0));
-    tocEl.addEventListener('focusout', (e) => { if (!tocEl.contains(e.relatedTarget as Node | null)) setOpen(false, 0); });
-    tocEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { (document.activeElement as HTMLElement | null)?.blur(); setOpen(false, 0); } });
-    tocEl.querySelector('.nfn-toc-dashes')?.addEventListener('click', () => setOpen(!tocEl.classList.contains('is-open'), 0));
-    tocEl.addEventListener('click', (e) => {
-      const a = (e.target as Element).closest<HTMLAnchorElement>('.nfn-toc-panel a');
-      if (!a) return;
-      e.preventDefault();
-      const id = (a.getAttribute('href') || '').slice(1);
-      history.replaceState(null, '', `#${id}`);
-      const target = document.getElementById(id);
-      if (target) scrollToEl(target);
-    });
-    let frame = 0;
-    function spy() {
-      frame = 0;
-      const section = sections.find((s) => s.id === active);
-      if (!section || tocEl.hidden) return;
-      const heads = Array.from(section.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id]')).filter((h) => !h.closest('blockquote'));
-      const limit = stickyOffset() + 48;
-      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
-      let current = -1;
-      if (atBottom) {
-        for (let i = heads.length - 1; i >= 0; i--) if (heads[i].getBoundingClientRect().top < window.innerHeight) { current = i; break; }
-      } else {
-        heads.forEach((h, i) => { if (h.getBoundingClientRect().top <= limit) current = i; });
-      }
-      tocEl.querySelectorAll('.nfn-toc-dashes span').forEach((d, i) => d.classList.toggle('is-active', i === current));
-      tocEl.querySelectorAll('.nfn-toc-panel a').forEach((a, i) => {
-        if (i === current) a.setAttribute('aria-current', 'location');
-        else a.removeAttribute('aria-current');
-      });
-    }
-    window.addEventListener('scroll', () => { if (!frame) frame = requestAnimationFrame(spy); }, { passive: true });
-
-    // ── groups fold (the app's .sbg-body): [data-anim] clips the body only while it moves ──
-    root.querySelectorAll<HTMLButtonElement>('[data-group-toggle]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const open = b.getAttribute('aria-expanded') !== 'true';
-        const group = b.closest('.nfn-group') as HTMLElement;
-        const body = group.querySelector('.nfn-gbody') as HTMLElement;
-        b.setAttribute('aria-expanded', String(open));
-        group.dataset.anim = '';
-        group.classList.toggle('is-collapsed', !open);
-        const done = (e?: TransitionEvent) => {
-          if (e && (e.target !== body || e.propertyName !== 'grid-template-rows')) return;
-          delete group.dataset.anim;
-          body.removeEventListener('transitionend', done);
-        };
-        body.addEventListener('transitionend', done);
-        window.setTimeout(done, 500);
-      }));
-
-    // ── the open note's section cells in the sidebar: two rows and "+N" ──
-    const cellsEl = root.querySelector<HTMLElement>('[data-cells]');
-    const sideMap = cellsEl ? initSidebarMap(cellsEl, i18n, reduceMotion) : null;
-    // The open note's row: a click outside its cells opens the first section (the app's row click).
-    root.querySelector('[data-current-row]')?.addEventListener('click', (e) => {
-      if ((e.target as Element).closest('.nsm-cell')) return;
-      const first = sections[0]?.id;
-      if (!first) return;
-      history.replaceState(null, '', `#${first}`);
-      activate(first);
-      showTop();
-      closeSide();
-    });
-    // The closed notes' rows: folded line, peek on hover (and on keyboard focus).
-    initSidebarRows(root, root.querySelector('#nfn-side') as HTMLElement, reduceMotion);
-
-    // ── checklists: tickable, saved in this browser; the reset shows only when something differs ──
-    const resetWrap = root.querySelector('[data-checks-reset-wrap]') as HTMLElement;
-    const checklists = initChecklists({
-      post: i18n.post,
-      sections,
-      pane: root.querySelector('.nfn-main') as HTMLElement,
-      labels: i18n.checklist,
-      onDirtyChange: (dirty) => { resetWrap.hidden = !dirty; },
-    });
-    root.querySelector('[data-checks-reset]')?.addEventListener('click', () => {
-      checklists.reset();
-      say(i18n.checklist.resetDone);
-      (root.querySelector('.nfn-title') as HTMLElement).focus({ preventScroll: true });
-    });
-
-    // ── sidebar as a sliding panel (narrow screens) ──
-    const sideBtn = root.querySelector('[data-side-toggle]') as HTMLButtonElement;
-    const side = root.querySelector('#nfn-side') as HTMLElement;
-    const setSide = (open: boolean) => {
-      root.classList.toggle('is-side-open', open);
-      sideBtn.setAttribute('aria-expanded', String(open));
-      sideBtn.setAttribute('aria-label', open ? i18n.closeSidebar : i18n.openSidebar);
-      if (open) (side.querySelector('input') as HTMLInputElement | null)?.focus({ preventScroll: true });
-    };
-    function closeSide() { if (root.classList.contains('is-side-open')) setSide(false); }
-    sideBtn.addEventListener('click', () => setSide(!root.classList.contains('is-side-open')));
-    root.querySelector('[data-side-scrim]')?.addEventListener('click', () => setSide(false));
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && root.classList.contains('is-side-open')) { setSide(false); sideBtn.focus(); }
-    });
-
-    // ── search (index built at compile time: /notes/search.json) ──
-    type Entry = { p: string; t: string; s: string; n: string; x: string };
-    const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    const searchBox = root.querySelector('[data-search]') as HTMLElement;
-    const input = searchBox.querySelector('input') as HTMLInputElement;
-    const results = root.querySelector('[data-results]') as HTMLElement;
-    const groupsNav = root.querySelector('[data-groups]') as HTMLElement;
-    searchBox.hidden = false;
-    let index: (Entry & { ft: string; fn: string; fx: string })[] | null = null;
-    let loading: Promise<void> | null = null;
-    const load = () => loading ??= fetch(i18n.searchHref).then((r) => r.json()).then((rows: Entry[]) => {
-      index = rows.map((r) => ({ ...r, ft: fold(r.t), fn: fold(r.n), fx: fold(r.x) }));
-    }).catch(() => { loading = null; });
-    // A slice of the section's text around the first hit, with every hit marked.
-    const snippet = (text: string, folded: string, words: string[]) => {
-      const at = Math.min(...words.map((w) => folded.indexOf(w)).filter((i) => i >= 0));
-      const start = Math.max(0, at - 40);
-      const end = Math.min(text.length, at + 90);
-      const part = text.slice(start, end);
-      const fpart = folded.slice(start, end);
-      let html = '';
-      let i = 0;
-      while (i < part.length) {
-        const w = words.find((x) => x && fpart.startsWith(x, i));
-        if (w) { html += `<mark>${esc(part.slice(i, i + w.length))}</mark>`; i += w.length; } else { html += esc(part[i]); i++; }
-      }
-      return (start > 0 ? '…' : '') + html + (end < text.length ? '…' : '');
-    };
-    const render = () => {
-      const q = input.value.trim();
-      const words = fold(q).split(/\s+/).filter(Boolean);
-      const searching = words.length > 0;
-      results.hidden = !searching;
-      groupsNav.hidden = searching;
-      if (!searching || !index) { results.innerHTML = ''; return; }
-      const hits = index
-        .filter((r) => words.every((w) => r.ft.includes(w) || r.fn.includes(w) || r.fx.includes(w)))
-        .map((r) => ({ r, score: words.reduce((n, w) => n + (r.ft.includes(w) ? 4 : 0) + (r.fn.includes(w) ? 2 : 0), 0) }))
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 24);
-      results.innerHTML = hits.length
-        ? hits.map(({ r }) => {
-          const textHit = words.some((w) => r.fx.includes(w));
-          return `<a class="nfn-hit" href="${esc(i18n.postsBase + r.p + '/#' + r.s)}" data-hit-post="${esc(r.p)}" data-hit-section="${esc(r.s)}">` +
-            `<span class="nfn-hit-title">${esc(r.n)}<span> · ${esc(r.t)}</span></span>` +
-            (textHit ? `<span class="nfn-hit-text">${snippet(r.x, r.fx, words)}</span>` : '') + '</a>';
-        }).join('')
-        : `<p class="nfn-noresults">${esc(i18n.noResults.replace('{q}', q))}</p>`;
-    };
-    input.addEventListener('focus', () => { load()?.then(render); });
-    input.addEventListener('input', () => { if (index) render(); else load()?.then(render); });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Escape' && input.value) { e.stopPropagation(); input.value = ''; render(); } });
-    // A hit in this same note: switch tab instead of reloading.
-    results.addEventListener('click', (e) => {
-      const a = (e.target as Element).closest<HTMLAnchorElement>('.nfn-hit');
-      const path = (p: string) => p.replace(/\/$/, '');
-      if (!a || path(a.pathname) !== path(location.pathname)) return;
-      e.preventDefault();
-      const slug = a.dataset.hitSection as string;
-      history.replaceState(null, '', `#${slug}`);
-      activate(slug);
-      showTop();
-      closeSide();
-    });
-
-    // ── closing card: tabs (arrows, Home and End move between them, as in the WAI tabs pattern) ──
-    const ctaTabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-cta-tab]'));
-    const selectCta = (tab: HTMLButtonElement, focus: boolean) => {
-      ctaTabs.forEach((t) => {
-        const on = t === tab;
-        t.setAttribute('aria-selected', String(on));
-        t.tabIndex = on ? 0 : -1;
-        document.getElementById(t.getAttribute('aria-controls') as string)?.classList.toggle('is-active', on);
-      });
-      if (focus) tab.focus();
-    };
-    ctaTabs.forEach((tab, i) => {
-      tab.addEventListener('click', () => selectCta(tab, false));
-      tab.addEventListener('keydown', (e) => {
-        const n = ctaTabs.length;
-        const to = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i - 1 + n) % n
-          : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
-        if (to < 0) return;
-        e.preventDefault();
-        selectCta(ctaTabs[to], true);
-      });
-    });
-
-    // ── start: the section and heading of the URL, its index ──
-    fromHash(false);
-    activate(active);
-    buildToc();
-    sideMap?.refresh();
-    checklists.refresh();
+    // The shell (sidebar, search, theme, soft navigation between posts) and the post on screen.
+    import { initNoteShell } from '../notes/shell';
+    initNoteShell();
   </script>
 
   <style is:global>
@@ -731,7 +418,7 @@ const ICON = {
       transition: background-color .15s ease, color .15s ease;
     }
     .nfn-icon-btn:hover { background: rgb(var(--text) / 0.08); color: rgb(var(--text)); }
-    .nfn-menu { display: none; margin-left: -6px; }
+    .nfn-menu, .nfn-show-side { display: none; margin-left: -6px; }
     .nfn-btn {
       display: inline-flex; align-items: center; gap: 8px;
       height: 32px; padding: 0 14px;
@@ -746,20 +433,43 @@ const ICON = {
     .nfn-get { margin-left: 6px; }
 
     .nfn-frame { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); }
+    /* Desktop: the sidebar hidden by the reader (html.nfn-side-hidden, src/notes/shell.ts) folds its
+       column to 0 in the app's dock time (SidebarShell's DOCK_TRANSITION_MS, 220 ms ease); its content
+       keeps its width and is clipped. Hidden, it leaves the tab order once the fold ends. */
+    @media (min-width: 861px) {
+      .nfn-frame { transition: grid-template-columns 220ms ease; }
+      .nfn-side-hidden .nfn-frame { grid-template-columns: 0px minmax(0, 1fr); }
+      .nfn-side { transition: visibility 0s; }
+      .nfn-side-hidden .nfn-side { visibility: hidden; transition: visibility 0s 220ms; }
+      .nfn-js.nfn-side-hidden .nfn-show-side { display: inline-grid; }
+    }
 
     /* Sidebar: groups with their folded-corner tab and colour guide (the app's .sbg-*). */
     .nfn-side {
       position: sticky; top: var(--top-h);
       height: calc(100vh - var(--top-h));
-      display: flex; flex-direction: column;
-      overflow-y: auto;
+      display: flex; min-width: 0; overflow: hidden;
       background: rgb(var(--bg-1));
       border-right: 1px solid rgb(var(--border) / 0.6);
-      padding: 12px 10px 0;
       /* Above the sticky section tabs (z 20): a row's peek floats out of it over the content. */
       z-index: 25;
     }
-    .nfn-search { position: relative; margin-bottom: 14px; }
+    /* The scroller: the group headers stick to its top, the footer to its bottom. */
+    .nfn-side-in {
+      flex: none; width: calc(var(--side-w) - 1px); height: 100%;
+      display: flex; flex-direction: column;
+      overflow-y: auto; padding: 12px 10px 0;
+    }
+    .nfn-side-tools { display: flex; align-items: center; gap: 4px; margin-bottom: 14px; }
+    .nfn-search { position: relative; flex: 1 1 auto; min-width: 0; }
+    /* The app's pin switch beside the search box, pressed (the sidebar is docked): click hides it. */
+    .nfn-hide-side {
+      display: none; place-items: center; flex: none; padding: 6px; border-radius: 4px;
+      color: rgb(var(--text-muted)); background: rgb(var(--text) / 0.07);
+      transition: background-color .15s cubic-bezier(0.4, 0, 0.2, 1), color .15s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .nfn-hide-side:hover { background: rgb(var(--text) / 0.12); }
+    @media (min-width: 861px) { .nfn-js .nfn-hide-side { display: grid; } }
     .nfn-search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: rgb(var(--text-muted)); display: grid; }
     .nfn-search input {
       width: 100%; height: 34px; padding: 0 10px 0 30px;
@@ -772,7 +482,11 @@ const ICON = {
     .nfn-search input:focus { border-color: rgb(var(--accent) / 0.6); background: rgb(var(--text) / 0.04); }
     .nfn-groups { flex: 1 1 auto; }
     .nfn-group { position: relative; margin-bottom: 6px; }
-    .nfn-gh { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 6px 0 4px; text-align: left; }
+    /* Group header (the app's .sbg-gh / .sbg-ghb): sticky at the top of the sidebar's scroller while
+       its group lasts, opaque. */
+    .nfn-gh { position: sticky; top: 0; z-index: 4; height: 34px; background: rgb(var(--bg-1)); }
+    .nfn-ghb { display: flex; align-items: center; gap: 8px; width: 100%; height: 100%; padding: 0 6px 0 4px; text-align: left; }
+    .nfn .nfn-ghb:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgb(var(--accent)); border-radius: 6px; }
     /* Connector: the guide starts under the tab and shrinks into it when the group folds. */
     .nfn-gh::before {
       content: ''; position: absolute; left: 9.25px; width: 1.5px; top: 26px; bottom: 0;
@@ -781,19 +495,34 @@ const ICON = {
     }
     .nfn-group.is-collapsed > .nfn-gh::before { transform: scaleY(0); transition-delay: 200ms; }
     .nfn-gtab {
-      position: relative; flex: none; width: 13px; height: 10px; border-radius: 2.5px;
+      position: relative; flex: none; display: block; width: 13px; height: 10px; border-radius: 2.5px;
       background: rgb(var(--text) / 0.15); overflow: hidden;
+      transition: background-color 300ms;
     }
     .nfn-gtab::after {
       content: ''; position: absolute; top: 0; right: 0; width: 6px; height: 6px;
       background: rgb(var(--g)); clip-path: polygon(0 0, 100% 0, 100% 100%);
       transition: width 320ms var(--ease-out), height 320ms var(--ease-out);
     }
-    .nfn-group.is-collapsed .nfn-gtab::after { width: 9px; height: 9px; }
-    .nfn-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 650; color: rgb(var(--text) / 0.92); }
-    .nfn-gcount { flex: none; font-size: 10.5px; color: rgb(var(--text-muted) / 0.6); font-variant-numeric: tabular-nums; }
-    .nfn-chev { display: grid; color: rgb(var(--text-muted)); opacity: 0; transform: rotate(90deg); transition: transform 320ms var(--ease-out), opacity .18s ease; }
-    .nfn-gh:hover .nfn-chev, .nfn-gh:focus-visible .nfn-chev { opacity: .75; }
+    .nfn-group.is-collapsed .nfn-gtab::after, .nfn-gtab.is-folded::after { width: 9px; height: 9px; }
+    /* A folded group holding the open note: tinted tab, and the note's title beside the name. */
+    .nfn-group.is-collapsed.has-open .nfn-gtab { background: rgb(var(--g) / 0.4); }
+    .nfn-gname {
+      min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4;
+      font-size: 12.5px; font-weight: 650; color: rgb(var(--text) / 0.92); transition: color 200ms;
+    }
+    .nfn-group.is-collapsed .nfn-gname { color: rgb(var(--text) / 0.7); font-weight: 600; }
+    .nfn-gact {
+      display: block; flex: 0 1 auto; min-width: 0; max-width: 0; opacity: 0;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.4;
+      font-size: 11.5px; color: rgb(var(--text-muted) / 0.8);
+      transition: max-width 380ms var(--ease-out), opacity 240ms;
+    }
+    .nfn-gact::before { content: '· '; color: rgb(var(--g)); }
+    .nfn-group.is-collapsed.has-open .nfn-gact { max-width: 130px; opacity: 1; transition-delay: 160ms; }
+    .nfn-gcount { flex: none; font-size: 10.5px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; color: rgb(var(--text-muted) / 0.5); }
+    .nfn-chev { flex: none; display: grid; place-items: center; color: rgb(var(--text-muted)); opacity: 0; transform: rotate(90deg); transition: transform 320ms var(--ease-out), opacity 180ms; }
+    .nfn-ghb:hover .nfn-chev, .nfn-ghb:focus-visible .nfn-chev { opacity: .75; }
     .nfn-group.is-collapsed .nfn-chev { transform: none; }
     /* Group body, folded as in the app (.sbg-body/.sbg-clip/.sbg-in in src/index.css): rows 1fr ↔ 0fr,
        the guide shrinks, the notes leave fading and come back staggered (--i). Clipped only while
@@ -801,12 +530,12 @@ const ICON = {
        leave the tab order (visibility, delayed until the fold ends). */
     .nfn-gbody { display: grid; grid-template-rows: 1fr; grid-template-columns: minmax(0, 1fr); transition: grid-template-rows 360ms var(--ease-out); }
     .nfn-group.is-collapsed > .nfn-gbody { grid-template-rows: 0fr; }
-    .nfn-gclip { min-height: 0; overflow: hidden; }
+    .nfn-gclip { position: relative; min-height: 0; overflow: hidden; }
     .nfn-group:not(.is-collapsed):not([data-anim]) .nfn-gclip { overflow: visible; }
     .nfn-group.is-collapsed .nfn-gclip { visibility: hidden; transition: visibility 0s 360ms; }
     .nfn-glist { position: relative; list-style: none; margin: 0; padding: 0 0 6px; display: flex; flex-direction: column; gap: 2px; }
     .nfn-glist::before {
-      content: ''; position: absolute; left: 9.25px; top: 0; bottom: 8px; width: 1.5px; border-radius: 1px;
+      content: ''; position: absolute; left: 9.25px; top: 0; bottom: 10px; width: 1.5px; border-radius: 1px;
       background: rgb(var(--g) / 0.38); pointer-events: none; transform-origin: top;
       transition: transform 480ms var(--ease-out) 60ms;
     }
@@ -831,11 +560,21 @@ const ICON = {
     a.nfn-row-btn:hover, [data-note-row][data-peeking] > a.nfn-row-btn { background: rgb(var(--bg-3)); }
     a.nfn-row-btn:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgb(var(--accent)); }
     .nfn-item.is-current > .nfn-row-btn { background: rgb(var(--text) / 0.07); cursor: pointer; }
-    /* The open note's mark on the group guide (the app's .sbg-cur: 3px, inset 7px from the row's ends). */
-    .nfn-item.is-current::before {
+    /* The open note's mark on the group guide: the app's .sbg-cur, one per group body, placed and
+       glided by src/notes/groupGuides.ts. Until it is placed (and without JS), a static mark on the row
+       (3px, inset 7px from the row's ends). */
+    .nfn:not([data-guided]) .nfn-item.is-current::before {
       content: ''; position: absolute; z-index: 2; left: 8.5px; top: 7px; bottom: 7px; width: 3px; border-radius: 3px;
       background: rgb(var(--g)); pointer-events: none;
     }
+    .nfn-cur {
+      position: absolute; z-index: 2; left: 8.5px; top: 0; width: 3px; height: 0; border-radius: 3px;
+      background: rgb(var(--g)); pointer-events: none;
+      transition: top 450ms var(--ease-out), height 450ms var(--ease-out), left 450ms var(--ease-out), opacity 200ms;
+    }
+    .nfn-cur.is-off { opacity: 0; }
+    .nfn-cur.is-track { transition: opacity 200ms; }
+    .nfn-cur.is-init { transition: none; }
     .nfn-row-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
     .nfn-row-title {
       flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -918,6 +657,57 @@ const ICON = {
     .nsm-peek .nsm-label-text { animation: nsm-label-in 260ms ease-out 150ms both; }
     .nsm-peek.is-closing { pointer-events: none; }
     @keyframes nsm-label-in { from { opacity: 0; transform: translateY(2px); } }
+
+    /* Peek of a folded group (src/notes/groupPeek.ts; the app's GroupPeek.tsx): right of the sidebar,
+       248px, its rows a denser sidebar row. Opens sliding in (120 ms), closes at once. */
+    .nfn-gpeek {
+      position: fixed; z-index: 50; display: flex; flex-direction: column; overflow: hidden;
+      border: 1px solid rgb(var(--border)); border-radius: 8px; background: rgb(var(--bg-1));
+      box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+      animation: nfn-gpeek-in 120ms ease-out;
+    }
+    @keyframes nfn-gpeek-in { from { opacity: 0; transform: translateX(-4px); } }
+    .nfn-gpeek-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 4px 12px; }
+    .nfn-gpeek-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 650; line-height: 1.4; color: rgb(var(--text) / 0.92); }
+    .nfn-gpeek-count { flex: none; font-size: 10px; color: rgb(var(--text-muted) / 0.6); }
+    .nfn-gpeek-search { position: relative; margin: 0 8px 6px 10px; }
+    .nfn-gpeek-search .nfn-search-icon { left: 8px; pointer-events: none; }
+    .nfn-gpeek-search svg { width: 10px; height: 10px; }
+    .nfn-gpeek-search input {
+      width: 100%; padding: 4px 8px 4px 24px; border: 1px solid rgb(var(--border)); border-radius: 4px;
+      background: rgb(var(--bg-2)); color: rgb(var(--text)); caret-color: rgb(var(--text));
+      font: inherit; font-size: 11px; line-height: 16px; outline: none; transition: border-color .15s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .nfn-gpeek-search input::placeholder { color: rgb(var(--text-muted) / 0.4); }
+    .nfn-gpeek-search input:focus { border-color: rgb(var(--g) / 0.55); }
+    /* The group guide runs left of the list, outside the scroller. */
+    .nfn-gpeek-list { position: relative; margin-left: 8px; }
+    .nfn-gpeek-list::before {
+      content: ''; position: absolute; left: 5px; top: 6px; bottom: 12px; width: 1.5px; border-radius: 1px;
+      background: rgb(var(--g) / 0.38); pointer-events: none;
+    }
+    .nfn-gpeek-list ul { position: relative; display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0 6px 6px 14px; list-style: none; overflow-y: auto; scrollbar-width: thin; }
+    .nfn-pk-row {
+      position: relative; display: block; width: 100%; padding: 4px 8px; border-radius: 6px; text-align: left; text-decoration: none;
+      transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    a.nfn-pk-row:hover { background: rgb(var(--bg-3)); }
+    .nfn-pk-row.is-selected { box-shadow: inset 0 0 0 1px rgb(var(--text) / 0.2); background: rgb(var(--text) / 0.06); }
+    .nfn-pk-row.is-active { background: rgb(var(--text) / 0.07); cursor: pointer; }
+    .nfn .nfn-pk-row:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgb(var(--accent)); }
+    .nfn-pk-row .nfn-row-title { font-size: 11.5px; }
+    .nfn-pk-row.is-active .nfn-row-title { color: rgb(var(--text)); }
+    .nfn-pk-row .nfn-row-date { margin-left: 2px; font-size: 10px; }
+    .nfn-pk-row mark { background: none; color: rgb(var(--accent)); font-weight: 600; }
+    .nfn-gpeek-none { padding: 8px; font-size: 11px; color: rgb(var(--text-muted) / 0.5); }
+    /* Compact map and line (the app's .nsm-compact, the group peek's rows). */
+    .nfn .nsm-compact .nsm-cell { height: 19px; line-height: 19px; padding: 0 7px; gap: 3px; font-size: 10px; }
+    .nsm-compact .nsm-cell svg { width: 8px; height: 8px; }
+    .nsm-compact .nsm-label-sizer { max-width: 100px; }
+    .nsm-compact .nsm-cell .section-map-corner { width: 5px; height: 5px; border-top-right-radius: 2.5px; }
+    .nsm-compact .nsm-cell:not([aria-current]):hover .section-map-corner { width: 7px; height: 7px; }
+    .nsm.nsm-compact .nsm-line { margin: 7px 0 3px; }
+    .nsm.nsm-compact .nsm-map { margin-top: 5px; }
     .nfn-side-foot { position: sticky; bottom: 0; display: flex; gap: 14px; padding: 12px 6px 14px; margin-top: 10px; background: rgb(var(--bg-1)); border-top: 1px solid rgb(var(--border) / 0.5); font-size: 11px; color: rgb(var(--text-muted)); }
     .nfn-side-foot a { text-decoration: none; }
     .nfn-side-foot a:hover { color: rgb(var(--text)); }
@@ -964,8 +754,6 @@ const ICON = {
     .nfn-head-actions { flex: none; display: flex; align-items: center; gap: 14px; margin-top: 2px; }
     .nfn-md { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: rgb(var(--text-muted)); text-decoration: none; transition: color .15s ease; }
     .nfn-md:hover { color: rgb(var(--text)); }
-    .nfn-open { flex: none; color: rgb(var(--text-muted)); }
-    .nfn-open:hover { color: rgb(var(--text)); }
     .nfn-meta { margin: 6px 0 0; font-size: 12px; color: rgb(var(--text-muted) / 0.85); }
     /* Shown only while some checkbox differs from the published note (src/notes/checklists.ts). */
     .nfn-meta-reset button { display: inline-flex; align-items: center; gap: 5px; color: rgb(var(--text-muted)); border-radius: 4px; transition: color .15s ease; }
@@ -1077,7 +865,9 @@ const ICON = {
       .nfn-frame { grid-template-columns: minmax(0, 1fr); }
       .nfn-js .nfn-menu { display: inline-grid; }
       /* Without JS the sidebar goes under the note; with JS it is a sliding panel. */
-      .nfn-side { position: static; height: auto; order: 2; border-right: 0; border-top: 1px solid rgb(var(--border) / 0.6); }
+      .nfn-side { position: static; height: auto; order: 2; overflow: visible; border-right: 0; border-top: 1px solid rgb(var(--border) / 0.6); }
+      .nfn-side-in { flex: 1 1 auto; width: auto; height: auto; overflow: visible; }
+      .nfn-js .nfn-side-in { width: 100%; height: 100%; overflow-y: auto; }
       .nfn-js .nfn-side {
         position: fixed; top: var(--top-h); bottom: 0; left: 0; z-index: 40;
         width: min(86vw, 320px); height: auto; border-top: 0; border-right: 1px solid rgb(var(--border) / 0.6);
@@ -1093,10 +883,7 @@ const ICON = {
       .nfn-js .nfn-tab.is-active { flex-grow: 0; }
       .nfn-col { padding: 14px 16px 72px; }
       .nfn-title { font-size: 21px; }
-      .nfn-open span, .nfn-md span { display: none; }
-      .nfn-head-actions { gap: 4px; }
-      .nfn-md { padding: 0 8px; height: 32px; }
-      .nfn-open { padding: 0 9px; }
+      .nfn-md { height: 32px; }
       .nfn-hcopy { display: none; }
     }
     @media (max-width: 480px) {

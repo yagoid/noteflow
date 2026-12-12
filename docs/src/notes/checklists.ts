@@ -207,9 +207,10 @@ export function initChecklists({ post, sections, pane, labels, onDirtyChange }: 
     }))
   }
   let frame = 0
-  new ResizeObserver(() => {
+  const observer = new ResizeObserver(() => {
     if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure() })
-  }).observe(pane)
+  })
+  observer.observe(pane)
   measure()
   onDirtyChange(isDirty())
 
@@ -224,6 +225,11 @@ export function initChecklists({ post, sections, pane, labels, onDirtyChange }: 
         write(s.key, null)
       })
       onDirtyChange(false)
+    },
+    /** The post leaves the page (soft navigation): the pane stays, so stop watching it. */
+    destroy: () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
     },
   }
 }
