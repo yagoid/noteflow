@@ -450,7 +450,9 @@ export async function runAgentTasksFor(
  * a prompt that had to be copied instead of sent. The first time a desktop app
  * opens, the text adds that the prompt is waiting there for Enter.
  */
-export function agentRunFeedback(t: Messages, outcome: AgentRunOutcome): { text: string; tone: 'ok' | 'warn' } | null {
+/** `inBar`: said by the queue bar, which has no "Copy prompt" — the errors that send the user to it
+ *  name where it is (run.errorsInBar). */
+export function agentRunFeedback(t: Messages, outcome: AgentRunOutcome, { inBar = false }: { inBar?: boolean } = {}): { text: string; tone: 'ok' | 'warn' } | null {
   const run = t.editor.agentTask.run
   const agent = agentRunAgentName(t)
   if (outcome.kind === 'canceled') return null
@@ -469,7 +471,9 @@ export function agentRunFeedback(t: Messages, outcome: AgentRunOutcome): { text:
   // "Not found": the agent the CLI looked for, by its name when it is one of ours.
   const agents = run.agents as Record<string, string | undefined>
   const missing = outcome.agent ? agents[outcome.agent] ?? outcome.agent : agent
-  const text = tf(run.errors[agentRunErrorKey(outcome.code)], { agent: missing })
+  const key = agentRunErrorKey(outcome.code)
+  const barText = inBar ? (run.errorsInBar as Partial<Record<string, string>>)[key] : undefined
+  const text = tf(barText ?? run.errors[key], { agent: missing })
   // The launch failed after this click had queued tasks: they stay queued — say so.
   return { text: outcome.queued ? `${text}. ${run.tasksStayQueued}` : text, tone: 'warn' }
 }

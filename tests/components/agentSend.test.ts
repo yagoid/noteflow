@@ -118,7 +118,7 @@ afterEach(() => {
 describe('AgentQueueBar', () => {
   // The bar shows a glyph and a number per state; the words are its tooltip (and its accessible text).
   const counts = () => Array.from(host!.querySelectorAll('.agent-queue-full .agent-queue-count')).map((el) => el.getAttribute('title'))
-  const copyButton = () => host!.querySelector<HTMLButtonElement>('.agent-queue-full .agent-queue-btn')
+  const actionButton = () => host!.querySelector<HTMLButtonElement>('.agent-queue-full .agent-queue-btn')
 
   it('nothing at all while the section has no agent task its list would show', () => {
     // No marker, a done task unticked by hand (open again), a failed one the user ticked (settled).
@@ -175,10 +175,10 @@ describe('AgentQueueBar', () => {
     expect(counts()).toEqual(['1 running'])
     act(() => setBlocks([{ id: 'aaaa1', meta: { state: 'running', lastSignal: STALE }, body: '' }]))
     expect(counts()).toEqual(['1 with no signal'])
-    expect(copyButton()).toBeNull() // nothing queued: nothing to copy
+    expect(actionButton()).toBeNull() // nothing queued: no actions
   })
 
-  it('"Copy prompt" copies the prompt of the QUEUED tasks, in document order, cards included', async () => {
+  it('the bar has no "Copy prompt"; the prompt of its QUEUED tasks keeps document order, cards included', async () => {
     makeEditor([
       `- [ ] One ${ROBOT}aaaa1:running`,
       `- [ ] Two ${ROBOT}bbbb2:queued`,
@@ -192,17 +192,13 @@ describe('AgentQueueBar', () => {
     ].join('\n'))
     const before = saved()
     render(createElement(AgentQueueBar, { editor }))
-    expect(copyButton()?.textContent).toBe('Copy prompt')
-    act(() => copyButton()!.click())
-    await flush()
+    expect(host!.querySelector('.agent-queue-copy')).toBeNull()
+    await act(async () => { await copyAgentPrompt(editor, ['bbbb2', 'cccc3', 'dddd4']) })
     expect(copied).toHaveLength(1)
     expect(copied[0]).toContain('Do these 3 NoteFlow tasks, in order: bbbb2 cccc3 dddd4')
     expect(copied[0]).toContain('Note: "Website relaunch" · Section: "Backlog"')
     expect(copied[0]).toContain('noteflow task start bbbb2 cccc3 dddd4 --on-finish review')
-    expect(saved()).toBe(before) // copying from the bar changes nothing
-    expect(copyButton()?.textContent).toBe('Prompt copied')
-    act(() => { vi.advanceTimersByTime(2000) })
-    expect(copyButton()?.textContent).toBe('Copy prompt')
+    expect(saved()).toBe(before) // copying the queued tasks' prompt changes nothing
   })
 
   it('follows the document, a moment after it changes', () => {
@@ -217,7 +213,7 @@ describe('AgentQueueBar', () => {
     expect(counts()).toEqual(['1 queued'])
   })
 
-  it('the pill opens the same counts and action in a popover; Escape closes it', async () => {
+  it('the pill opens the same counts in a popover, without "Copy prompt" nor the agents-view link; Escape closes it', async () => {
     makeEditor(`- [ ] Two ${ROBOT}bbbb2:queued`)
     render(createElement(AgentQueueBar, { editor }))
     const pill = host!.querySelector<HTMLButtonElement>('.agent-queue-pill')!
@@ -226,9 +222,7 @@ describe('AgentQueueBar', () => {
     const pop = document.querySelector<HTMLElement>('.agent-queue-pop')!
     expect(pop.getAttribute('role')).toBe('dialog')
     expect(pop.querySelector('.agent-queue-count')?.textContent).toBe('1 queued')
-    act(() => pop.querySelector<HTMLButtonElement>('.agent-queue-btn')!.click())
-    await flush()
-    expect(copied[0]).toContain('noteflow task start bbbb2 --on-finish review')
+    expect(pop.querySelector('.agent-queue-copy, .agent-queue-view')).toBeNull()
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
     expect(document.querySelector('.agent-queue-pop')).toBeNull()
   })

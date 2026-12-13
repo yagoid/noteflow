@@ -268,8 +268,8 @@ export const editor = {
   agentTask: {
     queue: 'Encargar a un agente',
     queueTo: 'Encargar a {agent}',
-    queueHintRun: 'Queda en cola. Lánzala con ▶ {run} junto al título, o copia el prompt.',
-    queueHintCopy: 'Queda en cola. Copia el prompt desde la barra junto al título.',
+    queueHintRun: 'Queda en cola. Lánzala con ▶ {run} junto al título.',
+    queueHintCopy: 'Queda en cola. Copia su prompt desde la vista de agentes.',
     unqueue: 'En cola para un agente. Haz clic para quitarla',
     openReport: 'Tarea con agente: {state}. Abrir el informe',
     states: {
@@ -443,6 +443,12 @@ export const editor = {
         openFailed: 'No se pudo abrir {agent}. ¿Está instalado?',
         failed: 'No se pudo ejecutar el agente',
       },
+      errorsInBar: {
+        noTerminal: 'No se pudo abrir una terminal. Copia el prompt desde la vista de agentes',
+        notAvailable: 'No disponible en la versión de Microsoft Store. Copia el prompt desde la vista de agentes',
+        nodeNotFound: 'Ejecutar en una terminal necesita Node.js 18 o posterior instalado en este equipo. Elige una app de escritorio en Ajustes → Tareas con agentes, o copia el prompt desde la vista de agentes',
+        unsafePath: 'Una ruta tiene caracteres que un script de terminal no puede llevar. Copia el prompt desde la vista de agentes',
+      },
     },
 
     remote: {
@@ -500,8 +506,6 @@ export const editor = {
       queueAllShort: { one: 'Poner en cola {count} tarea abierta', other: 'Poner en cola {count} tareas abiertas' },
       pill: { one: '{count} tarea con agentes. Ver detalle', other: '{count} tareas con agentes. Ver detalle' },
       showList: 'Ver las tareas',
-      openInView: 'Abrir esta nota en la vista de agentes',
-      openInViewShort: 'Abrir en la vista de agentes',
       silentFor: 'Sin señal desde hace {time}',
       queuePosition: 'Número {position} de la cola',
       queuePositionValue: '#{position}',

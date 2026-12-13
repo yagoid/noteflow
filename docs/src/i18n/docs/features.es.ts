@@ -307,7 +307,7 @@ export const featuresEs: FeaturesContent = {
       {
         tag: '02 · enviar',
         path: ['Ejecutar'],
-        desc: 'Abre tu agente en la carpeta del proyecto de la nota con las tareas en cola. <strong>Copiar prompt</strong>, justo al lado, hace lo mismo para un agente en cualquier máquina: pégalo allí.',
+        desc: 'Abre tu agente en la carpeta del proyecto de la nota con las tareas en cola. <strong>Copiar prompt</strong>, en el informe de una tarea o sobre una selección, hace lo mismo para un agente en cualquier máquina: pégalo allí.',
       },
       {
         tag: '03 · seguir',
@@ -316,7 +316,7 @@ export const featuresEs: FeaturesContent = {
       },
     ],
     mock: {
-      aria: 'Una checklist en NoteFlow donde cada tarea enseña su estado con el agente — hecha y en curso en la propia casilla, te necesita y en cola como etiqueta — y una barra junto al título de la nota las cuenta y ofrece Ejecutar y Copiar prompt',
+      aria: 'Una checklist en NoteFlow donde cada tarea enseña su estado con el agente — hecha y en curso en la propia casilla, te necesita y en cola como etiqueta — y una barra junto al título de la nota las cuenta y ofrece Ejecutar',
       title: 'Versión 2.4',
       bar: [
         { state: 'running', count: 1, label: '1 en curso' },
@@ -324,7 +324,6 @@ export const featuresEs: FeaturesContent = {
         { state: 'queued', count: 1, label: '1 en cola' },
       ],
       run: 'Ejecutar',
-      copy: 'Copiar prompt',
       tasks: [
         { text: 'Arreglar la redirección del login', state: 'done', label: 'Hecha' },
         { text: 'Añadir tests del importador', state: 'running', label: 'En curso' },
@@ -334,7 +333,7 @@ export const featuresEs: FeaturesContent = {
       caption: 'un estado por tarea · en vivo',
     },
     facts: [
-      { title: 'Una barra junto al título', desc: 'Cuenta lo que hay en cola, en curso o esperándote en la sección, con Ejecutar y Copiar prompt. Varias tareas van una detrás de otra, o <strong>en paralelo</strong> con un subagente cada una.' },
+      { title: 'Una barra junto al título', desc: 'Cuenta lo que hay en cola, en curso o esperándote en la sección, con Ejecutar. Varias tareas van una detrás de otra, o <strong>en paralelo</strong> con un subagente cada una.' },
       { title: 'Selecciona y envía', desc: 'Selecciona texto: las tareas que toca se ponen en cola y el resto viaja como contexto.' },
       { title: 'Ejecutar con', desc: 'Una terminal — Claude Code, Codex, Gemini CLI, OpenCode o tu propio comando — o una app de escritorio (Claude Desktop, Codex, OpenCode, tu propio enlace), donde pulsas Enter sobre el prompt. En una terminal, Claude Code, Codex y Gemini CLI pueden arrancar con el <strong>modelo</strong> que elijas — en Claude Code, el más nuevo de una familia o una versión fija — y Claude Code con el <strong>esfuerzo</strong> que elijas.' },
       { title: 'Al terminar', desc: 'El agente marca la tarea, o te la deja <strong>Para revisar</strong>. Lo eliges en Ajustes.' },

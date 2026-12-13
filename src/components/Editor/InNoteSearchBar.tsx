@@ -135,7 +135,9 @@ export function InNoteSearchBar({ editorRef, onClose }: InNoteSearchBarProps) {
 
   return (
     <div
-      className="absolute top-2 right-4 z-20 flex items-center gap-1 bg-surface-2 border border-border rounded-md shadow-lg pl-2 pr-1 py-1"
+      // Below the band of the note header's floating pills (index.css § note header: the agent pill
+      // ends ~43px down at rest, the toolbar and agent pills ~38px floating), and above them.
+      className="absolute top-[46px] right-4 z-30 flex items-center gap-1 bg-surface-2 border border-border rounded-md shadow-lg pl-2 pr-1 py-1"
       onClick={(e) => e.stopPropagation()}
     >
       <input

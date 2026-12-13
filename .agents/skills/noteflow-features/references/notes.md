@@ -48,8 +48,9 @@
   existente enfoca el cuerpo. Detalle: `.agents/context/editor/editing.md`.
 - **Tags:** se extraen del contenido con `#nombre`.
 - **Fechas:** `created` y `updated` automáticos; cada **sección** guarda además su propio `created` (las
-  que no lo tienen muestran el de la nota). Bajo el título, el editor muestra `Created <fecha · hora>`
-  de la **sección activa** (en split, la de cada panel); no se muestra la fecha de edición.
+  que no lo tienen muestran el de la nota). Bajo el título, el editor muestra `<fecha · hora>`
+  de la **sección activa** (en split, la de cada panel; «Created» queda en el tooltip) y, si la nota
+  tiene grupo, `· ● <grupo>` con su color; no se muestra la fecha de edición.
 - **Estado:** favorited, archived, encrypted, temporary (`expiresAt`). **Ubicación:** `group` y `folder`
   (dentro del grupo), ambos opcionales.
 
@@ -64,8 +65,8 @@
   que otro dispositivo hizo permanente. Por eso puede borrarse unos minutos tarde y, sin conexión, no
   caduca hasta el siguiente pull correcto. Detalle: `.agents/context/desktop/platform.md` § "Motor de
   alarmas y notas temporales".
-- Se distinguen por un reloj (⏱) junto a la hora en el sidebar y, en el editor, por `Deletes <fecha ·
-  hora>` tras la fecha `Created …`.
+- Se distinguen por un reloj (⏱) junto a la hora en el sidebar y, en el editor, por `· ⏱ Deletes
+  <fecha · hora>` al final de la línea bajo el título (tras la fecha y, si hay grupo, `· ● <grupo>`).
 - **No entran** en el grafo del cerebro, la vista Related, el link picker de secciones ni las
   sugerencias del chat.
 

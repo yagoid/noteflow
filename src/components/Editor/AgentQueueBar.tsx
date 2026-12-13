@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { Bot, Check, ChevronDown, ChevronRight, Copy, ListPlus, Monitor, Play } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, ListPlus, Monitor, Play } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { plural, tf } from '../../i18n/format'
 import { OWN_KEYS_PROPS } from '../../lib/keyScope'
@@ -17,7 +17,6 @@ import {
 import { AGENT_LIVE_STATES } from '../../lib/agentTasks'
 import { agentStateCounts, type AgentListGroupKey, type AgentListTask } from '../../lib/agentTaskList'
 import { useAgentTasksStore } from '../../stores/agentTasksStore'
-import { openInAgentsView, useCanOpenInAgentsView } from '../Brain/agents/openInAgentsView'
 import { followTaskMenu, taskMenuPosition, type TaskMenuSide } from './taskBadge'
 import { AgentBatchRow, AgentEffortRow, AgentFolderRow, AgentModelRow, AgentRunWithRow } from './AgentRunSettingsRows'
 import { AgentStateGlyph } from './AgentGlyphs'
@@ -29,7 +28,6 @@ import {
   agentRemoteAllRequested,
   agentRunFeedback,
   agentRunHint,
-  copyAgentPrompt,
   newAgentTaskIdFor,
   agentRemoteFeedback,
   prepareAgentRun,
@@ -45,21 +43,16 @@ import './agentTasks.css'
 // editor shows — one glyph and a number per state, every state its list shows
 // (running, needs you, queued, no signal, then what an agent left behind: to
 // review, failed, interrupted, done; lib/agentTaskList.ts → agentStateCounts;
-// the names are the tooltips) — then, for the queued ones, "Copy prompt" as an
-// icon and the split "▶ Run | ▾". Nothing at all while the section has none. Once something is
-// queued, "queue all" (an icon before "Copy prompt") puts the other open tasks
-// of the section in the queue at once (lib/agentSend.ts → openAgentTasksOfDoc).
+// the names are the tooltips) — then, for the queued ones, the split "▶ Run | ▾".
+// Nothing at all while the section has none. Once something is queued, "queue all"
+// (an icon before Run) puts the other open tasks of the section in the queue at
+// once (lib/agentSend.ts → openAgentTasksOfDoc).
 //
-// Mounted by Editor.tsx (it owns the document) through a portal into the slot
-// NoteEditor leaves in the title row; only with the feature on. Narrow rows
-// (a container query on the row, agentTasks.css) fold it into a pill — a
-// glyph, the total and a dot when one needs you — that opens the same counts
-// and actions in a popover.
-//
-// Next to the counts, an icon (Bot, the agents view's own) opens this note in
-// the agents view of the brain, on its project (Brain/agents/openInAgentsView.ts;
-// in the pill's popover, with its words under the counts). Only in the main
-// window, for a note the view lists.
+// Mounted by Editor.tsx (it owns the document) in the note header's sticky layer,
+// laid over the title row; only with the feature on. Narrow editors (a container
+// query on that layer, agentTasks.css) fold it into a pill — a glyph, the total
+// and a dot when one needs you — that opens the same counts and actions in a
+// popover.
 //
 // The counts are one button: it opens the LIST of the section's agent tasks
 // (AgentTaskList.tsx) in the same popover — grouped by state, needs you first,
@@ -81,11 +74,10 @@ import './agentTasks.css'
 // with subagents. Run in a terminal with Claude Code, Codex or Gemini CLI adds
 // the model the agent starts with, and Claude Code its effort. Then the note's
 // PROJECT FOLDER (local to this computer), where Run works — changed or
-// removed there — and, in the ▾, "Copy prompt".
+// removed there.
 
 /** How long the recount waits after a change of the document: typing never walks it per keystroke. */
 const RECOUNT_MS = 120
-const FEEDBACK_MS = 1600
 /** A run's feedback stays longer: an error has to be read. */
 const RUN_FEEDBACK_MS = 5000
 
@@ -179,28 +171,20 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
   const remotePlan = useAgentRemoteRunPlan(noteId, queuedIds, canRequest && queuedIds.length > 0)
   const remoteAllRequested = agentRemoteAllRequested(t, remotePlan)
   const [remoteFeedback, setRemoteFeedback] = useState<{ hostId: string; text: string; tone: 'ok' | 'warn' } | null>(null)
-  const canOpenView = useCanOpenInAgentsView(noteId)
   // Run in a terminal with an agent that takes a model: the ▾ (and the pill) say which one and change it.
   const modelAgent = useAgentTasksStore((st) => agentModelPreset(st.settings))
   // …and, with Claude Code, its effort.
   const effortAgent = useAgentTasksStore((st) => agentEffortPreset(st.settings))
 
-  const [feedback, setFeedback] = useState<'copied' | 'failed' | null>(null)
   const [running, setRunning] = useState(false)
   const [runFeedback, setRunFeedback] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null)
   // What the popover hangs from and holds: the pill (counts, actions and Run's settings), the ▾ of Run (Run's
-  // settings and Copy prompt), or the list of the tasks — from the bar's counts ('list') or the pill's ('pill-list').
+  // settings), or the list of the tasks — from the bar's counts ('list') or the pill's ('pill-list').
   const [open, setOpen] = useState<'pill' | 'more' | 'list' | 'pill-list' | null>(null)
   const pillRef = useRef<HTMLButtonElement>(null)
   const countsRef = useRef<HTMLButtonElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const popRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!feedback) return
-    const id = setTimeout(() => setFeedback(null), FEEDBACK_MS)
-    return () => clearTimeout(id)
-  }, [feedback])
 
   useEffect(() => {
     if (!remoteFeedback) return
@@ -289,12 +273,6 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
   if (open && total === 0) setOpen(null)
   if (total === 0) return null
 
-  async function copyPrompt() {
-    // Read from the document NOW: the recount may be a moment behind.
-    const ids = queuedAgentIds(agentTasksOfDoc(editor.state.doc))
-    setFeedback((await copyAgentPrompt(editor, ids)) ? 'copied' : 'failed')
-  }
-
   /**
    * "Queue all": every open task of the section (openAgentTasksOfDoc — no
    * marker, unchecked, with text; the outermost; kanban cards too) into the
@@ -309,11 +287,11 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
     const tr = editor.state.tr
     queueOpenAgentTasks(tr, found, (taken) => newAgentTaskIdFor(editor, taken))
     if (!tr.docChanged) return
-    // The button goes once nothing is left to queue: the focus moves on to "Copy prompt", next to it.
+    // The button goes once nothing is left to queue: the focus moves on to Run, next to it.
     const hadFocus = document.activeElement === button
-    const copy = (button.closest('.agent-queue-pop') ?? button.parentElement)?.querySelector<HTMLButtonElement>('.agent-queue-copy')
+    const next = (button.closest('.agent-queue-pop') ?? button.parentElement)?.querySelector<HTMLButtonElement>('.agent-queue-btn--run')
     editor.view.dispatch(tr)
-    if (hadFocus) copy?.focus()
+    if (hadFocus) next?.focus()
   }
 
   /** "Run": the queued tasks of the section, in the note's folder (asked for the first time). The note is not touched. */
@@ -324,11 +302,11 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
     try {
       const blocked = await prepareAgentRun(editor)
       if (blocked) {
-        setRunFeedback(agentRunFeedback(t, blocked))
+        setRunFeedback(agentRunFeedback(t, blocked, { inBar: true }))
         return
       }
       const ids = queuedAgentIds(agentTasksOfDoc(editor.state.doc))
-      setRunFeedback(agentRunFeedback(t, ids.length > 0 ? await runAgentTasks(editor, ids) : { kind: 'error', code: 'no_queued_tasks' }))
+      setRunFeedback(agentRunFeedback(t, ids.length > 0 ? await runAgentTasks(editor, ids) : { kind: 'error', code: 'no_queued_tasks' }, { inBar: true }))
     } finally {
       setRunning(false)
     }
@@ -392,39 +370,7 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
     // Nowhere for the focus to go (a read-only editor, a task gone): back to what opened the list.
     if (!revealAgentTask(editor, task)) anchor?.focus()
   }
-  /**
-   * "Open in the agents view": this note's project there. `named`: with its words (the pill's
-   * popover); in the bar, an icon with the words as its tooltip.
-   */
-  const viewButton = (named: boolean) => noteId && (
-    <button
-      type="button"
-      className="agent-queue-view"
-      title={s.queueBar.openInView}
-      aria-label={named ? undefined : s.queueBar.openInView}
-      onClick={() => {
-        setOpen(null)
-        openInAgentsView({ noteId })
-      }}
-    >
-      <Bot size={14} aria-hidden />
-      {named && <span>{s.queueBar.openInViewShort}</span>}
-    </button>
-  )
   const ranOk = runFeedback?.tone === 'ok'
-  const copyLabel = feedback === 'copied' ? s.promptCopied : feedback === 'failed' ? s.copyFailed : s.copyPrompt
-  /** "Copy prompt": its icon (the name is the tooltip) while "Run" is the main action; with its words when it is alone, or saying how it went. */
-  const copyButton = (named: boolean) => (
-    <button
-      type="button"
-      className={`agent-queue-btn agent-queue-copy${named || feedback ? '' : ' is-icon'}${feedback === 'copied' ? ' is-done' : ''}${feedback === 'failed' ? ' is-warn' : ''}`}
-      title={s.queueBar.copyPromptHint}
-      onClick={() => { void copyPrompt() }}
-    >
-      {feedback === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-      <span aria-live="polite">{copyLabel}</span>
-    </button>
-  )
   // "Queue all": only once something is queued (the bar's actions exist) and while some open task is left.
   const canQueueAll = openCount > 0 && editor.isEditable
   /** `named`: with its words (the pill's popover); in the bar, an icon with the words as its tooltip. */
@@ -494,6 +440,8 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
     </button>
   )
   const queued = counts.queued > 0
+  // With nothing to offer (no Run here, nothing left to queue, no paired computer), no separator either.
+  const hasActions = canQueueAll || runVisible || canMore
   // How several tasks are done only matters when there are several to send.
   const several = counts.queued > 1
   // The pill: the glyph of the liveliest state, the total, and a dot when one needs you.
@@ -508,14 +456,12 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
     <div className="agent-queue" role="group" aria-label={s.queueBar.label}>
       <div className="agent-queue-full">
         {countList(false)}
-        {canOpenView && viewButton(false)}
         {runNote}
-        {queued && (
+        {queued && hasActions && (
           <>
             <span className="agent-queue-sep" aria-hidden />
             <div className="agent-queue-actions">
               {canQueueAll && queueAllButton(false)}
-              {copyButton(!runVisible)}
               {runVisible ? (
                 <span className="agent-run-split">
                   {runButton}
@@ -565,15 +511,11 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
           {...OWN_KEYS_PROPS}
         >
           {open === 'pill' && countList(true)}
-          {open === 'pill' && canOpenView && viewButton(true)}
           {open === 'pill' && queued && canQueueAll && (
             <div className="agent-queue-actions agent-queue-all-row">{queueAllButton(true)}</div>
           )}
-          {open === 'pill' && queued && (
-            <div className="agent-queue-actions">
-              {copyButton(true)}
-              {runVisible && runButton}
-            </div>
+          {open === 'pill' && queued && runVisible && (
+            <div className="agent-queue-actions">{runButton}</div>
           )}
           {open === 'pill' && queued && remoteButtons}
           {open === 'pill' && runNote}
@@ -583,7 +525,6 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
           {queued && runVisible && effortAgent && <AgentEffortRow key={`effort-${effortAgent}`} agent={effortAgent} />}
           {showFolder && noteId && <AgentFolderRow noteId={noteId} />}
           {open === 'more' && queued && remoteButtons}
-          {open === 'more' && queued && <div className="agent-queue-actions">{copyButton(true)}</div>}
         </div>,
         document.body,
       )}

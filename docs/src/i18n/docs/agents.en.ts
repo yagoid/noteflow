@@ -75,7 +75,7 @@ export const agentsEn = {
       },
       {
         title: 'Send it',
-        html: 'A bar next to the title counts the agent tasks and offers <strong>Run</strong> and <strong>Copy prompt</strong>. Run opens your agent in the note’s project folder (the first time, it asks for that folder and remembers it on this computer). Copy prompt is the same hand-over as text, to paste into any agent. Several tasks go <strong>One after another</strong> or <strong>In parallel</strong>, one subagent each.',
+        html: 'A bar next to the title counts the agent tasks and offers <strong>Run</strong>. Run opens your agent in the note’s project folder (the first time, it asks for that folder and remembers it on this computer). <strong>Copy prompt</strong> (in a task’s report, on a selection or in the agents view) is the same hand-over as text, to paste into any agent. Several tasks go <strong>One after another</strong> or <strong>In parallel</strong>, one subagent each.',
       },
       {
         title: 'Follow it',

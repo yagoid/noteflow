@@ -29,8 +29,16 @@ El mismo chat del cerebro, accesible desde el editor. Renderer en `src/component
   solo tokens de tema). La pone el bloque del título (`.note-title-block` en `src/index.css`): el título
   mide lo que un H1 al tamaño de letra del editor y su línea nunca baja de 28 px, la de los botones de la
   barra de agentes. La nota cifrada bloqueada no la pone: su título es fijo y vale el defecto, 28 px.
+- **No se va con el scroll.** En Modo markdown el título va dentro del scroller del editor
+  (`.agents/context/editor/editing.md` § "Editor: cabecera de la nota (título que se va con el scroll)"),
+  así que la lengüeta no está en el bloque del título sino encima de la esquina superior derecha del
+  panel, con el alto del bloque (`onHeaderHeight` del `Editor`) y su propio `--editor-font-size`
+  (`.note-head-tab`). Motivo: si se fuera con el título, el ancla saldría de pantalla y el sidebar, que
+  solo se muestra con el ancla visible, desaparecería al bajar. El scrollbar de ese editor empieza bajo la
+  lengüeta (`.note-ai-tab`). En Modo texto la cabecera es fija y la lengüeta sigue dentro del bloque.
 - Solo se pinta en el panel único o en el **más a la derecha** del split (prop `aiChatButton` de
-  `NoteEditor`). Las filas de título y fecha reservan su hueco (`pr-3`; `pr-7` en la nota cifrada).
+  `NoteEditor`). Las filas de título y fecha reservan su hueco (`pr-3` en Modo texto, `pr-2` sobre el
+  scroller, que ya está 4 px hacia dentro; `pr-7` en la nota cifrada).
 - Pulsarla es la **única** forma de plegar el sidebar. Estados: abierto, respondiendo con el sidebar
   plegado (filete que late, sin animación con `prefers-reduced-motion`) y despegado (enfoca la ventana
   con `ai:chat-window-focus`).
@@ -39,8 +47,8 @@ El mismo chat del cerebro, accesible desde el editor. Renderer en `src/component
 
 - Es un `aside` absoluto **hermano de `<main>`** en la fila de contenido de `App`, como el sidebar
   flotante de notas: así sus drops no llegan al «soltar nota → split».
-- Cuelga bajo el ancla, que ocupa la cabecera entera: nunca tapa la lengüeta, el título ni la barra de
-  agentes. Se re-mide con rAF en `ResizeObserver`, al montar o desmontar el ancla, en `resize` y con
+- Cuelga bajo el ancla, que ocupa el bloque del título en reposo: nunca tapa la lengüeta, el título ni la
+  barra de agentes; con el título ya ido, queda a la misma altura. Se re-mide con rAF en `ResizeObserver`, al montar o desmontar el ancla, en `resize` y con
   un intervalo de 500 ms mientras está visible, porque la fila del título se mueve sin resize (banner
   de sección borrada, scroll horizontal del split).
 - Ancho arrastrable persistido en `localStorage['noteflow-ai-chat-width']`.

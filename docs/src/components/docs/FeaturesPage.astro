@@ -497,7 +497,7 @@ const pseudoCipher = (s: string, seed: number) =>
         ))}
       </ol>
 
-      <!-- Static mock: the bar next to the note title (a glyph + a number per state, Copy prompt, Run | ▾) + each
+      <!-- Static mock: the bar next to the note title (a glyph + a number per state, Run | ▾) + each
            task's state as the app draws it — running / done in the task's own box, the rest as a label (colours as in the app) -->
       <figure class="nf-agent nf-edge" role="img" aria-label={t.agentTasks.mock.aria}>
         <div class="nf-agent-head">
@@ -514,7 +514,6 @@ const pseudoCipher = (s: string, seed: number) =>
               </span>
             ))}
             <span class="nf-agent-sep" aria-hidden="true"></span>
-            <span class="nf-agent-btn is-copy">{t.agentTasks.mock.copy}</span>
             <span class="nf-agent-btn is-primary"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" /></svg>{t.agentTasks.mock.run}<svg class="nf-agent-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></span>
           </span>
         </div>

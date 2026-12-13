@@ -13,7 +13,7 @@ import { AgentReportPopover } from '../../src/components/Editor/AgentReportPopov
 import { AgentSelectionButton } from '../../src/components/Editor/AgentSelectionButton'
 import { AgentRunMenu } from '../../src/components/Brain/agents/AgentRunMenu'
 import { schemaExtensions } from '../../src/components/Editor/editorExtensions'
-import { agentRunFeedback, prepareAgentRun, runAgentTasks, setAgentNoteId } from '../../src/components/Editor/useAgentTask'
+import { agentRunFeedback, copyAgentPrompt, prepareAgentRun, runAgentTasks, setAgentNoteId } from '../../src/components/Editor/useAgentTask'
 import { createDebouncedSave } from '../../src/lib/pendingEdits'
 import { htmlFromMarkdown, htmlToMarkdown } from '../../src/lib/markdownHtml'
 import { getMessages } from '../../src/i18n'
@@ -127,10 +127,11 @@ describe('the queue bar', () => {
   const runButton = () => host!.querySelector<HTMLButtonElement>('.agent-queue-full .agent-queue-btn--run')
   const note = () => host!.querySelector('.agent-queue-full .agent-run-note')?.textContent ?? null
 
-  it('"Run" sits next to "Copy prompt" as the main action, and says what it opens', () => {
+  it('"Run" is the action of the bar (no "Copy prompt" nor a way to the agents view), and says what it opens', () => {
     makeEditor(`- [ ] Two ${ROBOT}bbbb2:queued`)
     render(createElement(AgentQueueBar, { editor }))
-    expect(buttons().map((b) => b.textContent)).toEqual(['Copy prompt', 'Run'])
+    expect(buttons().map((b) => b.textContent)).toEqual(['Run'])
+    expect(host!.querySelector('.agent-queue-view')).toBeNull()
     expect(runButton()?.getAttribute('title')).toBe("Opens a terminal in this note's project folder and runs Claude Code on these tasks")
   })
 
@@ -138,10 +139,11 @@ describe('the queue bar', () => {
     useAgentTasksStore.setState({ runTerminal: false })
     makeEditor(`- [ ] Two ${ROBOT}bbbb2:queued`)
     render(createElement(AgentQueueBar, { editor }))
-    expect(buttons().map((b) => b.textContent)).toEqual(['Copy prompt'])
+    expect(buttons().map((b) => b.textContent)).toEqual([])
     expect(host!.querySelector('.agent-queue-more')).toBeNull() // no Run: no folder either
+    expect(host!.querySelector('.agent-queue-full .agent-queue-sep, .agent-queue-full .agent-queue-actions')).toBeNull() // no action: no separator
     act(() => settings({ launch: 'codex-app' }))
-    expect(buttons().map((b) => b.textContent)).toEqual(['Copy prompt', 'Run'])
+    expect(buttons().map((b) => b.textContent)).toEqual(['Run'])
     expect(runButton()?.getAttribute('title')).toContain('Opens Codex')
   })
 
@@ -149,9 +151,9 @@ describe('the queue bar', () => {
     useAgentTasksStore.setState({ runTerminal: true, runNode: false })
     makeEditor(`- [ ] Two ${ROBOT}bbbb2:queued`)
     render(createElement(AgentQueueBar, { editor }))
-    expect(buttons().map((b) => b.textContent)).toEqual(['Copy prompt'])
+    expect(buttons().map((b) => b.textContent)).toEqual([])
     act(() => settings({ launch: 'claude-desktop' }))
-    expect(buttons().map((b) => b.textContent)).toEqual(['Copy prompt', 'Run'])
+    expect(buttons().map((b) => b.textContent)).toEqual(['Run'])
   })
 
   it('terminal: the folder, then the note written, then main gets the QUEUED ids in order — never a command — and the note is untouched', async () => {
@@ -187,11 +189,11 @@ describe('the queue bar', () => {
     ['agent_not_found', { agent: 'aider' }, 'aider was not found on this computer'],
     ['agent_invalid', {}, 'The agent command in Settings → Agent tasks is not valid'],
     ['agent_missing', {}, 'The agent command is missing. Write it in Settings → Agent tasks'],
-    ['no_terminal', {}, 'Could not open a terminal. Use Copy prompt instead'],
-    ['node_not_found', {}, 'Run in a terminal needs Node.js 18 or later installed on this computer. Use Copy prompt, or choose a desktop app in Settings → Agent tasks'],
+    ['no_terminal', {}, 'Could not open a terminal. Copy the prompt from the agents view instead'],
+    ['node_not_found', {}, 'Run in a terminal needs Node.js 18 or later installed on this computer. Choose a desktop app in Settings → Agent tasks, or copy the prompt from the agents view'],
     ['task_not_found', {}, 'The task is not saved yet. Try again in a moment'],
     ['something_new', {}, 'Could not run the agent'],
-  ])('a run that does not start says why (%s) and leaves "Copy prompt" at hand', async (code, extra, text) => {
+  ])('a run that does not start says why (%s) and leaves Run at hand', async (code, extra, text) => {
     terminal = async () => ({ ok: false, code, ...extra } as AgentTerminalResult)
     makeEditor(`- [ ] Two ${ROBOT}bbbb2:queued`)
     render(createElement(AgentQueueBar, { editor }))
@@ -200,7 +202,7 @@ describe('the queue bar', () => {
     await flush()
     expect(note()).toBe(text)
     expect(host!.querySelector('.agent-run-note')?.getAttribute('role')).toBe('status')
-    expect(buttons().map((b) => b.textContent)).toEqual(['Copy prompt', 'Run'])
+    expect(buttons().map((b) => b.textContent)).toEqual(['Run'])
     vi.restoreAllMocks()
   })
 
@@ -220,8 +222,7 @@ describe('the queue bar', () => {
     settings({ launch: 'claude-desktop' })
     makeEditor(`- [ ] Two ${ROBOT}bbbb2:queued`)
     render(createElement(AgentQueueBar, { editor }))
-    act(() => buttons()[0].click())
-    await flush()
+    await act(async () => { await copyAgentPrompt(editor, ['bbbb2']) })
     const copiedPrompt = asked('clipboard')[0]
     act(() => runButton()!.click())
     await flush()
@@ -244,7 +245,7 @@ describe('the queue bar', () => {
     expect(note()).toBe('Prompt copied: paste it in Codex')
   })
 
-  it('the ▾ of Run: the project folder, cut in the middle with the whole path as its tooltip — it can be changed and removed — and Copy prompt', async () => {
+  it('the ▾ of Run: the project folder, cut in the middle with the whole path as its tooltip — it can be changed and removed', async () => {
     makeEditor(`- [ ] Two ${ROBOT}bbbb2:queued`)
     render(createElement(AgentQueueBar, { editor }))
     await flush()
@@ -266,7 +267,7 @@ describe('the queue bar', () => {
     await flush()
     expect(pop.querySelector('.agent-folder-path')?.textContent).toBe('Not chosen yet')
     // (The model and effort rows — their own tests below — have buttons of their own.)
-    expect(Array.from(pop.querySelectorAll('button:not(.agent-model-pick):not(.agent-effort-step)')).map((b) => b.textContent)).toEqual(['Choose…', 'Copy prompt'])
+    expect(Array.from(pop.querySelectorAll('button:not(.agent-model-pick):not(.agent-effort-step)')).map((b) => b.textContent)).toEqual(['Choose…'])
     expect(asked('pick-folder')).toEqual(['n1'])
     expect(asked('clear-folder')).toEqual(['n1'])
   })
@@ -580,7 +581,7 @@ describe('the queue bar', () => {
     await flush()
     const pop = document.querySelector<HTMLElement>('.agent-queue-pop')!
     expect(pop.querySelector('.agent-queue-count')?.textContent).toBe('1 queued')
-    expect(Array.from(pop.querySelectorAll('.agent-queue-btn')).map((b) => b.textContent)).toEqual(['Copy prompt', 'Run'])
+    expect(Array.from(pop.querySelectorAll('.agent-queue-btn')).map((b) => b.textContent)).toEqual(['Run'])
     expect(pop.querySelector('.agent-folder-path')?.classList.contains('is-missing')).toBe(true)
     expect(pop.querySelector('.agent-folder-warning')?.textContent).toBe('This folder no longer exists')
   })

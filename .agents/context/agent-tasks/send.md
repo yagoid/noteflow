@@ -18,7 +18,7 @@ en los mismos sitios: `.agents/context/agent-tasks/run.md`. El chip y el menú d
 ## Dónde existe
 
 Solo con la función activada, en el editor principal de una nota normal: ni en modo texto, ni en notas
-vinculadas, ni en notas cifradas, ni en ventanas sticky (`Editor` recibe `agentSend` / `agentBarSlot`, que
+vinculadas, ni en notas cifradas, ni en ventanas sticky (`Editor` recibe `agentSend` y `header`, que
 solo pasa `NoteEditor`).
 
 ## El prompt
@@ -165,15 +165,16 @@ por cada estado presente su glifo y su número. Sin ninguna tarea con agente que
   marcadores de las terminadas.
 - Los textos (`1 running`, `2 to review`…) usan claves propias con `plural()` en
   `editor.agentTask.queueBar`, no los nombres de estado: «te necesita / te necesitan» no sale de concatenar.
-- **Acciones solo con alguna `queued` sin marcar:** *Copy prompt* y *Run* toman esas tareas en orden de
-  documento (ítems y tarjetas kanban) sin tocar la nota. Tras los recuentos, el icono `Bot` abre la nota en la
-  vista de agentes (`.agents/context/agent-tasks/agents-view.md` § "Ir a la vista de agentes desde la nota").
-- **Quién la pinta:** `Editor.tsx` (tiene el documento), por un portal al hueco que `NoteEditor` deja en la
-  fila del título (`.agent-queue-slot`, que con `:empty` sale de la fila). Así cambia sola con la sección (el
-  editor se remonta por sección) y no existe en modo texto.
-- **Ancho estrecho:** la fila del título es un contenedor de consulta; por debajo de 640 px la barra se
-  pliega a una píldora que abre recuentos y acciones en un popover. Las dos formas están en el DOM y las
-  alterna el CSS.
+- **Acciones solo con alguna `queued` sin marcar:** *Run* toma esas tareas en orden de documento (ítems y
+  tarjetas kanban) sin tocar la nota. La barra no copia el prompt ni lleva a la vista de agentes (lo pidió
+  el usuario: menos botones junto al título); donde *Run* no se ofrece, el prompt sale de la vista de
+  agentes, del menú del informe o de la gota de selección.
+- **Quién la pinta:** `Editor.tsx` (tiene el documento), en la capa sticky de la cabecera de la nota, sobre
+  la fila del título, que le guarda el sitio (`.agents/context/editor/editing.md` § "Editor: cabecera de la
+  nota (título que se va con el scroll)"). Así cambia sola con la sección (el editor se remonta por sección)
+  y no existe en modo texto.
+- **Ancho estrecho:** esa capa es el contenedor de consulta; por debajo de 640 px la barra se pliega a una
+  píldora que abre recuentos y acciones en un popover. Las dos formas están en el DOM y las alterna el CSS.
 
 ### Recuento barato
 
@@ -187,7 +188,7 @@ por cada estado presente su glifo y su número. Sin ninguna tarea con agente que
 
 ### Poner en cola todas
 
-Icono `ListPlus` delante de *Copy prompt*: mete de golpe en la cola las tareas abiertas de la sección. Solo
+Icono `ListPlus` delante de *Run*: mete de golpe en la cola las tareas abiertas de la sección. Solo
 aparece con el editor editable, con ≥1 tarea ya en cola (las acciones de la barra solo existen entonces) y
 ≥1 tarea que se apuntaría. Criterio, `openAgentTasksOfDoc(doc)` (`agentSend.ts`, puro):
 
@@ -240,7 +241,7 @@ editor y su ámbito es la sección abierta en ese editor, así que nunca hay tar
 
 El **▾** de *Run* (y el popover de la píldora) lleva, en este orden, qué abre *Run* (`AgentRunWithRow`),
 varias tareas (`AgentBatchRow`, solo con 2+ en cola), modelo y esfuerzo (`AgentModelRow`, `AgentEffortRow`,
-solo cuando aplican), la carpeta del proyecto y *Copy prompt*. Las filas viven en
+solo cuando aplican) y la carpeta del proyecto. Las filas viven en
 `Editor/AgentRunSettingsRows.tsx` y las comparte la vista de agentes. Qué significa cada ajuste:
 `.agents/context/agent-tasks/run.md` § "Qué lanza" y § "Modelo y esfuerzo".
 
@@ -297,7 +298,7 @@ intermedio).
   macOS con el CLI instalado a mano) recibe `Unknown flag: --percent` en `task report`, que no escribe nada.
 - **Accesibilidad:** la gota no es alcanzable con teclado (vive en un portal al final de `<body>` y `Tab`
   dentro del editor es del editor). Alternativas con teclado: chip de la tarea → informe → *Copy prompt*, y
-  la barra de cola → *Copy prompt* / *Run*. Lo que solo da la gota (mandar texto como contexto, encolar una
+  la barra de cola → *Run*. Lo que solo da la gota (mandar texto como contexto, encolar una
   selección concreta) no tiene alternativa; queda por valorar un atajo o un comando del menú `/`.
 - Tests: `tests/lib/agentPrompt.test.ts`, `tests/lib/agentSend.test.ts`,
   `tests/lib/agentSelectionPlacement.test.ts`, `tests/lib/agentTaskList.test.ts`,

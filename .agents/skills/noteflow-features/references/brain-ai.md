@@ -245,8 +245,8 @@ Igual en Ajustes → IA y en el panel del Cerebro (estrecho: etiquetas encima de
 
 El mismo chat **sin salir del editor**. Se abre con una **lengüeta** fina pegada al borde derecho del
 editor, a la altura de la fila del título y en la misma línea que la barra de tareas con agentes (con
-el editor dividido, solo en el panel derecho; también en la vista bloqueada de una nota cifrada). El
-gesto explica lo que hace: el panel sale por donde está la lengüeta. Implementación:
+el editor dividido, solo en el panel derecho; también en la vista bloqueada de una nota cifrada). No se
+va con el título al hacer scroll: se queda en la esquina, y el panel con ella. El gesto explica lo que hace: el panel sale por donde está la lengüeta. Implementación:
 `.agents/context/ai/editor-chat.md`.
 
 - **Estados de la lengüeta:** en reposo es casi invisible (una estrella de cuatro puntas en gris, sin

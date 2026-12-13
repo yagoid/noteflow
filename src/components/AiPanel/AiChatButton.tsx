@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { useAiChatStore } from '../../stores/aiChatStore'
 import { useT } from '../../i18n/useT'
@@ -29,10 +30,11 @@ function AiChatStar({ filled = false }: { filled?: boolean }) {
  * window to the front. Looks in aiChatTab.css.
  *
  * The outer element is the sidebar's position anchor (`aiChatAnchor`): `className` stretches it over
- * its header's full height (see NoteEditor), so the sidebar hangs right below the header. The tab
+ * its header's full height (see NoteEditor; over a Markdown note, the title band's), so the sidebar
+ * hangs right below the header. The tab
  * sits at its top, centered on the title row.
  */
-export function AiChatButton({ className = '' }: { className?: string }) {
+export function AiChatButton({ className = '', style }: { className?: string; style?: CSSProperties }) {
   const t = useT()
   const open = useAiChatStore((s) => s.sidebarOpen)
   const detached = useAiChatStore((s) => s.detached)
@@ -47,6 +49,7 @@ export function AiChatButton({ className = '' }: { className?: string }) {
       ref={aiChatAnchorRef}
       {...{ [AI_CHAT_ANCHOR_ATTR]: '' }}
       className={`ai-chat-anchor ${className}`}
+      style={style}
     >
       <button
         onClick={() => {

@@ -6,7 +6,7 @@ import Placeholder from '@tiptap/extension-placeholder'
 import type { Selection } from '@tiptap/pm/state'
 import { getSchema } from '@tiptap/core'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import type { ReactNode } from 'react'
 import { schemaExtensions } from './editorExtensions'
 import { setLinkedNormalizer } from '../../lib/linkedMarkdown'
 import { linkedImageSrc } from '../../lib/linkedNotes'
@@ -32,6 +32,7 @@ import { TaskRowHover } from './TaskRowHover'
 import { SectionLinkPicker } from './SectionLinkPicker'
 import { EditorToc } from './EditorToc'
 import { useTocItems } from './useEditorToc'
+import { useNoteHead } from './useNoteHead'
 import { sidebarAnchorRef } from '../Sidebar/sidebarAnchor'
 import { TOC_MIN_EDITOR_WIDTH, TOC_RESERVE } from '../../lib/tocUtils'
 import { useEditorSettingsStore, proseFontStack } from '../../stores/editorSettingsStore'
@@ -83,6 +84,9 @@ export interface CaretScrollGap {
 /** Main note editor: ~4 lines below the caret at the default 13px font, a bit
  *  less above (the toolbar sits outside the scroll area). */
 const DEFAULT_CARET_SCROLL_GAP: CaretScrollGap = { top: 40, bottom: 96 }
+/** What the note header's floating pills cover at the top of the scroller (index.css § note header,
+ *  its scroll-padding-top): added to the caret's top gap, so the caret line never sits under them. */
+const NOTE_HEAD_PILL_BAND = 40
 
 interface EditorProps {
   content: string
@@ -134,9 +138,12 @@ interface EditorProps {
    *  note an agent's CLI can read (not encrypted) — and it still takes the feature's switch
    *  (Settings → Agent tasks). Never in a linked note's plain Markdown. */
   agentSend?: boolean
-  /** Where the agent-task queue bar of this section is drawn (AgentQueueBar.tsx): the slot
-   *  NoteEditor leaves right of the note title. */
-  agentBarSlot?: HTMLElement | null
+  /** The note's header (NoteEditor: title + date block): drawn at the top of the scroller, so it
+   *  scrolls away with the text; the pinned toolbar row and the agent queue bar (AgentQueueBar.tsx,
+   *  only with `agentSend`) then float at the top as pills (useNoteHead.ts, index.css § note header). */
+  header?: ReactNode
+  /** The header's title block height, for what spans that band from outside (the chat tab). */
+  onHeaderHeight?: (px: number) => void
 }
 
 export interface EditorHandle {
@@ -163,7 +170,8 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
   aiAutocomplete = false,
   aiNoteContext = null,
   agentSend = false,
-  agentBarSlot = null,
+  header,
+  onHeaderHeight,
 }, ref) {
   const aiAutocompleteRef = useRef(aiAutocomplete)
   useEffect(() => { aiAutocompleteRef.current = aiAutocomplete }, [aiAutocomplete])
@@ -213,6 +221,9 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
   // at mount so a prop flipped in between (NoteEditor releasing a new note's title focus,
   // a rename closing) can't turn it back on and steal the focus.
   const [autoFocusOnMount] = useState(autoFocus)
+  // A note header (NoteEditor) floats pills over the top of the scroller. Frozen at mount, like the
+  // options it goes into.
+  const [caretTopGap] = useState(() => caretScrollGap.top + (header ? NOTE_HEAD_PILL_BAND : 0))
 
   const editor = useEditor({
     // Plain-text copy comes from ClipboardText (lib/sectionClipboard.ts), not TipTap's own.
@@ -229,8 +240,8 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       // line keeping that gap (no jumps). Only transactions flagged with
       // scrollIntoView() use this: mouse clicks never scroll. Horizontal values
       // stay at ProseMirror's defaults.
-      scrollThreshold: { top: caretScrollGap.top, bottom: caretScrollGap.bottom, left: 0, right: 0 },
-      scrollMargin: { top: caretScrollGap.top, bottom: caretScrollGap.bottom, left: 5, right: 5 },
+      scrollThreshold: { top: caretTopGap, bottom: caretScrollGap.bottom, left: 0, right: 0 },
+      scrollMargin: { top: caretTopGap, bottom: caretScrollGap.bottom, left: 5, right: 5 },
       // Pasting (tableClipboard.ts, in this order): code keeps the text verbatim;
       // a NoteFlow copy is pasted as-is (cells into cells); a spreadsheet range
       // (tab-separated text) becomes a table or fills the cells; raw markdown
@@ -451,6 +462,17 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
   // where the parent allows it, with the feature on, never in plain Markdown.
   const agentEnabled = useAgentTasksEnabled()
   const agentSendOn = agentSend && agentEnabled && !plain
+  const toolbarRow = showToolbar && !toolbarFolded
+  const agentFloat = !!header && agentSendOn
+
+  // The scroller's wrapper: the floating sidebar's content anchor, and where useNoteHead writes
+  // the header's measures.
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
+  const anchorRef = useCallback((el: HTMLDivElement | null) => {
+    setAnchorEl(el)
+    sidebarAnchorRef(el)
+  }, [])
+  useNoteHead(anchorEl, !!header && !!editor, `${toolbarRow}|${agentFloat}`, onHeaderHeight)
 
   // Open links in external browser on click
   useEffect(() => {
@@ -534,6 +556,8 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
     <div
       className="flex flex-col h-full"
       onPaste={(e: React.ClipboardEvent) => {
+        // The note header's fields (the title) paste their own text.
+        if (inNoteHead(e.target)) return
         // Pastes into a NodeView widget (a kanban card field) are the field's:
         // inserting the image at the ProseMirror selection could replace a
         // node-selected board.
@@ -547,6 +571,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e: React.DragEvent) => {
+        if (inNoteHead(e.target)) return
         const files = Array.from(e.dataTransfer.files)
         // Files dropped on a NodeView widget (kanban board) aren't inserted at
         // the ProseMirror selection; just keep the browser from opening them.
@@ -560,11 +585,12 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
         insertImageFiles(files)
       }}
     >
-      {showToolbar && !toolbarFolded && <EditorToolbar editor={editor} />}
+      {!header && toolbarRow && <EditorToolbar editor={editor} />}
       {/* Positioning context for the TOC: it floats over the scroller's right
           edge without scrolling with the content. Also the floating sidebar's
-          content anchor: its panel/mini-view start where the text starts. */}
-      <div className="relative flex-1 min-h-0" data-sidebar-anchor ref={sidebarAnchorRef}>
+          content anchor: its panel/mini-view start where the text starts
+          (--note-head-h below its top with a header). */}
+      <div className="relative flex-1 min-h-0" data-sidebar-anchor ref={anchorRef}>
         <div
           ref={scrollRef}
           // overflow-x-hidden: nothing at note level needs horizontal scroll
@@ -575,13 +601,30 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
           // mode) would add a horizontal scrollbar to the whole note.
           // editor-has-toc reserves the TOC's room on the right (index.css); line-tag-on, the
           // folded toolbar's tag room on the left (editorToolbar.css).
-          className={`editor-scroll h-full overflow-y-auto overflow-x-hidden${tocVisible ? ' editor-has-toc' : ''}${showToolbar && toolbarFolded ? ' line-tag-on' : ''}`}
+          // has-note-head: the header, the floating toolbar and agent pills (index.css § note header).
+          className={`editor-scroll h-full overflow-y-auto overflow-x-hidden${header ? ' has-note-head' : ''}${tocVisible ? ' editor-has-toc' : ''}${showToolbar && toolbarFolded ? ' line-tag-on' : ''}`}
           style={{
             '--prose-font-size': fontSize ? `${fontSize}px` : undefined,
             '--prose-font-family': proseFontStack(fontFamily),
             '--toc-reserve': `${TOC_RESERVE}px`,
           } as React.CSSProperties}
         >
+          {header && (
+            <>
+              <div className="note-head">{header}</div>
+              {/* Sticky layer for the agent queue bar: after the title in the DOM (tab order
+                  title → bar → toolbar → text), pulled back over the title row by a negative
+                  margin; the row keeps its room (--agent-bar-room). */}
+              {agentFloat && (
+                <div className="note-head-float">
+                  <div className="note-head-float-row">
+                    <div className="agent-float"><AgentQueueBar editor={editor} /></div>
+                  </div>
+                </div>
+              )}
+              {toolbarRow && <EditorToolbar editor={editor} morphOnScroll />}
+            </>
+          )}
           <EditorContent
             editor={editor}
             className="h-full prose-editor"
@@ -595,7 +638,6 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       </div>
       {!readOnly && <TableContextMenu editor={editor} />}
       {agentSendOn && !readOnly && <AgentSelectionButton editor={editor} />}
-      {agentSendOn && agentBarSlot && createPortal(<AgentQueueBar editor={editor} />, agentBarSlot)}
       {linkPickerOpen && (
         <SectionLinkPicker
           editor={editor}
@@ -606,3 +648,8 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
     </div>
   )
 })
+
+/** An event from the note header's own fields (the title input), not the editor's. */
+function inNoteHead(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('.note-head') != null
+}

@@ -164,7 +164,12 @@ export function SidebarShell({ containerRef, floating, visible, width, animate, 
         if (anchor) ro.observe(anchor)
         observed = anchor
       }
-      const next = floatingSidebarBounds(containerRect, index >= 0 ? rects[index] : null)
+      // An editor's text starts under the note header, which scrolls inside the anchor.
+      const headInset = anchor ? parseFloat(getComputedStyle(anchor).getPropertyValue('--note-head-h')) || 0 : 0
+      const next = floatingSidebarBounds(
+        containerRect,
+        index >= 0 ? { top: rects[index].top + headInset, bottom: rects[index].bottom } : null,
+      )
       const height = Math.max(0, Math.round(containerRect.height) - next.top - next.bottom)
       setBounds((prev) => (
         prev && prev.top === next.top && prev.bottom === next.bottom && prev.height === height

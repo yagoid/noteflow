@@ -342,8 +342,8 @@ export const editor = {
     // Run with ({agent} = one of run.agents; `queue` above for a custom command or link),
     // then one sentence — with Run ({run} = run.label) or, where Run is not offered, without.
     queueTo: 'Hand to {agent}',
-    queueHintRun: 'It goes into the queue. Start it with ▶ {run} next to the title, or copy the prompt.',
-    queueHintCopy: 'It goes into the queue. Copy the prompt from the bar next to the title.',
+    queueHintRun: 'It goes into the queue. Start it with ▶ {run} next to the title.',
+    queueHintCopy: 'It goes into the queue. Copy its prompt from the agents view.',
     // Tooltip of the "Queued" chip: a click takes the task back.
     unqueue: 'Queued for an agent. Click to take it back',
     // Tooltip / accessible name of any other chip ({state} = one of `states`).
@@ -514,7 +514,7 @@ export const editor = {
       chooseFolder: 'Choose…',
       changeFolder: 'Change',
       removeFolder: 'Remove',
-      // The ▾ half of the bar's Run button: what Run opens, the project folder and Copy prompt.
+      // The ▾ half of the bar's Run button: what Run opens and the project folder.
       more: 'Run options',
       // In the same popover, first: what Run opens (the setting of Settings → Agent tasks →
       // Run with, changed from here too). Its choices use the names of that setting.
@@ -581,6 +581,14 @@ export const editor = {
         invalidUrl: 'The custom link in Settings → Agent tasks cannot be opened',
         openFailed: 'Could not open {agent}. Is it installed?',
         failed: 'Could not run the agent',
+      },
+      // The same errors as said by the queue bar next to the title, which has no "Copy prompt":
+      // they point to where it is. Only the ones that send the user to it.
+      errorsInBar: {
+        noTerminal: 'Could not open a terminal. Copy the prompt from the agents view instead',
+        notAvailable: 'Not available in the Microsoft Store version. Copy the prompt from the agents view',
+        nodeNotFound: 'Run in a terminal needs Node.js 18 or later installed on this computer. Choose a desktop app in Settings → Agent tasks, or copy the prompt from the agents view',
+        unsafePath: 'A path has characters a terminal script cannot carry. Copy the prompt from the agents view',
       },
     },
 
@@ -654,10 +662,6 @@ export const editor = {
       pill: { one: '{count} agent task. Show details', other: '{count} agent tasks. Show details' },
       // The counts are a button that opens the list of the section's agent tasks: its words for screen readers.
       showList: 'Show the tasks',
-      // The icon after the counts: this note's project in the agents view of the brain (its tooltip)…
-      openInView: 'Open this note in the agents view',
-      // …and its words in the pill's popover.
-      openInViewShort: 'Open in agents view',
       // In that list: a silent task, how long since its agent was heard of ({time} = "25m")…
       silentFor: 'Silent for {time}',
       // …and a queued task's place in the order Run hands them over ({position} = 1, 2…): shown short, said whole.

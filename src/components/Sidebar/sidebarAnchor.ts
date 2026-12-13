@@ -1,6 +1,7 @@
 // Content anchors for the floating sidebar (SidebarShell.tsx). An anchor is the
-// box where a view's text lives — the editor's scroller wrapper (below the
-// toolbar), the raw-mode textarea, an overview's scroll body (below its header).
+// box where a view's text lives — the editor's scroller wrapper (its text starts
+// `--note-head-h` below its top, under the note header), the raw-mode textarea,
+// an overview's scroll body (below its header).
 // The floating panel and the mini-view line up with the leftmost anchor on
 // screen. Anchors carry SIDEBAR_ANCHOR_ATTR and use `sidebarAnchorRef` as their
 // (stable) callback ref, so the shell re-measures when one mounts or unmounts —
@@ -30,6 +31,12 @@ export function onSidebarAnchorChange(listener: () => void): () => void {
 
 /** Callback ref for an anchor element (module-level, so its identity never changes). */
 export function sidebarAnchorRef(_el: HTMLElement | null): void {
+  notifySidebarAnchors()
+}
+
+/** An anchor's text moved inside it without a resize (the note header's height, see
+ *  `--note-head-h` in Editor/useNoteHead.ts): the shell re-measures. */
+export function notifySidebarAnchors(): void {
   for (const listener of listeners) listener()
 }
 

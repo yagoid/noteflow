@@ -295,9 +295,15 @@ button {
 
 /* Note editor with no pinned toolbar row below the title (folded or hidden): the first line
    of text sits as far below the title + date block as the title sits below the section
-   map. Not the content view's panes nor the sticky, which have no title above. */
-.agent-pane:not(.cv-pv-edit, .sticky-editor) [data-sidebar-anchor]:not(.ftb-bar + *) > .editor-scroll > .prose-editor .ProseMirror {
+   map. The content view's panes and the sticky have no header. */
+.editor-scroll.has-note-head:not(:has(> .ftb-bar)) > .prose-editor .ProseMirror {
   padding-top: 0.875rem;
+}
+
+/* Under the pinned toolbar row: 5px of the usual 1.25rem are .ftb-bar's bottom padding
+   (editorToolbar.css). */
+.ftb-bar + .prose-editor .ProseMirror {
+  padding-top: 0.9375rem;
 }
 
 /* Readable line-length column (optional, toggled in Editor settings).
@@ -484,15 +490,164 @@ button {
 .prose-editor .ProseMirror h3 { font-size: 1.2em;  color: rgb(var(--heading-3, var(--text))); letter-spacing: -0.02em; }
 
 /* Note title (NoteEditor's title + date block): an H1's size at the editor's font size, which
-   NoteEditor writes inline as --editor-font-size. Its line never drops below 28 px, the height of
-   the agent queue bar's buttons on the same row; the chat tab centres on it (aiChatTab.css). */
-.note-title-block {
-  --title-size: calc(var(--h1-scale) * var(--editor-font-size, 13px));
+   NoteEditor writes inline as --editor-font-size (also on the chat tab over a Markdown note; the
+   agent layer below reads the scroller's --prose-font-size, the same value). Its line never drops below 28 px, the height of the agent
+   queue bar's buttons on the same row; the chat tab centres on it (aiChatTab.css). */
+.note-title-block,
+.note-head-float,
+.note-head-tab {
+  --title-size: calc(var(--h1-scale) * var(--editor-font-size, var(--prose-font-size, 13px)));
   --title-line: max(28px, calc(var(--title-size) * 1.15));
 }
 .note-title-input {
   font-size: var(--title-size);
   line-height: var(--title-line);
+}
+
+/* ── Note header in the scroller (Editor `header`, useNoteHead.ts) ─────────────
+   The title + date block scrolls away with the text. The pinned toolbar row is
+   sticky at the top, and the agent queue bar sits in a sticky layer laid over
+   the title row; both turn into floating pills (surface, ring, shadow) as the
+   title scrolls out. Scroll-driven: the --note-scroll timeline scrubs the
+   change over the title block's height (--note-title-h), so half the title
+   scrolled is half the change, and scrolling back reverses it. */
+.editor-scroll.has-note-head {
+  --note-pill-shadow: rgb(0 0 0 / 0.5);
+  display: flex;
+  flex-direction: column;
+  scroll-timeline: --note-scroll block;
+  /* What the floating pills cover at the top (TOC jumps, focus scrolling). */
+  scroll-padding-top: 40px;
+}
+:root[data-color-scheme='light'] .editor-scroll.has-note-head { --note-pill-shadow: rgb(70 55 20 / 0.2); }
+.editor-scroll.has-note-head > * { flex: none; }
+/* The text fills what the header leaves (a click below short text still lands in it) without
+   making a short note scroll. */
+.editor-scroll.has-note-head > .prose-editor {
+  flex: 1 0 auto;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+}
+.editor-scroll.has-note-head > .prose-editor > .ProseMirror {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+/* The chat tab (NoteEditor) sits over the scroller's top right corner: the scrollbar starts
+   below it. */
+.note-ai-tab .editor-scroll.has-note-head::-webkit-scrollbar-track { margin-top: 46px; }
+
+.editor-scroll.has-note-head > .ftb-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+.editor-scroll.has-note-head > .ftb-bar :is(.ftb-strip, .ftb-pop, .ftb-link) { pointer-events: auto; }
+
+/* Zero-height and sticky from the top: its margins put it back at the scroller's top though it
+   follows the title in the DOM. Same side padding as the title rows (pr-2 more with the chat
+   tab), so the bar ends where the title row's room for it does. */
+.note-head-float {
+  position: sticky;
+  top: 0;
+  z-index: 21;
+  height: 0;
+  margin: calc(-1 * var(--note-title-h, 0px)) 0 var(--note-title-h, 0px);
+  padding: 0 1rem;
+  container: agent-title / inline-size;
+  pointer-events: none;
+}
+.note-ai-tab .note-head-float { padding-right: 1.5rem; }
+.note-head-float-row { position: relative; }
+/* Centred on the title line at rest (pt-3 + half of what the line has over the 28px bar); it
+   rises to the toolbar pill's line (cells 7px down). The 3px padding is the pill's, taken back
+   by the margin. */
+.agent-float {
+  --agent-rest-top: calc(12px + (var(--title-line) - 28px) / 2);
+  position: absolute;
+  top: var(--agent-rest-top);
+  right: 0;
+  display: flex;
+  align-items: center;
+  margin: -3px;
+  padding: 3px;
+  border-radius: 9px;
+  pointer-events: auto;
+}
+.agent-float:empty { display: none; }
+/* The title row's room for the bar (and the row's gap, which only counts with one). */
+.agent-bar-room {
+  flex: none;
+  width: var(--agent-bar-room, 0px);
+  margin-left: -0.5rem;
+}
+
+.editor-scroll.has-note-head > .ftb-bar > .ftb-strip {
+  animation: note-pill linear both, note-pill-aside linear both;
+  animation-timeline: --note-scroll, --note-scroll;
+  animation-range: 0px var(--note-title-h, 1px);
+}
+.agent-float {
+  animation: note-pill linear both, note-pill-rise linear both;
+  animation-timeline: --note-scroll, --note-scroll;
+  animation-range: 0px var(--note-title-h, 1px);
+}
+@keyframes note-pill {
+  from {
+    background-color: rgb(var(--bg-1) / 0);
+    box-shadow: 0 0 0 1px rgb(var(--border) / 0), 0 10px 24px -12px transparent;
+  }
+  to {
+    background-color: rgb(var(--bg-1));
+    box-shadow: 0 0 0 1px rgb(var(--border)), 0 10px 24px -12px var(--note-pill-shadow);
+  }
+}
+/* The toolbar pill keeps clear of the agent pill on its line (useNoteHead.ts). Scrolled, it is
+   always in its compact form (EditorToolbar's `folded`); a pane too narrow even for that makes the
+   row inside it scroll sideways, faded within the pill's ring. */
+@keyframes note-pill-aside {
+  to {
+    max-width: var(--ftb-float-max, 100%);
+    transform: translateX(calc(-1 * var(--ftb-float-shift, 0px)));
+  }
+}
+/* Scrolled, the toolbar is compact: the line types fold into one cell as the title goes. Both
+   groups are drawn (EditorToolbar's morphOnScroll) and the scroll scrubs their widths, so the pill
+   narrows with it and widens back on the way up. The negative margins cancel the row's 10px gap of
+   whichever group is at width 0; visibility hides the folded one from Tab and pointer at the ends.
+   overflow: clip with a margin keeps the cells' focus ring. The compact cell's width is its padding
+   + two icons (editorToolbar.css .ftb-one). */
+.editor-scroll.has-note-head .ftb-morph-blocks,
+.editor-scroll.has-note-head .ftb-morph-one {
+  overflow: clip;
+  overflow-clip-margin: 3px;
+  animation: note-ftb-fold linear both;
+  animation-timeline: --note-scroll;
+  animation-range: 0px var(--note-title-h, 1px);
+}
+.editor-scroll.has-note-head .ftb-morph-blocks { width: var(--ftb-blocks-w); }
+.editor-scroll.has-note-head .ftb-morph-one {
+  --ftb-one-w: 43px;
+  width: var(--ftb-one-w);
+  animation-name: note-ftb-unfold;
+}
+.editor-scroll.has-note-head .ftb-morph-one .ftb-one { flex: none; width: var(--ftb-one-w); }
+@keyframes note-ftb-fold {
+  to { width: 0; margin-left: -10px; opacity: 0; visibility: hidden; }
+}
+@keyframes note-ftb-unfold {
+  from { width: 0; margin-right: -10px; opacity: 0; visibility: hidden; }
+}
+@keyframes note-pill-rise {
+  to { transform: translateY(calc(7px - var(--agent-rest-top))); }
+}
+/* No motion in between: the pills appear, and the bar moves up, once the title has gone. */
+@media (prefers-reduced-motion: reduce) {
+  .editor-scroll.has-note-head > .ftb-bar > .ftb-strip,
+  .editor-scroll.has-note-head .ftb-morph-blocks,
+  .editor-scroll.has-note-head .ftb-morph-one,
+  .agent-float { animation-timing-function: steps(1, end); }
 }
 
 .prose-editor .ProseMirror p { margin-bottom: 0.25rem; }

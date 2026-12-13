@@ -307,7 +307,7 @@ export const featuresEn = {
       {
         tag: '02 · send',
         path: ['Run'],
-        desc: 'Opens your agent in the note’s project folder with the queued tasks. <strong>Copy prompt</strong>, right next to it, does the same for an agent on any machine: paste it there.',
+        desc: 'Opens your agent in the note’s project folder with the queued tasks. <strong>Copy prompt</strong>, in a task’s report or on a selection, does the same for an agent on any machine: paste it there.',
       },
       {
         tag: '03 · follow',
@@ -318,7 +318,7 @@ export const featuresEn = {
     // Static mock: a checklist with each task's agent state and the bar next to the note title.
     // `bar` = the counts' tooltips (the bar shows a glyph and a number per state).
     mock: {
-      aria: 'A checklist in NoteFlow where each task shows its agent state — done and running in the task’s own box, needs you and queued as a label — and a bar next to the note title counts them and offers Run and Copy prompt',
+      aria: 'A checklist in NoteFlow where each task shows its agent state — done and running in the task’s own box, needs you and queued as a label — and a bar next to the note title counts them and offers Run',
       title: 'Release 2.4',
       bar: [
         { state: 'running', count: 1, label: '1 running' },
@@ -326,7 +326,6 @@ export const featuresEn = {
         { state: 'queued', count: 1, label: '1 queued' },
       ],
       run: 'Run',
-      copy: 'Copy prompt',
       tasks: [
         { text: 'Fix the login redirect', state: 'done', label: 'Done' },
         { text: 'Add tests for the importer', state: 'running', label: 'Running' },
@@ -336,7 +335,7 @@ export const featuresEn = {
       caption: 'one state per task · live',
     },
     facts: [
-      { title: 'A bar by the title', desc: 'Counts what is queued, running or waiting for you in the section, with Run and Copy prompt. Several tasks go one after another, or <strong>in parallel</strong> with one subagent each.' },
+      { title: 'A bar by the title', desc: 'Counts what is queued, running or waiting for you in the section, with Run. Several tasks go one after another, or <strong>in parallel</strong> with one subagent each.' },
       { title: 'Select and send', desc: 'Select text: the tasks it touches are queued, the rest travels as context.' },
       { title: 'Run with', desc: 'A terminal — Claude Code, Codex, Gemini CLI, OpenCode or your own command — or a desktop app (Claude Desktop, Codex, OpenCode, your own link), where you press Enter on the prompt. In a terminal, Claude Code, Codex and Gemini CLI can start with the <strong>model</strong> you choose — for Claude Code, the newest of a family or a fixed version — and Claude Code with the <strong>effort</strong> you choose.' },
       { title: 'When finished', desc: 'The agent checks the task off, or leaves it <strong>To review</strong> for you. You choose in Settings.' },

@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react'
 import { useNotesStore, saveUiState, linkedSectionsForCopy, getWindowRole } from '../../stores/notesStore'
 import { useTemplatesStore } from '../../stores/templatesStore'
+import { useGroupsStore } from '../../stores/groupsStore'
+import { colorChannels } from '../../lib/tagColors'
 import { useEditorSettingsStore, proseFontStack } from '../../stores/editorSettingsStore'
 import { Editor } from './Editor'
 import type { EditorHandle } from './Editor'
@@ -105,6 +107,8 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
   // title for the focus. Only the active pane: the one the new note was opened in.
   const newlyCreatedNoteId = useNotesStore((s) => s.newlyCreatedNoteId)
   const titleClaimsFocus = !!note && note.id === newlyCreatedNoteId && isPaneActive
+  // The note's group, named on the date line under the title.
+  const noteGroup = useGroupsStore((s) => (note?.group ? s.groups.find((g) => g.id === note.group) : undefined))
   const setActiveNote = useNotesStore((s) => s.setActiveNote)
   const setNoteView = useNotesStore((s) => s.setNoteView)
   const updateNote = useNotesStore((s) => s.updateNote)
@@ -241,12 +245,14 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
   const linkedReadOnly = isLinkedReadOnly(note)
   const plainTextLinked = isPlainTextLinked(note)
   const rawMode = sectionShowsRaw(note, activeSection)
-  // Agent tasks: the queue bar of the open section, right of the title (AgentQueueBar.tsx).
-  // The slot only exists with the feature on, in Markdown mode, in a regular note that is
-  // not encrypted (the CLI an agent works with cannot read an encrypted note).
+  // Agent tasks: the queue bar of the open section, right of the title (AgentQueueBar.tsx, drawn
+  // by the Editor in its header layer). Only with the feature on, in Markdown mode, in a regular
+  // note that is not encrypted (the CLI an agent works with cannot read an encrypted note).
   const agentTasksOn = useAgentTasksEnabled()
-  const [agentBarSlot, setAgentBarSlot] = useState<HTMLElement | null>(null)
   const agentBar = agentTasksOn && !rawMode && !isLinked && !note?.encryption
+  // Height of the title block inside the editor's scroller (Editor's onHeaderHeight): the chat
+  // tab's anchor spans it from outside, so the chat panel hangs below the title as it did.
+  const [titleBandHeight, setTitleBandHeight] = useState(0)
   // The rich editor remounts with it; a linked note turning read-only (or back) remounts it too.
   const editorKey = `${note?.id}-${activeSection?.id ?? 'none'}${linkedReadOnly ? '-ro' : ''}`
   // Readable width: the title + date rows start at the reading column (--title-inset).
@@ -1260,6 +1266,77 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
   const createdDate = firstValidDate(activeSection?.created, note.created)
   const titleRowPx = readableWidth ? 'pl-[var(--title-inset,1rem)] pr-4' : 'px-4'
 
+  // Title + date block. Markdown mode: the Editor draws it at the top of its scroller (`header`), so
+  // it scrolls away with the text, and the agent queue bar and the pinned toolbar float on as pills
+  // (useNoteHead.ts). Text mode keeps it fixed above the textarea, which is its own scroller. The
+  // chat tab sits on the right edge, level with the title row (aiChatTab.css counts on that row's
+  // pt-3 and its --title-line, index.css .note-title-block): inside the block in text mode, over the
+  // editor's top corner in Markdown mode (it never scrolls away, nor does the chat panel hanging
+  // below the title band). The rows keep clear of it with the block's pr-3 (pr-2 over the scroller,
+  // which is already 4 px in). Readable width: both rows start where the text starts
+  // (useReadableTitleInset).
+  const titleBlock = (
+    <div
+      ref={titleBlockRef}
+      className={`note-title-block relative flex-shrink-0${aiChatButton ? (rawMode ? ' pr-3' : ' pr-2') : ''}`}
+      style={{ '--editor-font-size': `${fontSize}px` } as React.CSSProperties}
+    >
+      <div className={`${titleRowPx} pt-3 pb-1.5 flex-shrink-0 flex items-center gap-2`}>
+        <input
+          ref={titleRef}
+          type="text"
+          value={titleDraft}
+          onChange={handleTitleChange}
+          onBlur={handleTitleBlur}
+          onKeyDown={handleTitleKeyDown}
+          placeholder={t.common.untitled}
+          className="note-title-input flex-1 min-w-0 bg-transparent font-bold font-mono text-text
+                     placeholder-text-muted/30 border-none outline-none caret-text"
+        />
+        {/* Room for the agent queue bar, which the Editor lays over this row in a sticky layer
+            (index.css § note header); none while the section has no task queued or running. */}
+        {agentBar && <span className="agent-bar-room" aria-hidden />}
+      </div>
+
+      {(createdDate || note.expiresAt) && (
+        <div className={`${titleRowPx} pb-2 flex-shrink-0 flex items-center gap-2`}>
+          {createdDate && (
+            <span
+              className="text-xs font-mono text-text-muted/70 flex-shrink-0"
+              title={tf(t.common.createdAt, { date: formatDateStyle(createdDate, 'dateTime') })}
+            >
+              {/* Creation date of THIS pane's active section (older sections without
+                  their own `created` fall back to the note's) */}
+              {formatDateStyle(createdDate, 'dateTime')}
+            </span>
+          )}
+          {createdDate && noteGroup && (
+            <span className="text-xs font-mono text-text-muted/70 flex items-center gap-2 min-w-0">
+              <span className="text-text-muted/40">·</span>
+              <span className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                  style={{ backgroundColor: `rgb(${colorChannels(noteGroup.color)})` }}
+                  aria-hidden
+                />
+                <span className="truncate">{noteGroup.name}</span>
+              </span>
+            </span>
+          )}
+          {note.expiresAt && (
+            <span className="text-xs font-mono text-accent/70 flex items-center gap-1">
+              {createdDate && <span className="text-text-muted/40">·</span>}
+              <Timer size={11} strokeWidth={2.5} />
+              {tf(t.editor.deletesAt, { date: formatDateStyle(new Date(note.expiresAt), 'dateTime') })}
+              <TempNoteExpiryMenu key={note.id} noteId={note.id} />
+            </span>
+          )}
+        </div>
+      )}
+      {aiChatButton && rawMode && <AiChatButton className="absolute right-0 top-0 bottom-0" />}
+    </div>
+  )
+
   return (
     <>
       {modal && (
@@ -1619,66 +1696,17 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
           </div>
         )}
 
-        {/* Title + date block. The chat tab sits on its right edge, level with the title row and its
-            agent queue bar (aiChatTab.css counts on that row's pt-3 and its --title-line, index.css
-            .note-title-block: the title is an H1's size at the editor's font size). Its anchor spans
-            the whole band between the tabs row and the formatting toolbar, so the chat panel hangs
-            below it; pr-3 plus the rows' own px-4 keeps both rows — the agent queue bar included —
-            clear of the tab, also when it grows on hover. Readable width: both rows start where
-            the text starts (useReadableTitleInset). */}
-        <div
-          ref={titleBlockRef}
-          className={`note-title-block relative flex-shrink-0${aiChatButton ? ' pr-3' : ''}`}
-          style={{ '--editor-font-size': `${fontSize}px` } as React.CSSProperties}
-        >
-        <div className={`${titleRowPx} pt-3 pb-1 flex-shrink-0 flex items-center gap-2${agentBar ? ' agent-title-row' : ''}`}>
-          <input
-            ref={titleRef}
-            type="text"
-            value={titleDraft}
-            onChange={handleTitleChange}
-            onBlur={handleTitleBlur}
-            onKeyDown={handleTitleKeyDown}
-            placeholder={t.common.untitled}
-            className="note-title-input flex-1 min-w-0 bg-transparent font-bold font-mono text-text
-                       placeholder-text-muted/30 border-none outline-none caret-text"
-          />
-          {/* Agent tasks of the open section (AgentQueueBar.tsx, drawn here by the Editor through
-              a portal). Only with the feature on; empty — and out of the row — while the section
-              has no task queued or with an agent. Never in text mode nor in a linked note. */}
-          {agentBar && <div ref={setAgentBarSlot} className="agent-queue-slot" />}
-        </div>
+        {/* Text mode: the title block stays above the textarea (titleBlock, above). */}
+        {rawMode && titleBlock}
+        {rawMode && isLinkedNote(note) && <LinkedNoteHeader note={note} />}
 
-
-        {(createdDate || note.expiresAt) && (
-          <div className={`${titleRowPx} pb-2 flex-shrink-0 flex items-center gap-2`}>
-            {createdDate && (
-              <span className="text-xs font-mono text-text-muted/70">
-                {/* Creation date of THIS pane's active section (older sections without
-                    their own `created` fall back to the note's) */}
-                {tf(t.common.createdAt, { date: formatDateStyle(createdDate, 'dateTime') })}
-              </span>
-            )}
-            {note.expiresAt && (
-              <span className="text-xs font-mono text-accent/70 flex items-center gap-1">
-                {createdDate && <span className="text-text-muted/40">·</span>}
-                <Timer size={11} strokeWidth={2.5} />
-                {tf(t.editor.deletesAt, { date: formatDateStyle(new Date(note.expiresAt), 'dateTime') })}
-                <TempNoteExpiryMenu key={note.id} noteId={note.id} />
-              </span>
-            )}
-          </div>
-        )}
-        {aiChatButton && <AiChatButton className="absolute right-0 top-0 bottom-0" />}
-        </div>
-
-        {isLinkedNote(note) && <LinkedNoteHeader note={note} />}
-
+        <div className="flex-1 min-h-0 flex relative">
         <div
           ref={editorPaneRef}
           // task-progress-on: shows the checklist progress rails (Editor/TaskProgress.ts, Readable only).
           // agent-pane: the container the agent chips measure to drop their text (agentTasks.css).
-          className={`flex-1 overflow-hidden mr-1 relative agent-pane${readableWidth ? ' editor-readable' : ''}${readableWidth && showTaskProgress ? ' task-progress-on' : ''}`}
+          // note-ai-tab: the chat tab sits over the scroller's top corner (index.css § note header).
+          className={`flex-1 min-w-0 overflow-hidden mr-1 relative agent-pane${readableWidth ? ' editor-readable' : ''}${readableWidth && showTaskProgress ? ' task-progress-on' : ''}${aiChatButton && !rawMode ? ' note-ai-tab' : ''}`}
           style={readableWidth ? { fontSize: `${fontSize}px` } : undefined}
         >
           {rawMode ? (
@@ -1757,7 +1785,13 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
                 aiNoteContext={autocompleteNoteContext(note.title, note.sections, activeSection?.id)}
                 taskProgress
                 agentSend={agentBar}
-                agentBarSlot={agentBar ? agentBarSlot : null}
+                header={(
+                  <>
+                    {titleBlock}
+                    {isLinkedNote(note) && <LinkedNoteHeader note={note} />}
+                  </>
+                )}
+                onHeaderHeight={setTitleBandHeight}
               />
               {searchOpen && (
                 <InNoteSearchBar
@@ -1767,6 +1801,15 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
               )}
             </>
           )}
+        </div>
+        {/* Over the scroller's top corner, as tall as the title band: it stays put while the
+            title scrolls away, and the chat panel hangs below it as before. */}
+        {aiChatButton && !rawMode && (
+          <AiChatButton
+            className="note-head-tab absolute right-0 top-0"
+            style={{ height: titleBandHeight || undefined, '--editor-font-size': `${fontSize}px` } as React.CSSProperties}
+          />
+        )}
         </div>
 
       </div>

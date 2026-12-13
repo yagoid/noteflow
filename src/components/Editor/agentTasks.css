@@ -826,22 +826,10 @@ html[data-color-scheme="light"] .agent-report {
 
 /* ── Queue bar (AgentQueueBar.tsx) ────────────────────────────────────────────
    Right of the note title: the agent tasks of the open section that are queued
-   or with an agent — a glyph and a number per state — then "Copy prompt" (an
-   icon) and the split "▶ Run | ▾". The title row is a query container
-   (NoteEditor adds .agent-title-row with the feature on): a narrow row folds
-   the bar into a pill that opens the same content. */
-
-.agent-title-row {
-  container: agent-title / inline-size;
-}
-.agent-queue-slot {
-  flex: none;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-}
-/* No task queued or running: the slot leaves the row (and its gap) altogether. */
-.agent-queue-slot:empty { display: none; }
+   or with an agent — a glyph and a number per state — then "queue all" (an
+   icon) and the split "▶ Run | ▾". It lives in the note header's sticky layer
+   (.note-head-float, index.css § note header), which is the query container: a
+   narrow editor folds the bar into a pill that opens the same content. */
 
 .agent-queue {
   display: flex;
@@ -928,7 +916,6 @@ html[data-color-scheme="light"] .agent-report {
   white-space: nowrap;
 }
 .agent-queue-btn.is-done { color: rgb(var(--accent-2)); }
-.agent-queue-btn.is-warn { color: rgb(var(--orange)); }
 /* "Run | ▾": the main action of the bar, solid in the accent, split in two. */
 .agent-run-split {
   display: inline-flex;
@@ -1072,39 +1059,13 @@ html[data-color-scheme="light"] .agent-queue-pop {
   opacity: 0.7;
 }
 .agent-queue-pop .agent-queue-count { gap: 7px; }
-/* "Open in the agents view" (Bot, the view's own icon): in the bar an icon after the counts; in the
-   pill's popover a quiet row right under them, on their left edge — both are ways to look at the tasks.
-   A way out, not an action of the queue: its own class, not .agent-queue-btn. */
-.agent-queue-view {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 7px;
-  transition: color 0.12s ease, background-color 0.12s ease;
-}
-.agent-queue-view:hover { color: rgb(var(--text)); background: rgb(var(--text) / 0.07); }
-.agent-queue-view:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgb(var(--accent)); }
-.agent-queue-pop .agent-queue-view {
-  justify-content: flex-start;
-  gap: 7px;
-  width: calc(100% + 12px);
-  height: 26px;
-  margin: -4px -6px;
-  padding: 0 6px;
-}
 .agent-queue-pop > * + .agent-queue-actions {
   padding-top: 10px;
   border-top: 1px solid rgb(var(--border) / 0.7);
 }
 .agent-queue-pop .agent-queue-btn { flex: 1; justify-content: center; }
-.agent-queue-pop .agent-queue-copy:not(.is-done) { color: rgb(var(--text)); background: rgb(var(--text) / 0.07); }
-.agent-queue-pop .agent-queue-copy:not(.is-done):hover { background: rgb(var(--text) / 0.12); }
 /* "Queue all" (only while some open task is left): it adds to the queue, it sends nothing — a quiet
-   outlined row above Copy prompt / Run, which then go without their own divider. */
+   outlined row above Run, which then goes without its own divider. */
 .agent-queue-pop .agent-queue-all { color: rgb(var(--text)); box-shadow: inset 0 0 0 1px rgb(var(--border)); }
 .agent-queue-pop .agent-queue-all:hover { background: rgb(var(--text) / 0.07); }
 .agent-queue-pop .agent-queue-all:focus-visible { box-shadow: inset 0 0 0 1.5px rgb(var(--accent)); }

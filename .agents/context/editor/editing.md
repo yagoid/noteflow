@@ -8,6 +8,7 @@
 - [Editor: foco al abrir una nota (título de la nota nueva vs autofocus del cuerpo)](#editor-foco-al-abrir-una-nota-título-de-la-nota-nueva-vs-autofocus-del-cuerpo)
 - [Editor: autocierre de paréntesis](#editor-autocierre-de-paréntesis)
 - [Editor: barra de formato (fila o etiqueta del margen)](#editor-barra-de-formato-fila-o-etiqueta-del-margen)
+- [Editor: cabecera de la nota (título que se va con el scroll)](#editor-cabecera-de-la-nota-título-que-se-va-con-el-scroll)
 - [Editor: fragmentos (botón partido del toolbar + menú `/`)](#editor-fragmentos-botón-partido-del-toolbar--menú-)
 - [Búsqueda en nota (Ctrl+F): el match activo se centra](#búsqueda-en-nota-ctrlf-el-match-activo-se-centra)
 
@@ -68,8 +69,9 @@ atributo `width` (`![alt](src){width=N}`).
 - **Arrastre** (`resizeBounds`): mientras cabe se ancla a la izquierda y al romper la columna al centro, para
   que el tirador siga al cursor. El ancho se acota con los **mismos términos que el tope CSS** y exige los
   mismos bloques que el selector CSS, así lo guardado coincide con lo pintado.
-- **Título alineado con la columna** (`useReadableTitleInset.ts`): el título y la fecha están fuera de
-  `.editor-readable`, así que el borde de la columna se **mide** (padding del `.ProseMirror` + columna
+- **Título alineado con la columna** (`useReadableTitleInset.ts`): el título y la fecha no están en el
+  `.ProseMirror` (en Modo markdown van dentro del scroller, en Modo texto encima del textarea), así que las
+  reglas de la columna no les llegan y su borde se **mide** (padding del `.ProseMirror` + columna
   centrada en su content box; en modo texto, el padding del textarea) y se escribe como `--title-inset`.
   Si cambia cómo se centra la columna (otro selector, otro padding), esa fórmula tiene que seguirlo.
 
@@ -164,7 +166,8 @@ DOM y testeado contra un `EditorState` pelado (`tests/lib/autoCloseBrackets.test
 ## Editor: barra de formato (fila o etiqueta del margen)
 
 Dos formas de la misma barra, según Ajustes → Editor → «Formatting toolbar»: **Siempre visible** (por
-defecto; `EditorToolbar.tsx`, una fila bajo el título) y **Plegada** (`ToolbarLineTag.tsx`, una etiqueta en
+defecto; `EditorToolbar.tsx`, una fila bajo el título que flota al hacer scroll, § "Editor: cabecera de la
+nota (título que se va con el scroll)") y **Plegada** (`ToolbarLineTag.tsx`, una etiqueta en
 el margen a la altura de la línea del cursor que abre una ficha). Las acciones salen de un solo sitio
 (`toolbarItems.ts`) para que las dos formas no se separen; solo cambia la disposición. Diseño elegido por el
 usuario en prototipo (variante «D · Margen del cursor»): <https://claude.ai/artifact/JnuBtSCfy2nTFtk6PPo31v>.
@@ -189,9 +192,53 @@ UX en la skill `noteflow-features`.
   (`useDismiss`) se suspende mientras tanto.
 - **Fila estrecha sin medir:** cuándo los tipos de línea se pliegan en una celda con desplegable se calcula
   con las medidas de las celdas, copiadas de `editorToolbar.css` en constantes de `EditorToolbar.tsx`; si
-  cambias una, cambia la otra.
+  cambias una, cambia la otra. El ancho disponible es el de `.ftb-bar`, no el de la tira de celdas
+  (`.ftb-scroll`, que mide lo que sus celdas para poder ser la píldora): medir la tira haría que nunca
+  saliera del modo estrecho.
 - Ni la sticky ni el panel de la vista de contenido tienen barra (`hideToolbar`), en ninguna de las dos
   formas; tampoco el Modo texto ni un editor de solo lectura.
+
+## Editor: cabecera de la nota (título que se va con el scroll)
+
+En Modo markdown, `NoteEditor` pasa el bloque de título y fecha (y la cabecera de una nota vinculada) al
+`Editor` como `header`, que lo pinta **dentro del scroller** (`.editor-scroll.has-note-head`): se va con el
+texto. La barra de formato fijada y la barra de cola de agentes no se van: se quedan arriba y se convierten
+en **píldoras flotantes** (fondo de superficie, anillo de borde, sombra) que el texto pasa por debajo. Piezas:
+`Editor/useNoteHead.ts` (medidas) y `index.css` § note header (posición y animación).
+
+- **Animación ligada al scroll, no a un umbral:** la timeline `--note-scroll` (`scroll-timeline` del
+  scroller) recorre el cambio a lo largo del alto del bloque de título (`--note-title-h`); a medio título,
+  medio cambio, y volver arriba lo deshace. Lo pidió el usuario así; con `prefers-reduced-motion` salta al
+  final del recorrido (`steps(1, end)`). En reposo (`scrollTop` 0) se ve como una cabecera fija.
+- **Barra de formato:** `position: sticky; top: 0`, así que sube con el título y se queda arriba justo
+  cuando el título termina de irse. La fila es transparente y sin eventos de puntero; solo la tira de
+  celdas los recibe, para no robar clics al texto de los lados.
+- **Barra de agentes:** vive en una capa sticky de alto 0 (`.note-head-float`) que va **después** del
+  título en el DOM (orden de tabulación título → barra → toolbar → texto) y unos márgenes la devuelven arriba
+  del scroller. La fila del título le guarda el sitio con `--agent-bar-room` (medido). Al flotar sube a la
+  línea de la píldora de la barra de formato, y son dos bloques separados por un hueco.
+- **Flotando, la barra de formato va siempre en su forma compacta** (tipos de línea en una celda con
+  desplegable), lo pidió el usuario; en reposo sigue la regla de ancho de siempre. Con ancho para la forma
+  completa, `EditorToolbar` (`morphOnScroll`) pinta **las dos** y la misma timeline encoge el grupo de tipos
+  de línea y abre la celda compacta: la píldora se estrecha con el scroll y se ensancha al volver, sin un
+  cambio de estado en JS. Los anchos animados salen de las constantes de celda (`--ftb-blocks-w`) y del
+  ancho fijo de la celda compacta (`--ftb-one-w` en `index.css`): si cambia `.ftb-one`, cambia ese valor.
+  Si ni compacta cabe junto a la píldora de agentes, se aparta a la izquierda y se estrecha (`--ftb-float-shift` / `--ftb-float-max`); entonces la fila
+  de dentro (`.ftb-scroll`) se desliza de lado con los bordes difuminados **dentro** de la píldora
+  (`.ftb-strip`), porque una máscara en la píldora recortaría su borde y su sombra.
+- **Lo que vive fuera del scroller y empezaba bajo la cabecera** lee `--note-head-h` (título + fila de la
+  barra): el índice flotante y la tira del sidebar flotante (`SidebarShell` lo suma al `top` del ancla).
+  Un elemento nuevo en esa situación necesita lo mismo, o quedará al lado del título.
+- **El texto llena lo que queda sin hacer scroll en una nota corta:** el scroller es una columna flex y el
+  `.ProseMirror` crece (`flex: 1 0 auto`), en vez de `min-height: 100%`, que sumado a la cabecera haría
+  que toda nota se pudiera desplazar.
+- **Eventos del título dentro del `Editor`:** el `onPaste`/`onDrop` de imágenes del editor ignora lo que
+  viene de `.note-head`; el título se monta y desmonta con el editor (cambiar de sección lo remonta).
+- **Modo texto, sin cambios:** el `<textarea>` es su propio scroller; meter el título dentro obligaría a
+  sacarle el scroll, del que dependen la búsqueda (div espejo) y el caret. Ahí la cabecera sigue fija.
+- `scroll-padding-top` del scroller marca la franja que tapan las píldoras: el salto del índice la respeta,
+  el hueco superior del caret le suma lo mismo (`NOTE_HEAD_PILL_BAND` en `Editor.tsx`) y la búsqueda en
+  nota se abre por debajo de ella.
 
 ## Editor: fragmentos (botón partido del toolbar + menú `/`)
 

@@ -70,7 +70,7 @@ export const agentsEs: AgentsContent = {
       },
       {
         title: 'Envíala',
-        html: 'Una barra junto al título cuenta las tareas con agentes y ofrece <strong>Ejecutar</strong> y <strong>Copiar prompt</strong>. Ejecutar abre tu agente en la carpeta del proyecto de la nota (la primera vez te pide esa carpeta y la recuerda en este equipo). Copiar prompt es el mismo encargo como texto, para pegarlo en cualquier agente. Varias tareas van <strong>Una detrás de otra</strong> o <strong>En paralelo</strong>, con un subagente cada una.',
+        html: 'Una barra junto al título cuenta las tareas con agentes y ofrece <strong>Ejecutar</strong>. Ejecutar abre tu agente en la carpeta del proyecto de la nota (la primera vez te pide esa carpeta y la recuerda en este equipo). <strong>Copiar prompt</strong> (en el informe de una tarea, sobre una selección o en la vista de agentes) es el mismo encargo como texto, para pegarlo en cualquier agente. Varias tareas van <strong>Una detrás de otra</strong> o <strong>En paralelo</strong>, con un subagente cada una.',
       },
       {
         title: 'Síguela',

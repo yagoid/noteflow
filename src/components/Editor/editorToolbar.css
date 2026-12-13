@@ -107,15 +107,27 @@
 .ftb-bar {
   position: relative;
   flex-shrink: 0;
-  padding: 0 1rem 2px;
+  /* A little air under the note's date line. The bottom 7px are taken back from the text's
+     top padding (index.css) so the first line sits where it would without them. */
+  padding: 6px 1rem 7px;
 }
-/* Centred in the editor while it fits; `safe` falls back to the start when it overflows, so
-   the row still scrolls from its first cell. */
+/* The cells' strip, centred in the row and only as wide as its cells: in the note editor it is
+   the pill that floats over the text once the title has scrolled away (index.css § note
+   header). Its 3px padding is taken back by the margin, so at rest the cells sit where a 1px
+   strip put them. Wider than the row: the row inside scrolls sideways from its first cell. */
+.ftb-strip {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  margin: -2px auto;
+  padding: 2px;
+  border-radius: 9px;
+}
 .ftb-scroll {
   display: flex;
   align-items: center;
-  justify-content: safe center;
   gap: 10px;
+  min-width: 0;
   padding: 1px;
   overflow-x: auto;
   scrollbar-width: none;

@@ -200,14 +200,16 @@ A la derecha del título de la nota, si la sección abierta tiene alguna tarea e
   - Al final de *To review*, **Mark all N as done**; al final de *Done*, **Clear N done tasks** borra esas
     líneas con sus informes tras preguntar en el sitio (una hecha con subtareas abiertas se queda). Las dos
     se deshacen con un `Ctrl+Z` y valen para tarjetas kanban; no salen en solo lectura.
-- Tras los recuentos, un icono de robot abre la nota en la vista de agentes; después **Copy prompt** (las
-  tareas en cola, en orden) y el botón partido **▶ Run | ▾** (el ▾ abre los ajustes de *Run* y *Copy
-  prompt*).
+- Tras los recuentos, el botón partido **▶ Run | ▾** (las tareas en cola, en orden; el ▾ abre los ajustes
+  de *Run*). La barra no tiene *Copy prompt* ni el atajo a la vista de agentes: el prompt se copia desde la
+  vista de agentes, el informe o la gota de selección.
 - Con alguna ya en cola sale **Queue all N open tasks**: pone en cola de una vez las tareas abiertas de la
   sección (sin agente, sin marcar y con texto; las más externas con sus subtareas), en un paso que deshace
   un `Ctrl+Z`. Las que ya tienen estado se re-encolan una a una.
 - En ventanas estrechas se pliega a una píldora (glifo + número + un punto si alguna te necesita) que abre
   lo mismo en un popover; con 2 o más en cola, el popover deja elegir *Several tasks*.
+- Al bajar por la nota el título se va, pero la barra no: sube un poco y flota arriba a la derecha como una
+  píldora con fondo, en la línea de la barra de formato.
 
 ### Al seleccionar texto
 
@@ -227,7 +229,7 @@ teclado (la gota solo se alcanza con el ratón). Una tarea **para revisar** no o
 
 ## Run: lanzar el agente desde la app
 
-Junto a cada *Copy prompt* (barra de cola, gota de selección, informe) está **Run**, la acción principal;
+Junto a cada *Copy prompt* (gota de selección, informe) y en la barra de cola está **Run**, la acción principal;
 envía exactamente lo mismo que copiaría.
 
 - **Con qué** (*Run with*, en Ajustes y como primera fila del ▾ de *Run*): en una **terminal** (Claude Code
@@ -378,7 +380,7 @@ Encima, de izquierda a derecha:
   hace una animación de «cargando» y el tooltip dice cuántas hay en curso. Con la vista en modo Agents, el
   botón dice **«agents»**; dejar el ratón encima muestra la lista de tareas encargadas de todos los
   proyectos, y pulsar una abre su ficha.
-- **Ir desde la nota:** el icono de robot de la barra de cola abre la nota aquí con su proyecto enfocado, y
-  el del informe abre la ficha de esa tarea (aunque esté hecha). Solo en la ventana principal.
+- **Ir desde la nota:** el icono de robot del informe abre la ficha de esa tarea (aunque esté hecha). Solo en
+  la ventana principal.
 - **Deshacer:** lo que se hace en esta vista no se deshace con Ctrl+Z (se escribe como un cambio de la
   nota).

@@ -33,7 +33,13 @@ Ajustes → Editor → **Formatting toolbar**: `Always visible` (por defecto) o 
 dispositivo** (no se sincroniza) y la **chincheta** de la propia barra cambia el mismo ajuste. Solo en Modo
 markdown y en un editor que se puede editar; no en la sticky ni en el panel de la vista de contenido.
 
-- **Siempre visible:** una fila bajo el título y la fecha; el texto empieza debajo, nada lo tapa. Cuatro
+- **Siempre visible:** una fila bajo el título y la fecha; el texto empieza debajo. Al bajar, el título y
+  la fecha se van con el texto y la fila se queda arriba como una **píldora flotante** centrada (fondo,
+  borde y sombra) que el texto pasa por debajo; la transición sigue al scroll y se deshace al volver
+  arriba. Flotando va siempre en su forma compacta: los tipos de línea se recogen en una celda con
+  desplegable a la vez que el título se va, y se despliegan al volver arriba. Si
+  en la misma línea flota la barra de tareas con agentes, son dos píldoras separadas: la de formato se
+  aparta a la izquierda y solo si ni así cabe se desliza de lado. Cuatro
   grupos de celdas solo con icono (nombre en el tooltip), sin franja de lado a lado ni divisor: **tipo de
   línea** (texto, títulos 1–3, lista, numerada, tareas, cita, código), **formato** (negrita, cursiva,
   subrayado, tachado, resaltado, código, enlace), **insertar** (tabla, kanban, dibujo, fragmentos) y, sin

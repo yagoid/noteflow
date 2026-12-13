@@ -137,11 +137,13 @@ export function EditorToc({ editor, items, scrollRef }: EditorTocProps) {
     if (!item) return
     const dom = editor.view.nodeDOM(item.pos)
     if (!(dom instanceof HTMLElement)) return
+    // The note editor's top strip under its floating toolbar / agent pills (scroll-padding-top).
+    const covered = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0
     const target = Math.max(
       0,
       Math.min(
         scroller.scrollHeight - scroller.clientHeight,
-        dom.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - JUMP_MARGIN,
+        dom.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - JUMP_MARGIN - covered,
       ),
     )
     setActive(index)
@@ -156,8 +158,9 @@ export function EditorToc({ editor, items, scrollRef }: EditorTocProps) {
   return (
     <nav
       aria-label={t.editor.toc.label}
-      className="absolute top-3 bottom-3 z-10 pointer-events-none"
-      style={{ right: TOC_RIGHT_OFFSET }}
+      className="absolute bottom-3 z-10 pointer-events-none"
+      // Below the note header, where the text starts at rest (--note-head-h, useNoteHead.ts).
+      style={{ right: TOC_RIGHT_OFFSET, top: 'calc(var(--note-head-h, 0px) + 0.75rem)' }}
       onFocus={() => setFocusWithin(true)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusWithin(false)

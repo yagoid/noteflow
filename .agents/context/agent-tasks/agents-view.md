@@ -209,8 +209,8 @@ cabecera y el *Run ▾*, pone `viewMode` en `'agents'` y abre la vista.
 - `useCanOpenInAgentsView(noteId)` lo ofrece **solo en la ventana principal**: las stickies y las ventanas de
   sección no tienen vista cerebro y no hay IPC para pedírselo a la principal. Además, función activada y nota
   que la vista lista (`agentViewNoteEligible`).
-- Dos entradas, con el icono `Bot`: la barra de cola (sin tarea elegida) y el informe (`AgentReportPopover`,
-  prop `noteId`), que cierra el informe y abre la ficha. Test: `tests/components/openInAgentsView.test.ts`.
+- Entrada desde la nota: el icono `Bot` del informe (`AgentReportPopover`, prop `noteId`), que cierra el
+  informe y abre la ficha; la lista del botón de la cabecera también. Test: `tests/components/openInAgentsView.test.ts`.
 
 ## Run en otro equipo desde la vista
 
