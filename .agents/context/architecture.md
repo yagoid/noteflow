@@ -277,6 +277,8 @@ sobrevive a las escrituras de los demás. Claves de primer nivel (forma exacta e
 - `ai`, `aiLlm` (config por proveedor; API keys cifradas en `byPreset[*].encryptedApiKey`, nunca
   cruzan al renderer), `aiManagedCatalog`, `aiAutocomplete`, `aiProfile`.
 - `agentTasks` y `remoteHosts` (tareas con agentes y "Run en otro equipo").
+- `spellcheck` (corrector ortográfico, por equipo: los diccionarios dependen del sistema;
+  `.agents/context/editor/spellcheck.md` § "Ajustes y diccionarios").
 
 #### Reglas por clave
 

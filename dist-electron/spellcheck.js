@@ -1,0 +1,83 @@
+"use strict";
+// Spell check — which dictionaries Chromium's checker uses on this computer.
+//
+// Pure helpers, no Electron imports, so they can be unit-tested. main.ts reads
+// settings.json → `spellcheck` ({ enabled?, languages? }: per device, because the
+// dictionaries a system offers differ) and applies the result to the default session.
+// Absent = on, automatic: the app's language plus the system's, each matched against
+// the session's `availableSpellCheckerLanguages`. Context:
+// `.agents/context/editor/spellcheck.md`.
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.MAX_SPELLCHECK_LANGUAGES = void 0;
+exports.readSpellcheckSettings = readSpellcheckSettings;
+exports.patchSpellcheckSettings = patchSpellcheckSettings;
+exports.matchSpellcheckLanguage = matchSpellcheckLanguage;
+exports.effectiveSpellcheckLanguages = effectiveSpellcheckLanguages;
+exports.dictionaryWord = dictionaryWord;
+/** Our own cap: every extra dictionary is one more for each word, and accepts more of them. */
+exports.MAX_SPELLCHECK_LANGUAGES = 5;
+const LANG_CODE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+/** What the app's UI language asks for (a region the dictionaries always have). */
+const UI_DICTIONARY = { en: 'en-US', es: 'es-ES' };
+function readSpellcheckSettings(raw) {
+    const r = (raw && typeof raw === 'object' ? raw : {});
+    const languages = Array.isArray(r.languages)
+        ? Array.from(new Set(r.languages.filter((l) => typeof l === 'string' && LANG_CODE_RE.test(l))))
+            .slice(0, exports.MAX_SPELLCHECK_LANGUAGES)
+        : [];
+    return { enabled: r.enabled !== false, languages: languages.length > 0 ? languages : null };
+}
+/**
+ * The stored form of a change from the renderer, over what was stored. `languages`:
+ * null = back to automatic; an empty list counts as that too.
+ */
+function patchSpellcheckSettings(stored, patch) {
+    const current = readSpellcheckSettings(stored);
+    const enabled = typeof patch.enabled === 'boolean' ? patch.enabled : current.enabled;
+    const languages = patch.languages === undefined
+        ? current.languages
+        : readSpellcheckSettings({ languages: patch.languages }).languages;
+    return { ...(enabled ? {} : { enabled: false }), ...(languages ? { languages } : {}) };
+}
+const base = (code) => code.toLowerCase().split('-')[0];
+/**
+ * The available dictionary for a language code: the same code, else one of the same
+ * language (the bare one first: `es` before `es-419`), else null.
+ */
+function matchSpellcheckLanguage(code, available) {
+    const wanted = code.trim().replace(/_/g, '-').toLowerCase();
+    if (!wanted)
+        return null;
+    const exact = available.find((a) => a.toLowerCase() === wanted);
+    if (exact)
+        return exact;
+    const lang = base(wanted);
+    return available.find((a) => a.toLowerCase() === lang)
+        ?? available.find((a) => base(a) === lang)
+        ?? null;
+}
+/**
+ * The dictionaries to use: the chosen ones, or (automatic) the UI language and then the
+ * system's preferred languages. Only available codes, no duplicates, at most the cap. If
+ * none matches, the ones the session already has (`current`): nothing is set then, and what
+ * Settings shows must be what Chromium checks with.
+ */
+function effectiveSpellcheckLanguages(opts) {
+    const wanted = opts.chosen ?? [UI_DICTIONARY[opts.uiLang] ?? opts.uiLang, ...opts.systemLanguages];
+    const out = [];
+    for (const code of wanted) {
+        const match = matchSpellcheckLanguage(code, opts.available);
+        if (match && !out.includes(match))
+            out.push(match);
+        if (out.length >= exports.MAX_SPELLCHECK_LANGUAGES)
+            break;
+    }
+    return out.length > 0 ? out : (opts.current ?? []).slice(0, exports.MAX_SPELLCHECK_LANGUAGES);
+}
+/** A word to add to the custom dictionary: one token, no spaces, of a sane length. */
+function dictionaryWord(raw) {
+    if (typeof raw !== 'string')
+        return null;
+    const word = raw.trim();
+    return word.length > 0 && word.length <= 64 && !/\s/.test(word) ? word : null;
+}

@@ -153,6 +153,27 @@ const api = {
     editCommand: (command) => electron_1.ipcRenderer.send('edit:command', command),
     // Client (CSS) coordinates of the image; main's are unzoomed.
     copyImageAt: (x, y) => electron_1.ipcRenderer.send('edit:copy-image-at', x * electron_1.webFrame.getZoomFactor(), y * electron_1.webFrame.getZoomFactor()),
+    // Spell check (Chromium's checker; switch and dictionaries in settings.json, per device).
+    spellcheckGet: () => electron_1.ipcRenderer.invoke('spellcheck:get'),
+    spellcheckSet: (patch) => electron_1.ipcRenderer.invoke('spellcheck:set', patch),
+    onSpellcheckChanged: (cb) => {
+        const wrapper = (_event, status) => cb(status);
+        electron_1.ipcRenderer.on('spellcheck:changed', wrapper);
+        return () => electron_1.ipcRenderer.removeListener('spellcheck:changed', wrapper);
+    },
+    // Main's answer to each right click the page didn't cancel: the misspelled word there, if any.
+    // x / y: where the click was, in the page's CSS pixels (main's are zoomed), to pair it with its click.
+    onSpellcheckContext: (cb) => {
+        const wrapper = (_event, s) => {
+            const zoom = electron_1.webFrame.getZoomFactor();
+            cb({ word: s.word, suggestions: s.suggestions, x: s.x / zoom, y: s.y / zoom });
+        };
+        electron_1.ipcRenderer.on('spellcheck:context', wrapper);
+        return () => electron_1.ipcRenderer.removeListener('spellcheck:context', wrapper);
+    },
+    spellcheckAddWord: (word) => electron_1.ipcRenderer.send('spellcheck:add-word', word),
+    // Replaces the misspelled word at the focused field's selection.
+    spellcheckReplace: (text) => electron_1.ipcRenderer.send('spellcheck:replace', text),
     minimize: () => electron_1.ipcRenderer.send('window:minimize'),
     maximize: () => electron_1.ipcRenderer.send('window:maximize'),
     close: () => electron_1.ipcRenderer.send('window:close'),

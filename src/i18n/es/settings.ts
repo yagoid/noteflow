@@ -126,6 +126,17 @@ export const settings = {
     toolbarHint: 'Plegada, la abre una etiqueta junto a la línea del cursor. Solo en este dispositivo',
     toolbarFolded: 'Plegada',
     toolbarPinned: 'Siempre visible',
+    spellcheck: 'Corrector ortográfico',
+    spellcheckHint: 'Subraya las palabras mal escritas; haz clic derecho en una para corregirla. Nunca en código, enlaces ni texto en un idioma sin diccionario',
+    spellcheckDictionaries: 'Diccionarios',
+    spellcheckAuto: 'Automático',
+    spellcheckChoose: 'Elegir',
+    spellcheckAutoHint: 'el idioma de la app y el del sistema',
+    spellcheckAdd: 'Añadir idioma…',
+    spellcheckRemove: 'Quitar {name}',
+    spellcheckMax: 'Hasta {n} idiomas',
+    spellcheckSystemDetects: 'macOS detecta solo el idioma de cada texto',
+    spellcheckNone: 'No hay diccionario para tus idiomas: elige uno',
   },
 
   startup: {

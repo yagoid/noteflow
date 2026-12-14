@@ -4,9 +4,11 @@ import { Editor } from '@tiptap/core'
 import Document from '@tiptap/extension-document'
 import Paragraph from '@tiptap/extension-paragraph'
 import Text from '@tiptap/extension-text'
-import { isTextField, pointInRects, textMenuGroups } from '../../src/lib/textContextMenu'
-import { runTextCommand, textMenuContext } from '../../src/lib/textCommands'
-import { copy, destroyEditor, makeEditor, selectCells } from '../helpers/tableEditor'
+import { TextSelection } from '@tiptap/pm/state'
+import { undo } from '@tiptap/pm/history'
+import { MAX_SPELLING_SUGGESTIONS, isTextField, pointInRects, suggestionOf, textMenuGroups } from '../../src/lib/textContextMenu'
+import { misspellingRange, replaceMisspelling, runTextCommand, spellingFits, textMenuContext } from '../../src/lib/textCommands'
+import { copy, destroyEditor, makeEditor, markdown, selectCells } from '../helpers/tableEditor'
 
 describe('textMenuGroups', () => {
   const editor = { kind: 'editor', editable: true, hasSelection: false, hasContent: true } as const
@@ -35,6 +37,59 @@ describe('textMenuGroups', () => {
     const field = { kind: 'field', editable: true, hasContent: true, secret: true } as const
     expect(textMenuGroups({ ...field, hasSelection: true })).toEqual([['paste'], ['selectAll']])
     expect(textMenuGroups({ ...field, hasSelection: false })).toEqual([['paste'], ['selectAll']])
+  })
+})
+
+describe('textMenuGroups — spelling', () => {
+  const editor = { kind: 'editor', editable: true, hasSelection: true, hasContent: true } as const
+
+  it('puts the suggestions and "add to dictionary" first', () => {
+    const spelling = { word: 'escrtio', suggestions: ['escrito', 'secretion', 'section', 'escrow', 'excretion', 'extra'] }
+    const groups = textMenuGroups({ ...editor, spelling })
+    expect(groups[0]).toEqual([...Array.from({ length: MAX_SPELLING_SUGGESTIONS }, (_, i) => `suggest:${i}`), 'addToDictionary'])
+    expect(groups.slice(1)).toEqual([['cut', 'copy', 'paste'], ['selectAll']])
+    expect(suggestionOf('suggest:0', spelling)).toBe('escrito')
+    expect(suggestionOf('copy', spelling)).toBeNull()
+  })
+
+  it('offers to keep the word without suggestions, and nothing on correct or read-only text', () => {
+    expect(textMenuGroups({ ...editor, spelling: { word: 'zxq', suggestions: [] } })[0]).toEqual(['addToDictionary'])
+    expect(textMenuGroups({ ...editor, spelling: { word: '', suggestions: [] } })[0]).toEqual(['cut', 'copy', 'paste'])
+    expect(textMenuGroups({ ...editor, editable: false, spelling: { word: 'zxq', suggestions: ['a'] } })).toEqual([['copy']])
+  })
+})
+
+describe('misspellingRange / replaceMisspelling', () => {
+  afterEach(() => destroyEditor())
+
+  it('replaces the selected word, keeping its marks, as one undo step', () => {
+    const ed = makeEditor('Un texto **escrtio** aquí.')
+    const at = ed.state.doc.textContent.indexOf('escrtio') + 1
+    ed.view.dispatch(ed.state.tr.setSelection(TextSelection.create(ed.state.doc, at, at + 7)))
+    expect(replaceMisspelling(ed, 'escrtio', 'escrito', null)).toBe(true)
+    expect(markdown(ed)).toBe('Un texto **escrito** aquí.')
+    undo(ed.state, ed.view.dispatch)
+    expect(markdown(ed)).toBe('Un texto **escrtio** aquí.')
+  })
+
+  it('finds the whole word nearest the point clicked when the selection moved', () => {
+    const ed = makeEditor('helo world, helo again, hellothere')
+    const second = ed.state.doc.textContent.indexOf('helo again') + 1
+    expect(misspellingRange(ed.state, 'helo', second + 2)).toEqual({ from: second, to: second + 4 })
+    expect(misspellingRange(ed.state, 'helo', 2)).toEqual({ from: 1, to: 5 })
+    expect(misspellingRange(ed.state, 'nope', 2)).toBeNull()
+    expect(replaceMisspelling(ed, 'helo', 'hello', second)).toBe(true)
+    expect(markdown(ed)).toBe('helo world, hello again, hellothere')
+  })
+
+  it('tells whether an answer of main is about the word selected', () => {
+    const ed = makeEditor('helo world, wrold')
+    const at = ed.state.doc.textContent.indexOf('wrold') + 1
+    ed.view.dispatch(ed.state.tr.setSelection(TextSelection.create(ed.state.doc, at, at + 5)))
+    const ctx = textMenuContext(ed.view.dom, -1, -1)!
+    expect(spellingFits(ctx, 'wrold')).toBe(true)
+    expect(spellingFits(ctx, 'helo')).toBe(false)
+    expect(spellingFits(ctx, '')).toBe(false)
   })
 })
 

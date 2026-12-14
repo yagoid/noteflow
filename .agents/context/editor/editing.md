@@ -39,7 +39,12 @@
   o Shift+F10 actúa sobre lo que tiene el foco.
 - **Un solo menú:** respeta a quien ya hizo `preventDefault`, salvo en un campo de texto (captura +
   `stopPropagation`: gana al menú de la fila donde está). Al abrirse cierra los menús de la barra lateral con
-  un `click` sintético en `body`. Un menú nuevo en otra pieza solo tiene que hacer `preventDefault`.
+  un `click` sintético en `body`. Un menú nuevo en otra pieza solo tiene que hacer `preventDefault`: el
+  escuchador de este va en `window` en burbuja, el último, así que nadie mira después si lo canceló.
+- **Corrector ortográfico:** sobre una superficie editable (salvo contraseñas) el menú **no** cancela el
+  `contextmenu`, para que main reciba la palabra mal escrita, y espera su respuesta antes de abrirse; si
+  hay palabra, las sugerencias y «Añadir al diccionario» van en el primer grupo. Detalle en
+  `.agents/context/editor/spellcheck.md`.
 - **Convive con popovers que se cierran solos:** los eventos de puntero sobre el menú se cortan en captura en
   `window` (`stopImmediatePropagation`) y el menú ejecuta la opción él mismo desde ese `click`
   (`data-command`), no con handlers de React. Así ningún «pulsar fuera» desmonta el popover antes de la

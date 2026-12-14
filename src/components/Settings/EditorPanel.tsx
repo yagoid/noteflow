@@ -3,6 +3,7 @@ import { useEditorSettingsStore } from '../../stores/editorSettingsStore'
 import { tf } from '../../i18n/format'
 import { useT } from '../../i18n/useT'
 import { settingsButtonClass } from './ui'
+import { SpellcheckSetting } from './SpellcheckSetting'
 
 export function EditorPanel() {
   const {
@@ -89,6 +90,9 @@ export function EditorPanel() {
           <span className={toolbarMode === 'pinned' ? 'text-text' : ''}>{t.settings.editor.toolbarPinned}</span>
         </button>
       </section>
+
+      {/* Spell check: switch + dictionaries (this device only) */}
+      <SpellcheckSetting />
 
       {/* Floating table of contents */}
       <section className="flex items-center justify-between gap-4">

@@ -150,6 +150,20 @@ export const settings = {
     toolbarHint: 'Folded, a tag beside the cursor line opens it. Only on this device',
     toolbarFolded: 'Folded',
     toolbarPinned: 'Always visible',
+    spellcheck: 'Spell check',
+    spellcheckHint: 'Underlines misspelled words; right-click one to fix it. Never in code, links or text in a language without a dictionary',
+    spellcheckDictionaries: 'Dictionaries',
+    spellcheckAuto: 'Automatic',
+    spellcheckChoose: 'Choose',
+    // After the list of dictionaries in use, in Automatic.
+    spellcheckAutoHint: "the app's language and your system's",
+    spellcheckAdd: 'Add a language…',
+    spellcheckRemove: 'Remove {name}',
+    spellcheckMax: 'Up to {n} languages',
+    // macOS: no list to choose from.
+    spellcheckSystemDetects: 'macOS detects the language of each text by itself',
+    // No dictionary of this computer matches the app's or the system's language.
+    spellcheckNone: 'No dictionary for your languages: choose one',
   },
 
   startup: {

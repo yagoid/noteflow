@@ -329,6 +329,28 @@ export interface AiAutocompleteStatus {
   available: boolean
 }
 
+/** Spell check on this computer (electron/spellcheck.ts; settings.json → `spellcheck`). */
+export interface SpellcheckStatus {
+  enabled: boolean
+  /** The user's own dictionaries; null = automatic (the app's language and the system's). */
+  languages: string[] | null
+  /** The dictionaries in use (empty on macOS). */
+  effective: string[]
+  /** Every dictionary this computer offers (empty on macOS). */
+  available: string[]
+  /** macOS: the system picks the language of each text by itself. */
+  systemDetects: boolean
+}
+
+/** The misspelled word under a right click (empty: none) and the checker's suggestions. */
+export interface SpellcheckContext {
+  word: string
+  suggestions: string[]
+  /** Where that right click was (clientX / clientY): an answer is paired with its own click. */
+  x: number
+  y: number
+}
+
 /**
  * Answer to one autocomplete request. Failures are silent by design (no suggestion shows):
  * `retryAt` (epoch ms, Infinity = not in this session) tells the editor to stop asking until
@@ -928,6 +950,15 @@ declare global {
       editCommand: (command: 'cut' | 'copy' | 'paste') => void
       /** Copy the image at that point of the page (clientX / clientY). */
       copyImageAt: (x: number, y: number) => void
+      spellcheckGet: () => Promise<SpellcheckStatus>
+      /** `languages`: null = back to automatic. Broadcast to every window as spellcheck:changed. */
+      spellcheckSet: (patch: { enabled?: boolean; languages?: string[] | null }) => Promise<SpellcheckStatus>
+      onSpellcheckChanged: (cb: (status: SpellcheckStatus) => void) => () => void
+      /** Main's answer to each right click the page didn't cancel (TextContextMenu.tsx). */
+      onSpellcheckContext: (cb: (spelling: SpellcheckContext) => void) => () => void
+      spellcheckAddWord: (word: string) => void
+      /** Replaces the misspelled word at the focused text field's selection. */
+      spellcheckReplace: (text: string) => void
       minimize: () => void
       maximize: () => void
       close: () => void

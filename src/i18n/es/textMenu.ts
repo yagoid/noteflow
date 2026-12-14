@@ -9,4 +9,6 @@ export const textMenu: Messages['textMenu'] = {
   selectAll: 'Seleccionar todo',
   copyLink: 'Copiar dirección del enlace',
   copyImage: 'Copiar imagen',
+  addToDictionary: 'Añadir al diccionario',
+  noSuggestions: 'Sin sugerencias',
 }

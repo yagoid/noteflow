@@ -3248,6 +3248,10 @@ body.nf-table-resizing * { cursor: col-resize !important; user-select: none; }
 }
 .text-menu-item.is-focused { background: rgb(var(--text) / 0.08); }
 .text-menu-item kbd { font-family: inherit; font-size: 10.5px; color: rgb(var(--text-muted)); }
+/* Spell check: the checker's suggestions lead the menu, in the weight of the fix; the
+   "no suggestions" line is a note, not an option. */
+.text-menu-item.is-suggestion { font-weight: 600; }
+.text-menu-item.is-note { color: rgb(var(--text-muted)); cursor: default; }
 
 /* Menus (handles, right-click, toolbar). */
 .nf-table-menu {

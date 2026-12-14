@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n/useT'
 import { clipboardKey } from '../lib/platform'
 import { menuKeyAction, stepFocus } from '../lib/tableControls'
-import { runTextCommand, textFieldOf, textMenuContext, type TextMenuContext } from '../lib/textCommands'
-import { textMenuGroups, type TextMenuCommand } from '../lib/textContextMenu'
+import { runTextCommand, spellingFits, textFieldOf, textMenuContext, type TextMenuContext } from '../lib/textCommands'
+import { suggestionOf, textMenuGroups, type TextMenuCommand, type TextMenuSpelling } from '../lib/textContextMenu'
 import { ContextMenu } from './ContextMenu'
 
 const KEYS: Partial<Record<TextMenuCommand, string>> = { cut: 'X', copy: 'C', paste: 'V', selectAll: 'A' }
@@ -12,6 +12,10 @@ const POINTER_EVENTS = [
   'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout', 'click', 'dblclick', 'auxclick', 'contextmenu',
 ] as const
 const OVERLAY = '[role="menu"], [data-overlay]'
+/** How long a right click on editable text waits for main's spelling answer, at most. */
+const SPELLING_WAIT_MS = 150
+/** How far (CSS px) main's point of the click may be from the page's: rounding and zoom. */
+const SPELLING_POINT_SLACK = 3
 
 /** Opened with the menu key / Shift+F10 (Chromium gives that event no pointer). */
 const isFromKeyboard = (e: MouseEvent) => (e as PointerEvent).pointerType === ''
@@ -24,6 +28,10 @@ const isFromKeyboard = (e: MouseEvent) => (e as PointerEvent).pointerType === ''
  * by a listener registered before the app's own (it must render before <App />). So are
  * the pointer events on the menu: nobody else sees them, so a popover that closes on a
  * press outside or when the pointer leaves it stays up under its own text's menu.
+ *
+ * On editable text the right click is NOT cancelled: only then does Chromium tell main the
+ * misspelled word under it (`spellcheck:context`), which the menu waits for, briefly, to
+ * offer its suggestions on top. Electron draws no menu of its own meanwhile.
  */
 export function TextContextMenu() {
   const t = useT()
@@ -32,6 +40,7 @@ export function TextContextMenu() {
   const boxRef = useRef<HTMLDivElement>(null)
 
   const groups = menu ? textMenuGroups(menu.target) : []
+  const spelling = menu?.target.spelling
   const items = groups.flat()
   const run = (command: TextMenuCommand) => {
     setMenu(null)
@@ -44,7 +53,17 @@ export function TextContextMenu() {
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const close = () => { clearTimeout(timer); setMenu(null) }
+    // The right click waiting for main's spelling answer (spellcheck:context). A late answer of an
+    // earlier click (main was busy) must not be taken for it: they are paired by the point clicked
+    // (not for the menu key, whose point is Chromium's), and the word must be the one there (show).
+    let spellingWait: { x: number; y: number; byKeyboard: boolean; done: (spelling: TextMenuSpelling | null) => void } | null = null
+    const close = () => { clearTimeout(timer); spellingWait = null; setMenu(null) }
+    const offSpelling = window.noteflow.onSpellcheckContext?.(({ word, suggestions, x, y }) => {
+      const wait = spellingWait
+      if (!wait) return
+      if (!wait.byKeyboard && (Math.abs(x - wait.x) > SPELLING_POINT_SLACK || Math.abs(y - wait.y) > SPELLING_POINT_SLACK)) return
+      wait.done(word ? { word, suggestions } : null)
+    })
 
     const open = (e: MouseEvent) => {
       const byKeyboard = isFromKeyboard(e)
@@ -55,20 +74,33 @@ export function TextContextMenu() {
       // Other menus don't take text clicks (a field inside one does).
       if (!textFieldOf(el) && el.closest(OVERLAY)) return
       if (byKeyboard && document.querySelector(OVERLAY)) return
-      if (!textMenuContext(el, e.clientX, e.clientY, byKeyboard)) return
-      e.preventDefault()
+      const first = textMenuContext(el, e.clientX, e.clientY, byKeyboard)
+      if (!first) return
+      // Editable text: main is told about the click only if nobody cancels it.
+      const spellable = !!offSpelling && first.target.editable && !first.target.secret
+      if (!spellable) e.preventDefault()
       // The sidebar's context menus close on a window click, which a right click isn't.
       const others = Array.from(document.querySelectorAll('[data-overlay]'))
       if (others.some((o) => !o.contains(el))) document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       clearTimeout(timer)
+      spellingWait = null
       // Once the selection the press has just made has reached the editor.
-      timer = setTimeout(() => {
-        const ctx = textMenuContext(el, e.clientX, e.clientY, byKeyboard)
-        if (!ctx || textMenuGroups(ctx.target).length === 0) return
-        clickedRef.current = el
-        setFocus(byKeyboard ? 0 : -1)
-        setMenu(ctx)
-      }, 0)
+      const show = (spelling: TextMenuSpelling | null) => {
+        spellingWait = null
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          const ctx = textMenuContext(el, e.clientX, e.clientY, byKeyboard)
+          if (!ctx) return
+          if (spelling && ctx.target.editable && spellingFits(ctx, spelling.word)) ctx.target.spelling = spelling
+          if (textMenuGroups(ctx.target).length === 0) return
+          clickedRef.current = el
+          setFocus(byKeyboard ? 0 : -1)
+          setMenu(ctx)
+        }, 0)
+      }
+      if (!spellable) return show(null)
+      spellingWait = { x: e.clientX, y: e.clientY, byKeyboard, done: show }
+      timer = setTimeout(() => spellingWait?.done(null), SPELLING_WAIT_MS)
     }
     const onFieldContextMenu = (e: MouseEvent) => {
       const el = isFromKeyboard(e) ? document.activeElement : e.target
@@ -130,6 +162,7 @@ export function TextContextMenu() {
     window.addEventListener('blur', close)
     return () => {
       clearTimeout(timer)
+      offSpelling?.()
       for (const type of POINTER_EVENTS) window.removeEventListener(type, onPointer, true)
       window.removeEventListener('contextmenu', onFieldContextMenu, true)
       window.removeEventListener('contextmenu', onContextMenu)
@@ -146,20 +179,26 @@ export function TextContextMenu() {
       <div ref={boxRef} role="menu" aria-label={t.textMenu.label} className="text-menu-box">
         {groups.map((group, g) => (
           <div key={g} role="group" className="text-menu-group">
-            {group.map((command) => (
-              <button
-                key={command}
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                // Pressed and hovered through the window listeners above.
-                data-command={command}
-                className={`text-menu-item${items[focus] === command ? ' is-focused' : ''}`}
-              >
-                <span>{t.textMenu[command]}</span>
-                {KEYS[command] && <kbd>{clipboardKey(KEYS[command])}</kbd>}
-              </button>
-            ))}
+            {group[0] === 'addToDictionary' && (
+              <div role="menuitem" aria-disabled="true" className="text-menu-item is-note">{t.textMenu.noSuggestions}</div>
+            )}
+            {group.map((command) => {
+              const suggestion = suggestionOf(command, spelling)
+              return (
+                <button
+                  key={command}
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  // Pressed and hovered through the window listeners above.
+                  data-command={command}
+                  className={`text-menu-item${suggestion !== null ? ' is-suggestion' : ''}${items[focus] === command ? ' is-focused' : ''}`}
+                >
+                  <span>{suggestion ?? t.textMenu[command as Exclude<TextMenuCommand, `suggest:${number}`>]}</span>
+                  {KEYS[command] && <kbd>{clipboardKey(KEYS[command])}</kbd>}
+                </button>
+              )
+            })}
           </div>
         ))}
       </div>

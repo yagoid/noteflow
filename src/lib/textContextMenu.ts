@@ -3,6 +3,17 @@
 
 export type TextMenuCommand =
   | 'cut' | 'copy' | 'paste' | 'copyAll' | 'selectAll' | 'copyLink' | 'copyImage'
+  /** The spell checker's i-th suggestion for the misspelled word, and keeping the word. */
+  | `suggest:${number}` | 'addToDictionary'
+
+/** Suggestions the menu offers, at most (the checker's best first). */
+export const MAX_SPELLING_SUGGESTIONS = 5
+
+/** The misspelled word under the pointer (spell check, `spellcheck:context`). */
+export interface TextMenuSpelling {
+  word: string
+  suggestions: string[]
+}
 
 export interface TextMenuTarget {
   /** The note editor, a text field, or read-only text (a chat answer). */
@@ -16,10 +27,28 @@ export interface TextMenuTarget {
   /** The click was on a link / an image. */
   link?: boolean
   image?: boolean
+  /** The click was on a misspelled word. */
+  spelling?: TextMenuSpelling
+}
+
+export const isSpellingCommand = (c: TextMenuCommand): c is `suggest:${number}` | 'addToDictionary' =>
+  c === 'addToDictionary' || c.startsWith('suggest:')
+
+/** The suggestion a `suggest:i` command stands for. */
+export function suggestionOf(command: TextMenuCommand, spelling: TextMenuSpelling | undefined): string | null {
+  const m = /^suggest:(\d+)$/.exec(command)
+  return m ? spelling?.suggestions[Number(m[1])] ?? null : null
 }
 
 /** The menu's commands, in groups (drawn with a line between them). Empty: no menu. */
 export function textMenuGroups(t: TextMenuTarget): TextMenuCommand[][] {
+  // The fix first: a misspelled word is why the menu was opened.
+  const spelling: TextMenuCommand[] = t.editable && t.spelling?.word
+    ? [
+      ...t.spelling.suggestions.slice(0, MAX_SPELLING_SUGGESTIONS).map((_, i): TextMenuCommand => `suggest:${i}`),
+      'addToDictionary',
+    ]
+    : []
   const main: TextMenuCommand[] = []
   if (t.hasSelection && !t.secret) {
     if (t.editable) main.push('cut')
@@ -31,7 +60,7 @@ export function textMenuGroups(t: TextMenuTarget): TextMenuCommand[][] {
   if (t.link) extra.push('copyLink')
   if (t.image) extra.push('copyImage')
   const select: TextMenuCommand[] = t.hasContent && (t.kind === 'field' || t.editable) ? ['selectAll'] : []
-  return [main, extra, select].filter((g) => g.length > 0)
+  return [spelling, main, extra, select].filter((g) => g.length > 0)
 }
 
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'email', 'password', 'tel', 'number'])

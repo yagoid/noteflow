@@ -11,6 +11,7 @@ import type { AgentAppResult, AgentPreflightResult, AgentTerminalResult } from '
 import type { AgentRemoteAgent, AgentRemoteHostView, AgentRemoteView } from './agentRemote'
 import type { AgentRemoteRequestCode } from './agentRemoteHost'
 import type { GpuStatus } from './gpuStatus'
+import type { SpellcheckStatus } from './spellcheck'
 
 /** 'agent-remote:get': the host's settings (no secret) + names of the known hosts. */
 type AgentRemoteInfo = AgentRemoteView & { hosts: Record<string, string> }
@@ -224,6 +225,28 @@ const api = {
   // Client (CSS) coordinates of the image; main's are unzoomed.
   copyImageAt: (x: number, y: number) =>
     ipcRenderer.send('edit:copy-image-at', x * webFrame.getZoomFactor(), y * webFrame.getZoomFactor()),
+  // Spell check (Chromium's checker; switch and dictionaries in settings.json, per device).
+  spellcheckGet: (): Promise<SpellcheckStatus> => ipcRenderer.invoke('spellcheck:get'),
+  spellcheckSet: (patch: { enabled?: boolean; languages?: string[] | null }): Promise<SpellcheckStatus> =>
+    ipcRenderer.invoke('spellcheck:set', patch),
+  onSpellcheckChanged: (cb: (status: SpellcheckStatus) => void) => {
+    const wrapper = (_event: Electron.IpcRendererEvent, status: SpellcheckStatus) => cb(status)
+    ipcRenderer.on('spellcheck:changed', wrapper)
+    return () => ipcRenderer.removeListener('spellcheck:changed', wrapper)
+  },
+  // Main's answer to each right click the page didn't cancel: the misspelled word there, if any.
+  // x / y: where the click was, in the page's CSS pixels (main's are zoomed), to pair it with its click.
+  onSpellcheckContext: (cb: (spelling: { word: string; suggestions: string[]; x: number; y: number }) => void) => {
+    const wrapper = (_event: Electron.IpcRendererEvent, s: { word: string; suggestions: string[]; x: number; y: number }) => {
+      const zoom = webFrame.getZoomFactor()
+      cb({ word: s.word, suggestions: s.suggestions, x: s.x / zoom, y: s.y / zoom })
+    }
+    ipcRenderer.on('spellcheck:context', wrapper)
+    return () => ipcRenderer.removeListener('spellcheck:context', wrapper)
+  },
+  spellcheckAddWord: (word: string) => ipcRenderer.send('spellcheck:add-word', word),
+  // Replaces the misspelled word at the focused field's selection.
+  spellcheckReplace: (text: string) => ipcRenderer.send('spellcheck:replace', text),
   minimize: () => ipcRenderer.send('window:minimize'),
   maximize: () => ipcRenderer.send('window:maximize'),
   close: () => ipcRenderer.send('window:close'),

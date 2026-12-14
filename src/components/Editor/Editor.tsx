@@ -15,6 +15,7 @@ import { ToolbarLineTag } from './ToolbarLineTag'
 import { TableContextMenu } from './TableContextMenu'
 import { TableControls } from './TableControls'
 import { SearchHighlight } from './SearchHighlightExtension'
+import { SpellcheckScope } from './SpellcheckScope'
 import { SlashCommands, getSlashCommands } from './SlashCommands'
 import { AutoCloseBrackets } from './AutoCloseBrackets'
 import { AiGhostText } from './AiGhostText'
@@ -230,7 +231,9 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
     enableCoreExtensions: { clipboardTextSerializer: false },
     editorProps: {
       attributes: {
-        spellcheck: 'false',
+        // Chromium's checker, switched in Settings → Editor (main); SpellcheckScope leaves out
+        // code, links and text in a language without a dictionary.
+        spellcheck: 'true',
       },
       // Keep a gap below (and above) the caret while typing, pressing Enter or
       // arrowing near the edge. ProseMirror's defaults (threshold 0, margin 5px)
@@ -272,6 +275,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       ClipboardText,
       Placeholder.configure({ placeholder: () => placeholderRef.current }),
       SearchHighlight,
+      SpellcheckScope,
       // `(` → `()` with the caret inside, IDE-style (rules in lib/autoCloseBrackets.ts).
       AutoCloseBrackets,
       // Alt+↑/↓ moves the list item around the caret (lib/listItemMove.ts).

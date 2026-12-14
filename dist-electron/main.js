@@ -93,6 +93,7 @@ const relaunchArgs_1 = require("./relaunchArgs");
 const gpuStatus_1 = require("./gpuStatus");
 const openWithArgs_1 = require("./openWithArgs");
 const v8Flags_1 = require("./v8Flags");
+const spellcheck_1 = require("./spellcheck");
 const navigationGuard_1 = require("./navigationGuard");
 const drawingText_1 = require("./drawingText");
 const activityLog_1 = require("./activityLog");
@@ -6378,6 +6379,9 @@ electron_1.ipcMain.on('settings:set-language', (_event, setting) => {
     writeSettings(settings);
     applyTrayMenu();
     electron_1.BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('language-changed', setting));
+    // Automatic spell check follows the app's language.
+    if ((0, spellcheck_1.readSpellcheckSettings)(settings.spellcheck).languages === null)
+        broadcastSpellcheck(applySpellcheck());
 });
 electron_1.ipcMain.handle('app:get-login-item', () => {
     // Store build: never on (see applyLoginItemSettings), even if settings.json
@@ -6821,6 +6825,70 @@ electron_1.ipcMain.on('edit:copy-image-at', (event, x, y) => {
     if (Number.isFinite(x) && Number.isFinite(y))
         event.sender.copyImageAt(Math.round(x), Math.round(y));
 });
+// ── Spell check (Chromium's own checker; context: `.agents/context/editor/spellcheck.md`) ──
+// Per device in settings.json → `spellcheck` (electron/spellcheck.ts). The session's switch and
+// dictionaries serve every window. On macOS the system picks the language of each text by
+// itself and setSpellCheckerLanguages does nothing: no list there.
+const SPELLCHECK_SYSTEM_DETECTS = process.platform === 'darwin';
+function spellcheckStatus() {
+    const { enabled, languages } = (0, spellcheck_1.readSpellcheckSettings)(readSettings().spellcheck);
+    if (SPELLCHECK_SYSTEM_DETECTS)
+        return { enabled, languages, effective: [], available: [], systemDetects: true };
+    const available = electron_1.session.defaultSession.availableSpellCheckerLanguages;
+    const effective = (0, spellcheck_1.effectiveSpellcheckLanguages)({
+        chosen: languages, uiLang: currentTrayLang(), systemLanguages: electron_1.app.getPreferredSystemLanguages(), available,
+        current: electron_1.session.defaultSession.getSpellCheckerLanguages(),
+    });
+    return { enabled, languages, effective, available, systemDetects: false };
+}
+function applySpellcheck() {
+    const status = spellcheckStatus();
+    const ses = electron_1.session.defaultSession;
+    ses.setSpellCheckerEnabled(status.enabled);
+    // Only switched on and only if they change: setting them again resets the pages' checker.
+    const current = ses.getSpellCheckerLanguages();
+    const same = current.length === status.effective.length && current.every((l, i) => l === status.effective[i]);
+    if (status.enabled && !status.systemDetects && status.effective.length > 0 && !same) {
+        try {
+            ses.setSpellCheckerLanguages(status.effective);
+        }
+        catch (err) {
+            console.error('[spellcheck] languages not applied:', String(err));
+        }
+    }
+    return status;
+}
+function broadcastSpellcheck(status) {
+    electron_1.BrowserWindow.getAllWindows().forEach((win) => {
+        if (!win.isDestroyed())
+            win.webContents.send('spellcheck:changed', status);
+    });
+}
+electron_1.ipcMain.handle('spellcheck:get', () => spellcheckStatus());
+electron_1.ipcMain.handle('spellcheck:set', (_event, patch) => {
+    const p = (patch && typeof patch === 'object' ? patch : {});
+    const settings = readSettings();
+    const next = (0, spellcheck_1.patchSpellcheckSettings)(settings.spellcheck, p);
+    if (Object.keys(next).length > 0)
+        settings.spellcheck = next;
+    else
+        delete settings.spellcheck;
+    writeSettings(settings);
+    const status = applySpellcheck();
+    broadcastSpellcheck(status);
+    return status;
+});
+// "Add to dictionary" of the right-click menu.
+electron_1.ipcMain.on('spellcheck:add-word', (_event, word) => {
+    const valid = (0, spellcheck_1.dictionaryWord)(word);
+    if (valid)
+        electron_1.session.defaultSession.addWordToSpellCheckerDictionary(valid);
+});
+// A suggestion picked in a text field (the editor replaces through ProseMirror instead).
+electron_1.ipcMain.on('spellcheck:replace', (event, text) => {
+    if (typeof text === 'string' && text.length > 0 && text.length <= 100)
+        event.sender.replaceMisspelling(text);
+});
 // Window controls
 electron_1.ipcMain.on('window:minimize', (event) => {
     electron_1.BrowserWindow.fromWebContents(event.sender)?.minimize();
@@ -7075,6 +7143,21 @@ electron_1.app.on('web-contents-created', (_event, contents) => {
         event.preventDefault();
         console.warn('[Security] Blocked navigation:', url);
     });
+    // The misspelled word under a right click and its suggestions: only Chromium's browser side
+    // knows them (webFrame.isWordMisspelled answers false with the system checkers). Sent on every
+    // context menu the page didn't cancel, also without a word, so the text menu
+    // (TextContextMenu.tsx) never waits for nothing. Electron draws no menu of its own.
+    contents.on('context-menu', (_event, params) => {
+        if (contents.isDestroyed() || contents.getType() !== 'window')
+            return;
+        // Where the click was (the page's zoomed pixels): the page pairs the answer with its click.
+        contents.send('spellcheck:context', {
+            word: params.misspelledWord ?? '',
+            suggestions: params.dictionarySuggestions ?? [],
+            x: params.x,
+            y: params.y,
+        });
+    });
 });
 electron_1.app.whenReady().then(async () => {
     // Losing the lock means another instance already owns the app: quit was
@@ -7088,6 +7171,8 @@ electron_1.app.whenReady().then(async () => {
         electron_1.app.setAppUserModelId('dev.noteflow.notes');
     // Remove default menu for all windows
     electron_1.Menu.setApplicationMenu(null);
+    // Spell check: the switch and the dictionaries of this computer, before any window.
+    applySpellcheck();
     // One-time local format migration (v1 flat .md → v2 folder-per-note).
     // MUST run before the initial pull and before the fs watcher starts.
     const migrationResult = (0, migration_1.migrateNotesDirToV2)(NOTES_DIR);

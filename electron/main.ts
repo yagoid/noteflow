@@ -14,6 +14,7 @@ import {
   powerMonitor,
   Notification,
   protocol,
+  session,
 } from 'electron'
 import { pathToFileURL } from 'url'
 import path from 'path'
@@ -100,6 +101,9 @@ import { restartArgv, secondInstanceRelaunchArgs, UPDATED_FLAG } from './relaunc
 import { createGpuTracker, sameGpuStatus, type GpuFeatureStatus, type GpuStatus } from './gpuStatus'
 import { absolutizeFileArgs, launchFilePaths, openTargets, uniqueOpenPaths, type OpenTargetOptions } from './openWithArgs'
 import { rendererJsFlags } from './v8Flags'
+import {
+  dictionaryWord, effectiveSpellcheckLanguages, patchSpellcheckSettings, readSpellcheckSettings, type SpellcheckStatus,
+} from './spellcheck'
 import { externalUrlToOpen, navigationAllowed } from './navigationGuard'
 import { collapseDrawings } from './drawingText'
 import {
@@ -6535,6 +6539,8 @@ ipcMain.on('settings:set-language', (_event, setting: LanguageSetting) => {
   writeSettings(settings)
   applyTrayMenu()
   BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('language-changed', setting))
+  // Automatic spell check follows the app's language.
+  if (readSpellcheckSettings(settings.spellcheck).languages === null) broadcastSpellcheck(applySpellcheck())
 })
 
 ipcMain.handle('app:get-login-item', () => {
@@ -6969,6 +6975,68 @@ ipcMain.on('edit:copy-image-at', (event, x: unknown, y: unknown) => {
   if (Number.isFinite(x) && Number.isFinite(y)) event.sender.copyImageAt(Math.round(x as number), Math.round(y as number))
 })
 
+// ── Spell check (Chromium's own checker; context: `.agents/context/editor/spellcheck.md`) ──
+// Per device in settings.json → `spellcheck` (electron/spellcheck.ts). The session's switch and
+// dictionaries serve every window. On macOS the system picks the language of each text by
+// itself and setSpellCheckerLanguages does nothing: no list there.
+const SPELLCHECK_SYSTEM_DETECTS = process.platform === 'darwin'
+
+function spellcheckStatus(): SpellcheckStatus {
+  const { enabled, languages } = readSpellcheckSettings(readSettings().spellcheck)
+  if (SPELLCHECK_SYSTEM_DETECTS) return { enabled, languages, effective: [], available: [], systemDetects: true }
+  const available = session.defaultSession.availableSpellCheckerLanguages
+  const effective = effectiveSpellcheckLanguages({
+    chosen: languages, uiLang: currentTrayLang(), systemLanguages: app.getPreferredSystemLanguages(), available,
+    current: session.defaultSession.getSpellCheckerLanguages(),
+  })
+  return { enabled, languages, effective, available, systemDetects: false }
+}
+
+function applySpellcheck(): SpellcheckStatus {
+  const status = spellcheckStatus()
+  const ses = session.defaultSession
+  ses.setSpellCheckerEnabled(status.enabled)
+  // Only switched on and only if they change: setting them again resets the pages' checker.
+  const current = ses.getSpellCheckerLanguages()
+  const same = current.length === status.effective.length && current.every((l, i) => l === status.effective[i])
+  if (status.enabled && !status.systemDetects && status.effective.length > 0 && !same) {
+    try {
+      ses.setSpellCheckerLanguages(status.effective)
+    } catch (err) {
+      console.error('[spellcheck] languages not applied:', String(err))
+    }
+  }
+  return status
+}
+
+function broadcastSpellcheck(status: SpellcheckStatus): void {
+  BrowserWindow.getAllWindows().forEach((win) => {
+    if (!win.isDestroyed()) win.webContents.send('spellcheck:changed', status)
+  })
+}
+
+ipcMain.handle('spellcheck:get', () => spellcheckStatus())
+ipcMain.handle('spellcheck:set', (_event, patch: unknown) => {
+  const p = (patch && typeof patch === 'object' ? patch : {}) as { enabled?: unknown; languages?: unknown }
+  const settings = readSettings()
+  const next = patchSpellcheckSettings(settings.spellcheck, p)
+  if (Object.keys(next).length > 0) settings.spellcheck = next
+  else delete settings.spellcheck
+  writeSettings(settings)
+  const status = applySpellcheck()
+  broadcastSpellcheck(status)
+  return status
+})
+// "Add to dictionary" of the right-click menu.
+ipcMain.on('spellcheck:add-word', (_event, word: unknown) => {
+  const valid = dictionaryWord(word)
+  if (valid) session.defaultSession.addWordToSpellCheckerDictionary(valid)
+})
+// A suggestion picked in a text field (the editor replaces through ProseMirror instead).
+ipcMain.on('spellcheck:replace', (event, text: unknown) => {
+  if (typeof text === 'string' && text.length > 0 && text.length <= 100) event.sender.replaceMisspelling(text)
+})
+
 // Window controls
 ipcMain.on('window:minimize', (event) => {
   BrowserWindow.fromWebContents(event.sender)?.minimize()
@@ -7222,6 +7290,20 @@ app.on('web-contents-created', (_event, contents) => {
     event.preventDefault()
     console.warn('[Security] Blocked navigation:', url)
   })
+  // The misspelled word under a right click and its suggestions: only Chromium's browser side
+  // knows them (webFrame.isWordMisspelled answers false with the system checkers). Sent on every
+  // context menu the page didn't cancel, also without a word, so the text menu
+  // (TextContextMenu.tsx) never waits for nothing. Electron draws no menu of its own.
+  contents.on('context-menu', (_event, params) => {
+    if (contents.isDestroyed() || contents.getType() !== 'window') return
+    // Where the click was (the page's zoomed pixels): the page pairs the answer with its click.
+    contents.send('spellcheck:context', {
+      word: params.misspelledWord ?? '',
+      suggestions: params.dictionarySuggestions ?? [],
+      x: params.x,
+      y: params.y,
+    })
+  })
 })
 
 app.whenReady().then(async () => {
@@ -7236,6 +7318,9 @@ app.whenReady().then(async () => {
 
   // Remove default menu for all windows
   Menu.setApplicationMenu(null)
+
+  // Spell check: the switch and the dictionaries of this computer, before any window.
+  applySpellcheck()
 
   // One-time local format migration (v1 flat .md → v2 folder-per-note).
   // MUST run before the initial pull and before the fs watcher starts.

@@ -141,6 +141,17 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
   contraseñas nunca se copian.
 - En una celda de tabla, Cortar/Copiar/Pegar encabezan el menú de la celda. También con la tecla de menú
   o `Shift+F10`; `↑`/`↓`, `Enter` y `Esc`.
+- Sobre una palabra subrayada en rojo, el menú empieza por hasta 5 sugerencias (o «Sin sugerencias») y
+  **Añadir al diccionario**. Elegir una la sustituye conservando el formato; `Ctrl+Z` la deshace.
+
+### Corrector ortográfico
+
+- El del sistema (Chromium), activado por defecto: subraya en rojo en el modo markdown y en los campos de
+  texto; nunca en el modo texto, el código, los enlaces, las URLs ni los correos.
+- **No llena de rojo otro idioma:** un párrafo claramente escrito en un idioma sin diccionario activo no
+  se subraya (los cortos siguen a la sección); en la duda, sí. En macOS el sistema detecta el idioma solo.
+- Ajustes → Editor → **Spell check** (de cada equipo): interruptor y **Dictionaries**: `Automatic` (idioma
+  de la app y del sistema) o `Choose` (hasta 5 entre los que ofrece el sistema). En macOS no hay lista.
 
 ### Imágenes
 
