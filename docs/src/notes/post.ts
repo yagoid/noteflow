@@ -23,8 +23,8 @@ export interface PostDeps {
   reduceMotion: MediaQueryList
   say: (msg: string) => void
   copy: (text: string, msg: string) => void
-  /** The open section changed: the sidebar's open map must keep its cell visible. */
-  onSectionChange: () => void
+  /** The open section changed (its anchor): the sidebar's open map must keep its cell visible. */
+  onSectionChange: (section: string) => void
 }
 
 export type PostController = ReturnType<typeof initPost>
@@ -59,7 +59,7 @@ export function initPost({ root, main, labels, reduceMotion, say, copy, onSectio
     })
     if (changed) {
       buildToc()
-      onSectionChange()
+      onSectionChange(slug)
       checklists.refresh()
     }
     return true
@@ -228,7 +228,7 @@ export function initPost({ root, main, labels, reduceMotion, say, copy, onSectio
       fromHash(false)
       activate(active)
       buildToc()
-      onSectionChange()
+      onSectionChange(active ?? '')
       checklists.refresh()
     },
     destroy: () => {

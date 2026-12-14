@@ -1,0 +1,24 @@
+---
+// The address of a translated note under the other language's interface (/notes/<Spanish slug>/,
+// /es/notes/<English slug>/): that interface shows the translation, so this address — which may be
+// a link already shared — sends the reader to this same note in its own language, keeping the
+// hash (same content, same anchors). A static redirect as NotesIndex.astro (Astro's `redirects`
+// does not apply the base): meta refresh + location.replace, noindex, out of the sitemap
+// (astro.config.mjs). Title and description are the note's, for the previews of shared links.
+import Base from '../layouts/Base.astro';
+import { getNotesContent } from '../i18n/docs/notes';
+import { otherVersion, postUrl, type Post } from '../notes/load';
+
+interface Props { post: Post }
+const { post } = Astro.props;
+const t = getNotesContent(post.lang);
+const target = postUrl(post.lang, post.slug);
+const twin = otherVersion(post);
+const localePaths = { [post.lang]: `/notes/${post.slug}`, ...(twin ? { [twin.lang]: `/notes/${twin.slug}` } : {}) };
+---
+
+<Base lang={post.lang} path={`/notes/${post.slug}`} localePaths={localePaths} canonical={target} title={`${post.title} — ${t.meta.titleSuffix}`} description={post.description} noindex>
+  <meta http-equiv="refresh" content={`0; url=${target}`} />
+  <script is:inline define:vars={{ target }}>location.replace(target + location.hash);</script>
+  <p style="padding:40px;font-family:'JetBrains Mono',monospace;font-size:14px;"><a href={target}>{t.meta.redirectingNote}</a></p>
+</Base>

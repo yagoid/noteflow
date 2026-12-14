@@ -4,7 +4,7 @@
 //                           [--description "..."] [--hide "<section>"]... [--show "<section>"]...
 //                           [--yes] [--dir <note folder>]
 //                           [--cta-title "..."] [--cta-text "..."] [--cta-prompt "..."]
-//                           [--cta-web-prompt "... {url} ..."]
+//                           [--cta-web-prompt "... {url} ..."] [--translation-of <slug>]
 //
 // 1. Finds the note folder with `noteflow path "<title>" --json` (read-only: the CLI writes to the
 //    real NoteFlow Cloud account, so this script never runs a command that writes). `--dir` skips
@@ -18,7 +18,7 @@
 //    that only mean something in the author's notes folder (group, folder, favorited, archived,
 //    localOnly, expiresAt). Images: only image files inside the folder.
 // 3. Writes publish.json (what only the web needs: { slug, group, lang, description, date,
-//    hiddenSections?, cta? }). `cta` replaces the title/text of the card at the end of the post
+//    hiddenSections?, cta?, translationOf? }). `cta` replaces the title/text of the card at the end of the post
 //    and adds the prompt of its third step; `webPrompt` replaces the prompt of its "without
 //    installing anything" tab, where {url} becomes the note's .md ({ title?, text?, prompt?,
 //    webPrompt? }, in the post's language; an empty flag value removes that field). Republishing = running it again: the copy is
@@ -26,6 +26,12 @@
 // 4. Warns about links to notes or sections that are not published (the page draws them as text),
 //    lists the sections and asks for confirmation (--yes skips it). Nothing goes live until the
 //    folder is committed and pushed.
+// 5. Translations (the other language version of a post) are post folders of their own, kept by
+//    hand in the repo, not notes in NoteFlow: the translation's publish.json names its original
+//    (`translationOf`, kept on republishing; --translation-of sets it, an empty value removes it)
+//    and both share section ids and order. Republishing an original says which translation has to
+//    be brought up to date; a link that does not hold (note-translations.mjs) is a warning here
+//    and in the build.
 
 import { build } from 'esbuild'
 import yaml from 'js-yaml'
@@ -35,6 +41,7 @@ import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promi
 import { dirname, join, normalize, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
+import { pairTranslations } from './note-translations.mjs'
 
 const DOCS = join(dirname(fileURLToPath(import.meta.url)), '..')
 const POSTS = join(DOCS, 'src', 'content', 'notes')
@@ -72,6 +79,7 @@ function parseArgs(argv) {
     else if (a === '--cta-text') opts.ctaText = value()
     else if (a === '--cta-prompt') opts.ctaPrompt = value()
     else if (a === '--cta-web-prompt') opts.ctaWebPrompt = value()
+    else if (a === '--translation-of') opts.translationOf = value()
     else if (a === '--yes' || a === '-y') opts.yes = true
     else if (a.startsWith('--')) fail(`unknown option ${a}`)
     else rest.push(a)
@@ -147,7 +155,9 @@ async function existingPosts() {
     try {
       const meta = JSON.parse(await readFile(join(dir, 'publish.json'), 'utf8'))
       const fm = frontmatter(await readFile(join(dir, 'note.md'), 'utf8'))
-      posts.push({ dir, meta, noteId: String(fm.id), sections: (fm.sections ?? []).map((s) => String(s.id)) })
+      // The published sections: a folder kept by hand (a translation) may list hidden ones in note.md.
+      const hidden = new Set(meta.hiddenSections ?? [])
+      posts.push({ dir, meta, noteId: String(fm.id), sections: (fm.sections ?? []).map((s) => String(s.id)).filter((id) => !hidden.has(id)) })
     } catch { /* not a post */ }
   }
   return posts
@@ -172,7 +182,7 @@ function localImages(md, noteDir) {
 }
 
 const opts = parseArgs(process.argv.slice(2))
-if (!opts.title && !opts.dir) fail('usage: npm run publish-note -- "<note title>" --group "<group>" --slug <slug> [--lang es] [--description "..."] [--hide/--show "<section>"] [--cta-title/--cta-text/--cta-prompt/--cta-web-prompt "..."] [--yes]')
+if (!opts.title && !opts.dir) fail('usage: npm run publish-note -- "<note title>" --group "<group>" --slug <slug> [--lang es] [--description "..."] [--hide/--show "<section>"] [--cta-title/--cta-text/--cta-prompt/--cta-web-prompt "..."] [--translation-of <slug>] [--yes]')
 
 const noteDir = opts.dir ? resolve(opts.dir) : noteDirFromCli(opts.title)
 const noteRaw = await readFile(join(noteDir, 'note.md'), 'utf8')
@@ -196,6 +206,9 @@ const description = opts.description ?? old.description
 if (!group) fail('first publication: pass --group "<group>" (the sidebar heading it goes under)')
 if (!description) fail('first publication: pass --description "..." (the summary for search engines and links)')
 if (!LANGS.includes(lang)) fail(`--lang must be one of ${LANGS.join(', ')}`)
+// The post this one translates: kept from publish.json; an empty --translation-of removes it.
+const translationOf = (opts.translationOf ?? old.translationOf ?? '').trim()
+if (translationOf && !SLUG_RE.test(translationOf)) fail(`--translation-of takes the slug of the original post (got "${translationOf}")`)
 
 // Sections to hide: by name or id; --hide adds to the ones hidden before, --show takes one out.
 const byKey = (key) => fm.sections.find((s) => String(s.id) === key || String(s.name).trim().toLowerCase() === key.trim().toLowerCase())
@@ -239,9 +252,19 @@ for (const s of shown) {
   }
 }
 
+// The two language versions of a post, as the build will pair them once this one is written.
+const refs = [
+  ...posts.filter((p) => p.noteId !== noteId).map((p) => ({ slug: p.meta.slug, lang: p.meta.lang === 'es' ? 'es' : 'en', translationOf: p.meta.translationOf, sections: p.sections })),
+  { slug, lang, translationOf: translationOf || undefined, sections: shown.map((s) => String(s.id)) },
+]
+const pairs = pairTranslations(refs)
+const twin = pairs.twins.get(slug)
+for (const w of pairs.warnings) if (w.includes(`"${slug}"`)) warnings.push(w)
+if (twin && !translationOf) warnings.push(`this post has a translation in the repo, "${twin}" (${relative(join(DOCS, '..'), join(POSTS, twin))}): it is kept by hand, bring it up to date with this republication`)
+
 // Review before writing anything.
 const kb = (n) => `${(n / 1024).toFixed(1)} KB`
-console.log(`\n${fm.title}  →  /notes/${slug}  (${lang}, group "${group}")`)
+console.log(`\n${fm.title}  →  /notes/${slug}  (${lang}, group "${group}"${twin && translationOf ? `, translation of "${twin}"` : ''})`)
 console.log(`from ${noteDir}\n`)
 for (const s of fm.sections) {
   const f = files.find((x) => x.section === s)
@@ -289,6 +312,7 @@ const meta = {
   date: old.date ?? new Date().toISOString().slice(0, 10),
   ...(hiddenIds.size ? { hiddenSections: [...hiddenIds] } : {}),
   ...(Object.keys(cta).length ? { cta } : {}),
+  ...(translationOf ? { translationOf } : {}),
 }
 await writeFile(join(postDir, 'publish.json'), JSON.stringify(meta, null, 2) + '\n')
 console.log(`\nwrote ${relative(join(DOCS, '..'), postDir)} — commit it to publish (pages.yml deploys docs/** on push)`)

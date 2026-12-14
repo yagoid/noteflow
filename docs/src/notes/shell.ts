@@ -10,7 +10,8 @@
 // a plain left click on a link to /…/notes/<slug>/ (sidebar rows, line segments, peek cells, the
 // group peek, search hits, links in the prose) fetches that page, takes its <head> parts, its
 // .nfn-main and the two sidebar rows that change (the note that opens, the one that closes) and
-// pushes the URL; back and forward replay it. The swap measures, mutates and plays the app's motion
+// pushes the URL; back and forward replay it. A link to a slug this interface only redirects (a
+// translated note's other version) is not a post page: it takes the normal load, and its redirect. The swap measures, mutates and plays the app's motion
 // in one task with no paint in between (./noteSwitch.ts). Anything unexpected (network, status,
 // markup from another build) falls back to a normal page load. Without JS the links just load.
 
@@ -32,6 +33,8 @@ type Client = SidebarMapLabels & GroupPeekLabels & PostLabels & {
   toc: string
   searchHref: string
   postsBase: string
+  /** Anchor of each section of the open post → its match in the post the language switch opens. */
+  langSections: Record<string, string>
 }
 
 /** '1' while the reader keeps the sidebar hidden (desktop). The inline script in NoteShell.astro reads it. */
@@ -100,11 +103,19 @@ export function initNoteShell() {
     if (e.key === 'Escape' && root.classList.contains('is-side-open')) { setSide(false); sideBtn.focus() }
   })
 
+  // ── language switch: the same post in the other interface, on the section being read ──
+  const langLink = root.querySelector<HTMLAnchorElement>('.nfn-lang')
+  const syncLangLink = (section: string) => {
+    if (!langLink) return
+    const match = i18n.langSections?.[section]
+    langLink.setAttribute('href', (langLink.getAttribute('href') ?? '').replace(/#.*$/, '') + (match ? `#${match}` : ''))
+  }
+
   // ── the open post (its controller is replaced on every soft navigation) ──
   let sideMap: SidebarMap | null = null
   const postDeps = () => ({
     root, main, labels: i18n, reduceMotion, say, copy,
-    onSectionChange: () => { sideMap?.refresh(); groupPeek.refreshMaps() },
+    onSectionChange: (section: string) => { sideMap?.refresh(); groupPeek.refreshMaps(); syncLangLink(section) },
   })
 
   // ── groups: fold (remembered), the open note's cursor, the peek of a collapsed group ──
@@ -187,7 +198,7 @@ export function initNoteShell() {
     setHidden(!docEl.classList.contains('nfn-side-hidden'))
   })
 
-  // ── search (index built at compile time: /notes/search.json) ──
+  // ── search (index built at compile time, one per interface: …/notes/search.json) ──
   type Entry = { p: string; t: string; s: string; n: string; x: string }
   const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -318,9 +329,9 @@ export function initNoteShell() {
       if (act) act.textContent = twin.querySelector('.nfn-gact')?.textContent ?? ''
     })
     swapHead(doc)
-    const lang = root.querySelector('.nfn-lang')
+    // The new post's start() below puts its section on the link (syncLangLink).
     const nextLang = doc.querySelector('.nfn-lang')?.getAttribute('href')
-    if (lang && nextLang) lang.setAttribute('href', nextLang)
+    if (langLink && nextLang) langLink.setAttribute('href', nextLang)
     const json = document.querySelector('[data-nfn-i18n]')
     if (json) json.textContent = doc.querySelector('[data-nfn-i18n]')?.textContent ?? ''
     i18n = next

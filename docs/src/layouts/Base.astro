@@ -9,6 +9,10 @@ interface Props {
   lang?: Lang;
   /** Locale-relative path of this page (e.g. '/cli') so hreflang alternates point at the right mirror. */
   path?: string;
+  /** Per-locale path where the mirror has another slug (a published note and its translation); `path` otherwise. */
+  localePaths?: Partial<Record<Lang, string>>;
+  /** Canonical URL when it is not this page's own (a redirect page names its destination). */
+  canonical?: string;
   title?: string;
   description?: string;
   image?: string;
@@ -21,6 +25,8 @@ interface Props {
 const {
   lang = 'en',
   path = '/',
+  localePaths = {},
+  canonical: canonicalOverride,
   title = 'NoteFlow — Markdown notes app for developers, with AI and agents',
   description = 'A dark-first desktop notebook for technical people. Plain markdown on your disk, a 3D neural graph of your notes, agentic AI chat, a headless CLI, and sync your way — a private GitHub repo or managed cloud. Free and open-source, for Windows & Linux.',
   image = asset('/screenshots/noteflow-mosaico.png'),
@@ -33,11 +39,11 @@ const {
 // redirects the slashless form (e.g. /noteflow → /noteflow/), so a slashless
 // canonical would point search engines at a redirect.
 const pagePath = Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`;
-const canonical = new URL(pagePath, Astro.site).href;
+const canonical = new URL(canonicalOverride ?? pagePath, Astro.site).href;
 const ogImage = new URL(image, Astro.site).href;
 // hreflang alternates: English is x-default (no URL prefix), Spanish under /es/.
-const enUrl = getAbsoluteLocaleUrl('en', path);
-const esUrl = getAbsoluteLocaleUrl('es', path);
+const enUrl = getAbsoluteLocaleUrl('en', localePaths.en ?? path);
+const esUrl = getAbsoluteLocaleUrl('es', localePaths.es ?? path);
 const GA_ID = 'G-VFXVHWSQGD';
 // Base path the brain modules are served from (e.g. /noteflow/). The loader reads window.__nfBase.
 const baseUrl = import.meta.env.BASE_URL;

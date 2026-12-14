@@ -1,0 +1,14 @@
+{
+  "slug": "agent-context-plan",
+  "group": "AI agents",
+  "lang": "en",
+  "description": "Reusable plan for setting up or improving the context of AI agents in a project: AGENTS.md, CLAUDE.md, on-demand documents, skills, roles and automated checks.",
+  "date": "2026-12-11",
+  "translationOf": "contexto-para-agentes",
+  "cta": {
+    "title": "Going to apply this plan with your agents?",
+    "text": "",
+    "prompt": "apply the note Context for agents — Plan to this project",
+    "webPrompt": "Read {url}, save a local copy and apply this plan to this project."
+  }
+}

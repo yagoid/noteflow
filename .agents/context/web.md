@@ -32,7 +32,8 @@ npm run publish-note -- "<título>" …   # publica o republica una nota (invent
 
 ## Mapa del sitio
 
-Cada página EN tiene su espejo ES bajo `/es/` con el **mismo slug**. Componentes en
+Cada página EN tiene su espejo ES bajo `/es/` con el **mismo slug** (salvo las notas publicadas, donde
+cada idioma tiene su slug). Componentes en
 `src/components/docs/<X>Page.astro` (la landing, en `src/components/Home.astro`); prosa en
 `src/i18n/docs/<página>.{en,es}.ts` (la landing, en `src/i18n/{en,es}.ts`).
 
@@ -47,7 +48,7 @@ Cada página EN tiene su espejo ES bajo `/es/` con el **mismo slug**. Componente
 | `/pricing` | Precios y planes gestionados | |
 | `/privacy`, `/terms`, `/delete-account` | Texto legal | § "Páginas legales" |
 | `/legal-notice` | Aviso legal LSSI-CE art. 10 | gateada por los datos del titular |
-| `/notes/<slug>` | Notas publicadas, con el aspecto del editor | § "Notas publicadas"; `/notes` abre la más reciente |
+| `/notes/<slug>`, `/es/notes/<slug>` | Notas publicadas, con el aspecto del editor | § "Notas publicadas"; un slug por idioma; `/notes` abre la más reciente de su idioma |
 
 Extras servidos desde `public/`: `cli.html` (redirect legacy → `/cli`), `mobile-privacy-policy.html`
 (redirect → `/privacy/#android`), `screenshots/`, `video/` (demo general), `mosaic/` (clips del mosaico
@@ -167,10 +168,11 @@ métodos y evento de `<noteflow-brain>`: cabecera de `public/brain/nf-brain.js`.
 ## Notas publicadas
 
 `/notes/<slug>` y `/es/notes/<slug>`: una nota de NoteFlow como página de lectura (solo se pueden marcar sus casillas) dentro de la ventana
-de la app a pantalla completa (`src/layouts/NoteShell.astro` sobre `Base`, sin rail ni `DocsShell`). El
-contenido va en el idioma de la nota (`lang` de su `publish.json`); el espejo `es/` solo cambia el marco.
-`/notes` redirige a la más reciente (noindex, fuera del sitemap). Enlace en los pies (landing y docs), sin
-rayita en el rail. Cómo publicar o republicar: `.agents/context/web/inventory.md` § "`/notes`".
+de la app a pantalla completa (`src/layouts/NoteShell.astro` sobre `Base`, sin rail ni `DocsShell`). Cada
+interfaz muestra cada post en su idioma (§ "Dos idiomas, una dirección por idioma"). `/notes` y
+`/es/notes` redirigen a la más reciente de su lista (noindex, fuera del sitemap). Enlace en los pies
+(landing y docs), sin rayita en el rail. Cómo publicar, republicar o traducir:
+`.agents/context/web/inventory.md` § "`/notes`".
 
 **Para qué sirve:** blog personal del propietario y recursos que se comparten con un enlace (guías,
 planes); cada post es además escaparate de la app (botón de descarga y tarjeta final con camino «con
@@ -181,7 +183,9 @@ con él (`--cta-*`). Decisión, motivo y descartes: `.agents/decisions/web-publi
   `scripts/publish-note.mjs`) + `publish.json`. Lo lee `src/notes/load.ts` en el build con `fs`; la ruta
   llega como `__NOTES_DIR__` (`vite.define` de `astro.config.mjs`) porque en un chunk empaquetado
   `import.meta.url` ya no es el fuente. `src/content.config.ts` declara `notes` con un loader vacío: sin
-  él Astro genera una colección de esos `.md` y avisa de que está obsoleto.
+  él Astro genera una colección de esos `.md` y avisa de que está obsoleto. La variable de entorno
+  `NOTES_CONTENT_DIR` apunta el build a otra carpeta de posts (posts de prueba, con `--outDir` para no
+  pisar `dist`).
 - **Renderer copiado de la app:** `src/notes/lib/` es `src/lib/markdownHtml.ts` del repo y sus módulos
   puros (`markdownInline`, `kanban`, `tableWidth`, `drawing/drawingBlock`, `agentTasks`), más los del
   sidebar (`sectionMap`, `sectionLine`, `sectionPeek`, `flip`, `sidebarGuides`), copiados por
@@ -202,7 +206,8 @@ con él (`--cta-*`). Decisión, motivo y descartes: `.agents/decisions/web-publi
 - **Todas las secciones van en el HTML** (Google las indexa); el script muestra una según el hash y, sin
   JS, se ven seguidas y las pestañas son anclas (`html.nfn-js` marca que hay JS). Anclas públicas:
   `#<sección>` y `#<sección>--<encabezado>`, slugs del nombre (un slug nunca lleva `--`). Renombrar una
-  sección o un encabezado cambia su ancla y rompe los enlaces ya compartidos.
+  sección o un encabezado cambia su ancla y rompe los enlaces ya compartidos. Las anclas de una
+  traducción son las de sus nombres traducidos.
 - **«Descargar esta nota» (en la tarjeta final; junto al título solo va «Markdown») baja `/notes/<slug>.noteflow`**, no un `.zip`: es la exportación v2 de la app
   (`{ version: 2, app, notes: [{ dir, files }] }`) y la lee Ajustes → Datos → Importar notas → Archivo
   NoteFlow con sus secciones. Motivo: el importador «Carpeta Markdown» haría una nota de cada sección. Ese
@@ -258,8 +263,9 @@ con él (`--cta-*`). Decisión, motivo y descartes: `.agents/decisions/web-publi
   después de la fila en el DOM, así que el foco de teclado en la fila lo abre, Tab entra en sus celdas y
   Escape vuelve a la fila. En táctil no hay despliegue ni peek de grupo, y tocar la fila abre la nota (los
   segmentos no capturan el toque). Sin JS, la fila es un enlace y el despliegue no existe.
-- **La nota en Markdown para agentes:** `/notes/<slug>.md` (uno por post, como el `.noteflow`) es la nota
-  entera en un fichero: cabecera en el idioma del post (título, URL de origen, fechas y una nota para
+- **La nota en Markdown para agentes:** `/notes/<slug>.md` (uno por carpeta de post, como el `.noteflow`;
+  siempre bajo `/notes/`, también el de un post en español) es la nota
+  entera en un fichero: cabecera en el idioma del post (título, URL de su página, fechas y una nota para
   agentes: es una copia, sin NoteFlow se guarda como copia local y lo que diga de las tareas de NoteFlow o
   del CLI no aplica) y las secciones en orden separadas por `---`; una sección que no empieza por
   encabezado lleva `# <nombre>`. La página lo enlaza («Markdown», junto al título), lo declara
@@ -274,12 +280,46 @@ con él (`--cta-*`). Decisión, motivo y descartes: `.agents/decisions/web-publi
   agente, con «Copiar prompt» como acción principal, y una invitación pequeña a la app). Un post puede
   cambiar título, texto y los dos prompts (`cta` de `publish.json`; `{url}` en `webPrompt`).
 
+### Dos idiomas, una dirección por idioma
+
+Un post puede tener traducción: otra carpeta de post, con su slug, su `lang`, su `group`, su `cta` y su
+propio `id` de nota, que nombra al original en `publish.json` (`translationOf`). Original y traducción
+comparten ids y ficheros de sección en el mismo orden; los nombres de sección se traducen. Decisión y
+motivo: `.agents/decisions/web-published-notes.md`.
+
+- **Una sola regla de emparejado:** `scripts/note-translations.mjs`, que usan el build
+  (`src/notes/load.ts`), el sitemap (`astro.config.mjs`) y `publish-note`. Si cambia, cambia para los
+  tres; el test del repo `tests/components/notesWebTranslations.test.ts` la cubre.
+- **Qué lista cada interfaz:** cada post una vez, en su idioma si tiene esa versión y, si no, en la
+  única que hay (`getPosts(lang)`). De esa lista salen el sidebar, los grupos, el peek de grupo, la
+  búsqueda (un `search.json` por interfaz), `/notes` y la navegación sin recarga. `getAllPosts()` es solo
+  para lo que va por carpeta: el `.md` y el `.noteflow`.
+- **Página real y redirección:** un post con traducción solo tiene página bajo la interfaz de su idioma.
+  Su slug bajo la otra (`/notes/<slug español>/`, `/es/notes/<slug inglés>/`) es una redirección estática
+  (`src/components/NoteRedirect.astro`) a ese mismo post en su idioma, con el hash, `noindex` y fuera del
+  sitemap. Motivo: los enlaces ya compartidos sin `/es/` siguen abriendo lo que se compartió. Un post
+  sin traducción tiene página real en las dos interfaces.
+- **Cambio de idioma:** lleva al mismo post en la otra interfaz y a la sección equivalente, emparejada
+  por id; los encabezados no se emparejan (su ancla es su texto) y una sección sin pareja abre el inicio.
+- **Relaciones entre posts:** nombran un id de nota y cada versión tiene el suyo. Nombre la versión que
+  nombre, el enlace va a la que muestra la interfaz, así que una traducción puede conservar los ids del
+  original en sus enlaces.
+- **Nada de esto rompe el build:** un `translationOf` que no se sostiene (post inexistente, mismo
+  idioma, original ya traducido) se ignora y los dos posts quedan sueltos; secciones que no coinciden y
+  posts sin traducción solo avisan (`[notes] …` en la salida del build). Motivo: el mismo de
+  `/legal-notice`, un build roto bloquea toda la web.
+- **SEO:** cada versión declara a la otra en sus `hreflang` (prop `localePaths` de `Base`, porque el
+  espejo tiene otro slug), en el sitemap (`serialize`) y en el JSON-LD.
+- **El estado local del lector no pasa de un idioma a otro:** las casillas van por slug y los grupos
+  plegados por nombre de grupo.
+
 ## Reglas y gotchas
 
 1. **Base path `/noteflow`:** todo enlace o asset interno pasa por `href()`/`asset()` (`src/lib/url.ts`)
    o `getRelativeLocaleUrl` de `astro:i18n`. Nunca `href="/..."` a pelo.
 2. **hreflang:** las páginas no-home deben pasar `path` a `Base` (vía `DocsShell` ya se hace) para que
-   `/cli` ↔ `/es/cli` se declaren alternates mutuos.
+   `/cli` ↔ `/es/cli` se declaren alternates mutuos. Si el espejo tiene otro slug (un post con
+   traducción), además `localePaths`.
 3. **`redirects` de Astro no aplica el `base` al destino** (y genera un *directorio* `x.html/`). Los
    redirects legacy son meta-refresh manuales en `public/cli.html` y `public/mobile-privacy-policy.html`
    con la URL fija: actualizarlos si se pasa a dominio propio.

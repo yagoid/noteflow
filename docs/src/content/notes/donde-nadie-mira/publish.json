@@ -1,0 +1,12 @@
+{
+  "slug": "donde-nadie-mira",
+  "group": "Agentes de IA",
+  "lang": "es",
+  "description": "Una skill para que un agente de IA entienda cualquier sistema por dentro y encuentre, con las reglas que existen, la oportunidad que nadie ha visto. Con el texto entero para copiar.",
+  "date": "2026-12-14",
+  "cta": {
+    "title": "¿Quieres que tu agente piense así?",
+    "prompt": "instala la skill de la nota Donde nadie mira: guarda el bloque de la sección La skill en ~/.claude/skills/donde-nadie-mira/SKILL.md",
+    "webPrompt": "Lee {url} y guarda el bloque de la sección «La skill», tal cual, en ~/.claude/skills/donde-nadie-mira/SKILL.md."
+  }
+}

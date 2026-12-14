@@ -1,6 +1,6 @@
 // Interfaz en español de las notas publicadas (/es/notes/<slug>) — debe satisfacer la forma de
-// notes.en.ts. El contenido de cada nota va en su idioma; esto es solo el marco. La ruta de
-// importación usa las etiquetas reales de la app: src/i18n/es/settings.ts (nav.data,
+// notes.en.ts. Esto es solo el marco: cada interfaz lista la versión de cada nota en su idioma. La
+// ruta de importación usa las etiquetas reales de la app: src/i18n/es/settings.ts (nav.data,
 // data.importNotes) y exportImport.ts (sources.noteflow.label) del repo.
 import type { NotesContent } from './notes.en';
 
@@ -10,6 +10,7 @@ export const notesEs: NotesContent = {
     indexTitle: 'Notas — NoteFlow',
     indexDescription: 'Notas publicadas con NoteFlow, la app de notas en Markdown para desarrolladores.',
     redirecting: 'Abriendo la nota más reciente…',
+    redirectingNote: 'Abriendo la nota…',
   },
   top: {
     home: 'Inicio de NoteFlow',

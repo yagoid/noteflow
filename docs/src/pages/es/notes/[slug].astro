@@ -1,14 +1,19 @@
 ---
-// Una nota publicada con la interfaz en español (/noteflow/es/notes/<slug>/): mismo contenido que
-// la versión en inglés, en el idioma de la nota.
+// Una nota publicada con la interfaz en español (/noteflow/es/notes/<slug>/): cada post en
+// español, o en inglés si es su única versión. El slug de un post en inglés que tiene versión en
+// español redirige a su página en inglés (NoteRedirect.astro).
 import NoteShell from '../../../layouts/NoteShell.astro';
-import { getPosts, type Post } from '../../../notes/load';
+import NoteRedirect from '../../../components/NoteRedirect.astro';
+import { getPosts, getRedirects, type Post } from '../../../notes/load';
 
 export function getStaticPaths() {
-  return getPosts().map((post) => ({ params: { slug: post.slug }, props: { post } }));
+  return [
+    ...getPosts('es').map((post) => ({ params: { slug: post.slug }, props: { post, redirect: false } })),
+    ...getRedirects('es').map((post) => ({ params: { slug: post.slug }, props: { post, redirect: true } })),
+  ];
 }
 
-const { post } = Astro.props as { post: Post };
+const { post, redirect } = Astro.props as { post: Post; redirect: boolean };
 ---
 
-<NoteShell lang="es" post={post} />
+{redirect ? <NoteRedirect post={post} /> : <NoteShell lang="es" post={post} />}

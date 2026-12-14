@@ -1,6 +1,6 @@
 ---
-// /notes and /es/notes: no list of its own, it opens the newest published note (the sidebar of
-// every note is the list). A static redirect: meta refresh + location.replace, noindex.
+// /notes and /es/notes: no list of its own, it opens the newest published note of its interface's
+// list (the sidebar of every note is the list). A static redirect: meta refresh + location.replace, noindex.
 import Base from '../layouts/Base.astro';
 import { getNotesContent } from '../i18n/docs/notes';
 import { getPosts, postUrl } from '../notes/load';
@@ -10,7 +10,7 @@ import type { Lang } from '../i18n';
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const t = getNotesContent(lang);
-const latest = getPosts()[0];
+const latest = getPosts(lang)[0];
 const target = latest ? postUrl(lang, latest.slug) : getRelativeLocaleUrl(lang, '/');
 ---
 

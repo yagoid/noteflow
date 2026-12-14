@@ -7,12 +7,16 @@
 // time from the URL hash (#<section> or #<section>--<heading>). Without JS all sections show one
 // after another and the tabs are plain anchors. Content, renderer and data: src/notes/load.ts;
 // client side (and the soft navigation between posts): src/notes/shell.ts.
+//
+// `lang` is the interface; `post` is the version of the post that interface shows (its own
+// language, or its only one). Everything that lists posts here is the list of that interface, and
+// the language switch goes to the same post in the other one: its translation when it has one.
 import '../styles/notes-editor.css';
 import Base from './Base.astro';
 import { getRelativeLocaleUrl } from 'astro:i18n';
 import { href } from '../lib/url';
 import { getNotesContent } from '../i18n/docs/notes';
-import { getGroups, postMdUrl, postUrl, sectionHtml, type Post } from '../notes/load';
+import { getGroups, languageSwitch, otherVersion, postMdUrl, postUrl, sectionHtml, type Post } from '../notes/load';
 import { themeCss } from '../notes/theme';
 import { sectionLineWeights } from '../notes/lib/sectionLine';
 import type { Lang } from '../i18n';
@@ -27,15 +31,20 @@ const t = getNotesContent(lang);
 // The closing card belongs to the article: it speaks the post's language.
 const tc = getNotesContent(post.lang).cta;
 const otherLang: Lang = lang === 'en' ? 'es' : 'en';
-const groups = getGroups();
+const groups = getGroups(lang);
 
 const homeHref = getRelativeLocaleUrl(lang, '/');
 const getHref = `${homeHref}#get`;
-const switchHref = getRelativeLocaleUrl(otherLang, `/notes/${post.slug}`);
+// The same post in the other interface (its translation, if it has one) and, by section, the
+// anchor of its match there: the client keeps the link on the section being read.
+const langSwitch = languageSwitch(post, lang);
+// The other language version, with its own slug: what hreflang and the JSON-LD declare.
+const twin = otherVersion(post);
+const localePaths = twin ? { [post.lang]: `/notes/${post.slug}`, [twin.lang]: `/notes/${twin.slug}` } : undefined;
 const privacyHref = getRelativeLocaleUrl(lang, '/privacy');
 const noteFile = `${post.slug}.noteflow`;
 const noteHref = href(`/notes/${noteFile}`);
-const searchHref = href('/notes/search.json');
+const searchHref = href(`${lang === 'es' ? '/es' : ''}/notes/search.json`);
 const postsBase = getRelativeLocaleUrl(lang, '/notes/').replace(/\/?$/, '/');
 
 const locale = lang === 'es' ? 'es-ES' : 'en-US';
@@ -73,6 +82,14 @@ const jsonLd = {
   url: pageUrl,
   mainEntityOfPage: pageUrl,
   encoding: { '@type': 'MediaObject', encodingFormat: 'text/markdown', contentUrl: mdUrl },
+  ...(twin ? {
+    [post.translationOf ? 'translationOfWork' : 'workTranslation']: {
+      '@type': 'BlogPosting',
+      headline: twin.title,
+      inLanguage: twin.lang,
+      url: new URL(postUrl(twin.lang, twin.slug), Astro.site).href,
+    },
+  } : {}),
   image: new URL(href('/screenshots/noteflow-mosaico.png'), Astro.site).href,
   author: { '@type': 'Organization', name: t.jsonLd.publisher, url: new URL(homeHref, Astro.site).href },
   publisher: {
@@ -95,6 +112,7 @@ const client = {
   searchHref,
   postsBase,
   post: post.slug,
+  langSections: langSwitch.sections,
   moreSections: t.sidebar.moreSections,
   lessSections: t.sidebar.lessSections,
   checklist: t.checklist,
@@ -119,7 +137,7 @@ const ICON = {
 const sideKey = { key: 'Ctrl' };
 ---
 
-<Base lang={lang} path={`/notes/${post.slug}`} title={`${post.title} — ${t.meta.titleSuffix}`} description={post.description} jsonLd={jsonLd} alternates={[{ type: 'text/markdown', href: mdUrl }]}>
+<Base lang={lang} path={`/notes/${post.slug}`} localePaths={localePaths} title={`${post.title} — ${t.meta.titleSuffix}`} description={post.description} jsonLd={jsonLd} alternates={[{ type: 'text/markdown', href: mdUrl }]}>
   <style is:inline set:html={themeCss()}></style>
   <!-- JS on (html.nfn-js) and, on desktop, the sidebar the reader hid (src/notes/shell.ts), before the first paint. -->
   <script is:inline>
@@ -133,7 +151,7 @@ const sideKey = { key: 'Ctrl' };
       <button type="button" class="nfn-icon-btn nfn-menu" data-side-toggle aria-controls="nfn-side" aria-expanded="false" aria-label={t.top.openSidebar} set:html={ICON.menu}></button>
       <a class="nfn-brand" href={homeHref} aria-label={t.top.home}>NOTEFLOW<span aria-hidden="true">_</span></a>
       <span class="nfn-sp"></span>
-      <a class="nfn-icon-btn nfn-lang" href={switchHref} aria-label={t.top.langSwitch.aria} hreflang={otherLang}>{t.top.langSwitch.label}</a>
+      <a class="nfn-icon-btn nfn-lang" href={langSwitch.href} aria-label={t.top.langSwitch.aria} hreflang={otherLang}>{t.top.langSwitch.label}</a>
       <button type="button" class="nfn-icon-btn" data-theme-toggle aria-label={t.top.theme}><span class="nf-theme-icon">☀</span></button>
       <a class="nfn-btn nfn-btn-primary nfn-get" href={getHref}><Fragment set:html={ICON.download} />{t.top.download}</a>
     </header>

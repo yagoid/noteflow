@@ -5,6 +5,12 @@
 // loads; this module only adds what the page needs: ids on headings, disabled checkboxes (the
 // client script enables them: ./checklists.ts), links between published sections, a placeholder for
 // drawings and images inlined from the folder.
+//
+// Two languages: a post may have a translation, which is another post folder (publish.json
+// `translationOf`, paired by scripts/note-translations.mjs). The interface in a language lists
+// each post in that language, or in the only one it has (getPosts); the other version's slug
+// under that interface is a redirect to its own page (getRedirects). The .md and the .noteflow
+// are one per folder, whatever the interface (getAllPosts).
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -13,6 +19,7 @@ import { getRelativeLocaleUrl } from 'astro:i18n'
 import { href } from '../lib/url'
 import { htmlFromMarkdown } from './lib/markdownHtml'
 import { colorOf, type TagColor } from './theme'
+import { pairTranslations } from '../../scripts/note-translations.mjs'
 import type { Lang } from '../i18n'
 
 declare const __NOTES_DIR__: string
@@ -35,6 +42,8 @@ interface PublishMeta {
   date: string
   hiddenSections?: string[]
   cta?: PostCta
+  /** Slug of the post this one translates (the other language version of the same post). */
+  translationOf?: string
 }
 
 export interface Heading {
@@ -67,8 +76,10 @@ export interface Post {
   title: string
   group: string
   groupColor: TagColor
-  /** Language of the content (the interface follows the page's locale). */
+  /** Language of the content. */
   lang: Lang
+  /** publish.json `translationOf`, as written; the pair that holds is otherVersion(post). */
+  translationOf?: string
   description: string
   /** First publication, YYYY-MM-DD (publish.json). */
   date: string
@@ -208,6 +219,7 @@ function readPost(postDir: string): Post | null {
     group: meta.group,
     groupColor: colorOf(meta.group),
     lang: meta.lang === 'es' ? 'es' : 'en',
+    ...(typeof meta.translationOf === 'string' && meta.translationOf ? { translationOf: meta.translationOf } : {}),
     description: meta.description,
     date: meta.date,
     updated: iso(fm.updated) || meta.date,
@@ -218,10 +230,25 @@ function readPost(postDir: string): Post | null {
   }
 }
 
-let cache: Post[] | null = null
+const otherLang = (lang: Lang): Lang => (lang === 'en' ? 'es' : 'en')
 
-/** Every published post, newest first (publication date, then last edit). */
-export function getPosts(): Post[] {
+interface Library {
+  /** Every post folder, newest first (publication date, then last edit). */
+  posts: Post[]
+  /** slug → the other language version of that post. */
+  twins: Map<string, Post>
+}
+
+let cache: Library | null = null
+const warned = new Set<string>()
+/** Build warnings, once each (the dev server reads the folder again on every request). */
+function warn(msg: string) {
+  if (warned.has(msg)) return
+  warned.add(msg)
+  console.warn(`[notes] ${msg}`)
+}
+
+function library(): Library {
   if (cache && !import.meta.env.DEV) return cache
   const dir = __NOTES_DIR__
   const posts = fs.existsSync(dir)
@@ -231,14 +258,60 @@ export function getPosts(): Post[] {
       .filter((p): p is Post => p !== null)
     : []
   posts.sort((a, b) => b.date.localeCompare(a.date) || b.updated.localeCompare(a.updated) || a.title.localeCompare(b.title))
-  cache = posts
-  return posts
+  const bySlug = new Map(posts.map((p) => [p.slug, p]))
+  const pairs = pairTranslations(posts.map((p) => ({
+    slug: p.slug, lang: p.lang, translationOf: p.translationOf, sections: p.sections.map((s) => s.id),
+  })))
+  const twins = new Map<string, Post>()
+  for (const [slug, twin] of pairs.twins) twins.set(slug, bySlug.get(twin) as Post)
+  // Warnings, never errors: pages.yml deploys on every push and a broken build blocks the whole site.
+  for (const w of pairs.warnings) warn(w)
+  for (const p of posts) {
+    if (twins.has(p.slug)) continue
+    const other = otherLang(p.lang)
+    warn(`"${p.slug}" has no "${other}" version: ${other === 'es' ? '/es' : ''}/notes/${p.slug}/ shows it in "${p.lang}"`)
+  }
+  cache = { posts, twins }
+  return cache
 }
 
-/** The sidebar: groups ordered by their newest post, posts newest first inside each. */
-export function getGroups(): PostGroup[] {
+/** Every post folder, newest first: one .md and one .noteflow each, whatever the interface. */
+export const getAllPosts = (): Post[] => library().posts
+
+// In `lib`, so a caller that asks several times reads the folder once (the dev server never caches it).
+const twinIn = (lib: Library, post: Post): Post | undefined => lib.twins.get(post.slug)
+const versionIn = (lib: Library, post: Post, lang: Lang): Post => (post.lang === lang ? post : twinIn(lib, post) ?? post)
+
+/** The other language version of a post (its translation, or the original it translates), if it has one. */
+export const otherVersion = (post: Post): Post | undefined => twinIn(library(), post)
+
+/** The version of a post the interface in `lang` shows: the one in `lang`, or the only one there is. */
+export const versionFor = (post: Post, lang: Lang): Post => versionIn(library(), post, lang)
+
+/** The posts of the interface in `lang`, newest first: each post once, in `lang` when it has that version. */
+export function getPosts(lang: Lang): Post[] {
+  const lib = library()
+  return lib.posts.filter((p) => versionIn(lib, p, lang).slug === p.slug)
+}
+
+/**
+ * The posts the interface in `lang` does not show because it shows their translation: their slug
+ * under that interface (/notes/<slug>/ may be a link already shared) redirects to their own page,
+ * postUrl(post.lang, post.slug).
+ */
+export function getRedirects(lang: Lang): Post[] {
+  const lib = library()
+  return lib.posts.filter((p) => versionIn(lib, p, lang).slug !== p.slug)
+}
+
+/** The search index of the interface in `lang` (…/notes/search.json): one row per section of its posts. */
+export const searchIndex = (lang: Lang): string => JSON.stringify(getPosts(lang).flatMap((post) =>
+  post.sections.map((s) => ({ p: post.slug, t: post.title, s: s.slug, n: s.name, x: s.text }))))
+
+/** The sidebar of the interface in `lang`: groups ordered by their newest post, posts newest first inside each. */
+export function getGroups(lang: Lang): PostGroup[] {
   const groups = new Map<string, PostGroup>()
-  for (const post of getPosts()) {
+  for (const post of getPosts(lang)) {
     const g = groups.get(post.group) ?? { name: post.group, color: post.groupColor, posts: [] }
     g.posts.push(post)
     groups.set(post.group, g)
@@ -250,6 +323,23 @@ export function getGroups(): PostGroup[] {
 export const postUrl = (lang: Lang, slug: string, hash = '') =>
   getRelativeLocaleUrl(lang, `/notes/${slug}`).replace(/\/?$/, '/') + (hash ? `#${hash}` : '')
 
+/**
+ * Where the language switch of `post`'s page (interface in `lang`) goes: the same post in the other
+ * interface, and for each section of this version the anchor of its match there (sections pair by
+ * id: their names, and so their anchors, are translated). A section without a match is left out:
+ * the switch then opens the top of the note.
+ */
+export function languageSwitch(post: Post, lang: Lang): { href: string; sections: Record<string, string> } {
+  const other = versionFor(post, otherLang(lang))
+  const sections: Record<string, string> = {}
+  for (const s of post.sections) {
+    const match = other.sections.find((o) => o.id === s.id)
+    // The first section there needs no anchor: it is the one a page opens on.
+    if (match && match !== other.sections[0]) sections[s.slug] = match.slug
+  }
+  return { href: postUrl(otherLang(lang), other.slug), sections }
+}
+
 export interface DrawingLabels {
   title: string
   hint: string
@@ -260,18 +350,25 @@ export interface DrawingLabels {
  * A section's HTML for a page in `lang`: links to published sections become links (in this
  * post: its anchor; in another: that post's page in the same locale), the rest stay text; a
  * drawing becomes a placeholder (the web has no drawing view), Mermaid keeping its source folded.
+ * A link names a note id, and each language version has its own: whichever version it names, it
+ * goes to the one this interface shows (a translation may keep the original's ids in its links).
  */
 export function sectionHtml(post: Post, section: PostSection, lang: Lang, labels: DrawingLabels): string {
-  const posts = getPosts()
+  const lib = library()
   return section.html
     .replace(
       /<span data-type="section-relation" data-note-id="([^"]*)" data-section-id="([^"]*)"(?: data-view="[^"]*")?>([\s\S]*?)<\/span>/g,
       (_m, noteId: string, sectionId: string, label: string) => {
-        const target = decode(noteId) === post.noteId ? post : posts.find((p) => p.noteId === decode(noteId))
-        const sec = target?.sections.find((s) => s.id === decode(sectionId))
-        if (!target || !sec) return `<span class="nfn-rel-off">${label}</span>`
-        const url = target === post ? `#${sec.slug}` : postUrl(lang, target.slug, sec.slug)
-        return `<a class="nfn-rel" href="${url}" data-type="section-relation"${target === post ? ` data-tab="${sec.slug}"` : ''}>${label}</a>`
+        const named = decode(noteId) === post.noteId ? post : lib.posts.find((p) => p.noteId === decode(noteId))
+        const id = decode(sectionId)
+        if (!named?.sections.some((s) => s.id === id)) return `<span class="nfn-rel-off">${label}</span>`
+        const here = named.slug === post.slug || twinIn(lib, named)?.slug === post.slug
+        const target = here ? post : versionIn(lib, named, lang)
+        // Published in the version the link names but not in this one (a pair out of step): the top of the note.
+        const sec = target.sections.find((s) => s.id === id)
+        if (!sec && here) return `<span class="nfn-rel-off">${label}</span>`
+        const url = here ? `#${sec!.slug}` : postUrl(lang, target.slug, sec?.slug)
+        return `<a class="nfn-rel" href="${url}" data-type="section-relation"${here ? ` data-tab="${sec!.slug}"` : ''}>${label}</a>`
       },
     )
     .replace(
@@ -289,7 +386,7 @@ export function sectionHtml(post: Post, section: PostSection, lang: Lang, labels
     )
 }
 
-/** Absolute URL of a post's page in `lang` (site + base of astro.config.mjs). */
+/** Absolute URL of a post's page under the interface in `lang` (site + base of astro.config.mjs). */
 export const postAbsUrl = (site: URL | undefined, lang: Lang, slug: string) => new URL(postUrl(lang, slug), site).href
 
 /** Absolute URL of a post as one Markdown file (/notes/<slug>.md, one per post). */
@@ -312,6 +409,7 @@ export function postMarkdown(post: Post, site: URL | undefined, labels: Markdown
   const header = [
     `# ${post.title}`,
     '',
+    // Its own language's interface: the one address of this version that is always a real page.
     `> ${labels.source}: ${postAbsUrl(site, post.lang, post.slug)}`,
     `> ${labels.published}: ${post.date}${updated > post.date ? ` · ${labels.updated}: ${updated}` : ''}`,
     '>',

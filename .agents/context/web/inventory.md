@@ -253,6 +253,7 @@ legales" (ruta de borrado de cuenta).
 
 Notas de NoteFlow publicadas como posts (arquitectura en `.agents/context/web.md` § "Notas publicadas").
 Cada post es una carpeta `src/content/notes/<slug>/` que se commitea; `pages.yml` la publica con el push.
+Cada versión de idioma es una carpeta distinta, con su slug.
 
 - **Publicar:** `npm run publish-note -- "<título>" --group "<grupo>" --slug <slug> --lang es
   --description "…"` (desde `docs/`). Resuelve la nota con `noteflow path` (solo lectura: el CLI escribe
@@ -265,7 +266,18 @@ Cada post es una carpeta `src/content/notes/<slug>/` que se commitea; `pages.yml
   imagen que enlazan las secciones.
 - **Republicar:** el mismo comando, sin más opciones: reemplaza la copia y conserva de `publish.json` la
   fecha y lo que no cambien las opciones. Cambiar el slug exige despublicar antes.
-- **Despublicar:** borrar la carpeta del post.
+- **Despublicar:** borrar la carpeta del post (y la de su traducción, o quitarle `translationOf`).
+- **Traducir un post:** la traducción no es una nota de NoteFlow: es una carpeta de post que se escribe
+  y se mantiene a mano en el repo. Copia de la carpeta del original con el texto traducido y, propio de
+  ella: slug en su idioma, `lang`, `group` y `cta` traducidos, `description`, un `id` nuevo en `note.md`,
+  título y nombres de sección traducidos, y `"translationOf": "<slug del original>"` en `publish.json`.
+  Se conservan los ids de sección, sus nombres de fichero y su orden: por ellos se emparejan el cambio
+  de idioma y los enlaces entre posts. Qué página sale de cada carpeta: `.agents/context/web.md`
+  § "Dos idiomas, una dirección por idioma".
+- **Republicar un post traducido:** `publish-note` avisa de que tiene traducción y de si sus secciones
+  ya no coinciden; la traducción se actualiza a mano en el mismo commit. `translationOf` se conserva al
+  republicar y `--translation-of <slug>` lo fija (vacío, lo quita). `npm run build` repite los avisos
+  (`[notes] …`).
 - **Tarjeta final:** `--cta-title`, `--cta-text` y `--cta-prompt` (en el idioma del post; un valor vacío
   quita el campo) sustituyen el texto por defecto de `src/i18n/docs/notes.{en,es}.ts` y añaden el paso 3
   de «Con NoteFlow» con el prompt copiable. `--cta-web-prompt` cambia el prompt de «Sin instalar nada»;
@@ -273,8 +285,8 @@ Cada post es una carpeta `src/content/notes/<slug>/` que se commitea; `pages.yml
   tarjeta sin párrafo, `"text": ""` a mano en `publish.json` (el flag vacío vuelve al texto por defecto).
   El texto no debe decir que hace falta la app: la pestaña «Sin instalar nada» comparte la tarjeta.
   «Contexto para agentes — Plan» lleva los dos propios.
-- **Markdown para agentes:** `/notes/<slug>.md` se genera solo con cada build; su cabecera sale de
-  `markdown` en `notes.{en,es}.ts` (idioma del post).
+- **Markdown para agentes:** `/notes/<slug>.md` se genera solo con cada build, uno por carpeta (la
+  traducción tiene el suyo); su cabecera sale de `markdown` en `notes.{en,es}.ts` (idioma del post).
 - **Barra lateral:** grupos por `group` de `publish.json`, ordenados por su post más reciente; dentro, por
   `date` (primera publicación). El color de grupo y de sección sale de su nombre, como en la app sin color
   propio.

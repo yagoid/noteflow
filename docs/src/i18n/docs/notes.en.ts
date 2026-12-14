@@ -1,8 +1,9 @@
 // English interface copy of the published notes (/notes/<slug>, NoteShell.astro) — source of truth
-// for the shape: `NotesContent = typeof notesEn` (see notes.es.ts). The notes themselves are not
-// translated: each post is in its own language (publish.json `lang`); only this chrome follows the
-// page's locale. The import path names the app's real labels: src/i18n/en/settings.ts (nav.data,
-// data.importNotes) and exportImport.ts (sources.noteflow.label) of the repo.
+// for the shape: `NotesContent = typeof notesEn` (see notes.es.ts). This is the chrome only: the
+// notes are post folders, one per language version (publish.json `lang` and `translationOf`), and
+// each interface lists the version in its language. The import path names the app's real labels:
+// src/i18n/en/settings.ts (nav.data, data.importNotes) and exportImport.ts (sources.noteflow.label)
+// of the repo.
 
 export const notesEn = {
   meta: {
@@ -11,6 +12,8 @@ export const notesEn = {
     indexTitle: 'Notes — NoteFlow',
     indexDescription: 'Notes published with NoteFlow, the Markdown notes app for developers.',
     redirecting: 'Opening the latest note…',
+    // The page left at the other language's address of a translated note (it redirects to the note).
+    redirectingNote: 'Opening the note…',
   },
   top: {
     home: 'NoteFlow home',

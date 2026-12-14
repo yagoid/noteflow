@@ -1,0 +1,13 @@
+{
+  "slug": "where-nobody-looks",
+  "group": "AI agents",
+  "lang": "en",
+  "description": "A skill that makes an AI agent understand any system from the inside and find, with the rules that exist, the opportunity nobody has seen. With the full text to copy.",
+  "date": "2026-12-14",
+  "translationOf": "donde-nadie-mira",
+  "cta": {
+    "title": "Want your agent to think like this?",
+    "prompt": "install the skill from the note Where nobody looks: save the block in the section The skill to ~/.claude/skills/where-nobody-looks/SKILL.md",
+    "webPrompt": "Read {url} and save the block in the section \"The skill\", as is, to ~/.claude/skills/where-nobody-looks/SKILL.md."
+  }
+}
