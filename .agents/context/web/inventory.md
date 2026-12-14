@@ -187,11 +187,11 @@ Piezas de composición reutilizables en `FeaturesPage.astro`.
 **Clips de `/features`:** `public/clips/<id>.<lang>.{webm,webp}` (960×600, en bucle, sin audio, tema
 oscuro). Son copias de los clips del tour que graba `scripts/whats-new-capture.cjs`
 (`.agents/context/release/capture.md`); solo se copian los que usa alguna página. `themes` es un recorte
-del tramo de Apariencia del clip `more` del tour; `floating-sidebar` se graba aparte con `--only
-floating-sidebar --out <dir>`. Para refrescar uno: copiar el `.webm` de `src/assets/whats-new/` del repo y
+del tramo de Apariencia del clip `more` del tour; `section-map` y `floating-sidebar` ya no están en el
+tour y se graban aparte con `--only <id> --out <dir>`. Para refrescar uno: copiar el `.webm` de `src/assets/whats-new/` del repo y
 convertir su `.png` a `.webp` (`ffmpeg -i x.png -c:v libwebp -quality 82 x.webp`). Si cambia la UI que
 enseña un clip, regrabarlo y revisar su `clipLabel`. **Desfase abierto:** `brain`, `quick-capture` y
-`section-map` se regrabaron en el tour con otro guion y las copias de la web siguen siendo las anteriores.
+`section-map` se regrabaron (`section-map`, antes de salir del tour) con otro guion y las copias de la web siguen siendo las anteriores.
 
 Mocks animados (`StickyMock`, el candado de `#encryption`) solo animan una vez o por interacción; nada en
 bucle infinito, y con reduced-motion o sin JS quedan en estado estático.

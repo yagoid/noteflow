@@ -120,9 +120,9 @@ node scripts/whats-new-capture.cjs --app <dir> [--only brain,ai] [--lang en|es|a
 - Requiere `playwright` (devDependency) y `ffmpeg` en el PATH. Abre ventanas reales en pantalla (~30 s
   por clip): no usar ratón ni teclado sobre ellas mientras graba. Revisar los clips a ojo (`--frames
   <dir>` guarda los frames y 4 PNG de muestra por clip).
-- Todo lo de `src/assets/whats-new/` se empaqueta en la app. `floating-sidebar` ya no es diapositiva: su
-  toma (`webOnly`) solo sirve a la web (`docs/public/clips`) y se pide con `--only floating-sidebar --out
-  <dir fuera de src/assets>`.
+- Todo lo de `src/assets/whats-new/` se empaqueta en la app. `section-map` y `floating-sidebar` ya no son
+  diapositivas: su toma (`webOnly`) solo sirve a la web (`docs/public/clips`) y se pide con `--only <id>
+  --out <dir fuera de src/assets>`.
 
 ### Reglas de seguridad y privacidad (valen para todos los scripts de captura)
 

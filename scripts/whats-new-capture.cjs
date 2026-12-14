@@ -10,9 +10,9 @@
 //             Tip: point it at a clean worktree of HEAD (npm run build there) so a dirty
 //             tree or a parallel build never ends up in the clips.
 //   --only    comma-separated clip ids (default: all). Ids: sections, kanban, links-palette,
-//             quick-capture, windows, brain, ai, agents, sync, section-map, snippets, agent-tasks,
-//             linked-files, drawings, more; floating-sidebar is web-only (no longer in the tour):
-//             only with --only, and with --out pointing outside src/assets (else the app bundles it again).
+//             quick-capture, windows, brain, ai, agents, sync, snippets, agent-tasks, linked-files,
+//             drawings, more; section-map and floating-sidebar are web-only (no longer in the tour):
+//             only with --only, and with --out pointing outside src/assets (else the app bundles them again).
 //   --lang    en | es | all (default: all).
 //   --out     output dir (default: src/assets/whats-new). Writes <id>.<lang>.webm + .png poster.
 //   --frames  keep the raw captured frames + sample PNGs here (debug); default: temp dir, deleted.
@@ -1158,7 +1158,9 @@ const CLIPS = {
   // Rest on the folded line under a note → its section map unfolds → click a cell → the note
   // opens there (its map stays open in the row); then the sidebar's ⋯ menu switches the style
   // to "As row" for real, and every note shows its sections.
+  // Web-only (docs/public/clips): no longer a tour slide, so it is not recorded by default.
   'section-map': {
+    webOnly: true,
     speed: 1.2,
     launch: (T) => ({
       size: { width: 900, height: 563 },

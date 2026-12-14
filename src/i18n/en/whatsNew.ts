@@ -36,7 +36,7 @@ export const whatsNew = {
       body: 'Type / → Link section to connect ideas across notes. {palette} opens the command palette to reach any note or action.',
     },
     'quick-capture': {
-      title: 'Capture in a second',
+      title: 'Temporary notes',
       body: 'Need a scratchpad? The timer button in the sidebar ({tempNote}) opens a temporary note: jot it down and it deletes itself after 24 h. Change when from its date, or make it permanent. And {showApp} brings NoteFlow up from anywhere.',
     },
     windows: {
@@ -58,10 +58,6 @@ export const whatsNew = {
     sync: {
       title: 'Your notes, on every device',
       body: 'Sync privately to your own GitHub repo, or turn on NoteFlow Cloud with optional end-to-end encryption.',
-    },
-    'section-map': {
-      title: 'Every section at a glance',
-      body: 'Under each note in the sidebar, a thin line maps its sections: rest the mouse on it to unfold them, click one to jump straight there. Prefer the always-visible row? Switch it from the ⋯ menu at the bottom of the sidebar → Sections.',
     },
     snippets: {
       title: 'Snippets, one click away',
@@ -109,7 +105,7 @@ export const whatsNew = {
     themes: 'Themes & accents',
     alarms: 'Tasks with alarms',
     split: 'Split view ({split})',
-    cli: 'CLI for your terminal & agents',
+    allContent: 'All content view',
     import: 'Import from Notion, Keep & OneNote',
     // release-2-3-0
     tables: 'Spreadsheet-style tables',
@@ -139,7 +135,7 @@ export const whatsNew = {
     themes: 'Pick one of 14 light and dark themes in Settings → Appearance, and fine-tune the accent colour, font and editor colours there.',
     alarms: "Hover a task and click its calendar icon to set a deadline and an alarm time. You'll get a system notification right on time.",
     split: '{split} a note in the sidebar (or right-click it → Open alongside) to open it next to the current one.',
-    cli: 'The noteflow command that ships with the app reads and writes your notes from any terminal. AI agents such as Claude Code or Codex get its skill too (Settings → AI → CLI skill).',
+    allContent: 'The grid button next to the sidebar search opens every note full screen: your groups and folders on the left, the notes by date or in your order in the middle, and the selected section on the right, ready to edit. Click a group name in the sidebar to open it there.',
     import: 'Go to Settings → Data → Import notes and choose Notion, Google Keep or OneNote: it shows you how to export your notes from there.',
     tables: "Insert one with /table. Hover a cell for its row and column handles (menus, drag to move), drag a column's right edge to resize it, select cells to see their sum, and copy or paste to and from Excel or Sheets.",
     versionHistory: "With NoteFlow Cloud, each section keeps its earlier versions for 30 days. Open the section's ⋯ menu in the editor (or right-click its tab) → Version history to compare, preview and restore one.",

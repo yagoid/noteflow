@@ -32,7 +32,7 @@ export const whatsNew: Messages['whatsNew'] = {
       body: 'Escribe / → Enlazar sección para conectar ideas entre notas. {palette} abre la paleta de comandos para llegar a cualquier nota o acción.',
     },
     'quick-capture': {
-      title: 'Captura en un segundo',
+      title: 'Notas temporales',
       body: '¿Necesitas un borrador? El botón del temporizador en el sidebar ({tempNote}) abre una nota temporal: apúntalo y se borra sola en 24 h. Cambia cuándo desde su fecha o hazla permanente. Y {showApp} trae NoteFlow desde cualquier sitio.',
     },
     windows: {
@@ -54,10 +54,6 @@ export const whatsNew: Messages['whatsNew'] = {
     sync: {
       title: 'Tus notas, en todos tus dispositivos',
       body: 'Sincroniza en privado con tu propio repo de GitHub o activa NoteFlow Cloud con cifrado de extremo a extremo opcional.',
-    },
-    'section-map': {
-      title: 'Todas tus secciones de un vistazo',
-      body: 'Bajo cada nota del sidebar, una línea fina dibuja sus secciones: deja el ratón encima para desplegarlas y haz clic en una para ir directo. ¿Prefieres la fila siempre visible? Cámbialo en el menú ⋯ de abajo del sidebar → Secciones.',
     },
     snippets: {
       title: 'Fragmentos a un clic',
@@ -99,7 +95,7 @@ export const whatsNew: Messages['whatsNew'] = {
     themes: 'Temas y acentos',
     alarms: 'Tareas con alarma',
     split: 'Vista dividida ({split})',
-    cli: 'CLI para tu terminal y agentes',
+    allContent: 'Vista de todo el contenido',
     import: 'Importar de Notion, Keep y OneNote',
     tables: 'Tablas tipo hoja de cálculo',
     versionHistory: 'Historial de versiones',
@@ -125,7 +121,7 @@ export const whatsNew: Messages['whatsNew'] = {
     themes: 'Elige entre 14 temas claros y oscuros en Ajustes → Apariencia y ajusta ahí el color de acento, la fuente y los colores del editor.',
     alarms: 'Pasa el ratón por una tarea y pulsa su icono de calendario para ponerle fecha límite y hora de alarma. Te avisará una notificación del sistema a su hora.',
     split: '{split} sobre una nota del sidebar (o clic derecho → Abrir en paralelo) para abrirla junto a la actual.',
-    cli: 'El comando noteflow, que viene con la app, lee y escribe tus notas desde cualquier terminal. Agentes de IA como Claude Code o Codex reciben también su skill (Ajustes → IA → Skill del CLI).',
+    allContent: 'El botón de cuadrícula junto a la búsqueda del sidebar abre todas tus notas a pantalla completa: tus grupos y carpetas a la izquierda, las notas por fecha o en tu orden en el centro y la sección elegida a la derecha, lista para editar. Haz clic en el nombre de un grupo del sidebar para abrirlo ahí.',
     import: 'Ve a Ajustes → Datos → Importar notas y elige Notion, Google Keep u OneNote: te explica cómo exportar tus notas desde allí.',
     tables: 'Inserta una con /table. Pasa el ratón por una celda para ver las asas de su fila y su columna (menús, arrastrar para mover), arrastra el borde derecho de una columna para cambiar su ancho, selecciona celdas para ver su suma y copia o pega desde y hacia Excel o Sheets.',
     versionHistory: 'Con NoteFlow Cloud, cada sección guarda sus versiones anteriores durante 30 días. Abre el menú ⋯ de la sección en el editor (o clic derecho en su pestaña) → Historial de versiones para compararlas, previsualizarlas y restaurar una.',

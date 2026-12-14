@@ -74,8 +74,8 @@ vistas, en modo `new` (cabecera con la versión de la app). Ids guardados que ya
 ### Diapositivas de versión
 
 Lo que una versión trae sin vídeo propio va en una diapositiva por versión, id `release-X-Y-Z`
-(`since: 'X.Y.Z'`, `release: true`), con la rejilla de chips desplegables de `more`. Va justo después de las
-diapositivas de su versión y antes de `more`.
+(`since: 'X.Y.Z'`, `release: true`), con la rejilla de chips desplegables de `more`. Va después de la última
+diapositiva de su versión y antes de `more`.
 
 - En modo `new` sale como cualquier pendiente.
 - En `discover` (instalación nueva) no se muestra («también nuevo en la v2.3» no dice nada a quien no usó la
@@ -203,4 +203,6 @@ ni repintados por fotograma.
 
 Los usuarios que ya vieron el resto reciben solo las nuevas en el siguiente arranque. Nunca renombrar ni
 reutilizar un id (lo guarda `whatsNewSeen` y lo usa el script de captura); para retirar una diapositiva,
-quitarla del array (su id guardado es inocuo).
+quitarla del array (su id guardado es inocuo),
+borrar su copy y sus clips de `src/assets/whats-new/` (se empaquetan aunque nadie los use) y, si la web
+usa el clip, marcar su toma `webOnly` en el script de captura.
