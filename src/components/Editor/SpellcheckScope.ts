@@ -8,8 +8,8 @@ import { useSpellcheckStore } from '../../stores/spellcheckStore'
 
 // Spell check in the note editor (the editor root has spellcheck="true"; Chromium underlines
 // nothing while the switch of Settings → Editor is off). This leaves out code, links, URLs and
-// e-mail addresses, and the blocks written in a language the dictionaries don't cover
-// (lib/spellcheckScope.ts), with `spellcheck="false"` decorations: the schema — shared with the
+// e-mail addresses, struck-through text and done tasks, name-like words and the built-in word
+// list, and the blocks written in a language the dictionaries don't cover (lib/spellcheckScope.ts), with `spellcheck="false"` decorations: the schema — shared with the
 // md↔html round-trip tests — stays as it is. Context: `.agents/context/editor/spellcheck.md`.
 
 const spellcheckKey = new PluginKey<DecorationSet>('spellcheckScope')

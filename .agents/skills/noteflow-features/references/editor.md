@@ -141,17 +141,24 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
   contraseñas nunca se copian.
 - En una celda de tabla, Cortar/Copiar/Pegar encabezan el menú de la celda. También con la tecla de menú
   o `Shift+F10`; `↑`/`↓`, `Enter` y `Esc`.
-- Sobre una palabra subrayada en rojo, el menú empieza por hasta 5 sugerencias (o «Sin sugerencias») y
-  **Añadir al diccionario**. Elegir una la sustituye conservando el formato; `Ctrl+Z` la deshace.
+- Sobre una palabra marcada, el menú empieza por **una sola sugerencia**, la más parecida a lo escrito
+  (o «Sin sugerencias»), e **Ignorar corrección** (la palabra deja de marcarse en todas partes y se
+  recuerda). Elegir la sugerencia la sustituye conservando el formato; `Ctrl+Z` la deshace.
 
 ### Corrector ortográfico
 
-- El del sistema (Chromium), activado por defecto: subraya en rojo en el modo markdown y en los campos de
-  texto; nunca en el modo texto, el código, los enlaces, las URLs ni los correos.
+- El del sistema (Chromium), activado por defecto: marca con un punteado rojo discreto en el modo
+  markdown y en los campos de texto; nunca en el modo texto, el código, los enlaces, las URLs, los
+  correos, el texto tachado ni las tareas hechas.
+- **No marca nombres ni código:** palabras con mayúscula interna o todo en mayúsculas (GitHub, MCP), con
+  dígitos o guion bajo, rutas y dominios (`r/unixporn`, `daily.dev`), una palabra Capitalizada a media
+  frase (un nombre propio), ni una lista integrada de vocabulario técnico en cualquier posición
+  («NoteFlow», «GitHub», «prompt», «skill», «commitear»…). La primera palabra de una frase sí se corrige.
 - **No llena de rojo otro idioma:** un párrafo claramente escrito en un idioma sin diccionario activo no
   se subraya (los cortos siguen a la sección); en la duda, sí. En macOS el sistema detecta el idioma solo.
 - Ajustes → Editor → **Spell check** (de cada equipo): interruptor y **Dictionaries**: `Automatic` (idioma
-  de la app y del sistema) o `Choose` (hasta 5 entre los que ofrece el sistema). En macOS no hay lista.
+  de la app y del sistema, más siempre inglés) o `Choose` (hasta 5 entre los que ofrece el sistema, tal
+  cual). En macOS no hay lista.
 
 ### Imágenes
 

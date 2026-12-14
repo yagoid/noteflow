@@ -31,7 +31,7 @@ const isFromKeyboard = (e: MouseEvent) => (e as PointerEvent).pointerType === ''
  *
  * On editable text the right click is NOT cancelled: only then does Chromium tell main the
  * misspelled word under it (`spellcheck:context`), which the menu waits for, briefly, to
- * offer its suggestions on top. Electron draws no menu of its own meanwhile.
+ * offer its likeliest fix on top. Electron draws no menu of its own meanwhile.
  */
 export function TextContextMenu() {
   const t = useT()
@@ -179,7 +179,7 @@ export function TextContextMenu() {
       <div ref={boxRef} role="menu" aria-label={t.textMenu.label} className="text-menu-box">
         {groups.map((group, g) => (
           <div key={g} role="group" className="text-menu-group">
-            {group[0] === 'addToDictionary' && (
+            {group[0] === 'ignoreWord' && (
               <div role="menuitem" aria-disabled="true" className="text-menu-item is-note">{t.textMenu.noSuggestions}</div>
             )}
             {group.map((command) => {
@@ -194,7 +194,7 @@ export function TextContextMenu() {
                   data-command={command}
                   className={`text-menu-item${suggestion !== null ? ' is-suggestion' : ''}${items[focus] === command ? ' is-focused' : ''}`}
                 >
-                  <span>{suggestion ?? t.textMenu[command as Exclude<TextMenuCommand, `suggest:${number}`>]}</span>
+                  <span>{suggestion ?? t.textMenu[command as Exclude<TextMenuCommand, 'suggest'>]}</span>
                   {KEYS[command] && <kbd>{clipboardKey(KEYS[command])}</kbd>}
                 </button>
               )

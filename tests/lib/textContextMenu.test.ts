@@ -6,7 +6,9 @@ import Paragraph from '@tiptap/extension-paragraph'
 import Text from '@tiptap/extension-text'
 import { TextSelection } from '@tiptap/pm/state'
 import { undo } from '@tiptap/pm/history'
-import { MAX_SPELLING_SUGGESTIONS, isTextField, pointInRects, suggestionOf, textMenuGroups } from '../../src/lib/textContextMenu'
+import {
+  bestSuggestion, isTextField, pointInRects, spellingDistance, suggestionOf, textMenuGroups,
+} from '../../src/lib/textContextMenu'
 import { misspellingRange, replaceMisspelling, runTextCommand, spellingFits, textMenuContext } from '../../src/lib/textCommands'
 import { copy, destroyEditor, makeEditor, markdown, selectCells } from '../helpers/tableEditor'
 
@@ -43,17 +45,18 @@ describe('textMenuGroups', () => {
 describe('textMenuGroups — spelling', () => {
   const editor = { kind: 'editor', editable: true, hasSelection: true, hasContent: true } as const
 
-  it('puts the suggestions and "add to dictionary" first', () => {
-    const spelling = { word: 'escrtio', suggestions: ['escrito', 'secretion', 'section', 'escrow', 'excretion', 'extra'] }
+  it('puts the likeliest suggestion and "ignore" first', () => {
+    // The checker's order with es+en: its first is not the fix.
+    const spelling = { word: 'escrtio', suggestions: ['secretion', 'escrito', 'section', 'escrow', 'excretion'] }
     const groups = textMenuGroups({ ...editor, spelling })
-    expect(groups[0]).toEqual([...Array.from({ length: MAX_SPELLING_SUGGESTIONS }, (_, i) => `suggest:${i}`), 'addToDictionary'])
+    expect(groups[0]).toEqual(['suggest', 'ignoreWord'])
     expect(groups.slice(1)).toEqual([['cut', 'copy', 'paste'], ['selectAll']])
-    expect(suggestionOf('suggest:0', spelling)).toBe('escrito')
+    expect(suggestionOf('suggest', spelling)).toBe('escrito')
     expect(suggestionOf('copy', spelling)).toBeNull()
   })
 
-  it('offers to keep the word without suggestions, and nothing on correct or read-only text', () => {
-    expect(textMenuGroups({ ...editor, spelling: { word: 'zxq', suggestions: [] } })[0]).toEqual(['addToDictionary'])
+  it('offers to ignore the word without suggestions, and nothing on correct or read-only text', () => {
+    expect(textMenuGroups({ ...editor, spelling: { word: 'zxq', suggestions: [] } })[0]).toEqual(['ignoreWord'])
     expect(textMenuGroups({ ...editor, spelling: { word: '', suggestions: [] } })[0]).toEqual(['cut', 'copy', 'paste'])
     expect(textMenuGroups({ ...editor, editable: false, spelling: { word: 'zxq', suggestions: ['a'] } })).toEqual([['copy']])
   })
@@ -214,5 +217,23 @@ describe('editor clipboard commands from the context menu', () => {
 
     expect(clipboardData.getData('text/plain')).toBe('First\nSecond')
     expect(clipboardData.getData('text/html')).toContain('<li><p>First</p></li>')
+  })
+})
+
+describe('bestSuggestion', () => {
+  it('takes the nearest: a swap counts one, a missing accent little, a split more', () => {
+    expect(bestSuggestion('escrtio', ['secretion', 'escrito', 'section'])).toBe('escrito')
+    expect(bestSuggestion('hosue', ['hose', 'house', 'horse'])).toBe('house')
+    expect(bestSuggestion('tanbien', ['tan bien', 'también', 'tambor'])).toBe('también')
+    expect(spellingDistance('tambien', 'también')).toBeLessThan(1)
+    expect(spellingDistance('Escrtio', 'escrito')).toBe(1)
+  })
+
+  it("keeps the checker's order in a tie, and the word's capitals", () => {
+    expect(bestSuggestion('cas', ['caso', 'casa'])).toBe('caso')
+    expect(bestSuggestion('Escrtio', ['secretion', 'escrito'])).toBe('Escrito')
+    expect(bestSuggestion('ESCRTIO', ['escrito'])).toBe('ESCRITO')
+    expect(bestSuggestion('githb', ['GitHub'])).toBe('GitHub')
+    expect(bestSuggestion('zxq', [])).toBeNull()
   })
 })

@@ -163,7 +163,7 @@ describe('TextContextMenu with spell check', () => {
   }
   const wait = (ms: number) => act(() => new Promise((done) => setTimeout(done, ms)))
 
-  it("leaves an editable field's right click to Chromium and puts main's suggestions first", async () => {
+  it("leaves an editable field's right click to Chromium and puts main's likeliest suggestion first", async () => {
     fire(field, 'pointerdown', { button: 2 })
     fire(field, 'mousedown', { button: 2 })
     expect(contextMenu(field).defaultPrevented).toBe(false)
@@ -172,20 +172,20 @@ describe('TextContextMenu with spell check', () => {
     expect(items()).toHaveLength(0)
     reply('txet', ['text', 'test'])
     await wait(5)
-    expect(commands()).toEqual(['suggest:0', 'suggest:1', 'addToDictionary', 'cut', 'copy', 'paste', 'selectAll'])
-    expect(item('suggest:0').textContent).toBe('text')
-    press(item('suggest:0'))
+    expect(commands()).toEqual(['suggest', 'ignoreWord', 'cut', 'copy', 'paste', 'selectAll'])
+    expect(item('suggest').textContent).toBe('text')
+    press(item('suggest'))
     expect(spellcheckReplace).toHaveBeenCalledWith('text')
     expect(document.activeElement).toBe(field)
   })
 
-  it('says there are no suggestions and can keep the word', async () => {
+  it('says there are no suggestions and can ignore the word', async () => {
     field.setSelectionRange(7, 11)
     await rightClick(field)
     reply('zxqv', [])
     await wait(5)
-    expect(commands()).toEqual(['No suggestions', 'addToDictionary', 'cut', 'copy', 'paste', 'selectAll'])
-    press(item('addToDictionary'))
+    expect(commands()).toEqual(['No suggestions', 'ignoreWord', 'cut', 'copy', 'paste', 'selectAll'])
+    press(item('ignoreWord'))
     expect(spellcheckAddWord).toHaveBeenCalledWith('zxqv')
   })
 
@@ -220,8 +220,8 @@ describe('TextContextMenu with spell check', () => {
     expect(items()).toHaveLength(0)
     reply('zxqv', ['zxq'], 80, 10)
     await wait(5)
-    expect(item('suggest:0').textContent).toBe('zxq')
-    press(item('suggest:0'))
+    expect(item('suggest').textContent).toBe('zxq')
+    press(item('suggest'))
     expect(spellcheckReplace).toHaveBeenCalledWith('zxq')
   })
 

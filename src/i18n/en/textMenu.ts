@@ -8,7 +8,8 @@ export const textMenu = {
   selectAll: 'Select all',
   copyLink: 'Copy link address',
   copyImage: 'Copy image',
-  // Spell check: a misspelled word was right-clicked (its suggestions come from the system's checker).
-  addToDictionary: 'Add to dictionary',
+  // Spell check: a misspelled word was right-clicked (its suggestion comes from the system's checker).
+  // Ignoring a word stops marking it for good, everywhere.
+  ignoreWord: 'Ignore spelling',
   noSuggestions: 'No suggestions',
 }

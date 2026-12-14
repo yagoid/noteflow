@@ -49,15 +49,29 @@ describe('matchSpellcheckLanguage', () => {
 
 describe('effectiveSpellcheckLanguages', () => {
   it('automatic: the app language first, then the system ones, without repeats', () => {
-    expect(effectiveSpellcheckLanguages({ chosen: null, uiLang: 'es', systemLanguages: ['es-ES'], available: AVAILABLE }))
-      .toEqual(['es-ES'])
     expect(effectiveSpellcheckLanguages({ chosen: null, uiLang: 'en', systemLanguages: ['de-AT', 'es-MX', 'ja'], available: AVAILABLE }))
       .toEqual(['en-US', 'de', 'es-MX'])
   })
 
-  it('chosen: only what this computer has, up to the cap', () => {
+  it('automatic: always English, once, last, within the cap', () => {
+    expect(effectiveSpellcheckLanguages({ chosen: null, uiLang: 'es', systemLanguages: ['es-ES'], available: AVAILABLE }))
+      .toEqual(['es-ES', 'en-US'])
+    // An English already there (the system's) is enough.
+    expect(effectiveSpellcheckLanguages({ chosen: null, uiLang: 'es', systemLanguages: ['en-GB'], available: AVAILABLE }))
+      .toEqual(['es-ES', 'en-GB'])
+    // A full list gives English its last place.
+    expect(effectiveSpellcheckLanguages({ chosen: null, uiLang: 'es', systemLanguages: ['de', 'fr', 'nl', 'pt-BR', 'nb'], available: AVAILABLE }))
+      .toEqual(['es-ES', 'de', 'fr', 'nl', 'en-US'])
+    // Without an English dictionary on this computer, nothing to add.
+    expect(effectiveSpellcheckLanguages({ chosen: null, uiLang: 'es', systemLanguages: [], available: ['es-ES', 'de'] }))
+      .toEqual(['es-ES'])
+  })
+
+  it('chosen: as it is (no English added), only what this computer has, up to the cap', () => {
     expect(effectiveSpellcheckLanguages({ chosen: ['fr-FR', 'xx', 'nl'], uiLang: 'es', systemLanguages: ['es-ES'], available: AVAILABLE }))
       .toEqual(['fr-FR', 'nl'])
+    expect(effectiveSpellcheckLanguages({ chosen: ['es-ES'], uiLang: 'es', systemLanguages: ['es-ES'], available: AVAILABLE }))
+      .toEqual(['es-ES'])
     const all = effectiveSpellcheckLanguages({ chosen: null, uiLang: 'en', systemLanguages: AVAILABLE, available: AVAILABLE })
     expect(all).toHaveLength(MAX_SPELLCHECK_LANGUAGES)
   })

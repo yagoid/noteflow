@@ -4,8 +4,9 @@
 // Pure helpers, no Electron imports, so they can be unit-tested. main.ts reads
 // settings.json → `spellcheck` ({ enabled?, languages? }: per device, because the
 // dictionaries a system offers differ) and applies the result to the default session.
-// Absent = on, automatic: the app's language plus the system's, each matched against
-// the session's `availableSpellCheckerLanguages`. Context:
+// Absent = on, automatic: the app's language plus the system's, and always English (notes
+// for developers mix in its technical words), each matched against the session's
+// `availableSpellCheckerLanguages`. Context:
 // `.agents/context/editor/spellcheck.md`.
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MAX_SPELLCHECK_LANGUAGES = void 0;
@@ -56,11 +57,15 @@ function matchSpellcheckLanguage(code, available) {
         ?? available.find((a) => base(a) === lang)
         ?? null;
 }
+/** Automatic adds it when no English comes from the app or the system. */
+const AUTO_ENGLISH = 'en-US';
 /**
- * The dictionaries to use: the chosen ones, or (automatic) the UI language and then the
- * system's preferred languages. Only available codes, no duplicates, at most the cap. If
- * none matches, the ones the session already has (`current`): nothing is set then, and what
- * Settings shows must be what Chromium checks with.
+ * The dictionaries to use: the chosen ones as they are, or (automatic) the UI language,
+ * then the system's preferred languages, then English if none of those is (a developer's
+ * notes are full of English words). Only available codes, no duplicates, at most the cap:
+ * English takes the last place if the list is full. If none matches, the ones the session
+ * already has (`current`): nothing is set then, and what Settings shows must be what
+ * Chromium checks with.
  */
 function effectiveSpellcheckLanguages(opts) {
     const wanted = opts.chosen ?? [UI_DICTIONARY[opts.uiLang] ?? opts.uiLang, ...opts.systemLanguages];
@@ -71,6 +76,11 @@ function effectiveSpellcheckLanguages(opts) {
             out.push(match);
         if (out.length >= exports.MAX_SPELLCHECK_LANGUAGES)
             break;
+    }
+    if (!opts.chosen && !out.some((code) => base(code) === 'en')) {
+        const english = matchSpellcheckLanguage(AUTO_ENGLISH, opts.available);
+        if (english)
+            out.splice(exports.MAX_SPELLCHECK_LANGUAGES - 1, Infinity, english);
     }
     return out.length > 0 ? out : (opts.current ?? []).slice(0, exports.MAX_SPELLCHECK_LANGUAGES);
 }

@@ -43,7 +43,7 @@
   escuchador de este va en `window` en burbuja, el último, así que nadie mira después si lo canceló.
 - **Corrector ortográfico:** sobre una superficie editable (salvo contraseñas) el menú **no** cancela el
   `contextmenu`, para que main reciba la palabra mal escrita, y espera su respuesta antes de abrirse; si
-  hay palabra, las sugerencias y «Añadir al diccionario» van en el primer grupo. Detalle en
+  hay palabra, su sugerencia más probable e «Ignorar corrección» van en el primer grupo. Detalle en
   `.agents/context/editor/spellcheck.md`.
 - **Convive con popovers que se cierran solos:** los eventos de puntero sobre el menú se cortan en captura en
   `window` (`stopImmediatePropagation`) y el menú ejecuta la opción él mismo desde ese `click`

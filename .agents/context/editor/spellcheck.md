@@ -1,5 +1,10 @@
 # Editor: corrector ortográfico
 
+- [Por qué la palabra y las sugerencias vienen de main](#por-qué-la-palabra-y-las-sugerencias-vienen-de-main)
+- [Dónde no se subraya](#dónde-no-se-subraya)
+- [Ajustes y diccionarios](#ajustes-y-diccionarios)
+- [Aspecto](#aspecto)
+
 El corrector es el de Chromium (en Windows y macOS, el del sistema; en Linux, Hunspell), sin motor
 propio. Main lo enciende y elige los diccionarios (`electron/spellcheck.ts` y su bloque en
 `electron/main.ts`); el editor decide dónde no mira (`components/Editor/SpellcheckScope.ts`,
@@ -19,6 +24,13 @@ hace `preventDefault` sobre una superficie editable (el editor y los campos, sal
 la respuesta de main un máximo de 150 ms antes de abrirse. Electron no pinta ningún menú propio, así que
 no aparece nada extra. El botón derecho sobre una palabra marcada ya la selecciona (lo hace Chromium).
 
+- **Una sola sugerencia, la más probable** (`bestSuggestion` en `lib/textContextMenu.ts`). El orden del
+  sistema no sirve: con es+en, «escrtio» trae «secretion» antes que «escrito». Gana la de menor distancia
+  Damerau-Levenshtein sin mayúsculas, donde una tilde cuesta poco y partir la palabra con un espacio más
+  que una tecla errada (si no, «tanbien» daría «tan bien»); en empate, la de longitud igual a la palabra
+  (una transposición antes que una letra de menos: «hosue» → «house», no «hose») y luego el orden del
+  sistema. Se escribe con las mayúsculas de la palabra (Escrtio → Escrito).
+
 - **Cada respuesta con su clic:** con main ocupado, la respuesta de un clic anterior puede llegar durante
   la espera del siguiente, y aplicar su sugerencia cambiaría otra palabra. El menú solo acepta la
   respuesta cuyo punto (`params.x/y`, que el preload pasa a píxeles CSS) es el de su clic, salvo con la
@@ -28,7 +40,8 @@ no aparece nada extra. El botón derecho sobre una palabra marcada ya la selecci
   (`misspellingRange`: la selección si la contiene; si no, la aparición más cercana al punto del clic),
   con sus marcas y deshacible con Ctrl+Z. En un campo, `webContents.replaceMisspelling`, que exige que la
   selección siga siendo la palabra (con el caret dentro no hace nada).
-- **Añadir al diccionario** quita la marca de esa palabra en todas las ventanas.
+- **Ignorar corrección** quita la marca de esa palabra en todas las ventanas y para siempre: por debajo
+  la añade al diccionario personal del corrector (`spellcheck:add-word`).
 - **Tablas:** el menú de la celda cancela el `contextmenu`, así que dentro de una celda no hay
   sugerencias (la palabra se subraya igual).
 
@@ -36,9 +49,28 @@ no aparece nada extra. El botón derecho sobre una palabra marcada ya la selecci
 
 El editor tiene `spellcheck="true"` y pone `spellcheck="false"` con decoraciones, sin tocar el esquema
 (`schemaExtensions` lo comparten los tests de round-trip): bloques de código, código en línea, enlaces,
-URLs y correos sueltos, y los bloques escritos en un idioma sin diccionario. Chromium respeta el atributo
-en un `<span>` dentro del contenido editable y quita o vuelve a poner las marcas al cambiarlo. El «Modo
-texto» (textarea) sigue sin corrector: es markdown tal cual.
+URLs y correos sueltos, texto tachado, las tareas hechas (con sus subtareas, que también salen
+tachadas), las palabras con pinta de nombre o código y los bloques escritos en un idioma sin
+diccionario. Chromium respeta el atributo en un `<span>` dentro del contenido editable y quita o vuelve
+a poner las marcas al cambiarlo. El «Modo texto» (textarea) sigue sin corrector: es markdown tal cual.
+
+**Nombres y código** (`nameLikeRanges` en `lib/spellcheckScope.ts`): rutas y dominios sueltos
+(`r/unixporn`, `daily.dev`), palabras con dígitos, guion bajo o una mayúscula interna (GitHub, iPhone,
+MCP) y una palabra Capitalizada que no abre frase (tras inicio de bloque, `.`, `!`, `?`, `:`, `¿`, `¡` o
+un nodo en línea sí abre). Motivo: las notas de desarrolladores mezclan productos y términos en inglés
+que ningún diccionario tiene, y llenaban de marcas una lista normal. La primera palabra de una frase
+y las minúsculas se siguen corrigiendo, así que una falta en una palabra Capitalizada a media frase no
+se ve: se aceptó. En un bloque cuyo idioma dominante es el alemán no se aplica la regla de la Capitalizada
+(allí todo sustantivo la lleva).
+
+**Lista integrada** (`lib/spellcheckAllowlist.ts`, por categorías): vocabulario que un desarrollador
+escribe a diario y que un diccionario puede no aceptar: nombres y términos que ninguno tiene (la app,
+plataformas, herramientas, anglicismos conjugados como «commitear») y palabras técnicas inglesas
+(prompt, skill, workflow), que solo cubre un diccionario de inglés activo: no una lista elegida sin él,
+ni macOS, que corrige cada texto en el idioma que detecta. No se marca nunca, en cualquier posición, grafía y plural
+simple, y no toca el diccionario personal del usuario. Criterio para ampliarla: nada que pueda ser una
+falta de una palabra común (`debian` sería «debían» sin tilde); lo que se escribe con mayúsculas (iOS,
+Vue) ya lo cubre su grafía.
 
 **Heurística de idioma** (`lib/spellcheckLanguage.ts`): cuenta las palabras más frecuentes de 17 idiomas
 y la escritura de los no latinos. Un bloque se deja sin corregir solo si su idioma dominante es claro y
@@ -57,8 +89,10 @@ sistema). Ausente = activado y automático. Se cambia en Ajustes → Editor; mai
 `spellcheck:changed` a todas las ventanas.
 
 - **Automático:** idioma de la interfaz (`en-US`/`es-ES`) + `app.getPreferredSystemLanguages()`, casados
-  con `session.availableSpellCheckerLanguages` (código exacto, si no el idioma base). Se recalcula al
-  cambiar el idioma de la app. Tope propio de 5 diccionarios. Si no casa ninguno, cuenta como en uso lo
+  con `session.availableSpellCheckerLanguages` (código exacto, si no el idioma base), y siempre un inglés
+  (`en-US` si no vino ya otro, en el último puesto si la lista está llena): NoteFlow es para
+  desarrolladores y su vocabulario técnico es inglés. Una lista elegida a mano no lo añade. Se recalcula
+  al cambiar el idioma de la app. Tope propio de 5 diccionarios. Si no casa ninguno, cuenta como en uso lo
   que ya tiene la sesión: Ajustes debe mostrar con qué corrige Chromium, que no se queda sin diccionario.
 - `setSpellCheckerLanguages` es no-op en macOS (sin selector allí) y solo se llama con el corrector
   encendido y si la lista cambia.
@@ -66,6 +100,14 @@ sistema). Ausente = activado y automático. Se cambia en Ajustes → Editor; mai
   al cambiar de diccionarios. El editor alterna el `spellcheck` de su raíz 500 ms después del aviso de
   main (antes, el interruptor de Chromium aún no ha llegado a la página).
 
+## Aspecto
+
+La marca es un punteado del `--red` del tema con transparencia (`::spelling-error` en `index.css`, en el
+editor y los campos), en lugar de la onda nativa, que el usuario encontraba demasiado llamativa. Basta
+con la regla en la raíz del editor: comprobado en Electron 35 que párrafos, negrita, cursiva,
+encabezados e ítems de lista toman el punteado de la raíz, sin la onda nativa encima.
+
 Tests: `tests/electron/spellcheck.test.ts`, `tests/lib/spellcheckLanguage.test.ts`,
+`tests/lib/spellcheckScope.test.ts`,
 `tests/lib/textContextMenu.test.ts`, `tests/components/textContextMenu.test.ts`. El subrayado y el
 evento `context-menu` real no tienen test automático: se prueban con la app.

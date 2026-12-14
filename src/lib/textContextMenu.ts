@@ -3,11 +3,8 @@
 
 export type TextMenuCommand =
   | 'cut' | 'copy' | 'paste' | 'copyAll' | 'selectAll' | 'copyLink' | 'copyImage'
-  /** The spell checker's i-th suggestion for the misspelled word, and keeping the word. */
-  | `suggest:${number}` | 'addToDictionary'
-
-/** Suggestions the menu offers, at most (the checker's best first). */
-export const MAX_SPELLING_SUGGESTIONS = 5
+  /** The likeliest fix of the misspelled word (bestSuggestion), and leaving the word as it is. */
+  | 'suggest' | 'ignoreWord'
 
 /** The misspelled word under the pointer (spell check, `spellcheck:context`). */
 export interface TextMenuSpelling {
@@ -31,23 +28,71 @@ export interface TextMenuTarget {
   spelling?: TextMenuSpelling
 }
 
-export const isSpellingCommand = (c: TextMenuCommand): c is `suggest:${number}` | 'addToDictionary' =>
-  c === 'addToDictionary' || c.startsWith('suggest:')
+export const isSpellingCommand = (c: TextMenuCommand): c is 'suggest' | 'ignoreWord' =>
+  c === 'suggest' || c === 'ignoreWord'
 
-/** The suggestion a `suggest:i` command stands for. */
+const stripMarks = (c: string) => c.normalize('NFD').replace(/\p{M}/gu, '')
+const isGap = (c: string) => c === ' ' || c === '-'
+/** Adding or dropping a space or hyphen: splitting a word is rarer than a slip of a key. */
+const GAP_COST = 1.5
+/** Two letters that differ only in an accent: the likeliest slip of all. */
+const ACCENT_COST = 0.25
+
+/**
+ * Damerau-Levenshtein distance (optimal string alignment: a swap of two neighbours costs 1),
+ * blind to case, where an accent costs little and a space or hyphen more.
+ */
+export function spellingDistance(a: string, b: string): number {
+  const x = Array.from(a.normalize('NFC').toLowerCase())
+  const y = Array.from(b.normalize('NFC').toLowerCase())
+  const sub = (p: string, q: string) => (p === q ? 0 : stripMarks(p) === stripMarks(q) ? ACCENT_COST : 1)
+  const gap = (c: string) => (isGap(c) ? GAP_COST : 1)
+  const d: number[][] = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0))
+  for (let i = 1; i <= x.length; i++) d[i][0] = d[i - 1][0] + gap(x[i - 1])
+  for (let j = 1; j <= y.length; j++) d[0][j] = d[0][j - 1] + gap(y[j - 1])
+  for (let i = 1; i <= x.length; i++) {
+    for (let j = 1; j <= y.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + gap(x[i - 1]), d[i][j - 1] + gap(y[j - 1]), d[i - 1][j - 1] + sub(x[i - 1], y[j - 1]))
+      if (i > 1 && j > 1 && x[i - 1] === y[j - 2] && x[i - 2] === y[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
+    }
+  }
+  return d[x.length][y.length]
+}
+
+/** The suggestion written like the word: Escrtio → Escrito, ESCRTIO → ESCRITO. */
+function matchCase(word: string, suggestion: string): string {
+  if (suggestion !== suggestion.toLowerCase()) return suggestion
+  if (word.length > 1 && word === word.toUpperCase() && word !== word.toLowerCase()) return suggestion.toUpperCase()
+  const first = Array.from(word)[0] ?? ''
+  return first !== first.toLowerCase() ? suggestion.charAt(0).toUpperCase() + suggestion.slice(1) : suggestion
+}
+
+/**
+ * The one suggestion the menu offers: the nearest to the word (spellingDistance), then the
+ * one as long as the word (a swap or a wrong key over a missing or extra letter), then the
+ * checker's order — which alone is no guide: with es+en, «escrtio» gets "secretion" first.
+ */
+export function bestSuggestion(word: string, suggestions: readonly string[]): string | null {
+  let best: { s: string; d: number; len: number } | null = null
+  for (const s of suggestions) {
+    if (!s) continue
+    const d = spellingDistance(word, s)
+    const len = Math.abs(Array.from(s).length - Array.from(word).length)
+    if (!best || d < best.d || (d === best.d && len < best.len)) best = { s, d, len }
+  }
+  return best ? matchCase(word, best.s) : null
+}
+
+/** The suggestion the `suggest` command stands for. */
 export function suggestionOf(command: TextMenuCommand, spelling: TextMenuSpelling | undefined): string | null {
-  const m = /^suggest:(\d+)$/.exec(command)
-  return m ? spelling?.suggestions[Number(m[1])] ?? null : null
+  return command === 'suggest' && spelling ? bestSuggestion(spelling.word, spelling.suggestions) : null
 }
 
 /** The menu's commands, in groups (drawn with a line between them). Empty: no menu. */
 export function textMenuGroups(t: TextMenuTarget): TextMenuCommand[][] {
   // The fix first: a misspelled word is why the menu was opened.
   const spelling: TextMenuCommand[] = t.editable && t.spelling?.word
-    ? [
-      ...t.spelling.suggestions.slice(0, MAX_SPELLING_SUGGESTIONS).map((_, i): TextMenuCommand => `suggest:${i}`),
-      'addToDictionary',
-    ]
+    ? [...(suggestionOf('suggest', t.spelling) !== null ? ['suggest' as const] : []), 'ignoreWord']
     : []
   const main: TextMenuCommand[] = []
   if (t.hasSelection && !t.secret) {

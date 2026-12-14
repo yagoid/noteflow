@@ -652,6 +652,17 @@ button {
 
 .prose-editor .ProseMirror p { margin-bottom: 0.25rem; }
 
+/* Corrector: punteado discreto del rojo del tema en vez de la onda nativa (en el editor y los
+   campos). En la raíz basta: los descendientes lo heredan (herencia de los pseudo-elementos de
+   resaltado). Contexto: `.agents/context/editor/spellcheck.md`. */
+.ProseMirror::spelling-error,
+input::spelling-error,
+textarea::spelling-error {
+  text-decoration: underline dotted rgb(var(--red) / 0.55);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
 /* Bold = solo negrita, hereda el color de texto normal del cuerpo (sin acento). */
 .prose-editor .ProseMirror strong { color: inherit; font-weight: 700; }
 .prose-editor .ProseMirror em    { color: rgb(var(--em-color, var(--purple))); font-style: italic; }

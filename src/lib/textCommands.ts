@@ -212,7 +212,8 @@ export function replaceMisspelling(editor: Editor, word: string, replacement: st
 function runSpellingCommand(ctx: TextMenuContext, command: TextMenuCommand): void {
   const { owner, target: { spelling } } = ctx
   if (!spelling) return
-  if (command === 'addToDictionary') return window.noteflow.spellcheckAddWord(spelling.word)
+  // Ignored for good, everywhere: the word goes to the checker's custom dictionary.
+  if (command === 'ignoreWord') return window.noteflow.spellcheckAddWord(spelling.word)
   const replacement = suggestionOf(command, spelling)
   if (!replacement) return
   if (owner.kind === 'editor') {

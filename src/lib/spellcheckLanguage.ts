@@ -89,6 +89,13 @@ export function addLangStats(into: LangStats, add: LangStats): LangStats {
   return into
 }
 
+/** The language with the most frequent words in the text, if one leads (ties: null). */
+export function dominantLanguage(stats: LangStats): string | null {
+  const top = Math.max(...stats.hits)
+  if (top === 0 || stats.hits.filter((n) => n === top).length > 1) return null
+  return LANGS[stats.hits.indexOf(top)]
+}
+
 /** Base language codes the dictionaries cover (`es-419` → `es`; `sh` covers its family). */
 export function coveredLanguages(dictionaries: readonly string[]): Set<string> {
   const out = new Set<string>()
