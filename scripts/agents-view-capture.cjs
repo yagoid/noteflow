@@ -4,7 +4,8 @@
 // percent, to review, queued, waiting, failed, not handed over); the pointer rests on a running
 // task, opens the detail of one to review and scrolls its report (results table, a diagram, the
 // files it changed). For the website / social posts: one take per theme, made from the real app.
-// Outside the repo (like mosaic-capture.cjs --marketing): nothing in docs/ uses it yet.
+// Outside the repo (like mosaic-capture.cjs --marketing): nothing in docs/ uses it yet. Its
+// projects and helpers are exported for demo-capture.cjs, whose take ends on this view.
 //
 // Usage:
 //   node scripts/agents-view-capture.cjs [--app <dir>] [--theme dark|light|all] [--out <dir>]
@@ -30,7 +31,7 @@
 //     when the take ran long or below 24 frames/s; record it again with the machine idle.
 //   Requires: playwright (devDependency) and ffmpeg in the PATH. Review the result by eye.
 // ─────────────────────────────────────────────────────────────────────────────
-const HELP_LINES = 31
+const HELP_LINES = 32
 
 const fs = require('fs')
 const os = require('os')
@@ -479,3 +480,6 @@ async function main() {
 if (require.main === module) {
   main().catch((err) => { console.error(err); process.exit(1) })
 }
+
+// demo-capture.cjs ends its take on this view, with these same projects.
+module.exports = { PROJECTS, SELECTED, addProjectNotes, writeAgentDocs, fakeProjectFolders, detailScroller, scrollDetail }

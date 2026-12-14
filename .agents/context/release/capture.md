@@ -186,24 +186,31 @@ unset ELECTRON_RUN_AS_NODE; npx electron scripts/whats-new-mobile-clip.cjs [--mo
 
 ## Vídeo de la landing + GIF del README (`scripts/demo-capture.cjs`)
 
-Graba con un guion fijo (~33 s) sobre el cuaderno demo **completo** (UI en inglés) el vídeo del escaparate
+Graba con un guion fijo (~35 s) sobre el cuaderno demo **completo** (UI en inglés) el vídeo del escaparate
 de la landing y el GIF del README, uno por tema (**NoteFlow Dark** / **NoteFlow Light**):
 `docs/public/video/demo-{dark,light}.{mp4,webm,webp}` (webp = póster, primer fotograma) + (solo oscuro)
 `docs/public/screenshots/demo-dark.gif`. Con `--marketing <dir>` escribe además un mp4 de alta calidad
 para el equipo de marketing (fuera del repo). Regenerarlo cuando la UI que sale cambie de forma visible.
+Para rehacer solo el GIF, `--theme dark --video-out <dir temporal>` (no pisa el vídeo de la landing).
 
 ```bash
 node scripts/demo-capture.cjs --app <dir> [--theme dark|light|all] [--video-out <dir>] [--shots-out <dir>]
-                              [--marketing <dir>] [--samples <dir>] [--frames <dir>] [--no-gif]
+                              [--marketing <dir>] [--samples <dir>] [--frames <dir>] [--no-gif] [--explore <dir>]
 ```
 
 - Mismas reglas de seguridad (§ "Reglas de seguridad y privacidad (valen para todos los scripts de
-  captura)"). Diferencia: activa **de verdad** el índice semántico local con el modelo pequeño
-  `Xenova/paraphrase-multilingual-MiniLM-L12-v2`, copiado de `.electron-dev/ai-models` si existe (si no,
-  la app lo descarga, ~130 MB). Vuelve a cargar el modelo justo antes del cerebro: el worker lo suelta a
-  los 10 s sin uso y su toast "Downloading model" saldría bajo la respuesta.
+  captura)"). Sin IA: el cerebro acaba en su **vista de agentes** (la del clip de
+  `scripts/agents-view-capture.cjs`, de quien importa los proyectos, su `agent.md` y el handler de
+  carpetas), no en el chat.
+- Público desarrollador: las notas de Work que salen en pantalla se reescriben en el propio script
+  (`DEV`, mismos ids para que los enlaces del resto del cuaderno sigan llegando), sin tocar
+  `scripts/lib/demo-notes.cjs`, que comparten los demás clips. Los proyectos de Work van a la carpeta
+  Engineering, plegada, para que los grupos plegados sigan a la vista sin scroll.
+- Imprime dónde empieza cada parte (`marks:`). Con la máquina cargada la toma se alarga (≥ 45 s en vez de
+  ~35): repetirla con la máquina libre. `--explore <dir>` no graba: deja capturas del primer fotograma y
+  de la vista de agentes.
 - El final funde con el primer fotograma, que es también el póster: póster → vídeo → bucle sin saltos.
-- El webm lleva **techo de bitrate**: sin él, los ~3 s de zoom y giro del cerebro se comían ~2,5 MB.
+- El webm lleva **techo de bitrate**: sin él, el cerebro girando detrás de la vista se come el fichero.
 - GIF del README: tope **≤ ~5 MB**; si crece, bajar `fps`/ancho en `encodeGif` o acortar los rangos.
 - Revisar a ojo (`--samples <dir>`). Los nombres de los ficheros los fijan `docs/src/components/Home.astro`
   y `README.md`: si cambian allí, cambiar `THEMES` en el script.

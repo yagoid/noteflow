@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/public/screenshots/demo-dark.gif" alt="NoteFlow in action — notes, sections and the AI brain" width="800">
+  <img src="docs/public/screenshots/demo-dark.gif" alt="NoteFlow in action — notes, sections and agent tasks in the brain view" width="800">
 
   # NoteFlow
 

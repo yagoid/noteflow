@@ -5,7 +5,7 @@
 // Usage:
 //   node scripts/demo-capture.cjs [--app <dir>] [--theme dark|light|all] [--video-out <dir>]
 //                                 [--shots-out <dir>] [--marketing <dir>] [--samples <dir>]
-//                                 [--frames <dir>] [--no-gif]
+//                                 [--frames <dir>] [--no-gif] [--explore <dir>]
 //
 //   --app        app dir to launch (needs a built dist/ + dist-electron/). Default: repo root.
 //   --theme      dark (NoteFlow Dark) | light (NoteFlow Light) | all (default).
@@ -16,23 +16,23 @@
 //   --samples    write 8 sample PNGs per theme here (visual review).
 //   --frames     keep the raw captured frames + intermediates here (debug); default: temp, deleted.
 //   --no-gif     skip the README GIF.
+//   --explore    no recording: seed, then save screenshots of the first frame and the agents view here.
 //
-// The take (~33 s, UI in English) runs over the fuller demo notebook (~50 notes, many links): the
-// note's section map → switch section and add a task → "/" inserts a custom snippet → sidebar: a
-// note's folded map unfolds and resting on a cell shows the landscape section preview → resting on
-// a collapsed group peeks at its notes → a folder gets a custom icon from its context menu →
-// Ctrl+S pops the section out as a sticky (composited over the main window) and its title
-// dropdown switches section → the brain view, zoomed in on the brain, + an AI chat answer with its
-// cited notes. The end crossfades into the first frame so the loop restarts cleanly. The GIF is a
-// ~12 s montage of the liveliest parts (hard cuts).
+// The take (~33 s, UI in English) runs over the fuller demo notebook (~50 notes, many links), its
+// Work notes rewritten for developers (a release, bug triage, tech debt) + the agents-view clip's
+// projects with their agent tasks: the note's section map → switch section and add a task → "/"
+// inserts a custom snippet → sidebar: a note's folded map unfolds and resting on a cell shows the
+// landscape section preview → resting on a collapsed group peeks at its notes → a folder gets a
+// custom icon from its context menu → Ctrl+S pops the section out as a sticky (composited over the
+// main window) and its title dropdown switches section → the brain view opens on its agents view:
+// another project, a running task, and the report of one to review. The end crossfades into the
+// first frame so the loop restarts cleanly. The GIF is a ~13 s montage of the liveliest parts.
 //
 // Effects / safety (same rules as whats-new-capture.cjs):
 //   - Throwaway Electron profile + notes dir under the OS temp dir, deleted at the end. Demo notes
-//     are seeded as v2 folders written directly — never through the NoteFlow CLI (it would push
-//     to the real NoteFlow Cloud account). No GitHub / Cloud connection.
-//   - The chat talks to a local OpenAI-compatible mock (127.0.0.1, fake key). The local semantic
-//     index is enabled for real (so the answer cites sources): the embeddings model is copied from
-//     .electron-dev/ai-models if it is there; otherwise the app downloads it on first use (~130 MB).
+//     (and the projects' agent.md, with the CLI's own serializer) are written as v2 folders
+//     directly — never through the NoteFlow CLI (it would push to the real NoteFlow Cloud
+//     account). No GitHub / Cloud connection, no AI; nothing runs an agent.
 //   - Only the Electron processes launched here are closed. Windows open on screen while
 //     recording: do not use the mouse/keyboard on them meanwhile.
 //   - Capture = CDP screencast at DPR 1.5 → 1280×820, 30 fps. webm = VP9, mp4 = H.264 (faststart),
@@ -46,16 +46,16 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const {
-  REPO, sleep, startMockLlm, launchElectron, closeApp, injectOverlay, actor, startRecording, writeConcat,
-  ffmpeg, probeDuration, sampleFrames, focusEditorEnd, configureMockLlm, reloadMain, makeMask, makeShadow, clipTime,
+  REPO, sleep, launchElectron, closeApp, injectOverlay, actor, startRecording, writeConcat,
+  ffmpeg, probeDuration, sampleFrames, focusEditorEnd, reloadMain, makeMask, makeShadow, clipTime,
 } = require('./lib/capture-kit.cjs')
 const { ID, demoContent, seedNotes } = require('./lib/demo-notes.cjs')
+const { PROJECTS, SELECTED, addProjectNotes, writeAgentDocs, fakeProjectFolders, detailScroller, scrollDetail } = require('./agents-view-capture.cjs')
 
 const SIZE = { width: 1120, height: 717 } // CSS px of the window (≈ the 1280×820 frame, scaled)
 const OUT_W = 1280
 const OUT_H = 820
 const SPEED = 1.2 // playback speed-up of the take
-const MODEL = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2' // smallest multilingual embeddings model
 const STICKY = { x: 735, y: 236, width: 345, height: 330 } // sticky bounds, relative to the main window
 
 const THEMES = {
@@ -67,6 +67,7 @@ function parseArgs(argv) {
   const o = {
     app: REPO, theme: 'all', videoOut: path.join(REPO, 'docs', 'public', 'video'),
     shotsOut: path.join(REPO, 'docs', 'public', 'screenshots'), marketing: null, samples: null, frames: null, gif: true, scale: 1.5,
+    explore: null,
   }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -79,6 +80,7 @@ function parseArgs(argv) {
     else if (a === '--samples') o.samples = path.resolve(next())
     else if (a === '--frames') o.frames = path.resolve(next())
     else if (a === '--no-gif') o.gif = false
+    else if (a === '--explore') o.explore = path.resolve(next())
     else if (a === '-h' || a === '--help') { console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(0, HELP_LINES).join('\n')); process.exit(0) }
     else throw new Error(`Unknown argument: ${a}`)
   }
@@ -86,46 +88,121 @@ function parseArgs(argv) {
   return o
 }
 
-// ── Demo notebook (English) ──────────────────────────────────────────────────
-const TEXT = {
-  extra: {
-    [ID.launch]: [
-      { id: 'sfaqxx', name: 'Launch FAQ', content: '- Is there a free plan? **Yes**, forever.\n- Does it work offline? Every note is a plain Markdown file.\n- Can I import from Notion? Yes — Settings → Import.' },
-      { id: 'spress', name: 'Press kit', content: '- [x] Logo pack (SVG + PNG)\n- [ ] Product screenshots\n- [ ] Founder quote' },
-    ],
-    [ID.hiring]: [
-      { id: 'shirx0', name: 'Offers', content: '- Ana — offer sent, answer by Friday' },
-      { id: 'shirx1', name: 'Onboarding', content: '- [ ] Laptop + accounts\n- [ ] First-week buddy' },
+// ── Demo notebook (English, for developers) ──────────────────────────────────
+const rel = (name, noteId, secId) => `[${name}](noteflow://${noteId}/${secId})`
+
+// The Work notes on screen, rewritten for developers: { noteId: { title, sections: { secId: [name,
+// content] }, extra: [section…] } }. Ids stay, so the links of the rest of the notebook still land.
+const DEV = {
+  [ID.launch]: {
+    title: 'Lumen v2.0 release',
+    sections: {
+      sroadm: ['Release plan', [
+        '## v2.0 release plan',
+        '',
+        'Ship **v2.0** in three steps, one a week, behind the `v2` flag:',
+        '',
+        '- **RC 1** — internal dogfooding, crash reports on',
+        '- **RC 2** — beta channel, auto-update from v1.9',
+        '- **GA** — stable channel + changelog',
+        '',
+        `Blocked by ${rel('Endpoints', ID.api, 'sendpt')} and ${rel('Components', ID.design, 'scompo')}.`,
+      ].join('\n')],
+      stasks: ['Tasks', [
+        '- [x] Freeze the public API',
+        '- [x] Upgrade to Electron 35',
+        '- [ ] Write the migration guide',
+        '- [ ] Sign the Windows and macOS builds',
+        '- [ ] Smoke-test auto-update from v1.9',
+        '',
+        `Open bugs: ${rel('Triage', ID.hiring, 'scandi')}`,
+      ].join('\n')],
+      smeetn: ['Changelog', [
+        '### Added',
+        '- Offline mode for the sync engine',
+        '- `Ctrl+K` command palette',
+        '',
+        '### Fixed',
+        '- Memory leak in the file watcher',
+        '- Crash when a note is renamed while syncing',
+      ].join('\n')],
+    },
+    extra: [
+      { id: 'sfaqxx', name: 'Migration guide', content: '- Config moves from `lumen.json` to `lumen.config.ts`\n- `sync.interval` is now in **seconds**\n- Run `lumen migrate` once; it backs up the old config' },
+      { id: 'spress', name: 'Known issues', content: '- [ ] Tray icon blurry on 150% scaling\n- [x] Slow first sync with 10k+ notes' },
     ],
   },
-  snippets: [
-    { name: 'Daily standup', content: '### Standup — {date:dddd, MMMM D}\n\n- **Yesterday:** wrapped up the pricing page\n- **Today:** launch checklist\n- **Blockers:** none' },
-    { name: 'Meeting', content: '## Meeting — {date:DD-MM-YYYY}\n\n**Attendees:** \n\n- [ ] ' },
-    { name: 'Signature', content: '— Alex, {date:DD-MM-YYYY}' },
-  ],
-  newTask: 'Ship the landing page',
-  snippetQuery: 'stand',
-  question: 'Summarize the launch plan',
-  answer: 'The **Q4 launch** ships in three waves, two weeks apart:\n\n1. **Wave 1** — private beta with 50 design partners\n2. **Wave 2** — waitlist + pricing page go live\n3. **Wave 3** — public launch with the press kit\n\nLock down the API *Endpoints* and the design-system *Components* first.',
-  ui: {
-    openBrain: 'Open brain view', closeBrain: 'Close brain view', changeIcon: 'Change icon', iconPick: 'Projects', switchSection: 'Switch section',
+  [ID.hiring]: {
+    title: 'Bug triage',
+    sections: {
+      scandi: ['Triage', `- **#482** — import stuck at 90%\n- **#487** — wrong contrast in dark tables\n- **#491** — watcher misses renames on network drives\n\nRules: ${rel('Severity', ID.hiring, 'sloopx')}`],
+      sloopx: ['Severity', '1. **P0** — data loss: fix now\n2. **P1** — broken flow: this sprint\n3. **P2** — has a workaround\n4. **P3** — polish'],
+    },
+    extra: [
+      { id: 'shirx0', name: 'Repro steps', content: '1. Open a vault with 10k notes\n2. Rename a folder from the file manager\n3. The sidebar still shows the old name' },
+      { id: 'shirx1', name: 'Flaky tests', content: '- [ ] `sync.e2e` times out on Windows CI\n- [x] `watcher.test` races on macOS' },
+    ],
+  },
+  [ID.okrs]: {
+    title: 'Engineering OKRs',
+    sections: {
+      sq4gol: ['Q4 goals', `- Ship v2.0 (${rel('Release plan', ID.launch, 'sroadm')})\n- p95 sync under **300 ms**\n- Zero flaky tests`],
+      smetri: ['Metrics', '- Crash-free sessions: **99.6%**\n- p95 sync: **420 ms**\n- CI time: **11 min**'],
+    },
+  },
+  [ID.research]: {
+    title: 'Tech debt',
+    sections: {
+      sinter: ['Hot spots', '- `SyncEngine` — 1,400 lines, no tests around conflicts\n- The settings store still uses callbacks\n- Two date libraries in the bundle'],
+      sinsig: ['Plan', `- One refactor per sprint, behind tests first\n- Feeds into ${rel('Release plan', ID.launch, 'sroadm')}`],
+    },
   },
 }
+
+const TEXT = {
+  snippets: [
+    { name: 'Daily standup', content: '### Standup — {date:dddd, MMMM D}\n\n- **Yesterday:** fixed the watcher leak\n- **Today:** release checklist\n- **Blockers:** flaky CI on Windows' },
+    { name: 'Bug report', content: '## Bug — {date:DD-MM-YYYY}\n\n**Steps:**\n1. \n\n**Expected:** \n**Actual:** ' },
+    { name: 'PR description', content: '## What\n\n## Why\n\n## How to test\n- [ ] ' },
+  ],
+  newTask: 'Tag v2.0.0-rc.1',
+  snippetQuery: 'stand',
+  ui: {
+    openAgents: 'Open agents view', closeAgents: 'Close agents view', changeIcon: 'Change icon', iconPick: 'Projects', switchSection: 'Switch section',
+  },
+  // The cells the take rests on / picks.
+  tasksTab: 'Tasks', previewCell: 'Severity', stickyHover: 'Migration guide', stickyPick: 'Release plan',
+  project: 'Lumen Desktop', runningCard: 'Running tasks jump',
+}
+
+const PROJECT_IDS = new Set(PROJECTS.map((p) => p.id))
 
 function seed(theme) {
   return ({ notes, profile }) => {
     // The fuller notebook: a busy brain. Its extra notes sit in the collapsed groups/folders below.
-    seedNotes(notes, 'en', TEXT.extra, (c) => {
+    seedNotes(notes, 'en', {}, (c) => {
       // No favourites: the sidebar shows the groups (and the collapsed ones) without scrolling.
       for (const n of c.notes) delete n.favorited
+      for (const n of c.notes) {
+        const dev = DEV[n.id]
+        if (!dev) continue
+        n.title = dev.title
+        for (const s of n.sections) if (dev.sections[s.id]) [s.name, s.content] = dev.sections[s.id]
+        if (dev.extra) n.sections.push(...dev.extra)
+      }
+      addProjectNotes(c)
+      // The Work projects go in the collapsed Engineering folder, so the Work group keeps its rows
+      // and the collapsed groups stay on screen without scrolling.
+      for (const n of c.notes) if (PROJECT_IDS.has(n.id) && n.group === ID.gWork) n.folder = ID.fEng
     }, { full: true })
+    writeAgentDocs(notes)
     fs.writeFileSync(path.join(notes, 'snippets.json'), JSON.stringify(TEXT.snippets.map((sn, i) => ({
       id: `snipdem${i}`, name: sn.name, content: sn.content, createdAt: new Date().toISOString(), ...(i === 0 ? { isDefault: true } : {}),
     })), null, 2))
-    const cached = path.join(REPO, '.electron-dev', 'ai-models', ...MODEL.split('/'))
-    if (fs.existsSync(cached)) fs.cpSync(cached, path.join(profile, 'ai-models', ...MODEL.split('/')), { recursive: true })
     fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
       language: 'en', theme: theme.id, openAtLogin: false,
+      // A custom command: nothing on screen names a real agent product.
+      agentTasks: { enabled: true, onFinish: 'review', launch: 'terminal', agent: 'custom', agentCommand: 'agent {prompt}' },
       uiState: {
         activeNoteId: ID.launch, activeSectionId: 'sroadm', sidebarMode: 'pinned',
         collapsedGroupIds: [ID.gPersonal, ID.gLearn, ID.gBusiness], collapsedFolderIds: [ID.fEng],
@@ -154,7 +231,7 @@ async function take(ctx, theme) {
 
   // 1 · The note's section map: open another section and add a task.
   mark('tabs')
-  await a.click(page.locator('.section-map-tab', { hasText: 'Tasks' }).first(), { fx: 0.4, after: 500 })
+  await a.click(page.locator('.section-map-tab', { hasText: TEXT.tasksTab }).first(), { fx: 0.4, after: 500 })
   await a.click(page.locator('.ProseMirror li[data-type="taskItem"] p').last(), { fx: 0.97, after: 120 })
   await page.keyboard.press('End')
   await page.keyboard.press('Enter')
@@ -178,13 +255,13 @@ async function take(ctx, theme) {
   await page.locator('.nsm-peek .nsm-cell').first().waitFor({ timeout: 4000 })
   await sleep(600)
   await a.move(line.x + 40, line.y + 2, 300)
-  await a.moveTo(page.locator('.nsm-peek .nsm-cell', { hasText: 'Interview loop' }).first(), { fx: 0.45, ms: 450 })
+  await a.moveTo(page.locator('.nsm-peek .nsm-cell', { hasText: TEXT.previewCell }).first(), { fx: 0.45, ms: 450 })
   await page.locator('.section-hover-card').first().waitFor({ timeout: 4000 })
   await sleep(1500)
 
   // Resting on a collapsed group peeks at its notes.
-  const personal = page.locator('.sbg-ghb').filter({ has: page.locator('.sbg-gname', { hasText: groupName(ID.gPersonal) }) }).first()
-  await a.moveTo(personal, { fx: 0.7, ms: 800 })
+  const learning = page.locator('.sbg-ghb').filter({ has: page.locator('.sbg-gname', { hasText: groupName(ID.gLearn) }) }).first()
+  await a.moveTo(learning, { fx: 0.7, ms: 800 })
   await page.locator('[data-peek-index]').first().waitFor({ timeout: 4000 })
   await sleep(700)
   await a.moveTo(page.locator('[data-peek-index="2"]').first(), { fx: 0.5, fy: 0.3, ms: 550 })
@@ -229,14 +306,13 @@ async function take(ctx, theme) {
   await s.show(target.x, target.y)
   mark('sticky')
   await s.click(trigger, { fx: 0.4, ms: 120, after: 650 })
-  await s.moveTo(sticky.locator('[role="menuitemradio"]', { hasText: 'Launch FAQ' }).first(), { fx: 0.35, ms: 450 })
+  await s.moveTo(sticky.locator('[role="menuitemradio"]', { hasText: TEXT.stickyHover }).first(), { fx: 0.35, ms: 450 })
   await sleep(250)
-  await s.click(sticky.locator('[role="menuitemradio"]', { hasText: 'Roadmap' }).first(), { fx: 0.35, ms: 450, after: 300 })
+  await s.click(sticky.locator('[role="menuitemradio"]', { hasText: TEXT.stickyPick }).first(), { fx: 0.35, ms: 450, after: 300 })
   await s.move(target.x + 30, target.y + 150, 600)
   mark('stickyDone')
   await sleep(900)
-  // Hidden step (cut): close the sticky, back to the main window; reload the embeddings model (the
-  // worker drops it after 10 s idle and its loading toast would show up under the answer).
+  // Hidden step (cut): close the sticky, back to the main window.
   const c0 = now()
   const stickyEnd = c0
   const stickyRec = await srec.stop()
@@ -245,36 +321,40 @@ async function take(ctx, theme) {
     if (st) st.close()
     BrowserWindow.getAllWindows()[0].focus()
   })
-  await page.evaluate(() => window.noteflow.aiSearch('launch plan', 3))
   await sleep(400)
   await a.show(target.x + off.x + 30, target.y + off.y + 150)
   await sleep(100)
   cuts.push([c0, now()])
 
-  // 5 · The brain view + an AI answer with its cited notes.
+  // 5 · The brain view opens on its agents view: another project, a running task (its percent and
+  // what the agent is doing now) and the report of a task to review, down to the files it changed.
   await sleep(200)
-  await a.click(page.locator(`button[title="${TEXT.ui.openBrain}"]`).first(), { after: 1300 })
-  const cb = await page.evaluate(() => {
-    const c = [...document.querySelectorAll('canvas')].sort((x, y) => y.width - x.width)[0]
-    const r = c.getBoundingClientRect()
-    return { x: r.x, y: r.y, w: r.width, h: r.height }
-  })
-  const cx = cb.x + cb.w * 0.5, cy = cb.y + cb.h * 0.5
-  // Zoom in on the brain (wheel = OrbitControls dolly toward its target) so it fills the view.
-  await a.move(cx - 40, cy + 20, 500)
-  for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, -40); await sleep(60) }
-  await sleep(450)
-  await a.dragFrom(cx - 40, cy + 20, cx + 110, cy + 50, { ms: 900, after: 250 })
-  await a.click(page.locator('textarea').last(), { fx: 0.3, after: 120 })
-  await a.type(TEXT.question, { min: 24, max: 50 })
-  await sleep(150)
-  await a.press('Enter', '↵')
-  mark('asked')
-  const tail = TEXT.answer.replace(/[*_`#]/g, '').slice(-14)
-  await page.waitForFunction((tail) => document.body.innerText.includes(tail), tail, { timeout: 20000 }).catch(() => {})
-  mark('answered')
-  await sleep(600)
-  await a.move(cx - 60, cy + 120, 800)
+  mark('agents')
+  await a.click(page.locator(`button[title^="${TEXT.ui.openAgents}"]`).first(), { after: 0 })
+  await page.locator('.av-card').first().waitFor({ timeout: 10000 })
+  await sleep(1300)
+  await a.click(page.locator('.av-chip-h', { hasText: TEXT.project }).first(), { fx: 0.4, ms: 750, after: 900 })
+  const card = (text) => page.locator('.av-card', { hasText: text }).first()
+  await a.moveTo(card(TEXT.runningCard), { fx: 0.55, fy: 0.45, ms: 750 })
+  await sleep(900)
+  // The task to review sits lower in the column: scroll it into view, as a trackpad would.
+  for (let i = 0; i < 12; i++) {
+    const b = await card(SELECTED).boundingBox()
+    if (b && b.y + b.height < SIZE.height - 60) break
+    await page.mouse.wheel(0, 90)
+    await sleep(90)
+  }
+  await sleep(400)
+  mark('open')
+  await a.click(card(SELECTED), { fx: 0.45, fy: 0.45, ms: 750, after: 0 })
+  await page.locator('.av-detail.is-open').waitFor({ timeout: 5000 })
+  await sleep(250)
+  const sc = await detailScroller(page)
+  if (!sc) throw new Error('the task detail does not scroll')
+  await a.move(sc.x + sc.w * 0.88, sc.y + sc.h * 0.42, 700)
+  await sleep(1000)
+  await scrollDetail(page, sc.max, 1600)
+  mark('agentsEnd')
   await sleep(1500)
   return { rec: await rec.stop(), sticky: stickyRec, stickyEnd, layout, cuts, marks }
 }
@@ -358,38 +438,61 @@ function encodeGif(master, ranges, file, { width = 760, fps = 12 } = {}) {
 }
 
 // ── Runner ───────────────────────────────────────────────────────────────────
+// Before the take: the projects' folders, the brain view in its agents mode, warmed up once.
+async function prepare(ctx) {
+  const { page } = ctx
+  await fakeProjectFolders(ctx.app)
+  await page.evaluate(() => {
+    localStorage.setItem('noteflow:brain-view-mode', 'agents')
+    localStorage.setItem('noteflow:agents-show-done', '0')
+  })
+  await reloadMain(ctx)
+  // Warm the view once (graph + scene + cards) so it opens at full speed during the take.
+  await page.locator(`button[title^="${TEXT.ui.openAgents}"]`).first().click()
+  await page.locator('.av-card').first().waitFor({ timeout: 20000 })
+  await sleep(3000)
+  await page.locator(`button[title^="${TEXT.ui.closeAgents}"]`).first().click()
+  // No focus ring left on the titlebar's brain button / pointer over it in the first frame.
+  await page.evaluate(() => document.activeElement?.blur())
+  await page.mouse.move(760, 470)
+  await sleep(800)
+}
+
+// --explore: screenshots of the first frame and of the agents view, to review the content.
+async function explore(ctx, out, themeKey) {
+  const { page } = ctx
+  const shot = (name) => page.screenshot({ path: path.join(out, `explore-${themeKey}-${name}.png`) })
+  await shot('1-start')
+  await page.locator(`button[title^="${TEXT.ui.openAgents}"]`).first().click()
+  await page.locator('.av-card').first().waitFor({ timeout: 10000 })
+  await sleep(1500)
+  await shot('2-agents')
+  await page.locator('.av-chip-h', { hasText: TEXT.project }).first().click()
+  await sleep(1200)
+  await shot('3-project')
+  await page.locator('.av-card', { hasText: SELECTED }).first().click()
+  await sleep(1800)
+  await shot('4-detail')
+}
+
 async function recordTheme(opts, themeKey, work) {
   const theme = THEMES[themeKey]
-  const server = await startMockLlm(() => TEXT.answer)
   const ctx = await launchElectron({ appDir: opts.app, scale: opts.scale, size: SIZE, seed: seed(theme), tmpPrefix: 'nf-demo-' })
   let result
   try {
-    // Real local semantic index (so the chat cites its sources) + the mock LLM.
-    await ctx.page.evaluate((m) => window.noteflow.setAiSettings({ enabled: true, modelId: m }), MODEL)
-    // A first query loads the model in the worker now (else a "Downloading model" toast shows up mid-take).
-    await ctx.page.evaluate(() => window.noteflow.aiSearch('launch plan', 3))
-    await configureMockLlm(ctx, server.address().port)
-    await ctx.page.evaluate(() => localStorage.setItem('noteflow:brain-split-width', '38'))
-    await reloadMain(ctx)
-    // Warm the brain view once (graph + scene) so it opens at full speed during the take.
-    await ctx.page.locator(`button[title="${TEXT.ui.openBrain}"]`).first().click()
-    await ctx.page.locator('canvas').first().waitFor({ timeout: 10000 })
-    await sleep(3000)
-    await ctx.page.locator(`button[title="${TEXT.ui.closeBrain}"]`).first().click()
-    // No focus ring left on the titlebar's brain button / pointer over it in the first frame.
-    await ctx.page.evaluate(() => document.activeElement?.blur())
-    await ctx.page.mouse.move(760, 470)
-    await sleep(800)
+    await prepare(ctx)
+    if (opts.explore) { await explore(ctx, opts.explore, themeKey); return [] }
     await injectOverlay(ctx.page, { ink: theme.ink })
     result = await take(ctx, theme)
   } finally {
     await closeApp(ctx)
-    server.close()
   }
   const dir = path.join(work, themeKey)
   fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(dir, { recursive: true })
   const t = (name) => clipTime(result.marks[name], result.rec.t0, result.cuts, SPEED)
+  // Where each part starts in the video: on a busy machine every step is slower and the take long.
+  console.log(`  marks: ${Object.keys(result.marks).map((k) => `${k} ${t(k).toFixed(1)}s`).join(', ')}`)
   const master = encodeMaster(result, dir, opts.scale)
   const looped = encodeLoop(master, dir)
   const base = path.join(opts.videoOut, theme.video)
@@ -403,8 +506,8 @@ async function recordTheme(opts, themeKey, work) {
   }
   if (opts.gif && theme.gif) {
     const gif = path.join(opts.shotsOut, theme.gif)
-    // Section map → folded map + preview + group peek → sticky dropdown → the cited answer.
-    encodeGif(master, [[t('tabs'), t('tabs') + 1.6], [t('map') + 0.2, t('peekEnd') - 0.4], [t('sticky'), t('stickyDone')], [t('asked') - 0.4, t('answered') + 1.2]], gif)
+    // Section map → folded map + preview + group peek → sticky dropdown → a task's report in the agents view.
+    encodeGif(master, [[t('tabs'), t('tabs') + 1.6], [t('map') + 0.2, t('peekEnd') - 0.4], [t('sticky'), t('stickyDone')], [t('open') - 0.3, t('agentsEnd') + 0.5]], gif)
     out.push(gif)
   }
   if (opts.samples) sampleFrames(base + '.webm', opts.samples, 8)
@@ -416,7 +519,7 @@ async function main() {
   if (!fs.existsSync(path.join(opts.app, 'dist', 'index.html')) || !fs.existsSync(path.join(opts.app, 'dist-electron', 'main.js'))) {
     throw new Error(`${opts.app} has no built dist/ + dist-electron/ (run npm run build there)`)
   }
-  for (const d of [opts.videoOut, opts.shotsOut, opts.marketing]) if (d) fs.mkdirSync(d, { recursive: true })
+  for (const d of [opts.videoOut, opts.shotsOut, opts.marketing, opts.explore]) if (d) fs.mkdirSync(d, { recursive: true })
   const work = opts.frames || fs.mkdtempSync(path.join(os.tmpdir(), 'nf-demo-frames-'))
   const themes = opts.theme === 'all' ? ['dark', 'light'] : [opts.theme]
   try {
