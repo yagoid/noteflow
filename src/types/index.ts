@@ -191,6 +191,9 @@ export type LinkedErrorCode = 'tooLarge' | 'invalidUtf8' | 'binary' | 'loneCr' |
 // binary / invalidUtf8 = not a (UTF-8) text file.
 export type LinkError = 'invalidPath' | 'notGranted' | 'binary' | 'invalidUtf8' | 'notFound' | 'notAFile' | 'insideNotesDir' | 'alreadyLinked'
 
+/** Why a file opened from the OS couldn't be: linked, or (a .noteflow export) read / imported. */
+export type OpenFileError = LinkError | 'unreadable' | 'invalidExport' | 'importFailed'
+
 export interface LinkedNoteWire {
   id: string
   path: string
@@ -272,6 +275,11 @@ export interface NoteWritePayload {
 export interface NoteflowExportEntry {
   dir: string
   files: Record<string, string>
+}
+
+/** A note to write on import. `overwrite`: the user chose to replace the one that is here. */
+export interface ImportWriteEntry extends NoteflowExportEntry {
+  overwrite?: boolean
 }
 
 export interface NoteflowExportFile {
@@ -934,8 +942,8 @@ declare global {
       linkedRecheck: () => Promise<void>
       linkedAssetDataUri: (id: string, src: string) => Promise<string | null>
       linkedSetDraft: (id: string, draft: { body: string; baseHash: string | null } | null) => Promise<void>
-      /** "Open with NoteFlow": note ids main linked from the OS for the main window to open (taken once) + link errors. */
-      linkedTakeOpenRequests: () => Promise<{ ids: string[]; errors: Array<{ path: string; error: LinkError }> }>
+      /** "Open with NoteFlow": note ids main linked from the OS for the main window to open (taken once), .noteflow exports to import + errors. */
+      linkedTakeOpenRequests: () => Promise<{ ids: string[]; imports: Array<{ path: string; file: NoteflowExportFile }>; errors: Array<{ path: string; error: OpenFileError }> }>
       /** "Keep in NoteFlow": a transient linked note becomes permanent. */
       linkedKeep: (id: string) => Promise<LinkedNoteWire | null>
       /** The main window closed a transient linked note: main unlinks it unless it has unwritten edits or another window shows it. */
@@ -1124,7 +1132,8 @@ declare global {
       parseImportFile: () => Promise<{ ok: boolean; file?: NoteflowExportFile; error?: string; canceled?: boolean }>
       /** OneNote: `opts.folder` picks a folder (searched recursively) instead of .mht files. */
       parseExternalImport: (source: ImportSource, opts?: { folder?: boolean }) => Promise<{ ok: boolean; source?: ImportSource; notes?: ExternalNote[]; error?: string; canceled?: boolean }>
-      writeImportedNotes: (entries: NoteflowExportEntry[]) => Promise<{ written: string[]; errors: string[] }>
+      /** `existing`: entries not written because their folder is already there and `overwrite` was not set. */
+      writeImportedNotes: (entries: ImportWriteEntry[]) => Promise<{ written: string[]; existing: string[]; errors: string[] }>
       // GitHub Sync
       getSyncStatus: () => Promise<{ enabled: boolean; connected: boolean; owner?: string; repo?: string; lastSync?: string; error?: string; initialPullStatus: 'pending' | 'ok' | 'failed'; conflictCopies?: ConflictCopiesNotice; unencryptedCopies?: ConflictCopiesNotice; conflictMerges?: ConflictCopiesNotice; originChoice?: { previous: { owner: string; repo: string }; next: { owner: string; repo: string }; stale?: true; staleFrom?: { email?: string } } }>
       // Backend-tagged status of the live sync provider — drives the titlebar sync button.

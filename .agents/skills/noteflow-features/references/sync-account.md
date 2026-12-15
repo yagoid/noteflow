@@ -372,6 +372,9 @@ Settings → Data → Export / Import. Implementación: `.agents/context/notes/i
     pasan a tareas cuando se reconocen.
 - Después, la **preview** con resolución de conflictos: **Skip**, **Overwrite** o **Keep both**. Los
   imports externos llevan ids nuevos (sin conflicto) y muestran el grupo o carpeta de destino.
+- **Doble clic en un `.noteflow`** (o "Abrir con NoteFlow"; es la app predeterminada de esa extensión): si
+  trae una nota nueva, se importa sin preguntar y queda abierta; si ya está igual, se abre la que hay; con
+  varias notas o un conflicto aparece la preview. Un archivo dañado da un aviso y no importa nada.
 - Los imports externos entran en **modo markdown**; las notas **sin contenido se omiten** (las filas
   de base de datos o páginas solo con título de Notion no ensucian); las imágenes y `.csv` de Notion no
   se importan.

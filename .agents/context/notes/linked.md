@@ -287,7 +287,8 @@ una build previa escribiera en el fichero se mueven al orden local en el siguien
 El SO puede abrir un archivo con NoteFlow ("Abrir con", doble clic si el usuario la eligió como
 predeterminada, `NoteFlow x.md` en una terminal). Registro en el SO: `.md`, `.markdown` y `.txt`
 (`.agents/context/release/builder.md` § "Asociaciones de archivo"); NoteFlow nunca se pone como predeterminada
-sola. Estas vinculadas **temporales** (`transient`, como la pestaña de vista previa de VS Code) no tienen nada
+sola. Un `.noteflow` no se vincula: se importa (`.agents/context/notes/import.md` § "Abrir un .noteflow desde
+el sistema"). Estas vinculadas **temporales** (`transient`, como la pestaña de vista previa de VS Code) no tienen nada
 que ver con las notas temporales de 24 h (`expiresAt`).
 
 ### Recepción y vinculación (main)

@@ -168,6 +168,12 @@
           "name": "Plain text document",
           "role": "Editor",
           "rank": "Alternate"
+        },
+        {
+          "ext": "noteflow",
+          "name": "NoteFlow export",
+          "role": "Editor",
+          "rank": "Owner"
         }
       ]
     },
@@ -182,6 +188,13 @@
         "text/markdown",
         "text/x-markdown",
         "text/plain"
+      ],
+      "fileAssociations": [
+        {
+          "ext": "noteflow",
+          "mimeType": "application/x-noteflow",
+          "description": "NoteFlow export"
+        }
       ],
       "desktop": {
         "entry": {

@@ -8,6 +8,7 @@ leer ZIP se usa `adm-zip` porque es JS puro: un binario nativo obligaría a toca
 - [Reparto main/renderer](#reparto-mainrenderer)
 - [Decisiones de UX](#decisiones-de-ux)
 - [Sync tras importar](#sync-tras-importar)
+- [Abrir un .noteflow desde el sistema](#abrir-un-noteflow-desde-el-sistema)
 - [Notion HTML](#notion-html)
 - [Google Keep](#google-keep)
 - [OneNote (.mht)](#onenote-mht)
@@ -35,6 +36,35 @@ intermedio `ExternalNote[]` (`format: 'html' | 'md'`, `relPath[]`…). El render
 `notes:write-imported` sube las notas con `pushPathsNow` (push durable por lotes, esperado) en vez de
 `schedulePush` por archivo. Motivo: un pull de auto-sync a mitad del import podría borrarlas. Ver
 `.agents/context/sync/github.md` § "Push".
+
+## Abrir un .noteflow desde el sistema
+
+Un `.noteflow` abierto con doble clic, "Abrir con" o `NoteFlow x.noteflow` se **importa**, no se vincula. Llega
+por el mismo camino que un `.md` (`.agents/context/notes/linked.md` § "Abrir desde el sistema (notas
+temporales)"): main lo lee con el parser de la importación manual (`electron/importFile.ts`) y la ventana lo
+toma con `linked:take-open-requests`; no hay canal que acepte una ruta del renderer. Un `.json` abierto así se
+vincula (puede ser cualquier cosa), aunque la importación manual acepte exportaciones `.json`. Soltarlo en la
+ventana o "Vincular archivo…" también lo vinculan.
+
+`planSystemImport` (`src/lib/noteImport.ts`, testeada) decide:
+
+- **Una nota nueva:** se importa sin preguntar y se abre, sin esperar a la subida que hace
+  `notes:write-imported`.
+- **Todo está ya aquí tal como se exportó** (el mismo archivo abierto dos veces): abre la nota, sin duplicar.
+- **Conflicto, varias notas o export vacío:** la vista previa de la importación manual. Motivo de preguntar con
+  varias: un doble clic en una copia completa metería (y sincronizaría) cientos de notas. Al cerrarse se abre
+  la primera importada o, si se cancela, la que ya estaba.
+
+**Nunca se pisa una carpeta sin que el usuario lo elija.** El store no basta para saberlo (la nota puede estar
+en disco y sin cargar), así que `notes:write-imported` solo escribe sobre una carpeta existente si la entrada
+lleva `overwrite`, que sale de un conflicto mostrado; si no, la devuelve en `existing` y se pregunta o se da
+error. El lector deja `dir` como se escribirá (`x/note-b` y `note-b.` son `note-b`), para que el conflicto se
+compare con el nombre real. También repara en `note.md` lo que rompería la búsqueda o la paleta (etiquetas que
+no son texto, fechas inválidas), porque aquí nadie lo mira antes de entrar.
+
+Un archivo corrupto o de una versión posterior sale en "No se pudieron abrir algunos archivos". Una nota
+cifrada entra cifrada. Las peticiones se atienden de una en una: en paralelo, dos dobles clics seguidos
+verían ambos que la nota no está.
 
 ## Notion HTML
 

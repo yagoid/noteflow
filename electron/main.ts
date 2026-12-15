@@ -98,6 +98,8 @@ import {
   type UpdateCheckResult,
 } from './updateAsset'
 import { restartArgv, secondInstanceRelaunchArgs, UPDATED_FLAG } from './relaunchArgs'
+import { isNoteflowExportPath, parseNoteflowExport, type ImportFile } from './importFile'
+import { writeImportedFolder } from './importWrite'
 import { createGpuTracker, sameGpuStatus, type GpuFeatureStatus, type GpuStatus } from './gpuStatus'
 import { absolutizeFileArgs, launchFilePaths, openTargets, uniqueOpenPaths, type OpenTargetOptions } from './openWithArgs'
 import { rendererJsFlags } from './v8Flags'
@@ -2420,6 +2422,9 @@ function relaunchAfterQuit(argv: readonly string[], workingDirectory = process.c
 // with `linked:take-open-requests` (on load, and when nudged by `linked:open-requested`), so
 // nothing is lost if they arrive before it's ready. See
 // `.agents/context/notes/linked.md` § "Abrir desde el sistema (notas temporales)".
+// A .noteflow export isn't linked but IMPORTED: main only reads and parses it, and the window
+// takes the parsed file the same way (`.agents/context/notes/import.md` § "Abrir un .noteflow
+// desde el sistema").
 
 function isExistingFile(p: string): boolean {
   try { return fs.statSync(p).isFile() } catch { return false }
@@ -2437,7 +2442,12 @@ function launchFiles(argv: readonly string[], cwd: string): string[] {
 // linkedNotes.init has loaded the registry: files can be linked.
 let linkedNotesReady = false
 const pendingOpenFiles: string[] = []
-let openRequests: { ids: string[]; errors: Array<{ path: string; error: linkedNotes.LinkError }> } = { ids: [], errors: [] }
+interface OpenRequests {
+  ids: string[]
+  imports: Array<{ path: string; file: ImportFile }>
+  errors: Array<{ path: string; error: linkedNotes.LinkError | 'unreadable' | 'invalidExport' }>
+}
+let openRequests: OpenRequests = { ids: [], imports: [], errors: [] }
 let openFilesQueue: Promise<void> = Promise.resolve()
 
 function queueOpenFiles(paths: readonly string[]): void {
@@ -2446,21 +2456,28 @@ function queueOpenFiles(paths: readonly string[]): void {
   if (linkedNotesReady) processOpenFiles()
 }
 
-/** Links the pending files (transient, one at a time) and tells the main window to open them. */
+/** Links the pending files (transient, one at a time), reads the .noteflow exports, and tells the main window to open them. */
 function processOpenFiles(): void {
   openFilesQueue = openFilesQueue.then(async () => {
     // Each file once: a second copy would find its single-use grant consumed (`notGranted`).
     const paths = uniqueOpenPaths(pendingOpenFiles.splice(0))
     if (paths.length === 0) return
-    linkedNotes.grantLinkPaths(paths)
-    const res = await linkedNotes.link(paths, undefined, { transient: true })
+    const toLink = paths.filter((p) => !isNoteflowExportPath(p))
+    linkedNotes.grantLinkPaths(toLink)
+    const res = await linkedNotes.link(toLink, undefined, { transient: true })
     // In the order they were opened (an already linked file opens its note, kept or not).
     const idByKey = new Map([...res.linked, ...res.existing].map((w) => [linkedPathKey(w.path), w.id]))
-    for (const p of paths) {
+    for (const p of toLink) {
       const id = idByKey.get(linkedPathKey(p))
       if (id && !openRequests.ids.includes(id)) openRequests.ids.push(id)
     }
     openRequests.errors.push(...res.errors)
+    for (const p of paths.filter(isNoteflowExportPath)) {
+      const raw = await fs.promises.readFile(p, 'utf-8').catch(() => null)
+      const parsed = raw === null ? null : parseNoteflowExport(raw)
+      if (parsed?.ok) openRequests.imports.push({ path: p, file: parsed.file })
+      else openRequests.errors.push({ path: p, error: parsed ? 'invalidExport' : 'unreadable' })
+    }
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('linked:open-requested')
   }).catch((err) => console.error('[linked] open with NoteFlow failed:', String(err)))
 }
@@ -3816,9 +3833,9 @@ ipcMain.handle('linked:update-meta', (event, id: unknown, patch: unknown) => lin
 // once), and the transient ones it closed — discarded only if main agrees (no unwritten draft,
 // not shown in a sticky / section window). Neither takes a path: nothing can be linked here.
 ipcMain.handle('linked:take-open-requests', (event) => {
-  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return { ids: [], errors: [] }
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return { ids: [], imports: [], errors: [] }
   const taken = openRequests
-  openRequests = { ids: [], errors: [] }
+  openRequests = { ids: [], imports: [], errors: [] }
   return taken
 })
 ipcMain.handle('linked:keep', (event, id: unknown) => linkedNotes.keep(id, event.sender.id))
@@ -4272,28 +4289,7 @@ ipcMain.handle('notes:parse-import-file', async () => {
       }
     }
 
-    const raw = fs.readFileSync(filePath, 'utf-8')
-    const parsed = JSON.parse(raw)
-    if (parsed.app !== 'noteflow' || !Array.isArray(parsed.notes)) {
-      return { ok: false, error: 'Invalid .noteflow file format' }
-    }
-    if (parsed.version === 2) {
-      return { ok: true, file: parsed }
-    }
-    if (parsed.version === 1) {
-      // Old export: each entry is one flat .md with inline sections — convert
-      // to a v2 folder bundle so the rest of the pipeline only sees v2.
-      const notes: Array<{ dir: string; files: Record<string, string> }> = []
-      for (const entry of parsed.notes as Array<{ filename?: string; content?: string }>) {
-        if (typeof entry?.filename !== 'string' || typeof entry?.content !== 'string') continue
-        const note = noteFormat.parseLegacyNoteRaw(entry.content)
-        const dir = entry.filename.replace(/\.md$/i, '')
-        const { files } = noteFormat.serializeNoteFolder(note, { preserveUpdated: true })
-        notes.push({ dir, files })
-      }
-      return { ok: true, file: { version: 2, exported: String(parsed.exported ?? ''), app: 'noteflow', notes } }
-    }
-    return { ok: false, error: 'Unsupported .noteflow version' }
+    return parseNoteflowExport(fs.readFileSync(filePath, 'utf-8'))
   } catch (err: unknown) {
     return { ok: false, error: String(err) }
   }
@@ -4343,8 +4339,11 @@ ipcMain.handle('notes:parse-external-import', async (_event, source: importers.I
   }
 })
 
-ipcMain.handle('notes:write-imported', async (_event, entries: Array<{ dir: string; files: Record<string, string> }>) => {
+// `overwrite` = the user chose to replace the note in the import dialog. Any other entry whose
+// folder exists comes back in `existing` (its `dir` as sent), untouched.
+ipcMain.handle('notes:write-imported', async (_event, entries: Array<{ dir: string; files: Record<string, string>; overwrite?: boolean }>) => {
   const written: string[] = []
+  const existing: string[] = []
   const errors: string[] = []
   const writtenPaths: string[] = []
   const sync = getActiveSyncProvider()
@@ -4357,14 +4356,11 @@ ipcMain.handle('notes:write-imported', async (_event, entries: Array<{ dir: stri
         return [ensurePageNoteFile(f), content] as const
       })
       if (!writes.some(([f]) => f === noteFormat.NOTE_MD)) throw new Error('Imported note is missing note.md')
-      const dirPath = path.join(NOTES_DIR, dir)
-      fs.mkdirSync(dirPath, { recursive: true })
-      markInternalWrite(dir)
-      for (const [f, content] of writes) {
-        markInternalWrite(`${dir}/${f}`)
-        fs.writeFileSync(path.join(dirPath, f), content, 'utf-8')
-        writtenPaths.push(`${dir}/${f}`)
+      if (!writeImportedFolder(NOTES_DIR, dir, writes, { overwrite: entry.overwrite === true, onWrite: markInternalWrite })) {
+        existing.push(entry.dir)
+        continue
       }
+      writtenPaths.push(...writes.map(([f]) => `${dir}/${f}`))
       written.push(dir)
     } catch (err) {
       errors.push(`${entry.dir}: ${String(err)}`)
@@ -4386,7 +4382,7 @@ ipcMain.handle('notes:write-imported', async (_event, entries: Array<{ dir: stri
       errors.push(`push failed: ${String(err)}`)
     }
   }
-  return { written, errors }
+  return { written, existing, errors }
 })
 
 // ── GitHub Sync ───────────────────────────────────────────────────────────────

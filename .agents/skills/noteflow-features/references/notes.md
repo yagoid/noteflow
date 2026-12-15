@@ -109,7 +109,9 @@ aparece en la nota. Diseño e invariantes técnicos: `.agents/context/notes/link
 
 - NoteFlow aparece en **"Abrir con…"** del explorador de archivos para `.md`, `.markdown` y `.txt`
   (nunca se pone como predeterminada por su cuenta). También vale `NoteFlow archivo.md` desde una
-  terminal, o "Elegir otra aplicación" con cualquier archivo de texto.
+  terminal, o "Elegir otra aplicación" con cualquier archivo de texto. Un **`.noteflow`** se **importa** en
+  vez de vincularse (`.agents/skills/noteflow-features/references/sync-account.md`
+  § "Exportar / Importar notas").
 - La ventana pasa al frente y el archivo se abre en el **panel activo** (con varios: el primero ahí, un
   par más al lado y el resto en el sidebar), **sin** el aviso del primer vínculo.
 - Se abre como **nota temporal**, como la pestaña de vista previa de VS Code (título en cursiva +

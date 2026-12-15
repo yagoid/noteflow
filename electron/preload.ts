@@ -128,9 +128,9 @@ const api = {
   linkedSetDraft: (id: string, draft: { body: string; baseHash: string | null } | null): Promise<void> =>
     ipcRenderer.invoke('linked:set-draft', id, draft),
   // "Open with NoteFlow": files main linked from the OS (as transient notes) for the main window
-  // to open — taken once —, keeping a transient note, and discarding one the window closed (main
+  // to open, and .noteflow exports it read for the window to import — taken once —, keeping a transient note, and discarding one the window closed (main
   // refuses if it has unwritten edits or a sticky / section window shows it).
-  linkedTakeOpenRequests: (): Promise<{ ids: string[]; errors: Array<{ path: string; error: LinkError }> }> =>
+  linkedTakeOpenRequests: (): Promise<{ ids: string[]; imports: Array<{ path: string; file: { version: 2; exported: string; app: 'noteflow'; notes: Array<{ dir: string; files: Record<string, string> }> } }>; errors: Array<{ path: string; error: LinkError | 'unreadable' | 'invalidExport' }> }> =>
     ipcRenderer.invoke('linked:take-open-requests'),
   linkedKeep: (id: string): Promise<LinkedNoteWire | null> => ipcRenderer.invoke('linked:keep', id),
   linkedDiscardTransient: (id: string): Promise<{ discarded: boolean }> => ipcRenderer.invoke('linked:discard-transient', id),
@@ -319,7 +319,7 @@ const api = {
     canceled?: boolean
   }> =>
     ipcRenderer.invoke('notes:parse-external-import', source, opts),
-  writeImportedNotes: (entries: Array<{ dir: string; files: Record<string, string> }>): Promise<{ written: string[]; errors: string[] }> =>
+  writeImportedNotes: (entries: Array<{ dir: string; files: Record<string, string>; overwrite?: boolean }>): Promise<{ written: string[]; existing: string[]; errors: string[] }> =>
     ipcRenderer.invoke('notes:write-imported', entries),
 
   // GitHub Sync

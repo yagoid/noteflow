@@ -2,7 +2,8 @@
 // to open. They arrive in the command line of the first launch (process.argv), in the argv a
 // second launch forwards through 'second-instance' (Windows / Linux), or one by one through
 // macOS's 'open-file' event. main.ts links each as a TRANSIENT linked note (a grant of its
-// own: linkedNotes.grantLinkPaths) and opens it — see
+// own: linkedNotes.grantLinkPaths) and opens it — or imports it, if it is a .noteflow export
+// (importFile.ts) — see
 // `.agents/context/notes/linked.md` § "Abrir desde el sistema (notas temporales)".
 //
 // Pure (no Electron, the file check injected) so it can be unit-tested

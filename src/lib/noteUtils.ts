@@ -396,7 +396,7 @@ function parseMetaFields(
   }
 }
 
-function normalizeNewlines(s: string): string {
+export function normalizeNewlines(s: string): string {
   // Strip UTF-8 BOM (external editors like Notepad may add it)
   return s.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
 }

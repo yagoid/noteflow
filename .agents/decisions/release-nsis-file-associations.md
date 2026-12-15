@@ -9,6 +9,9 @@ En Windows, NoteFlow se registra para `.md`, `.markdown` y `.txt` con macros pro
 Aplicaciones predeterminadas, sin tocar el valor por defecto de `Software\Classes\.<ext>`. La Store usa
 su propio `build/appx-extensions.xml`; macOS y Linux sí usan la config de electron-builder.
 
+Excepción: `.noteflow`, el formato propio de la app, que sí se registra como predeterminado (no es de
+ninguna otra app, y sin valor por defecto el doble clic preguntaría con qué abrirlo).
+
 ## Motivo
 
 La app nunca debe hacerse predeterminada por sí sola: el usuario elige. El macro de electron-builder

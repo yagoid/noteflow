@@ -58,7 +58,7 @@ const api = {
     // Unwritten edits kept in userData across restarts (null = in sync again).
     linkedSetDraft: (id, draft) => electron_1.ipcRenderer.invoke('linked:set-draft', id, draft),
     // "Open with NoteFlow": files main linked from the OS (as transient notes) for the main window
-    // to open — taken once —, keeping a transient note, and discarding one the window closed (main
+    // to open, and .noteflow exports it read for the window to import — taken once —, keeping a transient note, and discarding one the window closed (main
     // refuses if it has unwritten edits or a sticky / section window shows it).
     linkedTakeOpenRequests: () => electron_1.ipcRenderer.invoke('linked:take-open-requests'),
     linkedKeep: (id) => electron_1.ipcRenderer.invoke('linked:keep', id),
