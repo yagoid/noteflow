@@ -304,7 +304,8 @@ archivador (sin scroll horizontal):
   estaba plegado, se despliega al empezar a arrastrar y se queda así tras soltar (se vuelve a plegar si
   cancelas).
 - **Eliminar:** `Ctrl+W` o `Delete section` en su menú (con **Undo**); no se puede si es la única.
-- **Navegar:** `Ctrl+Tab` / `Ctrl+Shift+Tab`.
+- **Navegar:** `Ctrl+Tab` / `Ctrl+Shift+Tab`. Al cambiar de sección con la anterior desplazada, la nueva aparece a
+  esa altura y sube sola al principio con scroll suave (como en las notas de la web; también en stickies).
 - **Sticky:** `Open as sticky note` (menú `⋯` o de la sección) abre la sección en ventana flotante.
 
 ### Menú contextual de una pestaña

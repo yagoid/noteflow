@@ -2,6 +2,7 @@
 
 - [Editor: mapa de secciones (pestañas que bajan de fila)](#editor-mapa-de-secciones-pestañas-que-bajan-de-fila)
 - [Editor: menú contextual de los tabs de sección](#editor-menú-contextual-de-los-tabs-de-sección)
+- [Editor: transición al cambiar de sección](#editor-transición-al-cambiar-de-sección)
 - [Editor: índice flotante (table of contents)](#editor-índice-flotante-table-of-contents)
 - [Editor: historial de deshacer por sección (sobrevive a remontajes)](#editor-historial-de-deshacer-por-sección-sobrevive-a-remontajes)
 - [Historial de versiones: restaurar una sección (`lib/sectionRestore.ts`)](#historial-de-versiones-restaurar-una-sección-libsectionrestorets)
@@ -147,6 +148,26 @@ abierto, nota vinculada ni nota cifrada bloqueada) y solo hacen `preventDefault`
 fuera mira `e.defaultPrevented`, así no hay doble disparo. Fuera del editor lo atienden el tag de sección
 del sidebar (`noteflow:request-section` con `rename`, o `pendingRenameRef` si la nota aún no está montada),
 la fila de nota (marca `newlyCreatedNoteId`), las cabeceras de grupo y carpeta y las plantillas.
+
+## Editor: transición al cambiar de sección
+
+Misma que la de las notas publicadas en la web (`showTop` en `docs/src/notes/post.ts`): la sección nueva
+aparece de golpe **al scroll que tenía la anterior** y sube al principio con el scroll suave del navegador.
+Si ya se estaba arriba no se mueve nada. `Editor/SectionGlide.tsx`, en `NoteEditor` (paneles y ventana de
+sección) y en los stickies, en Modo markdown y Modo texto.
+
+- **No lo cambies por un `transform` animado:** en la web la curva y la duración son las del navegador, y un
+  `transform` descolocaría las píldoras sticky y la animación ligada al scroll de la cabecera.
+- **El autofocus lo cortaría:** TipTap enfoca al montar y pide scroll instantáneo al caret. Mientras sube,
+  `leaveScrollToGlide` ignora esa petición, solo si el caret está al principio.
+- **Un clic o una tecla la paran a mano** (`onUserTakesOver`), también durante la espera: ProseMirror no toca
+  el scroll si el caret ya está a la vista, así que sin eso la subida seguiría y dejaría atrás lo que se
+  escribe. No cuentan los modificadores solos: el Ctrl de `Ctrl+Tab` se repite sobre el editor nuevo. La
+  rueda no la para, como en la web.
+- **Tareas, tableros y dibujos llegan tarde:** React rellena sus node views después de montar el editor, y
+  hasta entonces el texto no tiene altura y el scroll se recortaría a 0. Por eso espera unos frames.
+- Con `prefers-reduced-motion` salta al principio. La web no lo respeta en las notas (su regla está en
+  `global.css`, que esas páginas no cargan).
 
 ## Editor: índice flotante (table of contents)
 

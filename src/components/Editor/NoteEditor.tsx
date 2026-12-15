@@ -32,6 +32,7 @@ import { navKeyDirection } from '../useNavHistory'
 import { sidebarAnchorRef } from '../Sidebar/sidebarAnchor'
 import { TempNoteExpiryMenu } from './TempNoteExpiryMenu'
 import { SectionMap } from './SectionMap'
+import { SectionGlide } from './SectionGlide'
 import { useReadableTitleInset } from './useReadableTitleInset'
 import { AiChatButton } from '../AiPanel/AiChatButton'
 import { useAiChatStore } from '../../stores/aiChatStore'
@@ -1801,6 +1802,7 @@ export function NoteEditor({ noteId, paneId, standalone = false, aiChatButton: a
               )}
             </>
           )}
+          <SectionGlide noteId={note.id} sectionId={activeSection?.id ?? null} />
         </div>
         {/* Over the scroller's top corner, as tall as the title band: it stays put while the
             title scrolls away, and the chat panel hangs below it as before. */}

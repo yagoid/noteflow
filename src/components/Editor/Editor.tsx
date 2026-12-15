@@ -34,6 +34,7 @@ import { SectionLinkPicker } from './SectionLinkPicker'
 import { EditorToc } from './EditorToc'
 import { useTocItems } from './useEditorToc'
 import { useNoteHead } from './useNoteHead'
+import { leaveScrollToGlide } from './SectionGlide'
 import { sidebarAnchorRef } from '../Sidebar/sidebarAnchor'
 import { TOC_MIN_EDITOR_WIDTH, TOC_RESERVE } from '../../lib/tocUtils'
 import { useEditorSettingsStore, proseFontStack } from '../../stores/editorSettingsStore'
@@ -245,6 +246,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       // stay at ProseMirror's defaults.
       scrollThreshold: { top: caretTopGap, bottom: caretScrollGap.bottom, left: 0, right: 0 },
       scrollMargin: { top: caretTopGap, bottom: caretScrollGap.bottom, left: 5, right: 5 },
+      handleScrollToSelection: leaveScrollToGlide,
       // Pasting (tableClipboard.ts, in this order): code keeps the text verbatim;
       // a NoteFlow copy is pasted as-is (cells into cells); a spreadsheet range
       // (tab-separated text) becomes a table or fills the cells; raw markdown
