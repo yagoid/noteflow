@@ -445,6 +445,8 @@ const sideKey = { key: 'Ctrl' };
       transition: background-color .15s ease, filter .15s ease, border-color .15s ease;
     }
     .nfn-btn-primary { background: rgb(var(--accent)); color: var(--ink-accent); }
+    /* Dark theme: light text needs a deeper amber than --accent to be readable. */
+    [data-theme="dark"] .nfn-btn-primary { background: rgb(148 90 12); color: rgb(var(--text)); }
     .nfn-btn-primary:hover { filter: brightness(1.08); }
     .nfn-btn-ghost { border: 1px solid rgb(var(--border)); color: rgb(var(--text)); }
     .nfn-btn-ghost:hover { background: rgb(var(--text) / 0.06); border-color: rgb(var(--text-muted) / 0.6); }
