@@ -8,6 +8,14 @@ A reusable plan for setting up or improving, in any software project, the system
 
 It works for projects with one agent or with several. The core is neutral; whatever is specific to Claude Code and Codex is marked as such, because that is what goes out of date first.
 
+**This note is a template: you do not work on it directly.** Each project gets its own duplicate, and the checkboxes, notes and tables are filled in there. That way the original is always clean, there is nothing to empty at the end, and you can have several projects going at once.
+
+## Creating the project's copy
+
+- **In the app:** right-click the note, "Duplicate note", and title it "Context for agents — " plus the project's name.
+- **An agent, with the NoteFlow CLI:** there is no command for duplicating. Create the copy section by section, in the same order and with the same names: `noteflow path` gives the file of each section of the original, and `noteflow add --file <file> --title "<title of the copy>" --section "<section>" --create` writes it to the copy.
+- **Without NoteFlow:** the copy is the file you save locally, with the project's name.
+
 ## Map of the note
 
 | Section | What it is for | When to read it |
@@ -27,12 +35,12 @@ It works for projects with one agent or with several. The core is neutral; whate
    - The project has no root file or agent documentation, or only an automatically generated one that nobody has reviewed: From scratch.
    - It already has instruction files in use: Improving what exists.
    - If in doubt: Improving what exists, which starts by measuring.
-4. Open the chosen section and look at the "Current project" line. If it names another project, or there are ticked checkboxes that are not yours, ask the user before touching anything: the note holds the state of only one project at a time.
-5. Write the project's name in "Current project".
+4. Look for this project's copy ("Context for agents — " plus its name). If it already exists, carry on in it from where it was left. If not, create it as "Creating the project's copy" says. If you are already reading the copy, carry on right here.
+5. Check that you are in the copy and write the project's name in the "Current project" line of the chosen section. From here on, everything you tick or note down goes in the copy; no checkbox is ticked in the original.
 6. Run the steps in order. Tick each checkbox only when its "Done when" is met. If a step does not apply to the project, tick it and add a line "Not applicable: reason" underneath.
-7. Finish with the Tests section. A plan without tests is not finished.
+7. Finish with the copy's Tests section. A plan without tests is not finished.
 8. Deliver the final report (below).
-9. When the user declares the plan completely finished, untick every checkbox in the route you used and in Tests, delete the "Not applicable" lines and leave "Current project" empty. That leaves the note ready for the next project.
+9. There is nothing to untick or empty at the end: the copy stays as a record of what was done in that project. The user decides whether to keep it, archive it or delete it.
 
 ## How to read the plan
 
@@ -50,7 +58,7 @@ If two pieces of guidance conflict, the better-backed one carries more weight. A
 
 **The plan says what to achieve, not what to call it.** The folder and script names are only a guide. Respect the conventions the project already has.
 
-**The checkboxes are NoteFlow tasks.** The user can hand you a specific one from the app. If a line carries an agent task marker, its state is changed only with the CLI's task commands, not by hand.
+**The checkboxes are NoteFlow tasks.** The user can hand you a specific one from the app, in the project's copy. If a line carries an agent task marker, its state is changed only with the CLI's task commands, not by hand.
 
 ## Working rules
 
@@ -73,6 +81,7 @@ In your reply to the user, without creating extra files:
 
 ## Maintaining this note
 
+- Improvements to the plan go in the original, not in the copies: that way the next projects inherit them. If the research needs updating, do it before creating the copy.
 - New research is logged in the Research section and updates the date above. A wording change without research does not touch it.
 - Each section must fit in one read: if one goes past about 200 lines, split it or prune it.
 - If experience on a project contradicts a step, fix the step and note the reason in the Research log.

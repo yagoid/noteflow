@@ -81,4 +81,4 @@ If a scenario fails in the new state, fix the instruction or the document, run i
 - [ ] In the improvement plan, the relocation table covers every original section.
 - [ ] All three parts have been run and their evidence saved.
 - [ ] The final report has been delivered.
-- [ ] When the user declares the plan finished: checkboxes unticked and "Current project" empty, as How to use says.
+- [ ] Everything ticked and noted down is in the project's copy, and the original note still has no ticked checkboxes.

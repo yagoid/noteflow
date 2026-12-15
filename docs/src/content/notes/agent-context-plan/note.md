@@ -3,7 +3,7 @@ id: Qx4nAcp7
 title: Context for agents — Plan
 tags: []
 created: "2026-12-10T12:04:08.519Z"
-updated: "2026-12-11T11:00:27.441Z"
+updated: "2026-12-15T15:56:29.063Z"
 formatVersion: 2
 sections:
   - id: bkNXI2

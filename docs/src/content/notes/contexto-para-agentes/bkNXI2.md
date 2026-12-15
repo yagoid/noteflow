@@ -8,6 +8,14 @@ Un plan reutilizable para montar o mejorar, en cualquier proyecto de software, e
 
 Vale para proyectos con un agente o con varios. El núcleo es neutro; lo específico de Claude Code y de Codex va señalado, porque es lo que antes caduca.
 
+**Esta nota es una plantilla: no se trabaja sobre ella.** Para cada proyecto se crea un duplicado, y las casillas, las anotaciones y las tablas se rellenan ahí. Así el original está siempre limpio, no hay que vaciar nada al acabar y puedes llevar varios proyectos a la vez.
+
+## Crear la copia del proyecto
+
+- **En la app:** clic derecho sobre la nota, «Duplicar nota», y ponle de título «Contexto para agentes — » y el nombre del proyecto.
+- **Un agente, con el CLI de NoteFlow:** no hay un comando para duplicar. Crea la copia sección a sección, en el mismo orden y con los mismos nombres: `noteflow path` da el fichero de cada sección del original y `noteflow add --file <fichero> --title "<título de la copia>" --section "<sección>" --create` la escribe en la copia.
+- **Sin NoteFlow:** la copia es el fichero que guardes en local, con el nombre del proyecto.
+
 ## Mapa de la nota
 
 | Sección | Para qué | Cuándo leerla |
@@ -27,12 +35,12 @@ Vale para proyectos con un agente o con varios. El núcleo es neutro; lo especí
    - El proyecto no tiene fichero raíz ni documentación para agentes, o solo uno generado automáticamente que nadie ha revisado: Desde cero.
    - Ya tiene ficheros de instrucciones en uso: Mejorar lo existente.
    - Si dudas: Mejorar lo existente, que empieza midiendo.
-4. Abre la sección elegida y mira la línea «Proyecto en curso». Si nombra otro proyecto o hay casillas marcadas que no son tuyas, pregunta al usuario antes de tocar nada: la nota guarda el estado de un solo proyecto a la vez.
-5. Escribe el nombre del proyecto en «Proyecto en curso».
+4. Busca la copia de este proyecto («Contexto para agentes — » y su nombre). Si ya existe, sigue en ella por donde quedó. Si no, créala como indica «Crear la copia del proyecto». Si ya estás leyendo la copia, sigue aquí mismo.
+5. Comprueba que estás en la copia y escribe el nombre del proyecto en la línea «Proyecto en curso» de la sección elegida. Desde aquí, todo lo que marques o anotes va en la copia; en el original no se marca ninguna casilla.
 6. Ejecuta los pasos en orden. Marca cada casilla solo cuando se cumpla su «Hecho cuando». Si un paso no aplica al proyecto, márcalo y añade debajo una línea «No aplica: motivo».
-7. Termina con la sección Pruebas. Un plan sin pruebas no está terminado.
+7. Termina con la sección Pruebas de la copia. Un plan sin pruebas no está terminado.
 8. Entrega el informe final (abajo).
-9. Cuando el usuario dé el plan por terminado del todo, desmarca todas las casillas de la ruta usada y de Pruebas, borra las líneas «No aplica» y deja «Proyecto en curso» vacío. Así la nota queda lista para el siguiente proyecto.
+9. Al terminar no hay que desmarcar ni vaciar nada: la copia queda como registro de lo que se hizo en ese proyecto. El usuario decide si la conserva, la archiva o la borra.
 
 ## Cómo interpretar el plan
 
@@ -50,7 +58,7 @@ Si dos indicaciones chocan, pesa más la mejor respaldada. Y lo que compruebes h
 
 **El plan dice qué conseguir, no cómo llamarlo.** Los nombres de carpetas y scripts son orientativos. Respeta las convenciones que el proyecto ya tenga.
 
-**Las casillas son tareas de NoteFlow.** El usuario puede encargarte una concreta desde la app. Si una línea lleva un marcador de tarea de agente, su estado se cambia solo con los comandos de tareas del CLI, no a mano.
+**Las casillas son tareas de NoteFlow.** El usuario puede encargarte una concreta desde la app, en la copia del proyecto. Si una línea lleva un marcador de tarea de agente, su estado se cambia solo con los comandos de tareas del CLI, no a mano.
 
 ## Reglas de trabajo
 
@@ -73,6 +81,7 @@ En la respuesta al usuario, sin crear ficheros extra:
 
 ## Mantener esta nota
 
+- Las mejoras del plan van en el original, no en las copias: así las heredan los proyectos siguientes. Si hay que actualizar la investigación, hazlo antes de crear la copia.
 - La investigación nueva se registra en la sección Investigación y actualiza la fecha de arriba. Un cambio de redacción sin investigación no la toca.
 - Cada sección debe caber en una lectura: si alguna pasa de unas 200 líneas, pártela o pódala.
 - Si la experiencia en un proyecto contradice un paso, corrige el paso y anota el motivo en el registro de Investigación.

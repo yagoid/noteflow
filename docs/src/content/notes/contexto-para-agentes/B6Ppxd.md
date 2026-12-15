@@ -81,4 +81,4 @@ Si un escenario falla en el estado nuevo, corrige la instrucción o el documento
 - [ ] En el plan de mejora, la tabla de traslado cubre todas las secciones originales.
 - [ ] Las tres partes están ejecutadas y su evidencia guardada.
 - [ ] El informe final está entregado.
-- [ ] Cuando el usuario dé el plan por terminado: casillas desmarcadas y «Proyecto en curso» vacío, como indica Cómo usar.
+- [ ] Todo lo marcado y anotado está en la copia del proyecto, y la nota original sigue sin casillas marcadas.
