@@ -17,14 +17,14 @@ import { agentStateTone, formatAgentDuration } from '../../lib/agentTaskUi'
 import { useAgentTasksStore } from '../../stores/agentTasksStore'
 import { useEditorSettingsStore } from '../../stores/editorSettingsStore'
 import { AgentStateGlyph } from './AgentGlyphs'
-import { agentCheckRuleOf, agentDisplayStateNow, agentStateLabel, dismissAgentReport, reconcileAgentReport, useAgentRemoteMark } from './useAgentTask'
+import { agentAcceptedWho, agentCheckRuleOf, agentDisplayStateNow, agentStateLabel, dismissAgentReport, reconcileAgentReport, useAgentRemoteMark } from './useAgentTask'
 import './agentTasks.css'
 
 // The list the queue bar's counts open (AgentQueueBar.tsx, its popover): every
-// agent task of the section, grouped — needs you, running, no signal, queued,
+// agent task of the section, grouped — needs you, running, no signal, accepted, queued,
 // then to review / failed / interrupted, and last done (lib/agentTaskList.ts). A row is the
 // state's glyph and the task's first line, under it what there is to READ (what
-// the agent is doing, its question, how long it has been silent, why it
+// the agent is doing, its question, how long it has been silent, who has it, why it
 // failed) and on its right what there is to SEE: how much is done while it
 // runs (or how long it has been at it), the place in the queue, how long ago
 // it was finished. A press on a
@@ -38,7 +38,7 @@ import './agentTasks.css'
 // reports), asked first in place: the line turns into the question.
 
 /** The states whose rows step back: nothing is happening to them right now. */
-const QUIET: readonly AgentListGroupKey[] = ['queued', 'interrupted', 'done']
+const QUIET: readonly AgentListGroupKey[] = ['accepted', 'queued', 'interrupted', 'done']
 
 /** What a row needs: the task's id (its report) and text, the state it shows, its place in the queue. */
 export interface AgentTaskListRowData {
@@ -68,6 +68,9 @@ export function AgentTaskListRow({ row, onPick, aside }: { row: AgentTaskListRow
   else if (row.display === 'waiting') sub = <span className="agent-tasklist-sub agent-tasklist-ask">{detail.question ?? s.thread.question}</span>
   else if (row.display === 'no-signal' && detail.silentMs !== null) {
     sub = <span className="agent-tasklist-sub">{tf(s.queueBar.silentFor, { time: formatAgentDuration(detail.silentMs) })}</span>
+  } else if (row.display === 'accepted') {
+    const who = agentAcceptedWho(t, detail.acceptedOn, detail.acceptedMs)
+    if (who) sub = <span className="agent-tasklist-sub">{who}</span>
   } else if (row.display === 'failed' && detail.failReason) sub = <span className="agent-tasklist-sub">{detail.failReason}</span>
   else if (remote) {
     const r = s.remote
@@ -135,7 +138,7 @@ export function AgentTaskList({ editor, onPick }: { editor: Editor; onPick: (tas
   // "Clear done" asks first: its line turns into the question (the focus on Cancel).
   const [confirmClear, setConfirmClear] = useState(false)
   useEffect(() => { if (confirmClear) cancelRef.current?.focus() }, [confirmClear])
-  // The display states (no signal) follow the reports and the clock.
+  // The display states (no signal, accepted) follow the reports and the clock.
   useAgentTasksStore((st) => st.byId)
   useAgentTasksStore((st) => st.now)
   useAgentTasksStore((st) => st.pendingLoads)

@@ -15,7 +15,7 @@ import { altKey } from '../../lib/platform'
 import type { AgentChipAction } from '../../lib/agentTaskUi'
 import { AgentTaskBox, AgentTaskTrigger } from './AgentTaskChip'
 import { AgentReportPopover } from './AgentReportPopover'
-import { agentCheckRuleOf, agentNoteId, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, requestAgentTasks, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled, type AgentRemoteOutcome } from './useAgentTask'
+import { agentCheckRuleOf, agentNoteId, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, releaseAgentReport, requestAgentTasks, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled, type AgentRemoteOutcome } from './useAgentTask'
 import { withTasksQueued, type AgentRunOutcome } from '../../lib/agentRun'
 import { taskLineText } from '../../lib/agentTaskList'
 import { TaskHint } from './TaskHint'
@@ -177,8 +177,12 @@ export function DeadlineTaskItemView({ node, editor, getPos, updateAttributes, e
     setTaskChecked(editor, pos, false, useEditorSettingsStore.getState().moveCheckedToBottom)
   }
 
-  /** "Back to the queue": queued and unticked, one transaction. */
+  /** "Back to the queue": queued and unticked, one transaction. From "Accepted" the line already says so: only its mark goes. */
   function requeueAgentTask() {
+    if (agentId && agentState === 'queued' && !checked) {
+      releaseAgentReport(editor, agentId)
+      return
+    }
     updateAttributes({ agentState: 'queued', checked: false })
     if (agentId) reconcileAgentReport(editor, agentId)
   }

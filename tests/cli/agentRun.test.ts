@@ -65,7 +65,7 @@ describe('the prompt of noteflow run', () => {
     const mine = AGENT_RUN_PROMPT_TEXT[lang]
     const shared = ['intro', 'taskTitled', 'source', 'startRecover', 'rulesLabel', 'ruleReport', 'ruleAsk', 'ruleFinish', 'ruleFail', 'ruleNoEdit',
       'phProgress', 'phQuestion', 'phReport', 'phReason', 'contextLabel',
-      'introParallel', 'startParallel', 'startParallelHint', 'parallelGroup', 'parallelFallback', 'parallelRelay', 'parallelCommit', 'rulesParallelLabel', 'ruleOwnTask', 'ruleAskParallel']
+      'introParallel', 'acceptParallel', 'startParallel', 'startParallelHint', 'parallelGroup', 'parallelFallback', 'parallelRelay', 'parallelCommit', 'rulesParallelLabel', 'ruleOwnTask', 'ruleAskParallel']
     for (const key of shared) expect(mine[key], `${lang}.${key}`).toEqual(app[key])
   })
 
@@ -132,6 +132,9 @@ describe('the prompt of noteflow run', () => {
     const text = buildRunPrompt({ lang: 'en', ids: ['k3f9a', 'a81zq'], briefing: BRIEFING, fileText: 'Do this.\r\n\r\n', parallel: true, onFinish: 'check' })
     expect(lines(text)).toEqual([
       'Do this.',
+      '',
+      'Before anything else, run this command once: it shows in the note that you have all these tasks, so that nobody hands them to another agent meanwhile. If it fails or does not exist, go on all the same:',
+      '    noteflow task accept k3f9a a81zq',
       '',
       'Launch one subagent per task, all at once. Each one starts its task with:',
       '    noteflow task start <id> --on-finish check',

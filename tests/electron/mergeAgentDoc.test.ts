@@ -47,6 +47,29 @@ for (const [name, merge] of [['app', mergeAgentDoc], ['CLI', cli.mergeAgentDoc]]
       expect(both(doc(A), doc(block('aaaaa', { lastSignal: T1 })), doc(block('aaaaa', { lastSignal: T2 })))).toBe(doc(block('aaaaa', { lastSignal: T2 })))
     })
 
+    it('the `accepted` mark travels whole: the other side keeps it, and a later one replaces it', () => {
+      const queued = block('aaaaa', { state: 'queued' })
+      const taken = block('aaaaa', { state: 'queued', accepted: `${T1} ids=aaaaa,bbbbb machine=PC` })
+      const merged = parseAgentDoc(both(doc(queued, B), doc(taken, B), doc(queued, block('bbbbb', { lastSignal: T2, progress: 'half way' }))))
+      expect(merged[0].meta.accepted).toBe(`${T1} ids=aaaaa,bbbbb machine=PC`)
+      // Taken off on one side only (back to the queue): gone.
+      expect(parseAgentDoc(both(doc(taken, B), doc(queued, B), doc(taken, block('bbbbb', { lastSignal: T2 }))))[0].meta.accepted).toBeUndefined()
+      // Two agents took it at once: one of the two, never a mix of both lines.
+      const other = `${T2} ids=aaaaa machine=LAPTOP`
+      expect([taken.meta.accepted, other]).toContain(parseAgentDoc(both(doc(queued), doc(taken), doc(block('aaaaa', { state: 'queued', accepted: other }))))[0].meta.accepted)
+    })
+
+    it('started on one side, accepted on the other: running, with its claim', () => {
+      const queued = block('aaaaa', { state: 'queued' })
+      const started = block('aaaaa', { state: 'running', startedAt: T1, lastSignal: T1, machine: 'PC', claim: '111111aaaaaa' })
+      for (const at of [T0, T2]) {
+        const taken = block('aaaaa', { state: 'queued', accepted: `${at} ids=aaaaa,bbbbb machine=LAPTOP` })
+        expect(parseAgentDoc(both(doc(queued), doc(started), doc(taken)))[0].meta).toMatchObject({ state: 'running', machine: 'PC', claim: '111111aaaaaa' })
+        // Already accepted in the base, and started here: the mark goes with the start.
+        expect(parseAgentDoc(both(doc(taken), doc(started), doc({ ...taken, meta: { ...taken.meta, title: 'Renamed' } })))[0].meta).toMatchObject({ state: 'running', title: 'Renamed' })
+      }
+    })
+
     it('finished on one side, a report on the other: done, the later signal, every line of both bodies', () => {
       const l = doc(block('aaaaa', { state: 'done', finishedAt: T1, lastSignal: T1 }, '## Report\nfixed'))
       const r = doc(block('aaaaa', { lastSignal: T2, progress: 'still at it' }, 'a note'))

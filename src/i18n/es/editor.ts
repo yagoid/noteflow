@@ -274,6 +274,7 @@ export const editor = {
     openReport: 'Tarea con agente: {state}. Abrir el informe',
     states: {
       queued: 'En cola',
+      accepted: 'Aceptada',
       running: 'En curso',
       waiting: 'Te necesita',
       review: 'Para revisar',
@@ -289,6 +290,7 @@ export const editor = {
     viewInAgents: 'Ver esta tarea en la vista de agentes',
     untitled: 'Tarea sin título',
     elapsed: 'lleva {time}',
+    acceptedAgo: 'hace {time}',
     effortShown: 'esfuerzo {level}',
     progressLabel: 'Progreso: {percent} %',
     progressValue: '{percent} %',
@@ -340,6 +342,8 @@ export const editor = {
     emptyFinished: 'El agente no dejó informe de esta tarea.',
     emptyMissing: 'El informe aún no está en este dispositivo. Llegará con la próxima sincronización.',
     emptyQueued: 'En la cola. Ningún agente la ha empezado todavía.',
+    emptyAccepted: 'Un agente la tiene y todavía no la ha empezado.',
+    acceptedNowOn: 'Ahora está con «{title}».',
     emptyEncrypted: 'Esta nota está cifrada y las notas cifradas no guardan informes de agentes. El estado es el que lleva escrito la tarea.',
     markDone: 'Marcar como hecha',
     requeue: 'Volver a la cola',
@@ -372,7 +376,7 @@ export const editor = {
       openedApp: 'Abierto en {agent}',
       openedAppFirst: 'Abierto en {agent}. Pulsa Enter allí para empezar',
       promptCopiedPaste: 'Prompt copiado: pégalo en {agent}',
-      sentTextOnly: 'Enviado como texto: esas tareas ya están hechas o en curso',
+      sentTextOnly: 'Enviado como texto: esas tareas ya están hechas o las tiene un agente',
       tasksStayQueued: 'Las tareas quedan en cola',
       agents: {
         claude: 'Claude Code',
@@ -494,6 +498,7 @@ export const editor = {
     queueBar: {
       label: 'Tareas con agentes de esta sección',
       queued: { one: '{count} en cola', other: '{count} en cola' },
+      accepted: { one: '{count} aceptada', other: '{count} aceptadas' },
       running: { one: '{count} en curso', other: '{count} en curso' },
       waiting: { one: '{count} te necesita', other: '{count} te necesitan' },
       noSignal: { one: '{count} sin señal', other: '{count} sin señal' },
@@ -530,7 +535,7 @@ export const editor = {
       sendTo: 'Enviar a {agent}',
       copyPromptHint: 'Copia un prompt con la selección. Las tareas que contiene se ponen en cola para un agente',
       copiedTasks: { one: 'Prompt copiado · {count} tarea', other: 'Prompt copiado · {count} tareas' },
-      copiedTextOnly: 'Copiado como texto: esas tareas ya están hechas o en curso',
+      copiedTextOnly: 'Copiado como texto: esas tareas ya están hechas o las tiene un agente',
     },
 
     prompt: {
@@ -557,6 +562,7 @@ export const editor = {
       phReport: 'informe.md',
       phReason: 'motivo',
       introParallel: 'Haz estas {count} tareas de NoteFlow a la vez, un subagente por tarea: {ids}',
+      acceptParallel: 'Antes de nada, ejecuta una vez este comando: así la nota muestra que tienes todas estas tareas y nadie se las encarga a otro agente mientras tanto. Si falla o no existe, sigue igualmente:',
       startParallel: 'Lanza a la vez un subagente por tarea. Cada uno empieza la suya con:',
       startParallelHint: 'Su salida le da al subagente el detalle de su tarea.',
       parallelGroup: 'Si dos tareas tocan los mismos ficheros, o una depende de la otra, dáselas al mismo subagente, una detrás de otra.',

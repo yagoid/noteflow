@@ -80,8 +80,8 @@ function installBridge() {
       calls.push(`maintain ${agentDirKey(dir)} [${[...(liveIds ?? [])].sort().join(',')}]`)
       return { ok: true, changed: false, blocks: disk.blocks }
     },
-    agentTasksReconcile: async (dir: string, id: string) => {
-      calls.push(`reconcile ${agentDirKey(dir)} ${id}`)
+    agentTasksReconcile: async (dir: string, id: string, release?: boolean) => {
+      calls.push(`reconcile ${agentDirKey(dir)} ${id}${release ? ' release' : ''}`)
       return { ok: true, changed: true }
     },
     agentTasksDismiss: async (dir: string, id: string) => {
@@ -324,6 +324,12 @@ describe('agentTasksStore — watching a note', () => {
     expect(vi.getTimerCount()).toBe(1)
     vi.advanceTimersByTime(3 * 60_000)
     expect(store().now).toBe(t0 + 3 * 60_000)
+
+    // Only an accepted one left: it expires, so the clock goes on.
+    disk.blocks = [block('aaaa1', 'queued', { accepted: `${new Date(t0).toISOString()} ids=aaaa1` })]
+    changed?.(DIR)
+    await settle()
+    expect(vi.getTimerCount()).toBe(1)
 
     // The blocks (and with them the clock) stay for the release grace, then both go.
     stop()
@@ -580,6 +586,15 @@ describe('agentTasksStore — reconcileTask', () => {
     await store().reconcileTask('n1', 'zzzz9')
     await store().reconcileTask('nope', 'aaaa1')
     expect(calls).toEqual([])
+  })
+})
+
+describe('agentTasksStore — releaseTask (an accepted task back in the queue)', () => {
+  it('asks main to drop the mark, though the line does not change', async () => {
+    await store().releaseTask('n1', 'aaaa1')
+    expect(calls).toEqual(['reconcile plan-n1 aaaa1 release'])
+    await store().releaseTask('n1', 'zzzz9')
+    expect(calls).toHaveLength(1)
   })
 })
 

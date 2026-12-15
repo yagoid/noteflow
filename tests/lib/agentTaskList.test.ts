@@ -103,9 +103,17 @@ describe('agentTaskListGroups', () => {
     const tasks = agentListTasksOfDoc(doc)
     const queued = agentTaskListGroups(tasks, asWritten).find((g) => g.key === 'queued')!
     expect(queued.rows.map((r) => r.queuePosition)).toEqual([1, 2, 3, 4])
-    expect(queued.rows.map((r) => r.task.id)).toEqual(queuedAgentIds(agentTasksOfDoc(doc)))
+    expect(queued.rows.map((r) => r.task.id)).toEqual(queuedAgentIds(agentTasksOfDoc(doc), asWritten))
     // Only queued rows have one.
     expect(agentTaskListGroups(tasks, asWritten).filter((g) => g.key !== 'queued').every((g) => g.rows.every((r) => r.queuePosition === null))).toBe(true)
+  })
+
+  it('an accepted task: its own group, after what runs and before the queue, without a place in it', () => {
+    const taken: AgentDisplayOf = (id, state) => (id === 'bbbb2' || id === 'cccc3' ? 'accepted' : state)
+    const groups = agentTaskListGroups(agentListTasksOfDoc(doc), taken)
+    expect(groups.map((g) => g.key)).toEqual(['waiting', 'running', 'accepted', 'queued', 'review', 'failed', 'done'])
+    expect(groups.find((g) => g.key === 'accepted')!.rows.map((r) => [r.task.id, r.queuePosition])).toEqual([['bbbb2', null]])
+    expect(groups.find((g) => g.key === 'queued')!.rows.map((r) => r.queuePosition)).toEqual([1, 2, 3])
   })
 
   it('a silent running task moves to "no signal" — the groups agree with the bar\'s counts', () => {
@@ -146,9 +154,14 @@ describe('agentTaskListDetail', () => {
       .toMatchObject({ finishedMs: 2 * 3600_000, percent: null })
     expect(agentTaskListDetail('done', {}, NOW).finishedMs).toBeNull()
   })
+  it('accepted: the computer and how long ago', () => {
+    const at = new Date(NOW - 5 * 60_000).toISOString()
+    expect(agentTaskListDetail('accepted', { accepted: `${at} ids=bbbb2 machine=MY%20PC`, machine: 'OLD' }, NOW))
+      .toMatchObject({ acceptedOn: 'MY PC', acceptedMs: 5 * 60_000 })
+  })
   it('no block: nothing', () => {
     expect(agentTaskListDetail('running', undefined, NOW)).toEqual({
-      percent: null, doing: null, elapsedMs: null, question: null, silentMs: null, failReason: null, finishedMs: null,
+      percent: null, doing: null, elapsedMs: null, question: null, silentMs: null, acceptedOn: null, acceptedMs: null, failReason: null, finishedMs: null,
     })
   })
 })

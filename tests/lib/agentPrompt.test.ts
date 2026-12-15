@@ -258,6 +258,9 @@ describe('buildAgentPrompt — several tasks in parallel (one subagent per task)
       'Haz estas 3 tareas de NoteFlow a la vez, un subagente por tarea: k3f9a a81zq zz001',
       'Nota: «Website relaunch» · Sección: «Backlog»',
       '',
+      'Antes de nada, ejecuta una vez este comando: así la nota muestra que tienes todas estas tareas y nadie se las encarga a otro agente mientras tanto. Si falla o no existe, sigue igualmente:',
+      '    noteflow task accept k3f9a a81zq zz001',
+      '',
       'Lanza a la vez un subagente por tarea. Cada uno empieza la suya con:',
       '    noteflow task start <id> --on-finish review',
       'Su salida le da al subagente el detalle de su tarea.',
@@ -280,8 +283,9 @@ describe('buildAgentPrompt — several tasks in parallel (one subagent per task)
     const text = prompt({ taskIds: ['aaaa1', 'bbbb2'], batchMode: 'parallel' })
     const out = lines(text)
     expect(out[0]).toBe('Do these 2 NoteFlow tasks at the same time, one subagent per task: aaaa1 bbbb2')
-    expect(out[3]).toBe('Launch one subagent per task, all at once. Each one starts its task with:')
-    expect(out[4]).toBe('    noteflow task start <id> --on-finish check')
+    expect(out[4]).toBe('    noteflow task accept aaaa1 bbbb2')
+    expect(out[6]).toBe('Launch one subagent per task, all at once. Each one starts its task with:')
+    expect(out[7]).toBe('    noteflow task start <id> --on-finish check')
     expect(out).toContain('Subagents do not talk to me: when one has a question for me, ask me here, wait for my answer and pass it on. When they have all finished, give me a summary.')
     expect(out).toContain('Rules (pass them to each subagent, with its id):')
     expect(out).toContain('- If you need something from the user, run this command, then give the question to the main agent and wait for its answer: noteflow task ask <id> "<question>"')
@@ -295,17 +299,25 @@ describe('buildAgentPrompt — several tasks in parallel (one subagent per task)
     const off = lines(prompt({ taskIds, batchMode: 'parallel' }))
     expect(lines(prompt({ taskIds, batchMode: 'parallel', commit: false }))).toEqual(off)
     const on = lines(prompt({ taskIds, batchMode: 'parallel', commit: true }))
-    expect(on[4]).toBe('    noteflow task start <id> --on-finish check --parallel')
+    expect(on[7]).toBe('    noteflow task start <id> --on-finish check --parallel')
     const relay = on.findIndex((l) => l.startsWith('Subagents do not talk to me'))
     expect(on[relay + 1]).toBe('The subagents do not commit. When they have all finished (and after any review you do), if this folder is a git repository, commit only the files of these tasks, not other changes in the working tree: one commit per task if their files can be kept apart, a single one if not, each with a message that says what the change does.')
     // Only those two lines differ.
-    expect(on.filter((l, i) => i !== 4 && i !== relay + 1)).toEqual(off.filter((_, i) => i !== 4))
+    expect(on.filter((l, i) => i !== 7 && i !== relay + 1)).toEqual(off.filter((_, i) => i !== 7))
     const es = lines(prompt({ lang: 'es', taskIds, batchMode: 'parallel', commit: true, onFinish: 'review' }))
-    expect(es[4]).toBe('    noteflow task start <id> --on-finish review --parallel')
+    expect(es[7]).toBe('    noteflow task start <id> --on-finish review --parallel')
     expect(es).toContain('Los subagentes no commitean. Cuando acaben todos (y tras las revisiones que hagas), si esta carpeta es un repositorio git, commitea solo los ficheros de estas tareas, no otros cambios que haya en el árbol de trabajo: un commit por tarea si sus ficheros se pueden separar, uno solo si no, cada uno con un mensaje que diga qué hace el cambio.')
     // One task, or one after another: the briefing of `task start` says it — the prompt is the same.
     expect(prompt({ commit: true, batchMode: 'parallel' })).toBe(prompt())
     expect(prompt({ taskIds, commit: true })).toBe(prompt({ taskIds }))
+  })
+
+  it('only the parallel prompt says first that the agent has them all: `task start <ids>` does it itself', () => {
+    for (const lang of ['en', 'es'] as const) {
+      expect(prompt({ lang, taskIds: ['aaaa1', 'bbbb2'], batchMode: 'parallel' })).toContain('noteflow task accept aaaa1 bbbb2')
+      expect(prompt({ lang, taskIds: ['aaaa1', 'bbbb2'] })).not.toContain('task accept')
+      expect(prompt({ lang, batchMode: 'parallel' })).not.toContain('task accept')
+    }
   })
 
   it('one task (or none) is the same prompt in either mode', () => {

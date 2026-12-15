@@ -51,6 +51,8 @@ const ACTIONS: Partial<Record<AgentViewState, { actions: CardAction[]; always: b
   review: { actions: ['done'], always: true },
   failed: { actions: ['retry'], always: false },
   interrupted: { actions: ['retry'], always: false },
+  // Accepted: an agent has it, so neither Run nor out of the queue at a press — back to the queue, as the report offers.
+  accepted: { actions: ['retry'], always: false },
   // No signal: not running as far as anyone can tell — back to the queue, as the editor's report offers.
   'no-signal': { actions: ['retry'], always: false },
 }

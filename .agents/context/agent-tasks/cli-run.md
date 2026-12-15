@@ -23,8 +23,8 @@ el agente: `.agents/context/agent-tasks/cli-task.md`.
 
 ## Contrato y modos de prompt
 
-`noteflow run <id> [<id>…]`, `noteflow run "<nota>" ["<sección>"]` (las tareas `queued` sin marcar, en
-orden de documento; ninguna → exit 1, `no_queued_tasks`) o, **sin tareas**, `noteflow run --prompt-file
+`noteflow run <id> [<id>…]`, `noteflow run "<nota>" ["<sección>"]` (las tareas `queued` sin marcar ni
+aceptadas, en orden de documento; ninguna → exit 1, `no_queued_tasks`) o, **sin tareas**, `noteflow run --prompt-file
 <ruta>`. Palabras con forma de id (5 `[a-z0-9]`) son ids si la primera es una tarea conocida, si hay más
 de dos o si ninguna nota se llama así (una nota puede llamarse `ideas`). `--json` solo con `--dry-run`.
 **No hay `--force`**: una tarea que otro lleva con señal reciente hace fallar el run como a `task start`.
@@ -57,8 +57,8 @@ Varias tareas a la vez, un subagente por tarea (la app lo pasa con *In parallel*
 tarea se ignora (con `run "<nota>"` el número no se sabe de antemano); sin tareas es error de uso.
 
 - **El claim no graba `batch` y borra el que hubiera**: ningún `finish` de un subagente dice `Next:` con la
-  tarea de otro. La primera queda `running` por el envoltorio, las demás `queued`, todas en
-  `NOTEFLOW_RUN_TASKS`.
+  tarea de otro. La primera queda `running` por el envoltorio, las demás `queued` con la marca
+  `accepted`, todas en `NOTEFLOW_RUN_TASKS`. El `task accept` del prompt es inocuo aquí: la reescribe igual.
 - **Cada subagente empieza la suya con `task start <id>`**: la primera entra por la rama `ownRun` y solo
   reimprime; las demás se reclaman desde `queued` y se llevan el token del run y su `agent`.
 - El latido y el cierre cubren **todas** las ids del run (`claim.ids`, no la `batch` del bloque).
@@ -210,7 +210,10 @@ escrito nada. Si aun así el lanzamiento falla después (no es un programa, perm
 **deshace la reclamación de toda la tanda dejándola exactamente como estaba**: `snapshotRunBatch` guarda,
 bajo los locks y justo antes de reclamar, el estado y el bloque entero de cada tarea, y se restauran la
 línea (una tarea `failed`/`interrupted`/`review` vuelve a serlo, no a `queued`) y el bloque (sin `batch`
-ni `run` de este run). Una tarea que alguien cambió desde la reclamación se deja como esté. Solo `updated`
+ni `run` de este run). Una tarea que alguien cambió desde la reclamación se deja como esté. **Para las que
+solo aceptó, la línea no basta:** la de una que otro agente aceptó entretanto también dice `queued`. Solo se
+restauran si su clave `accepted` es, al pie de la letra, la que puso este claim o la que tenían antes (o
+ninguna, si el usuario la quitó); con otra marca la tarea es de ese otro agente y se queda entera. Solo `updated`
 de la nota no vuelve atrás (se sella otra vez para que el sync lleve la restauración).
 
 ## Lock entre procesos y escritura atómica
@@ -307,7 +310,8 @@ no se puede enviar una señal sin matar el proceso).
 `closeRunBatch`: relee el disco (sin pull: lo que hizo el agente está en local). Para cada tarea que siga
 `running`/`waiting`, **con TTY** pregunta `[d]one / [i]nterrupted / [f]ailed` (Enter = interrumpida);
 `done` exige un resumen de una línea y aplica el `onFinish` de la tarea (`finishAgentTask`, lo mismo que
-`task finish`); `failed` pide un motivo. **Sin TTY → `interrupted`.** Las que siguen `queued` se quedan.
+`task finish`); `failed` pide un motivo. **Sin TTY → `interrupted`.** Las que siguen `queued` se quedan, sin
+la marca `accepted` que lleve el token **de este run** (también si no quedó ninguna abierta): nadie las tiene.
 Tras las preguntas se **vuelve a leer** el disco antes de escribir. Las preguntas usan **un solo
 `readline`** para todo el diálogo (`openLineAsker`): uno por pregunta pierde lo que un pipe ya entregó.
 `NOTEFLOW_RUN_ASSUME_TTY=1` fuerza el diálogo, solo para tests. **Solo este cierre escribe `interrupted`.**

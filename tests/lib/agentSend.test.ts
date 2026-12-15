@@ -83,7 +83,7 @@ describe('agentTasksOfDoc / agentStateCounts / queuedAgentIds', () => {
 
   it('counts every state the list shows — never a queued task whose box is checked', () => {
     const counts = agentStateCounts(agentTasksOfDoc(doc), asWritten)
-    expect(counts).toEqual({ waiting: 1, running: 1, 'no-signal': 0, queued: 2, review: 0, failed: 1, interrupted: 0, done: 1 })
+    expect(counts).toEqual({ waiting: 1, running: 1, 'no-signal': 0, accepted: 0, queued: 2, review: 0, failed: 1, interrupted: 0, done: 1 })
   })
 
   it('a running / waiting task that went silent counts as "no signal"', () => {
@@ -99,7 +99,7 @@ describe('agentTasksOfDoc / agentStateCounts / queuedAgentIds', () => {
       `- [x] Failed, settled ${ROBOT}eeee5:failed`,
       `- [ ] Cut short ${ROBOT}ffff6:interrupted`,
     ].join('\n'))), asWritten)
-    expect(counts).toEqual({ waiting: 0, running: 0, 'no-signal': 0, queued: 0, review: 1, failed: 0, interrupted: 1, done: 2 })
+    expect(counts).toEqual({ waiting: 0, running: 0, 'no-signal': 0, accepted: 0, queued: 0, review: 1, failed: 0, interrupted: 1, done: 2 })
   })
 
   it('no task with a marker → all zeros', () => {
@@ -108,7 +108,15 @@ describe('agentTasksOfDoc / agentStateCounts / queuedAgentIds', () => {
   })
 
   it('"copy prompt" of the bar takes the queued, unchecked tasks in document order (cards too)', () => {
-    expect(queuedAgentIds(agentTasksOfDoc(doc))).toEqual(['bbbb2', 'ffff6'])
+    expect(queuedAgentIds(agentTasksOfDoc(doc), asWritten)).toEqual(['bbbb2', 'ffff6'])
+  })
+
+  it('a queued task an agent has accepted: a count of its own, and out of what Run and "copy prompt" hand over', () => {
+    const taken: AgentDisplayOf = (id, state) => (id === 'bbbb2' || id === 'cccc3' ? 'accepted' : state)
+    expect(agentStateCounts(agentTasksOfDoc(doc), taken)).toMatchObject({ queued: 1, accepted: 1 }) // cccc3 is ticked: nobody's
+    expect(queuedAgentIds(agentTasksOfDoc(doc), taken)).toEqual(['ffff6'])
+    const sel = resolveAgentSelection(load(`- [ ] One ${ROBOT}bbbb2:queued`), 0, 8, taken)
+    expect(sel).toMatchObject({ tasks: [], skipped: 1 })
   })
 
   it('the text of the tasks asked for (the prompt names them by it): an item\'s own line, a card\'s text', () => {

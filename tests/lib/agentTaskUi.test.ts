@@ -3,6 +3,7 @@
 // facts it lists, and what the discard-by-age may really remove.
 import { describe, it, expect } from 'vitest'
 import {
+  agentAcceptedNowOn,
   agentBoxGlyph,
   agentBoxOpensReport,
   agentBoxTint,
@@ -48,6 +49,7 @@ describe('agentStateTone', () => {
   it('is the state itself when known, no-signal for the derived one, unknown otherwise', () => {
     for (const state of AGENT_TASK_STATES) expect(agentStateTone(state)).toBe(state)
     expect(agentStateTone('no-signal')).toBe('no-signal')
+    expect(agentStateTone('accepted')).toBe('accepted')
     expect(agentStateTone('paused-by-app')).toBe('unknown')
     expect(agentStateTone('')).toBe('unknown')
   })
@@ -59,9 +61,51 @@ describe('agentChipAction', () => {
     expect(agentChipAction(undefined, undefined)).toBe('queue')
     expect(agentChipAction('aaaa1', null)).toBe('queue') // half a marker is no marker
     expect(agentChipAction('aaaa1', 'queued')).toBe('unqueue')
-    for (const state of ['running', 'waiting', 'review', 'done', 'failed', 'interrupted', 'paused-by-app']) {
+    for (const state of ['accepted', 'running', 'waiting', 'review', 'done', 'failed', 'interrupted', 'paused-by-app']) {
       expect(agentChipAction('aaaa1', state)).toBe('report')
     }
+  })
+})
+
+describe('an accepted task (an agent has it and has not started it)', () => {
+  const editable = { checked: false, editable: true }
+
+  it('is not sent again; ticking its parent takes it out of the queue, as a queued one', () => {
+    expect(agentCanSend('accepted', false)).toBe(false)
+    expect(agentCheckEffect('accepted')).toBe('unqueue')
+    expect(agentBoxGlyph('accepted', false)).toBeNull() // its chip stays beside the box
+    expect(agentBoxTint('accepted', false)).toBe('accepted')
+  })
+
+  it('its report: the conversation when it is here, back to the queue, discard, copy id — no "Mark as done", no Run', () => {
+    expect(agentReportActions('accepted', editable)).toEqual(['requeue', 'dismiss', 'copyId'])
+    const withSession = agentReportActions('accepted', { ...editable, session: true })
+    expect(withSession).toEqual(['requeue', 'openSession', 'dismiss', 'copyId'])
+    expect(agentFootLayout('accepted', withSession)).toMatchObject({ main: 'openSession', secondary: 'requeue', icons: [] })
+    expect(agentFootLayout('accepted', agentReportActions('accepted', editable)).main).toBe('requeue')
+    expect(agentReportActions('accepted', { checked: false, editable: false, session: true })).toEqual(['openSession', 'copyId'])
+    expect(agentDismissNeedsConfirm('accepted')).toBe(true) // an agent may be about to start it
+  })
+
+  it('the state shown comes from the acceptance, only for a queued line', () => {
+    const known = { hasBlock: true, lastSignal: null, settled: true, staleMinutes: 90, nowMs: NOW, accepted: true }
+    expect(resolveAgentDisplayState('queued', known)).toBe('accepted')
+    expect(resolveAgentDisplayState('queued', { ...known, accepted: false })).toBe('queued')
+    expect(resolveAgentDisplayState('review', known)).toBe('review')
+  })
+
+  it('agentAcceptedNowOn: the text of the task its agent is on, when one of the group runs with a signal', () => {
+    const at = (min: number) => new Date(NOW - min * MIN).toISOString()
+    const metas: Record<string, Record<string, string>> = {
+      aaaa1: { state: 'done', title: 'One', lastSignal: at(1) },
+      bbbb2: { state: 'running', title: 'Two', lastSignal: at(2) },
+      cccc3: { state: 'queued', title: 'Three' },
+    }
+    const nowOn = (own: string, ids: string[]) => agentAcceptedNowOn(ids, own, (id) => metas[id], 90, NOW)
+    expect(nowOn('cccc3', ['aaaa1', 'bbbb2', 'cccc3'])).toBe('Two')
+    expect(nowOn('cccc3', ['aaaa1', 'cccc3', 'zzzz9'])).toBeNull()
+    metas.bbbb2.lastSignal = at(200)
+    expect(nowOn('cccc3', ['bbbb2', 'cccc3'])).toBeNull()
   })
 })
 
@@ -173,7 +217,7 @@ describe('agentBoxGlyph (the states drawn in the task’s own box)', () => {
   })
 
   it('agentBoxOpensReport: the unticked box of a task an agent is on, or a tinted one, opens the report', () => {
-    for (const s of ['running', 'waiting', 'review', 'failed', 'interrupted', 'no-signal']) {
+    for (const s of ['accepted', 'running', 'waiting', 'review', 'failed', 'interrupted', 'no-signal']) {
       expect(agentBoxOpensReport(s, false)).toBe(true)
       expect(agentBoxOpensReport(s, true)).toBe(false)
     }
@@ -769,6 +813,13 @@ describe('noteHasAgentMarkers / hasLiveAgentBlocks', () => {
     expect(noteHasAgentMarkers([{ content: `a robot ${ROBOT} and nothing else` }])).toBe(false)
     expect(noteHasAgentMarkers([{ content: null }])).toBe(false)
     expect(noteHasAgentMarkers(undefined)).toBe(false)
+  })
+
+  it('…or with a queued one an agent has accepted: that expires', () => {
+    const accepted = `${new Date(NOW).toISOString()} ids=aaaa1`
+    expect(hasLiveAgentBlocks([{ id: 'aaaa1', meta: { state: 'queued', accepted }, body: '' }])).toBe(true)
+    expect(hasLiveAgentBlocks([{ id: 'aaaa1', meta: { state: 'queued', accepted: 'who knows' }, body: '' }])).toBe(false)
+    expect(hasLiveAgentBlocks([{ id: 'aaaa1', meta: { state: 'done', accepted }, body: '' }])).toBe(false)
   })
 
   it('the clock only matters with a running / waiting block', () => {

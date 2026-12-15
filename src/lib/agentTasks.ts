@@ -16,6 +16,8 @@ export const AGENT_LIVE_STATES: readonly string[] = ['running', 'waiting']
 /** States of a task whose agent is through with it: their blocks may be discarded by age. */
 export const AGENT_FINISHED_STATES: readonly string[] = ['done', 'failed']
 export const AGENT_NO_SIGNAL = 'no-signal'
+/** Shown for a queued task an agent already took and has not started (agentAcceptance). Derived too: never written on a line. */
+export const AGENT_ACCEPTED = 'accepted'
 export const AGENT_STALE_MINUTES = 90
 export const AGENT_DISCARD_AFTER_DAYS = 30
 export const AGENT_ORPHAN_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -283,6 +285,137 @@ export function agentDesktopSessionHere(meta: Readonly<Record<string, string>> |
   const session = String(meta?.desktopSession ?? '').trim()
   if (!AGENT_DESKTOP_SESSION_RE.test(session)) return null
   return agentSameMachine(meta?.machine, host) ? session : null
+}
+
+/**
+ * The optional `accepted` key of a block: an agent took this task TOGETHER with
+ * others and has not started it — `task start a b c` on all but the first,
+ * `noteflow run`, `task accept`. One line, because a merge of agent.md takes a
+ * key whole:
+ *   accepted: <ISO> ids=<id>,<id>,… [machine=…] [agent=…] [session=local_…] [run=<token>]
+ * Out of AGENT_META_KEYS, like `run`: a version that does not know it keeps it
+ * as read — and also never clears it, so what it says is judged by its time
+ * (agentAcceptance).
+ */
+export interface AgentAccepted {
+  /** When the group was taken (ISO). */
+  at: string
+  /** Every task of the group, this one and the one it starts with included. */
+  ids: string[]
+  machine: string
+  agent: string
+  /** The Claude Desktop session that took it (AGENT_DESKTOP_SESSION_RE), '' for none. */
+  session: string
+  /** The token of the `noteflow run` that took it, '' outside one. */
+  run: string
+}
+
+const AGENT_ISO_RE = /^\d{4}-\d{2}-\d{2}T\S+$/
+const AGENT_RUN_TOKEN_RE = /^[a-f0-9]{16}$/
+/** How far ahead of this clock a time of another device is still taken as it says (its clock off a little). */
+export const AGENT_CLOCK_SLACK_MS = 5 * 60000
+
+/**
+ * The `accepted` value of a block, or null when it can't be read: no date
+ * first, no valid id. Tolerant with the rest: words it does not know are
+ * skipped, a malformed session or run reads ''. It is synced content.
+ */
+export function parseAgentAccepted(value: string | null | undefined): AgentAccepted | null {
+  const [at, ...words] = String(value ?? '').trim().split(/\s+/)
+  if (!AGENT_ISO_RE.test(at) || !Number.isFinite(Date.parse(at))) return null
+  const read: Record<string, string> = {}
+  for (const word of words) {
+    const eq = word.indexOf('=')
+    if (eq > 0) read[word.slice(0, eq)] = word.slice(eq + 1)
+  }
+  const ids = [...new Set((read.ids || '').split(',').filter((id) => AGENT_ID_RE.test(id)))]
+  if (ids.length === 0) return null
+  const decode = (v: string | undefined) => agentOneLine((v || '').replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    try { return decodeURIComponent(run) } catch { return run }
+  }))
+  return {
+    at,
+    ids,
+    machine: decode(read.machine),
+    agent: decode(read.agent),
+    session: AGENT_DESKTOP_SESSION_RE.test(read.session || '') ? read.session : '',
+    run: AGENT_RUN_TOKEN_RE.test(read.run || '') ? read.run : '',
+  }
+}
+
+/** The inverse of parseAgentAccepted. White space, control characters and '%' of a value go as %XX: a space ends a word. */
+export function serializeAgentAccepted(a: Pick<AgentAccepted, 'at' | 'ids'> & Partial<AgentAccepted>): string {
+  // eslint-disable-next-line no-control-regex
+  const encode = (v: string | undefined) => agentOneLine(v).replace(/[%\s\x00-\x1f\x7f]/g, (ch) => encodeURIComponent(ch))
+  const words = [a.at, `ids=${a.ids.join(',')}`]
+  if (encode(a.machine)) words.push(`machine=${encode(a.machine)}`)
+  if (encode(a.agent)) words.push(`agent=${encode(a.agent)}`)
+  if (a.session) words.push(`session=${a.session}`)
+  if (a.run) words.push(`run=${a.run}`)
+  return words.join(' ')
+}
+
+/**
+ * Is the task of a block (`meta`) accepted right now? Only for a task whose
+ * line says `queued` and is not ticked (agentTaskDisplayState checks it).
+ * Returns what its `accepted` key says, or null:
+ *   - without the key, or with one older than the block's own `startedAt`: the
+ *     task was started since, by a version that does not know the key;
+ *   - with a request to run it on another computer, pending or refused
+ *     (`runOn` / `runRejected`): that is what the task is waiting on;
+ *   - once nothing has been heard of its GROUP for `staleMinutes`: the latest of
+ *     the time it was taken and any later `lastSignal` / `finishedAt` of the
+ *     blocks of `ids` (`metaOf`; one that is not known says nothing). A time
+ *     further ahead than AGENT_CLOCK_SLACK_MS says nothing either: a wrong
+ *     clock would hold the task for hours.
+ */
+export function agentAcceptance(
+  meta: Readonly<Record<string, string>> | null | undefined,
+  metaOf: (id: string) => Readonly<Record<string, string>> | null | undefined,
+  staleMinutes: number,
+  nowMs: number,
+): AgentAccepted | null {
+  if (!meta || meta.runOn || meta.runRejected) return null
+  const accepted = parseAgentAccepted(meta.accepted)
+  if (!accepted) return null
+  const at = Date.parse(accepted.at)
+  const startedAt = Date.parse(meta.startedAt || '')
+  if (at - nowMs > AGENT_CLOCK_SLACK_MS || (Number.isFinite(startedAt) && at < startedAt)) return null
+  let last = at
+  for (const id of accepted.ids) {
+    const mate = metaOf(id)
+    for (const value of [mate?.lastSignal, mate?.finishedAt]) {
+      const ms = Date.parse(value || '')
+      if (Number.isFinite(ms) && ms > last && ms - nowMs <= AGENT_CLOCK_SLACK_MS) last = ms
+    }
+  }
+  return nowMs - last <= staleMinutes * 60000 ? accepted : null
+}
+
+/**
+ * The state to SHOW of a task: `state` and `checked` are its LINE's, `meta`
+ * its block's. The two derived ones: 'accepted' for a queued, unticked task an
+ * agent has taken (agentAcceptance) and 'no-signal' (agentDisplayState).
+ */
+export function agentTaskDisplayState(
+  state: string,
+  checked: boolean,
+  meta: Readonly<Record<string, string>> | null | undefined,
+  metaOf: (id: string) => Readonly<Record<string, string>> | null | undefined,
+  staleMinutes: number,
+  nowMs: number,
+): string {
+  if (state === 'queued') return !checked && agentAcceptance(meta, metaOf, staleMinutes, nowMs) ? AGENT_ACCEPTED : state
+  return agentDisplayState(state, meta?.lastSignal, staleMinutes, nowMs)
+}
+
+/**
+ * The Claude Desktop session that accepted the task of a block, when it can be
+ * opened on this computer (`host`): as agentDesktopSessionHere, from the
+ * `accepted` key instead of the block's own (those are of an earlier attempt).
+ */
+export function agentAcceptedSessionHere(accepted: AgentAccepted | null | undefined, host: string | null | undefined): string | null {
+  return accepted?.session && agentSameMachine(accepted.machine, host) ? accepted.session : null
 }
 
 /** Any value as the one line a header key holds. */

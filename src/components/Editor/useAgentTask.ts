@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Editor } from '@tiptap/core'
-import { AGENT_LIVE_STATES, agentIdsIn, agentTaskLines, newAgentTaskId } from '../../lib/agentTasks'
+import {
+  AGENT_ACCEPTED,
+  AGENT_LIVE_STATES,
+  agentAcceptance,
+  agentAcceptedSessionHere,
+  agentIdsIn,
+  agentTaskLines,
+  newAgentTaskId,
+  type AgentAccepted,
+} from '../../lib/agentTasks'
 import { agentIdsInDoc } from '../../lib/agentTaskNodes'
 import { buildAgentPrompt } from '../../lib/agentPrompt'
 import { agentTaskTextsOfDoc } from '../../lib/agentSend'
 import { agentNamedKey, agentRunAgentKey, agentRunErrorKey, agentRunFailureOutcome, agentRunVisible, type AgentRunOutcome } from '../../lib/agentRun'
-import { agentCheckByLine, agentCheckEffect, noteHasAgentMarkers, resolveAgentDisplayState, type AgentCheckEffect, type AgentCheckRule, type AgentTone } from '../../lib/agentTaskUi'
+import { agentAcceptedNowOn, agentCheckByLine, agentCheckEffect, noteHasAgentMarkers, resolveAgentDisplayState, type AgentCheckEffect, formatAgentDuration, type AgentCheckRule, type AgentTone } from '../../lib/agentTaskUi'
 import { agentDirKey, useAgentTasksStore } from '../../stores/agentTasksStore'
 import { agentRemoteNames, useAgentRemoteStore } from '../../stores/agentRemoteStore'
 import { useLanguageStore } from '../../stores/languageStore'
@@ -144,28 +153,91 @@ export function agentNoteEncryptedNow(noteId: string | null | undefined): boolea
 /**
  * The state to SHOW for a task's marker (null without one): the line's, or
  * 'no-signal' for a running / waiting task whose block has been silent for too
- * long — or has no block here once the note's reports are loaded. In an
- * ENCRYPTED note (`encrypted`), always the line's: it keeps no blocks, so
+ * long — or has no block here once the note's reports are loaded —, or
+ * 'accepted' for a queued, unticked one an agent has taken (agentAcceptance).
+ * In an ENCRYPTED note (`encrypted`), always the line's: it keeps no blocks, so
  * a missing one says nothing about the agent.
  */
-export function useAgentDisplayState(agentId: string | null | undefined, agentState: string | null | undefined, encrypted = false): string | null {
+export function useAgentDisplayState(
+  agentId: string | null | undefined,
+  agentState: string | null | undefined,
+  encrypted = false,
+  checked = false,
+): string | null {
   const id = agentId ?? ''
   const live = !encrypted && !!id && !!agentState && AGENT_LIVE_STATES.includes(agentState)
   // Only a live task depends on the block and on the clock: the rest never re-render with them.
   const lastSignal = useAgentTasksStore((s) => (live ? s.byId[id]?.meta.lastSignal ?? null : null))
   const hasBlock = useAgentTasksStore((s) => (live ? s.byId[id] !== undefined : false))
+  // A boolean: a queued task re-renders only when it starts or stops being accepted.
+  const accepted = useAgentTasksStore((s) => !encrypted && !checked && !!id && agentState === 'queued' && acceptanceIn(s, id) !== null)
   const staleMinutes = useAgentTasksStore((s) => s.settings.staleMinutes)
   const now = useAgentTasksStore((s) => (live ? s.now : 0))
   const settled = useAgentTasksStore((s) => (live ? s.pendingLoads === 0 && Object.keys(s.byDir).length > 0 : true))
   if (!agentId || !agentState) return null
   if (encrypted) return agentState
-  return resolveAgentDisplayState(agentState, { hasBlock, lastSignal, settled, staleMinutes, nowMs: now })
+  return resolveAgentDisplayState(agentState, { hasBlock, lastSignal, settled, staleMinutes, nowMs: now, accepted })
+}
+
+type AgentTasksSnapshot = ReturnType<typeof useAgentTasksStore.getState>
+
+/**
+ * agentAcceptance of task `id` with the blocks this window holds. The other
+ * tasks of its group may be in a note nobody watches here: then only the time
+ * it was taken counts.
+ */
+function acceptanceIn(s: AgentTasksSnapshot, id: string): AgentAccepted | null {
+  return agentAcceptance(s.byId[id]?.meta, (mate) => s.byId[mate]?.meta, s.settings.staleMinutes, s.now)
+}
+
+/** What the report says of an accepted task (null in any other state): which agent has it, and since when. */
+export interface AgentAcceptedView {
+  accepted: AgentAccepted
+  /** "<machine> · 5m ago", '' with neither. */
+  who: string
+  /** The text of the task its agent is on now, when it is known. */
+  nowOn: string | null
+  /** The Claude Desktop conversation that took it can be opened on this computer. */
+  sessionHere: boolean
+}
+
+/** AgentAcceptedView of a task whose state SHOWN is `display`: the report's and the agents view's detail. */
+export function useAgentAccepted(t: Messages, agentId: string | null | undefined, display: string | null | undefined): AgentAcceptedView | null {
+  const active = !!agentId && display === AGENT_ACCEPTED
+  const byId = useAgentTasksStore((s) => (active ? s.byId : null))
+  const now = useAgentTasksStore((s) => (active ? s.now : 0))
+  const staleMinutes = useAgentTasksStore((s) => s.settings.staleMinutes)
+  const host = useAgentTasksStore((s) => (active ? s.host : null))
+  return useMemo(() => {
+    if (!active || !agentId || !byId) return null
+    const metaOf = (id: string) => byId[id]?.meta
+    const accepted = agentAcceptance(metaOf(agentId), metaOf, staleMinutes, now)
+    if (!accepted) return null
+    return {
+      accepted,
+      who: agentAcceptedWho(t, accepted.machine, Math.max(0, now - Date.parse(accepted.at))),
+      nowOn: agentAcceptedNowOn(accepted.ids, agentId, metaOf, staleMinutes, now),
+      sessionHere: agentAcceptedSessionHere(accepted, host) !== null,
+    }
+  }, [active, agentId, byId, now, staleMinutes, host, t])
+}
+
+/** Who has an accepted task, and since when: "<machine> · 5m ago" (either can be missing). */
+export function agentAcceptedWho(t: Messages, machine: string | null, ms: number | null): string {
+  return [machine, ms === null ? null : tf(t.editor.agentTask.acceptedAgo, { time: formatAgentDuration(ms) })].filter(Boolean).join(' · ')
+}
+
+/** The report's text for an accepted task: an agent has it — and what that agent is on, when it is known. */
+export function agentAcceptedText(t: Messages, nowOn: string | null): string {
+  const s = t.editor.agentTask
+  return nowOn ? `${s.emptyAccepted} ${tf(s.acceptedNowOn, { title: nowOn })}` : s.emptyAccepted
 }
 
 /**
  * The same state to show, read from the store NOW (no subscription): for the
  * code that decides on a click, and for the queue bar, which follows the store
- * by itself.
+ * by itself. For an UNTICKED task: a ticked one is never accepted, and its
+ * callers do not ask about it.
  */
 export function agentDisplayStateNow(agentId: string, agentState: string): string {
   const s = useAgentTasksStore.getState()
@@ -176,6 +248,7 @@ export function agentDisplayStateNow(agentId: string, agentState: string): strin
     settled: s.pendingLoads === 0 && Object.keys(s.byDir).length > 0,
     staleMinutes: s.settings.staleMinutes,
     nowMs: s.now,
+    accepted: agentState === 'queued' && acceptanceIn(s, agentId) !== null,
   })
 }
 
@@ -243,6 +316,15 @@ export function reconcileAgentReport(editor: Editor, id: string): void {
   const noteId = agentNoteId(editor)
   if (!noteId) return
   void useAgentTasksStore.getState().reconcileTask(noteId, id).catch((err) => {
+    console.error('Failed to update the agent report:', err)
+  })
+}
+
+/** "Back to the queue" of an accepted task: its line already says queued, only the mark of its block goes (agentTasksStore.releaseTask). */
+export function releaseAgentReport(editor: Editor, id: string): void {
+  const noteId = agentNoteId(editor)
+  if (!noteId) return
+  void useAgentTasksStore.getState().releaseTask(noteId, id).catch((err) => {
     console.error('Failed to update the agent report:', err)
   })
 }

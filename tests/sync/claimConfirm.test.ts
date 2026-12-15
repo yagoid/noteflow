@@ -6,11 +6,17 @@
 //     running with nobody set to work on it.
 //   - S2: the answer of the claim's line is lost and the network goes: «Not started», and the
 //     claim that did get there is taken back there by the next push of this computer.
+//   - A claim of several tasks: the ones it did not start are queued with its `accepted` mark.
+//     When it does not hold they are free again — here and there, each only while the mark on
+//     it is that claim's (another agent may have accepted it since; its line says queued too).
 import { describe, it, expect, afterEach } from 'vitest'
 import { Sim, type Backend, type Pc } from './harness/sim'
 import { ROBOT } from './harness/doc'
 import type { DiskNote } from '../../electron/noteFormat'
+import { parseAgentAccepted, parseAgentDoc } from '../../electron/agentTasks'
 import { writeMutant } from './lib/cliMutants'
+import fs from 'node:fs'
+import path from 'node:path'
 
 const DIR = 'plan-abc12345'
 const T0 = '2026-11-20T10:00:00.000Z'
@@ -166,4 +172,147 @@ describe.each(['github', 'cloud'] as Backend[])('%s: claims of others are left a
       expect(rb.exitCode, said(b)).toBe(0)
     }
   }, 120_000)
+})
+
+describe.each(['github', 'cloud'] as Backend[])('%s: the tasks a claim only accepted, when it does not hold', (backend) => {
+  const [X, Y, Z] = ['xxxx1', 'yyyy2', 'zzzz3']
+  const OPEN = [X, Y, Z].map((id) => `- [ ] item ${id} ${ROBOT}${id}:queued`).join('\n')
+  const bothPcs = async (): Promise<{ a: Pc; b: Pc }> => {
+    sim?.dispose()
+    sim = new Sim(backend, 7)
+    await sim.seedNote(DIR, { ...noteOf(), sections: [{ id: 's1', name: 'Tasks', content: OPEN }] })
+    const [a, b] = [sim.newPc('A'), sim.newPc('B')]
+    for (const pc of [a, b]) await pc.cli(['pull'])
+    sim.world.advance(60_000)
+    return { a, b }
+  }
+  /** Each task, from its section and its agent.md: 'running by sim-B', 'queued, accepted by sim-A', 'queued'. */
+  const tasksIn = (section: string | null, agent: string | null) => Object.fromEntries([X, Y, Z].map((id) => {
+    const state = new RegExp(`${ROBOT}${id}:([a-z-]+)`, 'u').exec(section ?? '')?.[1]
+    const meta = parseAgentDoc(agent ?? '').find((x) => x.id === id)?.meta ?? {}
+    const by = parseAgentAccepted(meta.accepted)
+    return [id, state === 'running' ? `running by ${meta.machine}` : by ? `${state}, accepted by ${by.machine}` : state]
+  }))
+  const inRemote = async () => tasksIn(await remote('s1.md'), await remote('agent.md'))
+  const onDisk = (pc: Pc) => tasksIn(pc.readFile(`${DIR}/s1.md`), pc.readFile(`${DIR}/agent.md`))
+  const cut60 = (from: number) => Object.fromEntries(Array.from({ length: 60 }, (_, i) => [from + i, 'cut'])) as never
+  const records = (pc: Pc) => {
+    const dir = path.join(pc.userData, 'agent-locks')
+    return fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.claim')).map((n) => path.join(dir, n)) : []
+  }
+
+  /**
+   * A starts `ids`; B takes X over (--force) with `theirs`, with A stopped at each request in turn
+   * (`faulty`: the two before it did not get through).
+   * Runs `check` each time A finds somebody else's claim confirmed there ('taken').
+   */
+  async function beaten(ids: string[], theirs: string[], check: (a: Pc, b: Pc, at: string) => Promise<void>, faulty = false): Promise<void> {
+    let shown = 0
+    const stops = Array.from({ length: 16 }, (_, i) => i + 1)
+      .flatMap((k) => (faulty ? (['cut', 'lost'] as const).map((kind) => ({ holdReq: [k + 2], faults: cuts(k, 2, kind) })) : [{ holdReq: [k] }]))
+    for (const stop of stops) {
+      const { a, b } = await bothPcs()
+      const run = await a.cli(['task', 'start', ...ids, '--no-pull'], stop)
+      if (run.op.state !== 'running') continue
+      sim.world.advance(5000)
+      const other = await b.cli(['task', 'start', ...theirs, '--force'])
+      await a.cliResume(run)
+      if (other.exitCode !== 0 || !said(a).includes('keeps that claim')) continue
+      shown++
+      expect(run.exitCode, said(a)).toBe(1)
+      await check(a, b, `${JSON.stringify(stop)}\n${said(a)}`)
+    }
+    expect(shown, 'B never beat the claim of A').toBeGreaterThan(0)
+  }
+
+  it('taken: the first task is the other machine\'s, there and here; the second one is free on both sides', async () => {
+    await beaten([X, Y], [X], async (a, _b, at) => {
+      const free = { [X]: 'running by sim-B', [Y]: 'queued', [Z]: 'queued' }
+      expect(said(a), at).toContain(`Not started: ${X} was started on sim-B`)
+      expect(await inRemote(), at).toEqual(free)
+      await a.cli(['pull'])
+      expect(onDisk(a), at).toEqual(free)
+      await a.cli(['push'])
+      expect(await inRemote(), at).toEqual(free)
+      expect(parseAgentDoc((await remote('agent.md')) ?? '').find((x) => x.id === Y)?.meta.batch, at).toBeUndefined()
+      expect(records(a), at).toEqual([])
+    })
+  }, 120_000)
+
+  // What could not be uploaded waits here: nothing is written there on top of it — the next pull does it.
+  it('taken, with requests of the claim cut or lost: the same, once the next pull is through', async () => {
+    let waited = 0
+    await beaten([X, Y], [X], async (a, _b, at) => {
+      const free = { [X]: 'running by sim-B', [Y]: 'queued', [Z]: 'queued' }
+      expect((await inRemote())[X], at).toBe('running by sim-B')
+      waited += records(a).length
+      await a.cli(['pull'])
+      const log = `${at}\n${said(a)}`
+      expect(records(a), log).toEqual([])
+      expect(await inRemote(), log).toEqual(free)
+      expect(onDisk(a), log).toEqual(free)
+    }, true)
+    expect(waited, 'nothing was ever left waiting').toBeGreaterThan(0)
+  }, 240_000)
+
+  it('taken: what the other machine accepted with it is left whole; only the rest is free', async () => {
+    await beaten([X, Y, Z], [X, Y], async (a, b, at) => {
+      const theirs = { [X]: 'running by sim-B', [Y]: 'queued, accepted by sim-B', [Z]: 'queued' }
+      const block = (text: string | null) => parseAgentDoc(text ?? '').find((x) => x.id === Y)?.meta
+      expect(await inRemote(), at).toEqual(theirs)
+      expect(block(await remote('agent.md'))?.batch, at).toBe(`${X},${Y}`)
+      await a.cli(['pull'])
+      await b.cli(['pull'])
+      for (const pc of [a, b]) expect(onDisk(pc), at).toEqual(theirs)
+    })
+  }, 120_000)
+
+  // A claim nobody could read back: its block (and the mark of Y in it) got there, its line did not.
+  describe('a claim kept to be taken back there later', { timeout: 60_000 }, () => {
+    /** A starts X with Y accepted, the network gone once its agent.md is up: the record is on its disk. */
+    async function kept(): Promise<{ a: Pc; b: Pc }> {
+      for (let k = 2; k <= 12; k++) {
+        const pcs = await bothPcs()
+        const run = await pcs.a.cli(['task', 'start', X, Y, '--no-pull'], { faults: cut60(k) })
+        expect(run.exitCode).toBe(1)
+        if (records(pcs.a).length === 1 && (await inRemote())[Y] === 'queued, accepted by sim-A') return pcs
+      }
+      throw new Error('no cut left the mark there with its record here')
+    }
+
+    it('with its own mark there: taken off by the next pull', async () => {
+      const { a } = await kept()
+      await a.cli(['pull'])
+      expect(records(a)).toEqual([])
+      expect((await inRemote())[Y], a.cliLogs.join(' | ')).toBe('queued')
+      expect(onDisk(a)[Y]).toBe('queued')
+    })
+
+    it('accepted by another agent since: left alone, there and here', async () => {
+      const { a, b } = await kept()
+      sim.world.advance(5000)
+      expect((await b.cli(['task', 'accept', Y, Z])).exitCode, said(b)).toBe(0)
+      await a.cli(['pull'])
+      expect(records(a)).toEqual([])
+      for (const at of [await inRemote(), onDisk(a)]) expect(at, a.cliLogs.join(' | ')).toMatchObject({ [Y]: 'queued, accepted by sim-B', [Z]: 'queued, accepted by sim-B' })
+    })
+
+    it('a record of an earlier CLI, which says nothing of the mark: a marked task is not known to be its own', async () => {
+      for (const marked of [true, false]) {
+        const { a, b } = await kept()
+        const [file] = records(a)
+        const { accepted, ...older } = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, unknown>
+        expect(accepted).toMatch(/ ids=xxxx1,yyyy2 machine=sim-A\b/)
+        fs.writeFileSync(file, JSON.stringify(older))
+        if (!marked) {
+          await b.cli(['task', 'accept', Y])
+          expect((await b.cli(['task', 'queue', 'Plan', 'Tasks', '--match', Y])).exitCode, said(b)).toBe(0)
+        }
+        await a.cli(['pull'])
+        expect(records(a)).toEqual([])
+        expect((await inRemote())[Y], a.cliLogs.join(' | ')).toBe(marked ? 'queued, accepted by sim-A' : 'queued')
+        if (!marked) expect(parseAgentDoc((await remote('agent.md')) ?? '').find((x) => x.id === Y)?.meta.batch).toBeUndefined()
+      }
+    })
+  })
 })

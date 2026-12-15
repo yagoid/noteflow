@@ -8,7 +8,7 @@
 
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { TASK_ITEM_NODE } from './agentTaskNodes'
-import { AGENT_NO_SIGNAL } from './agentTasks'
+import { AGENT_ACCEPTED, AGENT_NO_SIGNAL, parseAgentAccepted } from './agentTasks'
 import { agentPercent } from './agentTaskUi'
 import type { AgentDisplayOf } from './agentSend'
 import { normalizeBoard } from './kanbanOps'
@@ -88,17 +88,17 @@ export function agentListTasksOfDoc(doc: PMNode): AgentListTask[] {
 
 /**
  * The groups of the list, in this order: what needs the user (an agent asked
- * something), what an agent is doing, what went silent, what waits in the
- * queue — the four the bar counts — then what an agent left behind for the
+ * something), what an agent is doing, what went silent, what an agent has taken
+ * and not started (accepted), what waits in the queue, then what an agent left behind for the
  * user to look at: to review, failed, interrupted — and last what is done
  * (box ticked: finished by the agent, or a review the user accepted).
  */
-export const AGENT_LIST_GROUPS = ['waiting', 'running', AGENT_NO_SIGNAL, 'queued', 'review', 'failed', 'interrupted', 'done'] as const
+export const AGENT_LIST_GROUPS = ['waiting', 'running', AGENT_NO_SIGNAL, AGENT_ACCEPTED, 'queued', 'review', 'failed', 'interrupted', 'done'] as const
 export type AgentListGroupKey = (typeof AGENT_LIST_GROUPS)[number]
 
 export interface AgentListRow {
   task: AgentListTask
-  /** The state to show (agentDisplayStateNow): 'no-signal' for a silent running / waiting task. */
+  /** The state to show (agentDisplayStateNow): 'no-signal' for a silent running / waiting task, 'accepted' for a queued one an agent has. */
   display: AgentListGroupKey
   /** A queued task: its place in the order Run / Copy prompt hand them over (1 = first). */
   queuePosition: number | null
@@ -117,13 +117,13 @@ const SKIPPED_WHEN_CHECKED: readonly string[] = ['queued', 'failed', 'interrupte
  * counts' one rule (agentTaskListGroups, agentStateCounts) — or null when it
  * is not shown: a queued / failed / interrupted task with its box ticked, a
  * done task unticked by hand (open again) or a state this version does not
- * know. A running / waiting task shows as its display state; a review the
+ * know. A running / waiting / queued task shows as its display state; a review the
  * user ticked (accepted) is done.
  */
 export function agentListGroupOf(task: Pick<AgentListTask, 'id' | 'state' | 'checked'>, displayOf: AgentDisplayOf): AgentListGroupKey | null {
   if (task.checked && SKIPPED_WHEN_CHECKED.includes(task.state)) return null
   let display: string = task.state
-  if (task.state === 'running' || task.state === 'waiting') display = displayOf(task.id, task.state)
+  if (task.state === 'running' || task.state === 'waiting' || task.state === 'queued') display = displayOf(task.id, task.state)
   else if (task.state === 'review' && task.checked) display = 'done'
   else if (task.state === 'done' && !task.checked) return null
   return (AGENT_LIST_GROUPS as readonly string[]).includes(display) ? (display as AgentListGroupKey) : null
@@ -149,7 +149,7 @@ export function agentStateCounts(tasks: readonly Pick<AgentListTask, 'id' | 'sta
 /**
  * The list's groups, without the empty ones (agentListGroupOf; the bar's
  * counts, agentStateCounts, follow the same rule): a queued task with its box
- * ticked is left out, a running / waiting one shows as its display state. "Done" holds the done tasks with
+ * ticked is left out, a running / waiting / queued one shows as its display state. "Done" holds the done tasks with
  * their box ticked and the reviews the user ticked (accepted); a done task
  * unticked by hand is open again and is not listed. The queue positions follow the
  * order queuedAgentIds hands the tasks over in (document order; an id seen
@@ -185,13 +185,16 @@ export interface AgentListDetail {
   question: string | null
   /** No signal: how long since the agent was last heard of. */
   silentMs: number | null
+  /** Accepted: the computer whose agent has it, and how long since it took it. */
+  acceptedOn: string | null
+  acceptedMs: number | null
   /** Failed: why. */
   failReason: string | null
   /** Done: how long since the agent finished. */
   finishedMs: number | null
 }
 
-const NO_DETAIL: AgentListDetail = { percent: null, doing: null, elapsedMs: null, question: null, silentMs: null, failReason: null, finishedMs: null }
+const NO_DETAIL: AgentListDetail = { percent: null, doing: null, elapsedMs: null, question: null, silentMs: null, acceptedOn: null, acceptedMs: null, failReason: null, finishedMs: null }
 
 function since(value: string | undefined, nowMs: number): number | null {
   const at = Date.parse(value || '')
@@ -212,6 +215,10 @@ export function agentTaskListDetail(
       return { ...NO_DETAIL, question: text(meta.question) }
     case AGENT_NO_SIGNAL:
       return { ...NO_DETAIL, silentMs: since(meta.lastSignal, nowMs) }
+    case AGENT_ACCEPTED: {
+      const accepted = parseAgentAccepted(meta.accepted)
+      return { ...NO_DETAIL, acceptedOn: accepted?.machine || null, acceptedMs: since(accepted?.at, nowMs) }
+    }
     case 'failed':
       return { ...NO_DETAIL, failReason: text(meta.failReason) }
     case 'done':

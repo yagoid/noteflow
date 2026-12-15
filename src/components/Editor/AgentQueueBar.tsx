@@ -41,7 +41,7 @@ import './agentTasks.css'
 
 // The queue bar: right of the note title, the agent tasks of the section this
 // editor shows — one glyph and a number per state, every state its list shows
-// (running, needs you, queued, no signal, then what an agent left behind: to
+// (running, needs you, accepted, queued, no signal, then what an agent left behind: to
 // review, failed, interrupted, done; lib/agentTaskList.ts → agentStateCounts;
 // the names are the tooltips) — then, for the queued ones, the split "▶ Run | ▾".
 // Nothing at all while the section has none. Once something is queued, "queue all"
@@ -84,10 +84,10 @@ const RUN_FEEDBACK_MS = 5000
 /** A count of the bar: a group of the list, whose key is also its tone (glyph and colour). */
 type CountKey = AgentListGroupKey
 /** The ones with an agent (or waiting for one) first, as before; then what an agent left behind. */
-const COUNT_ORDER: readonly CountKey[] = ['running', 'waiting', 'queued', 'no-signal', 'review', 'failed', 'interrupted', 'done']
+const COUNT_ORDER: readonly CountKey[] = ['running', 'waiting', 'accepted', 'queued', 'no-signal', 'review', 'failed', 'interrupted', 'done']
 /** The words of each count (i18n `queueBar`). */
 const COUNT_LABEL = {
-  running: 'running', waiting: 'waiting', queued: 'queued', 'no-signal': 'noSignal',
+  running: 'running', waiting: 'waiting', accepted: 'accepted', queued: 'queued', 'no-signal': 'noSignal',
   review: 'review', failed: 'failed', interrupted: 'interrupted', done: 'done',
 } as const satisfies Record<CountKey, string>
 
@@ -143,9 +143,9 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
   const t = useT()
   const s = t.editor.agentTask
   const { tasks, open: openCount } = useAgentDocTasks(editor)
-  // 'No signal' depends on the reports and on the store's clock — only while
-  // some task is running / waiting: otherwise the bar never follows the store.
-  const live = tasks.some((task) => AGENT_LIVE_STATES.includes(task.state))
+  // 'No signal' and 'accepted' depend on the reports and on the store's clock — only
+  // while some task is running / waiting / queued: otherwise the bar never follows the store.
+  const live = tasks.some((task) => AGENT_LIVE_STATES.includes(task.state) || (task.state === 'queued' && !task.checked))
   useAgentTasksStore((st) => (live ? st.byId : null))
   useAgentTasksStore((st) => (live ? st.now : 0))
   useAgentTasksStore((st) => (live ? st.pendingLoads : 0))
@@ -167,7 +167,7 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
   const canMore = showFolder || canRequest
   const [requesting, setRequesting] = useState<string | null>(null)
   // What "Run on …" sends: the queued tasks of the section not requested yet (once agent.md was read).
-  const queuedIds = queuedAgentIds(tasks)
+  const queuedIds = queuedAgentIds(tasks, agentDisplayStateNow)
   const remotePlan = useAgentRemoteRunPlan(noteId, queuedIds, canRequest && queuedIds.length > 0)
   const remoteAllRequested = agentRemoteAllRequested(t, remotePlan)
   const [remoteFeedback, setRemoteFeedback] = useState<{ hostId: string; text: string; tone: 'ok' | 'warn' } | null>(null)
@@ -264,7 +264,7 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
     }
   }, [open])
 
-  // The ▾ of Run only exists while something is queued: its menu goes with it (adjusted while rendering,
+  // The ▾ of Run only exists while something is queued (accepted tasks are not: an agent has them): its menu goes with it (adjusted while rendering,
   // so it never floats without its anchor nor comes back by itself).
   if (open === 'more' && !(counts.queued > 0 && canMore)) setOpen(null)
 
@@ -305,7 +305,7 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
         setRunFeedback(agentRunFeedback(t, blocked, { inBar: true }))
         return
       }
-      const ids = queuedAgentIds(agentTasksOfDoc(editor.state.doc))
+      const ids = queuedAgentIds(agentTasksOfDoc(editor.state.doc), agentDisplayStateNow)
       setRunFeedback(agentRunFeedback(t, ids.length > 0 ? await runAgentTasks(editor, ids) : { kind: 'error', code: 'no_queued_tasks' }, { inBar: true }))
     } finally {
       setRunning(false)
@@ -317,7 +317,7 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
     if (requesting || !remotePlan.ready) return
     // Read from the document NOW (the recount may be a moment behind), less what is already requested.
     const pending = new Set(queuedIds.filter((id) => !remotePlan.runnable.includes(id)))
-    const ids = queuedAgentIds(agentTasksOfDoc(editor.state.doc)).filter((id) => !pending.has(id))
+    const ids = queuedAgentIds(agentTasksOfDoc(editor.state.doc), agentDisplayStateNow).filter((id) => !pending.has(id))
     if (ids.length === 0) return
     setRequesting(hostId)
     setRemoteFeedback(null)

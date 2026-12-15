@@ -61,6 +61,13 @@ escribir) y reescribe `note.md`:
   nothing to …». `report` devuelve `waiting` a `running` y borra `question`.
 - La reclamación es atómica en local (leer-comprobar-escribir bajo el lock de la nota) y, con sync, **se
   confirma leyendo el remoto**: § "La línea y el bloque, una sola operación".
+- **`accept <ids>`** marca como aceptadas (`.agents/context/agent-tasks/format.md` § "`accepted`") las
+  `queued`, `interrupted`, `failed` y sin señal, sin empezarlas. Salta, diciéndolo y sin fallar, las que ya
+  van, las hechas y las `review` (su trabajo está hecho: las devuelve a la cola quien lo lea, o un `start`);
+  exit 1 solo si no queda ninguna aceptada ni en curso. `ids` incluye las que ya van: son del mismo agente y
+  su señal mantiene vivas a las demás. `start` no mira la marca.
+- `next` y `run "<nota>"` pasan por alto las aceptadas vigentes y, si no queda otra, dicen cuántas hay; los ids
+  explícitos (`start`, `run <ids>`, `request`) no. `queue --match` sobre una aceptada la libera.
 - `next` sin nada en cola sale con exit 0 y `--json` da `{ id: null }`.
 - **`next --any` solo da id a las tareas más externas** (`agentTaskUnderOpenTask`, la regla de
   `openAgentTasksOfDoc` de la app): una subtarea bajo una tarea abierta (sin marcar, con texto) es detalle
@@ -154,7 +161,7 @@ Con GitHub, el pull decide fichero a fichero contra las bases (`.agents/context/
 ## Tanda, `onFinish` y briefing
 
 - **Tanda:** `start a b c` guarda `batch: a,b,c` en los tres bloques, empieza solo `a` y pone el resto
-  `queued`; `finish`/`fail` anuncian `Next: noteflow task start <id>` o `Queue complete`. Todo se valida
+  `queued` con la marca `accepted`; `finish`/`fail` anuncian `Next: noteflow task start <id>` o `Queue complete`. Todo se valida
   antes de escribir.
 - **`onFinish`:** flag de `start` > lo que ya tenga el bloque (lo puso el `start` de la tanda, así la
   tanda entera lo conserva) > `agentTasks.onFinish` de `settings.json` > `review`. `check` → `done` +
@@ -310,7 +317,12 @@ esta máquina vio**: otra máquina puede haber subido un `agent.md` con más blo
 - **Un claim se confirma leyendo el remoto** (`claimStateThere`; decide `syncAgentClaim`): confirmado si
   allí su línea está `running` (o `waiting`) en la sección que sea y su bloque lleva su identidad. Si no,
   `start`/`run` salen con error y no ponen a trabajar a nadie:
-  - `taken`: allí hay el claim vivo de otro; no se toca nada.
+  - `taken`: allí hay el claim vivo de otro. Esa tarea ni se toca, y se excluye por su id: en el disco aún
+    lleva nuestro claim, así que por identidad pasaría por propia. Las demás de la tanda que conserven nuestra
+    marca `accepted` vuelven a como estaban (`unclaimRunBatch`, juzgado sobre el remoto): ningún agente va a
+    ir a por ellas y la señal de la primera las mantendría aceptadas. Si queda algo de la nota por subir no se
+    escribe entonces, porque arrastraría nuestro claim: se apunta como en `unknown` y lo termina el siguiente
+    `pull`/`push`.
   - `absent`: allí no está o nada suyo llegó; se deshace aquí como un claim rechazado y, si su bloque
     llegó, `unclaimRunBatch` lo devuelve también allí.
   - `unknown`: no se pudo leer el remoto. Se deshace aquí **ya**, sin dejar nada por subir
@@ -318,8 +330,9 @@ esta máquina vio**: otra máquina puede haber subido un `agent.md` con más blo
     pendiente lo fusionaría más tarde con el claim de otra máquina o subiría a medias (una tarea `running`
     sin claim de nadie). Se apunta en `<carpeta>.<token>.claim` junto a los locks
     (`keepUnconfirmedClaim`) y el siguiente `pull`/`push` de este equipo lo termina
-    (`retireUnconfirmedClaims`): solo devuelve una tarea con **este** token, nunca una `running` sin
-    bloque. Peor caso: la tarea queda `running` sin agente hasta `staleMinutes`.
+    (`retireUnconfirmedClaims`): solo devuelve una tarea con **este** token, o en cola con la marca
+    `accepted` de este claim (guardada en el registro; uno sin ella es de un CLI anterior y no libera una
+    tarea marcada), nunca una `running` sin bloque. Peor caso: la tarea queda `running` sin agente hasta `staleMinutes`.
   - Una escritura que **deshace** un claim (`unclaimRunBatch`, `takesBack`), si sobre el remoto no hay nada
     que deshacer, deja lo de allí: nunca su propio «deshacer».
   - **Con sync configurado, `task start`/`run` sin red no arrancan**; `report`/`ask`/`finish` sí funcionan

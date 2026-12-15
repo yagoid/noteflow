@@ -99,8 +99,8 @@ a la derecha del texto un chip con el resto. Comportamiento visible: `.agents/co
 - Solo se monta para tareas **con** marcador (sin marcador, la casilla de siempre, sin suscripciones).
 - Lo decide el estado **mostrado** (`useAgentDisplayState`; un `running` sin señal es `no-signal`):
   `agentBoxGlyph` dibuja `running` sin marcar y `done` marcada; `agentBoxTint` dibuja los que piden atención
-  (`waiting`, `review`, `failed`, `interrupted`, `no-signal`), solo sin marcar, **además** del chip.
-  Cualquier otra mezcla (`done` desmarcada, `running` marcada) = casilla normal + chip.
+  (`waiting`, `review`, `failed`, `interrupted`, `no-signal`) y `accepted`, solo sin marcar, **además** del
+  chip. Cualquier otra mezcla (`done` desmarcada, `running` marcada) = casilla normal + chip.
 - `done` va en `--cyan`, no en verde, para no confundirse con una casilla marcada a mano.
 - La casilla dibujada es un `<button>` que **abre el informe y nunca marca ni desmarca**
   (`agentBoxOpensReport`); por eso el informe de una `done` marcada ofrece *Reopen*. Se dibuja en SVG con
@@ -116,8 +116,8 @@ a la derecha del texto un chip con el resto. Comportamiento visible: `.agents/co
 - La tarjeta de ayuda del icono (`TaskHint`) se monta al mostrarse: ninguna tarea se suscribe en reposo a los
   ajustes de *Run* (el nombre del agente sí, un selector por robot, para el `aria-label`). Menciona ▶ Run
   solo si `useAgentRunVisible` (la regla de la barra de cola) lo ofrece. En el kanban, sin tarjeta.
-- El clic lo decide `agentChipAction`: sin marcador → encarga (id nuevo + `queued`, sin menú intermedio);
-  `queued` → la quita (y descarta el bloque si lo hubiera); cualquier otro → abre el informe. No se pinta en
+- El clic lo decide `agentChipAction`, con el estado **mostrado** (la línea de una aceptada dice
+  `queued`): sin marcador → encarga (id nuevo + `queued`, sin menú intermedio); `queued` → la quita (y descarta el bloque si lo hubiera); cualquier otro → abre el informe. No se pinta en
   notas vinculadas (`plain`). En solo lectura el estado se ve y abre el informe, pero no encarga ni quita.
 
 ### El id se genera en el renderer
@@ -148,7 +148,7 @@ parsea todas las notas del directorio en cada llamada, demasiado para un clic (e
 ### Marcar la casilla a mano
 
 La regla es `agentCheckEffect` (pura, con test), evaluada con el estado **mostrado** por
-`agentCheckEffectNow`: `queued` → sale de la cola (`unqueued`; el llamador descarta su bloque); `review` /
+`agentCheckEffectNow`: `queued` / `accepted` → sale de la cola (`unqueued`; el llamador descarta su bloque); `review` /
 `failed` / `interrupted` / `no-signal` → `done` conservando el bloque; `running` / `waiting` → `blocked`, no
 se marca; `done`, sin marcador o desconocido → solo se marca.
 
@@ -293,10 +293,13 @@ agentes cuando reutiliza piezas (`AgentChangedFiles`, figuras, pliegue de la lí
   informe solo pinta el título y el texto de *en cola*. **`agent.md` no se toca al re-encolar**, a
   propósito: un `Ctrl+Z` de *Back to the queue* devuelve la línea a `failed` y `followLines` reconcilia el
   bloque, que recupera su motivo y su hora (si se hubieran borrado, el deshacer los perdería).
+- **Aceptada, lo mismo:** el sitio del bloque con el intento anterior lo ocupa quién la tiene
+  (`useAgentAccepted`), leído de la clave `accepted`, no de `machine`/`agent`. *Back to the queue* no cambia
+  la línea, así que no la sigue `followLines`: pide `releaseTask` al store, y un `Ctrl+Z` no la devuelve.
 - **Nota cifrada** (también desbloqueada): no guarda informes, así que el estado que se enseña es **el de la
   línea tal cual** (`useAgentDisplayState(id, estado, encrypted)` no deduce *No signal* de un bloque que
-  nunca va a estar), en el chip, la casilla y el informe, que lo explica. El editor lo sabe por el `storage`
-  de `taskItem` (`useAgentEditorEncrypted`); lista y kanban lo pasan como `encrypted`. La regla de la casilla
+  nunca va a estar, ni *Accepted*), en el chip, la casilla y el informe, que lo explica. El editor lo sabe por
+  el `storage` de `taskItem` (`useAgentEditorEncrypted`); lista y kanban lo pasan como `encrypted`. La regla de la casilla
   sigue al mismo estado (§ "Marcar la casilla a mano").
 
 ### Pie y acciones
@@ -311,7 +314,7 @@ agentes cuando reutiliza piezas (`AgentChangedFiles`, figuras, pliegue de la lí
   solo lectura, solo *Copy id* y *Open in Claude* (no cambian la nota). *Reopen* solo la pinta un llamador
   que pasa `onReopen` (lista y kanban).
 - *Discard* pide confirmación en el propio pie solo si un agente puede seguir trabajando (`running`,
-  `waiting`, `no-signal` o desconocido: `agentDismissNeedsConfirm`).
+  `waiting`, `no-signal`, `accepted` o desconocido: `agentDismissNeedsConfirm`).
 
 ### Open in Claude
 
@@ -321,8 +324,9 @@ la terminal: `.agents/decisions/agent-tasks-open-in-claude.md`.
 - Sale si el bloque trae un `desktopSession` válido **y** la tarea se empezó **en este equipo**
   (`agentDesktopSessionHere(meta, host)`; `host` = el `os.hostname()` que main devuelve con cada
   `agent-tasks:read`). En otro equipo **no se enseña**, ni deshabilitado: la cabecera ya dice dónde corrió.
-- Principal mientras un agente tiene la tarea (`running`, `waiting`, `no-signal`: un agente de escritorio
-  callado suele estar parado en algo que solo enseña esa ventana, como un permiso); secundaria después.
+- En una aceptada, la sesión y la máquina salen de `accepted`, nunca del intento anterior (también en main).
+- Principal mientras un agente tiene la tarea (`accepted`, `running`, `waiting`, `no-signal`: un agente de
+  escritorio callado suele estar parado en algo que solo enseña esa ventana, como un permiso); secundaria después.
 - **El renderer solo nombra la nota y la tarea** (`agent-tasks:open-session(dirPath, id)`): main relee el
   bloque en disco, valida id y máquina y construye él `claude://code/continue?session=<id>`
   (`agentSessionLink`). Si no se abre, la línea de aviso del pie dice por qué (`open_failed`, `no_session`).
@@ -375,10 +379,11 @@ la vista de agentes o la lista de la barra de título (`useAgentReportsWatch`).
   que el intervalo no ha pasado, y una soltada a media ronda y vuelta a crear no lanza otra a la vez.
 - **Cargas en lote** (`watchMany`): las respuestas de las vigilancias que empiezan juntas entran en **un solo
   `set`**, para un único re-render sin que los grupos se reordenen proyecto a proyecto.
+- **`accepted`** se deriva con `agentTaskDisplayState`, en el mismo sitio que `no-signal`.
 - **`no-signal`** se deriva con `agentDisplayState(estado de la línea, lastSignal del bloque, staleMinutes,
   now)`. `now` es un reloj del store que avanza cada minuto **solo mientras algún bloque vigilado está
-  `running`/`waiting`** (`hasLiveAgentBlocks`). Una tarea en curso **sin bloque** se enseña como sin señal
-  solo cuando las lecturas han terminado, para que no parpadee al abrir.
+  `running`/`waiting` o tiene una marca `accepted`** (`hasLiveAgentBlocks`), que también caduca. Una tarea en
+  curso **sin bloque** se enseña como sin señal solo cuando las lecturas han terminado, para que no parpadee al abrir.
 
 ## Mantenimiento desde el store
 

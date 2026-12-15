@@ -159,6 +159,69 @@ for (const [name, mod] of [['electron', main], ['renderer', renderer]] as const)
       expect(mod.agentDisplayState('running', ago(89), 90, NOW)).toBe('running')
     })
 
+    it('the `accepted` key: the same reading and the same bytes, tolerant with what another version or a hand left', () => {
+      const at = '2026-11-20T11:00:00.000Z'
+      const full = `${at} ids=aaaa1,bbbb2 machine=MY%20PC agent=claude%25code session=local_ab-1 run=${'0a'.repeat(8)}`
+      expect(mod.parseAgentAccepted(full)).toEqual({ at, ids: ['aaaa1', 'bbbb2'], machine: 'MY PC', agent: 'claude%code', session: 'local_ab-1', run: '0a'.repeat(8) })
+      for (const value of [
+        full, `${at} ids=aaaa1`, `  ${at}   ids=aaaa1,,NOPE,aaaa1,bbbb2  future=x `, `${at} machine=%E0%A4%A ids=aaaa1 agent=%C3%B1`,
+        `${at} ids=aaaa1 session=local_x&y=1 run=nope`, `${at} ids=aaaa1 machine=a=b =x`, `${at} ids=aaaa1 machine=a%0Ab`,
+        undefined, null, '', 'ids=aaaa1', at, `${at} ids=`, `${at} ids=NOPE`, 'yesterday ids=aaaa1', '2026-13-40T99:00:00Z ids=aaaa1', '2026 ids=aaaa1',
+      ]) {
+        expect(mod.parseAgentAccepted(value), String(value)).toEqual(cli.parseAgentAccepted(value))
+      }
+      for (const bad of [undefined, '', 'ids=aaaa1', at, `${at} ids=NOPE`, '2026 ids=aaaa1']) expect(mod.parseAgentAccepted(bad)).toBeNull()
+      expect(mod.parseAgentAccepted(`${at} ids=aaaa1 session=local_x&y=1 run=nope`)).toMatchObject({ session: '', run: '' })
+      for (const machine of ['PC', 'MY PC', 'añ\u00A0o', '50% =off', 'two\nlines', 'tab\there', '\u2028x', '']) {
+        const a = { at, ids: ['aaaa1'], machine, agent: machine, session: '', run: '' }
+        const written = mod.serializeAgentAccepted(a)
+        expect(written).toBe(cli.serializeAgentAccepted(a))
+        expect(written.split(/\s/)).toHaveLength(machine ? 4 : 2) // a value never breaks the line in more words
+        expect(mod.serializeAgentAccepted(mod.parseAgentAccepted(written)!)).toBe(written)
+      }
+      expect(mod.parseAgentAccepted(mod.serializeAgentAccepted({ at, ids: ['aaaa1'], machine: '50% =off' }))!.machine).toBe('50% =off')
+      // Out of the known keys, and kept through a rewrite of the file.
+      expect(mod.AGENT_META_KEYS).not.toContain('accepted')
+      const text = mod.serializeAgentDoc([{ id: 'aaaa1', meta: { state: 'queued', accepted: full }, body: '' }])
+      expect(mod.parseAgentDoc(text)[0].meta.accepted).toBe(full)
+    })
+
+    it('the state to show: accepted while the group gives signs of life, nothing newer says otherwise', () => {
+      const at = (min: number) => new Date(NOW - min * 60000).toISOString()
+      type Meta = Record<string, string>
+      const shown = (meta: Meta | undefined, mates: Record<string, Meta> = {}, line: { state?: string; checked?: boolean } = {}, stale = 90) => {
+        const args = [line.state ?? 'queued', line.checked ?? false, meta, (id: string) => ({ own11: meta, ...mates }[id]), stale, NOW] as const
+        const state = mod.agentTaskDisplayState(...args)
+        expect(state).toBe(cli.agentTaskDisplayState(...args))
+        return state
+      }
+      const taken = (min: number, extra: Meta = {}): Meta => ({ state: 'queued', accepted: `${at(min)} ids=mate1,own11 machine=PC`, ...extra })
+      expect(shown(taken(5))).toBe('accepted')
+      expect(shown(undefined)).toBe('queued')
+      expect(shown({ state: 'queued', accepted: 'nonsense' })).toBe('queued')
+      // Its line rules: ticked, or any other state.
+      expect(shown(taken(5), {}, { checked: true })).toBe('queued')
+      expect(shown(taken(5, { lastSignal: at(1) }), {}, { state: 'running' })).toBe('running')
+      expect(shown(taken(5), {}, { state: 'review' })).toBe('review')
+      // On its own it expires; a later signal or end of another task of the group keeps it.
+      expect(shown(taken(91))).toBe('queued')
+      expect(shown(taken(91), {}, {}, 120)).toBe('accepted')
+      expect(shown(taken(300), { mate1: { lastSignal: at(30) } })).toBe('accepted')
+      expect(shown(taken(300), { mate1: { finishedAt: at(80), lastSignal: at(200) } })).toBe('accepted')
+      expect(shown(taken(300), { mate1: { lastSignal: at(95) } })).toBe('queued')
+      expect(shown(taken(300), { other: { lastSignal: at(1) } })).toBe('queued') // not of its group
+      // Started after it was accepted (a CLI that does not know the key leaves it): old news.
+      expect(shown(taken(20, { startedAt: at(10) }))).toBe('queued')
+      expect(shown(taken(10, { startedAt: at(20) }))).toBe('accepted')
+      // A request to another computer, pending or refused, is what it waits on.
+      expect(shown(taken(5, { runOn: 'abcdef0123' }))).toBe('queued')
+      expect(shown(taken(5, { runRejected: 'expired' }))).toBe('queued')
+      // A clock a little ahead is taken as it says; one hours ahead says nothing.
+      expect(shown(taken(-4))).toBe('accepted')
+      expect(shown(taken(-60))).toBe('queued')
+      expect(shown(taken(91), { mate1: { lastSignal: at(-60) } })).toBe('queued')
+    })
+
     it('parseAgentDoc → the same blocks; serializeAgentDoc → the same bytes', () => {
       for (const doc of AGENT_DOCS) {
         const blocks = mod.parseAgentDoc(doc)

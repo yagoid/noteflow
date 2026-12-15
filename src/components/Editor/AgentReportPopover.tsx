@@ -7,7 +7,7 @@ import { plural, tf } from '../../i18n/format'
 import { formatDate } from '../../i18n/formatDate'
 import { OWN_KEYS_PROPS } from '../../lib/keyScope'
 import { htmlFromMarkdown } from '../../lib/markdownHtml'
-import { AGENT_DESKTOP_SESSION_RE, AGENT_NO_SIGNAL, agentDesktopSessionHere } from '../../lib/agentTasks'
+import { AGENT_ACCEPTED, AGENT_DESKTOP_SESSION_RE, AGENT_NO_SIGNAL, agentDesktopSessionHere } from '../../lib/agentTasks'
 import { agentModelShown, agentRanWith, type AgentRunOutcome } from '../../lib/agentRun'
 import { agentRemoteStatus } from '../../lib/agentRemote'
 import {
@@ -37,7 +37,7 @@ import { AgentChangedFiles } from './AgentChangedFiles'
 import { AGENT_FIGURE_VIEWER_CLASS, agentFigureViewerOpen, useAgentReportFigures } from './agentReportFigures'
 import { AgentFigureViewer } from './AgentFigureViewer'
 import { openInAgentsView, useCanOpenInAgentsView } from '../Brain/agents/openInAgentsView'
-import { agentRemoteFeedback, agentRunFeedback, agentRunHint, agentStateLabel, useAgentDisplayState, useAgentRemoteHosts, useAgentRemoteNames, useAgentRunVisible, type AgentRemoteOutcome } from './useAgentTask'
+import { agentAcceptedText, agentRemoteFeedback, agentRunFeedback, agentRunHint, agentStateLabel, useAgentAccepted, useAgentDisplayState, useAgentRemoteHosts, useAgentRemoteNames, useAgentRunVisible, type AgentRemoteOutcome } from './useAgentTask'
 import './agentTasks.css'
 
 // The report of an agent task, a small card ("Ficha"): the state (its glyph,
@@ -156,7 +156,8 @@ export function AgentReportPopover({
   const now = useAgentTasksStore((st) => st.now)
   const host = useAgentTasksStore((st) => st.host)
   const fontFamily = useEditorSettingsStore((st) => st.fontFamily)
-  const display = useAgentDisplayState(agentId, agentState, encrypted) ?? agentState
+  const display = useAgentDisplayState(agentId, agentState, encrypted, checked) ?? agentState
+  const accepted = useAgentAccepted(t, agentId, display)
   const [confirming, setConfirming] = useState(false)
   const [copied, setCopied] = useState(false)
   // The agent's earlier updates, folded in a long timeline (foldAgentThread).
@@ -189,16 +190,18 @@ export function AgentReportPopover({
   // failed, its report…) is from an earlier attempt: an agent's `task start`
   // clears it. The report shows none of it — only the title, if the line has none.
   // (The block keeps it on disk: an undo that brings the old state back finds it.)
+  // Accepted is the same — nobody has started it —, plus who has it (`accepted`).
   const queued = display === 'queued'
-  const meta = queued ? undefined : block?.meta
+  const notStarted = queued || display === AGENT_ACCEPTED
+  const meta = notStarted ? undefined : block?.meta
   // The agent works in Claude Desktop (any machine) — and, when it is this one, its conversation can be opened.
   const desktop = AGENT_DESKTOP_SESSION_RE.test(meta?.desktopSession?.trim() ?? '')
-  const sessionHere = agentDesktopSessionHere(meta, host) !== null
+  const sessionHere = accepted ? accepted.sessionHere : agentDesktopSessionHere(meta, host) !== null
   const tone = agentStateTone(display)
   const live = agentIsLive(display)
   const facts = useMemo(() => agentFacts(meta ?? {}, display, now), [meta, display, now])
   const thread = useMemo(() => agentThread(meta ?? {}, display, facts), [meta, display, facts])
-  const body = queued ? '' : block?.body ?? ''
+  const body = notStarted ? '' : block?.body ?? ''
   const remoteNames = useAgentRemoteNames(!!(block?.meta.runOn || block?.meta.runRejected))
   // Only while the task waits in the queue: a request (or its refusal) is old news once it runs.
   const remoteStatus = agentRemoteStatus(block?.meta, queued, remoteNames)
@@ -546,7 +549,7 @@ export function AgentReportPopover({
     facts.model,
     facts.effort && tf(s.effortShown, { level: s.run.effortLevels[facts.effort].toLocaleLowerCase() }),
   )
-  const who = [
+  const who = accepted ? accepted.who : [
     facts.machine,
     duration && (facts.finishedAt === null && live ? tf(s.elapsed, { time: duration }) : duration),
   ].filter(Boolean).join(' · ')
@@ -554,7 +557,7 @@ export function AgentReportPopover({
   const percent = live ? agentPercent(meta) : null
   const percentLabel = percent !== null ? tf(s.progressLabel, { percent }) : ''
 
-  // What it has spent, whatever the state (`meta` is none while queued): the detail, per model, in the tooltip.
+  // What it has spent, whatever the state (`meta` is none while queued or accepted): the detail, per model, in the tooltip.
   const usage = agentUsage(meta)
   const usageAmount = usage && formatAgentUsd(usage.usd, lang, usage.partial)
   const usageDetail = usage && [
@@ -628,7 +631,7 @@ export function AgentReportPopover({
     thread.leftover.filesChanged !== null ? plural(s.files, thread.leftover.filesChanged) : null,
   ].filter((v): v is string => !!v)
 
-  const emptyText = encrypted ? s.emptyEncrypted : queued ? s.emptyQueued : !block ? (loading ? '' : s.emptyMissing) : live || display === AGENT_NO_SIGNAL ? s.emptyWorking : s.emptyFinished
+  const emptyText = encrypted ? s.emptyEncrypted : queued ? s.emptyQueued : notStarted ? agentAcceptedText(t, accepted?.nowOn ?? null) : !block ? (loading ? '' : s.emptyMissing) : live || display === AGENT_NO_SIGNAL ? s.emptyWorking : s.emptyFinished
 
   return createPortal(
     <div

@@ -95,7 +95,7 @@ export const agentsEn = {
       { state: 'review', label: 'To review' },
       { state: 'done', label: 'Done' },
     ],
-    statesNote: '<strong>Needs you</strong> means the agent asked you something. <strong>Failed</strong> and <strong>No signal</strong> (nothing heard from the agent for a while) say when it went wrong.',
+    statesNote: '<strong>Accepted</strong> is a queued task an agent has taken with others and not started yet: Run leaves it alone. <strong>Needs you</strong> means the agent asked you something. <strong>Failed</strong> and <strong>No signal</strong> (nothing heard from the agent for a while) say when it went wrong.',
   },
 
   agents: {

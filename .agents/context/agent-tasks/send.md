@@ -65,6 +65,10 @@ tarea**, y cada uno empieza la suya con `noteflow task start <id> --on-finish �
 
 - **Un solo id por `task start`, a propósito:** así no forma tanda (sin `batch`) y su `finish`/`fail` dice
   `Queue complete`, nunca un `Next:` con la tarea de otro subagente.
+- **Antes de lanzarlos, el agente principal ejecuta una vez `noteflow task accept <ids>`.** Motivo: en ese
+  camino no hay `batch` ni run que digan que tiene las demás, y sin rastro otro *Run* se las daría a otro
+  agente. La frase dice que siga si el comando falla: un CLI anterior a 2.34.0 no lo tiene. En serie no hace
+  falta: lo hace `task start <ids>`.
 - Tareas que tocan los mismos ficheros o dependen entre sí van al mismo subagente, una detrás de otra; sin
   subagentes, el agente las hace él en serie. Los subagentes no hablan con el usuario: `task ask` y le pasan
   la pregunta al principal (`ruleAskParallel`).
@@ -132,7 +136,7 @@ la gota de selección, el menú del informe y la ficha de la vista de agentes; d
 - **Nunca `review`**: su trabajo está hecho y espera que lo leas; lo que pide es *Mark as done* o *Back to
   the queue*, y después ya se puede enviar. (El CLI sí acepta `review` en `task request`: no tiene otro modo
   de devolverla a la cola.)
-- Nunca `running`/`waiting` con señal (no se le roba una tarea a su agente), ni un estado que esta versión
+- Nunca `running`/`waiting` con señal ni `accepted` (no se le roba una tarea a su agente), ni un estado que esta versión
   no conoce.
 - Enviar una tarea que no está `queued` la devuelve antes a la cola (como *Back to the queue*, con su
   `reconcileTask`), también desde el menú del informe, cuyo tooltip lo avisa.
@@ -160,12 +164,12 @@ por cada estado presente su glifo y su número. Sin ninguna tarea con agente que
 - **Qué cuenta:** todos los estados que muestra su lista, con la misma regla que sus grupos
   (`agentStateCounts` y `agentTaskListGroups` comparten `agentListGroupOf`, en `agentTaskList.ts`): una
   `queued`/`failed`/`interrupted` con la casilla marcada no cuenta, una `done` desmarcada a mano tampoco
-  (está reabierta), y *Done* = `done` marcada + `review` marcada (aceptada). Las tareas sin marcador nunca
+  (está reabierta), y *Done* = `done` marcada + `review` marcada (dada por buena). Las tareas sin marcador nunca
   cuentan. *Done* no crece sin fin: el mantenimiento descarta por edad (`discardAfterDays`) los bloques y los
   marcadores de las terminadas.
 - Los textos (`1 running`, `2 to review`…) usan claves propias con `plural()` en
   `editor.agentTask.queueBar`, no los nombres de estado: «te necesita / te necesitan» no sale de concatenar.
-- **Acciones solo con alguna `queued` sin marcar:** *Run* toma esas tareas en orden de documento (ítems y
+- **Acciones solo con alguna `queued` sin marcar y sin aceptar** (estado mostrado): *Run* toma esas tareas en orden de documento (ítems y
   tarjetas kanban) sin tocar la nota. La barra no copia el prompt ni lleva a la vista de agentes (lo pidió
   el usuario: menos botones junto al título); donde *Run* no se ofrece, el prompt sale de la vista de
   agentes, del menú del informe o de la gota de selección.
@@ -183,7 +187,7 @@ por cada estado presente su glifo y su número. Sin ninguna tarea con agente que
 - Se relanza como mucho cada 120 ms tras el evento `transaction`, **no `update`**: el contenido que llega de
   fuera (sync, el CLI cambiando un estado) se aplica con `preventUpdate` y `update` no lo vería.
 - Solo re-renderiza si cambió algún id, estado o casilla. Se suscribe al store (`byId`, `now`) solo mientras
-  hay alguna tarea `running`/`waiting` (de ahí sale `no-signal`, con `agentDisplayStateNow`, la misma regla
+  hay alguna tarea `running`/`waiting`/`queued` (de ahí salen `no-signal` y `accepted`, con `agentDisplayStateNow`, la misma regla
   que el chip).
 
 ### Poner en cola todas
@@ -210,7 +214,7 @@ que *Run* / *Copy prompt* las entregan (un id repetido conserva su primer puesto
 
 - **Pulsar una fila** (`revealAgentTask`, `agentTaskReveal.ts`) vuelve a buscar la tarea en el documento
   (puede haberse movido), pone el cursor y abre su informe **pulsando su propio control** (no el de una
-  subtarea). Excepción: una tarea `queued` solo recibe cursor y un destello, porque su chip la sacaría de la
+  subtarea). Excepción: una tarea `queued` (no una aceptada) solo recibe cursor y un destello, porque su chip la sacaría de la
   cola.
 - Teclado: el foco va a la primera fila; ↑/↓ cíclico, Inicio/Fin (`agentListStep`); `Esc` cierra y devuelve
   el foco a los recuentos.

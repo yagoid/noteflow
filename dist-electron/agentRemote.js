@@ -403,10 +403,11 @@ function agentRequestSignatureValid(secret, f, sig) {
     const got = Buffer.from(sig, 'hex');
     return want.length === got.length && (0, crypto_1.timingSafeEqual)(want, got);
 }
-/** A block's meta with a request set (and an earlier refusal cleared). Mutates and returns `meta`. */
+/** A block's meta with a request set (an earlier refusal and an agent's acceptance cleared). Mutates and returns `meta`. */
 function setAgentRequest(meta, req) {
     for (const key of exports.AGENT_REJECT_KEYS)
         delete meta[key];
+    delete meta.accepted;
     meta.runOn = req.hostId;
     meta.runVia = req.pairId;
     meta.runAt = req.runAt;

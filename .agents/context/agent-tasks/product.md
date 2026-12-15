@@ -70,6 +70,9 @@ necesitan etiqueta; los demás se leen junto a la fecha.
 - El clic en una casilla dibujada **abre el informe** y no la marca ni desmarca; se cierran desde el
   informe con *Mark as done*.
 - **En cola**: borde discontinuo con una chispa en la esquina; un clic la saca de la cola, sin marcarla.
+- **Aceptada** (*Accepted*): sigue en cola, pero un agente la tiene junto con otras y aún no la ha empezado.
+  El mismo dibujo con el borde **continuo** y quieto, en el cian de *En curso*: el trazo dice el compromiso.
+  Su clic abre el informe: no se la quita al agente.
 
 ### A la derecha del texto
 
@@ -119,6 +122,9 @@ Una ficha pequeña anclada a la casilla o a la etiqueta, que crece con el conten
 - Los tiradores laterales ajustan el ancho (también con flechas o Inicio/Fin con el foco); al volver a
   abrirla recupera el ancho inicial. `Esc` o un clic fuera la cierran.
 - Junto a la ✕, un icono de robot cierra el informe y abre la ficha de la tarea en la vista de agentes.
+- **Una tarea aceptada** dice en qué equipo, desde cuándo y, si se sabe, qué hace ahora su agente (*Now on
+  “…”*; nunca que espera por esa tarea: en paralelo no se sabe). Sin *Run*, *Copy prompt* ni *Mark as done*;
+  con *Open in Claude* si la conversación está en este equipo, y *Back to the queue* para quitársela.
 - **Una tarea devuelta a la cola** enseña solo que está en cola: nada del intento anterior, que el siguiente
   agente sustituye al empezar.
 
@@ -190,13 +196,13 @@ Modo texto, notas vinculadas, cifradas ni stickies):
 
 A la derecha del título de la nota, si la sección abierta tiene alguna tarea encargada en cualquier estado.
 
-- Cuenta las tareas con un **glifo y un número por estado**, en su color (en curso, te necesita, en cola,
-  sin señal y, detrás, para revisar, fallida, interrumpida y hecha); cuenta lo mismo que su lista.
+- Cuenta las tareas con un **glifo y un número por estado**, en su color (en curso, te necesita, aceptada,
+  en cola, sin señal y, detrás, para revisar, fallida, interrumpida y hecha); cuenta lo mismo que su lista.
 - **Pulsar los recuentos** abre la lista de las tareas con agente de la sección, agrupadas: *Needs you*
   primero (con la pregunta), *Running* (con el porcentaje o el tiempo que lleva y lo que hace), *No signal*,
-  *Queued* (con su puesto en la cola) y luego *To review*, *Failed* (con el motivo), *Interrupted* y, al
+  *Accepted* (con el equipo que la tiene), *Queued* (con su puesto en la cola) y luego *To review*, *Failed* (con el motivo), *Interrupted* y, al
   final y atenuadas, las *Done*. Pulsar una fila lleva a la tarea y abre su informe; una en cola solo se
-  señala.
+  señala. Ni *Run* ni *Queue all* cuentan con las aceptadas; si solo hay aceptadas, no hay *Run*.
   - Al final de *To review*, **Mark all N as done**; al final de *Done*, **Clear N done tasks** borra esas
     líneas con sus informes tras preguntar en el sitio (una hecha con subtareas abiertas se queda). Las dos
     se deshacen con un `Ctrl+Z` y valen para tarjetas kanban; no salen en solo lectura.
@@ -371,7 +377,7 @@ Encima, de izquierda a derecha:
 - **Las hechas están ocultas por defecto**; el interruptor «N done» las muestra (se recuerda en este equipo).
 - **Las líneas (sinapsis)** unen cada nota con su ganglio, el centro del cerebro con los proyectos donde
   trabaja un agente y cada sección con sus tareas. El trazo dice el estado: punteada sin encargar,
-  discontinua en cola, cian con impulsos en curso, gris quieta sin señal, ámbar que late si te necesita,
+  discontinua en cola, cian continua y quieta si está aceptada, cian con impulsos en curso, gris quieta sin señal, ámbar que late si te necesita,
   morada para revisar, roja cortada si falló, verde tenue hecha. En 2D no hay líneas desde el cerebro.
 - **Movimiento:** nada aparece de golpe; con «reducir movimiento», todo quieto.
 - **Ventana estrecha:** el cerebro pasa a una franja arriba y lo demás va en una columna, sin el panel de

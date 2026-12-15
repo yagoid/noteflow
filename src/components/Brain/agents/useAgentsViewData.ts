@@ -27,7 +27,7 @@ const NO_PROJECTS: AgentViewProject[] = []
 /**
  * The projects of the view, as the notes are now. Recomputed when a note, a
  * folder, the done filter or the agent reports change (the reports decide
- * 'no signal'). Nothing is read while `active` is false (the view is not on screen).
+ * 'no signal' and 'accepted'). Nothing is read while `active` is false (the view is not on screen).
  */
 export function useAgentProjects(active: boolean): AgentViewProject[] {
   const notes = useNotesStore((s) => s.notes)

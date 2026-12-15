@@ -84,7 +84,7 @@ export function AgentsHeader({ projects, onBrainOnly }: { projects: readonly Age
 
 /** The queue bar's words for each count (i18n `editor.agentTask.queueBar`): the pill's tooltips. */
 const COUNT_WORDS = {
-  waiting: 'waiting', running: 'running', 'no-signal': 'noSignal', queued: 'queued',
+  waiting: 'waiting', running: 'running', 'no-signal': 'noSignal', accepted: 'accepted', queued: 'queued',
   review: 'review', failed: 'failed', interrupted: 'interrupted',
 } as const satisfies Record<PillState, string>
 

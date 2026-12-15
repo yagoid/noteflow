@@ -3321,10 +3321,11 @@ ipcMain.handle('agent-tasks:maintain', async (_event, dirOrPath: unknown, liveId
 
 // The app changed the state on a task's line and saved it: the block of that
 // task takes the state its line has on disk (agentTasksFile.reconcileAgentBlock).
-ipcMain.handle('agent-tasks:reconcile', async (_event, dirOrPath: unknown, id: unknown) => {
+// `release`: back to the queue from "Accepted" — the line does not change, the mark goes.
+ipcMain.handle('agent-tasks:reconcile', async (_event, dirOrPath: unknown, id: unknown, release?: unknown) => {
   try {
     const dir = agentTasksDir(dirOrPath)
-    return { ok: true, ...(await withAgentNoteLock(dir, () => agentTasksFile.reconcileAgentBlock(agentFileDeps, dir, id, Date.now()))) }
+    return { ok: true, ...(await withAgentNoteLock(dir, () => agentTasksFile.reconcileAgentBlock(agentFileDeps, dir, id, Date.now(), release))) }
   } catch (err: unknown) {
     return { ok: false, changed: false, busy: err instanceof AgentLockBusyError, error: String(err) }
   }

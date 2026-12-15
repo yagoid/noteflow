@@ -134,6 +134,7 @@ export const brain = {
     states: {
       open: 'Not handed over',
       queued: 'Queued',
+      accepted: 'Accepted',
       running: 'Running',
       waiting: 'Needs you',
       review: 'To review',
@@ -171,6 +172,8 @@ export const brain = {
       moveHint: 'Moves the task, with its subtasks and its brief',
       // A task an agent has worked on (or one of its subtasks) keeps its report with its note: it moves inside it only.
       stays: 'An agent has worked on this task or one of its subtasks: its report stays with this note, so it can only change section',
+      // The same menu for a task (or one of its subtasks) an agent has taken and not started.
+      staysAccepted: 'An agent has this task or one of its subtasks, so it can only change section',
       // A kanban card is not moved from here (neither menu): it moves in its board, in the note.
       kanbanStays: 'A kanban card moves in its board: open the note to move it',
       // An action of the detail on a task without a marker whose line changed under it (another window, the CLI).

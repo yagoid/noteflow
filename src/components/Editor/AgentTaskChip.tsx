@@ -114,14 +114,14 @@ export function AgentTaskTrigger({
   agentId, agentState, checked = false, canQueue, editable, open, className, iconSize = 14, iconClassName, hint = false, encrypted = false, onAction,
 }: AgentTaskTriggerProps) {
   const t = useT()
-  const display = useAgentDisplayState(agentId, agentState, encrypted)
+  const display = useAgentDisplayState(agentId, agentState, encrypted, checked)
   const stateName = useStateName(display)
   const guard = usePressGuard(open)
 
   // A queued task with a request to another computer: its chip says what became of it and opens the report.
   const remote = useAgentRemoteMark(agentId, display)
   const now = useAgentTasksStore((st) => (remote ? st.now : 0))
-  const action = agentRemoteChipAction(agentChipAction(agentId, agentState), remote)
+  const action = agentRemoteChipAction(agentChipAction(agentId, display), remote)
   // The hint card: only for the "hand over" icon of a task list item.
   const withHint = hint && action === 'queue' && canQueue
   const agentName = useAgentHandName(t, withHint)
@@ -199,15 +199,15 @@ interface AgentTaskBoxProps {
  * (`children`), or the box drawn with its state (AgentTaskBoxGlyph), a button
  * that opens the report and never ticks: running / done (agentBoxGlyph, no
  * chip) and, unticked, the states that ask for a look — waiting ("Needs
- * you"), to review, failed, interrupted, no signal (agentBoxTint: a dot on the
- * corner, the pause bars or a dotted border that fades, in the chip's colour,
- * beside their text chip). Closing such
+ * you"), to review, failed, interrupted, no signal, accepted (agentBoxTint: a dot on
+ * the corner, the pause bars, a dotted border that fades or a solid one with
+ * the queue's spark, in the chip's colour, beside their text chip). Closing such
  * a task is the report's "Mark as done". Only mounted for a task WITH a
  * marker: a task without one renders its plain checkbox, no store subscription.
  */
 export function AgentTaskBox({ agentId, agentState, checked, open, className, children, onOpenReport, encrypted = false }: AgentTaskBoxProps) {
   const t = useT()
-  const display = useAgentDisplayState(agentId, agentState, encrypted)
+  const display = useAgentDisplayState(agentId, agentState, encrypted, checked)
   const stateName = useStateName(display)
   const guard = usePressGuard(open)
   const tone = display ? agentStateTone(display) : null

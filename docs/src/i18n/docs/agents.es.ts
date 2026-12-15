@@ -89,7 +89,7 @@ export const agentsEs: AgentsContent = {
       { state: 'review', label: 'Para revisar' },
       { state: 'done', label: 'Hecha' },
     ],
-    statesNote: '<strong>Te necesita</strong> quiere decir que el agente te ha preguntado algo. <strong>Falló</strong> y <strong>Sin señal</strong> (hace rato que no se sabe nada del agente) avisan cuando algo se tuerce.',
+    statesNote: '<strong>Aceptada</strong> es una tarea en cola que un agente ha cogido junto con otras y aún no ha empezado: Ejecutar no la toca. <strong>Te necesita</strong> quiere decir que el agente te ha preguntado algo. <strong>Falló</strong> y <strong>Sin señal</strong> (hace rato que no se sabe nada del agente) avisan cuando algo se tuerce.',
   },
 
   agents: {

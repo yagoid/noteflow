@@ -335,7 +335,7 @@ export const featuresEn = {
       caption: 'one state per task · live',
     },
     facts: [
-      { title: 'A bar by the title', desc: 'Counts what is queued, running or waiting for you in the section, with Run. Several tasks go one after another, or <strong>in parallel</strong> with one subagent each.' },
+      { title: 'A bar by the title', desc: 'Counts what is queued, running or waiting for you in the section, with Run. Tasks an agent has taken and not started yet count as <strong>Accepted</strong>, and Run skips them. Several tasks go one after another, or <strong>in parallel</strong> with one subagent each.' },
       { title: 'Select and send', desc: 'Select text: the tasks it touches are queued, the rest travels as context.' },
       { title: 'Run with', desc: 'A terminal — Claude Code, Codex, Gemini CLI, OpenCode or your own command — or a desktop app (Claude Desktop, Codex, OpenCode, your own link), where you press Enter on the prompt. In a terminal, Claude Code, Codex and Gemini CLI can start with the <strong>model</strong> you choose — for Claude Code, the newest of a family or a fixed version — and Claude Code with the <strong>effort</strong> you choose.' },
       { title: 'When finished', desc: 'The agent checks the task off, or leaves it <strong>To review</strong> for you. You choose in Settings.' },

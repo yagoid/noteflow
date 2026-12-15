@@ -758,7 +758,7 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     const r = ok(['task', 'start', a, b, c, '--on-finish', 'review'])
     expect(r.stdout).toContain(`TASK ${a}`)
     expect(r.stdout).toContain(`Remaining in this batch (queued, one at a time): ${b}, ${c}`)
-    expect(list().map((t) => [t.id, t.state])).toEqual([[a, 'running'], [b, 'queued'], [c, 'queued']])
+    expect(list().map((t) => [t.id, t.state])).toEqual([[a, 'running'], [b, 'accepted'], [c, 'accepted']])
     for (const id of [a, b, c]) expect(block(id).meta).toMatchObject({ batch: `${a},${b},${c}`, onFinish: 'review' })
     expect(ok(['task', 'finish', a, '--summary', 'one']).stdout).toContain(`Next: noteflow task start ${b}`)
     const second = ok(['task', 'start', b])
@@ -795,7 +795,7 @@ describe('noteflow task (real runs, isolated)', SPAWN_TIMEOUT, () => {
     expect(r.stderr).toContain(`No task found: "${typo}". Did you mean "${id}"?`)
     expect(JSON.parse(r.stdout)).toMatchObject({ code: 'task_not_found', id: typo, suggestions: [id] })
     expect(fails(['task', 'finish', 'nope', '--summary', 'x']).stderr).toContain('No task found: "nope"')
-    expect(fails(['task', 'frobnicate']).stderr).toContain('Usage: noteflow task list|queue|next|start')
+    expect(fails(['task', 'frobnicate']).stderr).toContain('Usage: noteflow task list|queue|next|accept|start')
     expect(fails(['task', 'list', '--dry-run']).stderr).toContain("Flag --dry-run is not supported by 'task list'")
   })
 

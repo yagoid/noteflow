@@ -6,6 +6,7 @@
 // Docs: `.agents/context/agent-tasks/ui.md`.
 
 import {
+  AGENT_ACCEPTED,
   AGENT_FINISHED_STATES,
   AGENT_LIVE_STATES,
   AGENT_NO_SIGNAL,
@@ -14,17 +15,19 @@ import {
   agentIdsIn,
   agentTaskLines,
   isAgentEffort,
+  parseAgentAccepted,
   setAgentMarkerInContent,
   type AgentBlock,
   type AgentEffort,
 } from './agentTasks'
 
 /** The states the interface has a name, a colour and an icon for. Anything else is 'unknown'. */
-export type AgentTone = (typeof AGENT_TASK_STATES)[number] | 'no-signal' | 'unknown'
+export type AgentTone = (typeof AGENT_TASK_STATES)[number] | 'accepted' | 'no-signal' | 'unknown'
 
 /** The look of a state to SHOW (agentDisplayState): itself when known, else 'unknown' (a newer client's). */
 export function agentStateTone(displayState: string): AgentTone {
   if (displayState === AGENT_NO_SIGNAL) return 'no-signal'
+  if (displayState === AGENT_ACCEPTED) return 'accepted'
   return (AGENT_TASK_STATES as readonly string[]).includes(displayState) ? (displayState as AgentTone) : 'unknown'
 }
 
@@ -32,7 +35,9 @@ export function agentStateTone(displayState: string): AgentTone {
  * What a click on a task's agent chip does:
  *   - no marker → 'queue' (hand the task to the agents, no menu in between);
  *   - queued → 'unqueue' (take it back);
- *   - anything else — an agent has touched it — → 'report' (the big menu).
+ *   - anything else — an agent has it or has touched it — → 'report' (the big menu).
+ * `agentState`: the state SHOWN — an accepted task's line says queued too, and
+ * a click must not take it from the agent that has it.
  */
 export type AgentChipAction = 'queue' | 'unqueue' | 'report'
 
@@ -42,7 +47,7 @@ export function agentChipAction(agentId: string | null | undefined, agentState: 
 }
 
 /** States a task can go "back to the queue" from: the agent is through with it, or lost. */
-const REQUEUE_STATES: readonly string[] = ['failed', 'interrupted', AGENT_NO_SIGNAL, 'review']
+const REQUEUE_STATES: readonly string[] = ['failed', 'interrupted', AGENT_NO_SIGNAL, 'review', AGENT_ACCEPTED]
 /** States whose report can be discarded without asking: no agent is working on the task. */
 const SETTLED_STATES: readonly string[] = [...AGENT_FINISHED_STATES, 'review', 'interrupted', 'queued']
 
@@ -68,11 +73,13 @@ export function agentBoxGlyph(tone: AgentTone | null | undefined, checked: boole
  * The states that, besides their text chip, are drawn in the unticked box in
  * the chip's colour (AgentTaskBoxGlyph, the "satellite"): waiting ("Needs
  * you": the box glows, its corner dot pulses), to review and failed (a dot on
- * the corner), interrupted (pause bars), no signal (dotted and fading). Running /
+ * the corner), interrupted (pause bars), no signal (dotted and fading), accepted
+ * (a solid, still border with the queue's spark: the line says how far an agent
+ * has committed — dashed queued, solid accepted, running moves). Running /
  * done never here (agentBoxGlyph, or a mix the chip alone explains); queued and
  * unknown keep the plain grey box; a ticked box keeps its own.
  */
-const BOX_TINT_TONES: readonly AgentTone[] = ['waiting', 'review', 'failed', 'interrupted', AGENT_NO_SIGNAL]
+const BOX_TINT_TONES: readonly AgentTone[] = [AGENT_ACCEPTED, 'waiting', 'review', 'failed', 'interrupted', AGENT_NO_SIGNAL]
 
 export function agentBoxTint(tone: AgentTone | null | undefined, checked: boolean): AgentTone | null {
   if (!tone || checked) return null
@@ -97,9 +104,10 @@ export function agentBoxOpensReport(displayState: string | null | undefined, che
  * What TICKING the box of a task does to its agent marker, by the state SHOWN
  * (null = no marker). The box and the marker change in one transaction (one
  * undo takes back both; the block follows the line — agentTasksStore.followLines):
- *   - 'unqueue' — queued: the task leaves the queue (no marker; its report,
+ *   - 'unqueue' — queued, accepted: the task leaves the queue (no marker; its report,
  *     if any, goes as with the Queued chip). A click on its OWN box does only
- *     that and leaves it unticked (the chip's twin, 2026-11-23); ticked with
+ *     that and leaves it unticked (the chip's twin, 2026-11-23) — an accepted
+ *     one opens the report instead (agentBoxOpensReport); ticked with
  *     a parent it is ticked too;
  *   - 'done' — to review, failed, interrupted, no signal: ticked and closed
  *     as done, the report kept (as "Mark as done"). Their own unticked box
@@ -117,7 +125,7 @@ const CHECK_CLOSES: readonly string[] = ['review', 'failed', 'interrupted', AGEN
 
 export function agentCheckEffect(displayState: string | null | undefined): AgentCheckEffect {
   if (!displayState) return 'keep'
-  if (displayState === 'queued') return 'unqueue'
+  if (displayState === 'queued' || displayState === AGENT_ACCEPTED) return 'unqueue'
   if (CHECK_CLOSES.includes(displayState)) return 'done'
   if (AGENT_LIVE_STATES.includes(displayState)) return 'blocked'
   return 'keep'
@@ -140,8 +148,9 @@ export const agentCheckByLine: AgentCheckRule = (_id, lineState) => agentCheckEf
  * Not 'review' (2026-12-03): its work is done and waits for the user to read
  * it — what it asks for is "Mark as done" or "Back to the queue", not another
  * agent on it straight away (copy prompt, run, run on another computer).
+ * Nor 'accepted': an agent has it, and sending it again would do it twice.
  */
-const SENDABLE_STATES: readonly string[] = ['queued', ...REQUEUE_STATES.filter((s) => s !== 'review')]
+const SENDABLE_STATES: readonly string[] = ['queued', ...REQUEUE_STATES.filter((s) => s !== 'review' && s !== AGENT_ACCEPTED)]
 
 /**
  * Can this task be handed to an agent now — its id put in a copied prompt or
@@ -150,7 +159,7 @@ const SENDABLE_STATES: readonly string[] = ['queued', ...REQUEUE_STATES.filter((
  *   - never a task whose box is checked (the CLI does not start it);
  *   - yes without a marker, or queued, failed, interrupted or with no signal —
  *     and `done` with the box unticked by hand (it is open again);
- *   - never to review (back to the queue first), never running / waiting with
+ *   - never to review nor accepted (back to the queue first), never running / waiting with
  *     a recent signal (a task in progress is not taken from its agent) nor in a
  *     state this version does not know.
  * `displayState`: the state to SHOW (null = no marker). Sending a task that is
@@ -167,12 +176,15 @@ export function agentCanSend(displayState: string | null | undefined, checked: b
  * window knows of its block: itself, or 'no-signal' for a running / waiting
  * task whose block has been silent for too long — or that has no block here
  * once the reports are loaded (`settled`; before that, as written: no flicker
- * while a note opens). The rule behind useAgentDisplayState.
+ * while a note opens) —, or 'accepted' for a queued one an agent has taken
+ * (`accepted`: agentAcceptance found it so; the caller leaves ticked tasks
+ * out). The rule behind useAgentDisplayState.
  */
 export function resolveAgentDisplayState(
   state: string,
-  known: { hasBlock: boolean; lastSignal: string | null | undefined; settled: boolean; staleMinutes: number; nowMs: number },
+  known: { hasBlock: boolean; lastSignal: string | null | undefined; settled: boolean; staleMinutes: number; nowMs: number; accepted?: boolean },
 ): string {
+  if (state === 'queued') return known.accepted === true ? AGENT_ACCEPTED : state
   if (!AGENT_LIVE_STATES.includes(state)) return state
   if (!known.hasBlock) return known.settled ? AGENT_NO_SIGNAL : state
   return agentDisplayState(state, known.lastSignal ?? undefined, known.staleMinutes, known.nowMs)
@@ -191,14 +203,18 @@ export function resolveAgentDisplayState(
  * it is unticked.
  * `openSession` (open the agent's conversation in Claude Desktop) when the
  * caller says the block has a session on this machine (`session`:
- * agentDesktopSessionHere) — in every state but `queued` (no agent has it), and
- * also read-only: it changes nothing in the note.
+ * agentDesktopSessionHere; for an accepted task, agentAcceptedSessionHere) — in
+ * every state but `queued` (no agent has it), and also read-only: it changes
+ * nothing in the note.
+ * An accepted task has no work to mark as done and is not sent again: its
+ * agent's conversation, back to the queue (which drops the block's mark: the
+ * line already says queued) or discard.
  */
 export function agentReportActions(displayState: string, opts: { checked: boolean; editable: boolean; session?: boolean }): AgentReportAction[] {
   const session = opts.session === true && displayState !== 'queued'
   if (!opts.editable) return session ? ['openSession', 'copyId'] : ['copyId']
   const actions: AgentReportAction[] = []
-  if (!(displayState === 'done' && opts.checked)) actions.push('markDone')
+  if (!(displayState === 'done' && opts.checked) && displayState !== AGENT_ACCEPTED) actions.push('markDone')
   if (REQUEUE_STATES.includes(displayState) || (displayState === 'done' && !opts.checked)) actions.push('requeue')
   if (agentCanSend(displayState, opts.checked)) actions.push('copyPrompt', 'run')
   if (session) actions.push('openSession')
@@ -253,6 +269,7 @@ const PRIMARY_BY_STATE: Readonly<Record<string, readonly AgentReportAction[]>> =
   running: ['openSession'],
   waiting: ['openSession'],
   [AGENT_NO_SIGNAL]: ['openSession', 'requeue'],
+  [AGENT_ACCEPTED]: ['openSession', 'requeue'],
   review: ['markDone'],
   failed: ['requeue'],
   interrupted: ['requeue'],
@@ -264,7 +281,7 @@ export function agentPrimaryAction(displayState: string, actions: readonly Agent
   return wanted.find((a) => actions.includes(a)) ?? null
 }
 
-/** Discarding asks first while an agent may still be on the task (running, waiting, no signal, a state we don't know). */
+/** Discarding asks first while an agent may still be on the task (running, waiting, accepted, no signal, a state we don't know). */
 export function agentDismissNeedsConfirm(displayState: string): boolean {
   return !SETTLED_STATES.includes(displayState)
 }
@@ -739,9 +756,32 @@ export function noteHasAgentMarkers(sections: ReadonlyArray<{ content?: string |
   return false
 }
 
-/** Do these blocks hold a task whose 'no signal' depends on the clock? (Only then the minute timer runs.) */
+/** Do these blocks hold a task whose state to show depends on the clock — 'no signal', or 'accepted' that expires? (Only then the minute timer runs.) */
 export function hasLiveAgentBlocks(blocks: readonly AgentBlock[]): boolean {
-  return blocks.some((b) => AGENT_LIVE_STATES.includes(b.meta.state ?? ''))
+  return blocks.some((b) => AGENT_LIVE_STATES.includes(b.meta.state ?? '')
+    || (b.meta.state === 'queued' && parseAgentAccepted(b.meta.accepted) !== null))
+}
+
+/**
+ * Of the other tasks an accepted one was taken with (`ids`, its acceptance's),
+ * the text of one its agent is on right now — running, with a signal — when it
+ * is known ("Now on …"); null otherwise. Nothing says the accepted one waits
+ * for it: in parallel they all go at once.
+ */
+export function agentAcceptedNowOn(
+  ids: readonly string[],
+  ownId: string,
+  metaOf: (id: string) => Readonly<Record<string, string>> | null | undefined,
+  staleMinutes: number,
+  nowMs: number,
+): string | null {
+  for (const id of ids) {
+    const meta = id === ownId ? null : metaOf(id)
+    if (!meta || agentDisplayState(meta.state ?? '', meta.lastSignal, staleMinutes, nowMs) !== 'running') continue
+    const title = meta.title?.trim()
+    if (title) return title
+  }
+  return null
 }
 
 /**

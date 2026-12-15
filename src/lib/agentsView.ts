@@ -7,6 +7,7 @@
 // Docs: `.agents/context/agent-tasks/agents-view.md` and the SPEC of the prototype.
 
 import {
+  AGENT_ACCEPTED,
   AGENT_MARKER_RE,
   AGENT_NO_SIGNAL,
   AGENT_TASK_STATES,
@@ -24,11 +25,11 @@ import { agentCutTask } from './agentsViewEdit'
 /**
  * The state the view shows for a task: `open` = no agent has it (no marker, or
  * a done task unticked by hand: open again); the agent states as the editor
- * names them, `no-signal` derived from the block; `unknown` = a state a newer
+ * names them, `no-signal` and `accepted` derived from the block; `unknown` = a state a newer
  * client wrote.
  */
 export type AgentViewState =
-  | 'open' | 'queued' | 'running' | 'waiting' | 'review' | 'failed' | 'interrupted' | 'no-signal' | 'done' | 'unknown'
+  | 'open' | 'queued' | 'accepted' | 'running' | 'waiting' | 'review' | 'failed' | 'interrupted' | 'no-signal' | 'done' | 'unknown'
 
 export type AgentViewImportance = 'low' | 'medium' | 'high'
 
@@ -131,7 +132,8 @@ const DONE_WHEN_CHECKED: readonly string[] = ['queued', 'review', 'failed', 'int
  * The state the view shows for a task line. No marker: open, or done with its
  * box ticked. With a marker, the same reading as the editor's list
  * (agentListGroupOf): a running / waiting task shows its display state (no
- * signal), whatever the box says — an agent still has it; a queued / to
+ * signal), whatever the box says — an agent still has it; a queued one, unticked,
+ * shows its own too (accepted); a queued / to
  * review / failed / interrupted / done task with its box ticked is done; a
  * done task unticked by hand is open again.
  */
@@ -145,6 +147,7 @@ export function agentViewTaskState(marker: { id: string; state: string } | null,
   if (!KNOWN_STATES.includes(state)) return 'unknown'
   if (checked && DONE_WHEN_CHECKED.includes(state)) return 'done'
   if (state === 'done') return 'open'
+  if (state === 'queued') return displayOf(id, state) === AGENT_ACCEPTED ? 'accepted' : 'queued'
   return state as AgentViewState
 }
 
@@ -253,7 +256,7 @@ export function agentSectionTasks(
 
 /** Every state at 0. */
 export function emptyAgentViewCounts(): AgentViewCounts {
-  return { open: 0, queued: 0, running: 0, waiting: 0, review: 0, failed: 0, interrupted: 0, 'no-signal': 0, done: 0, unknown: 0 }
+  return { open: 0, queued: 0, accepted: 0, running: 0, waiting: 0, review: 0, failed: 0, interrupted: 0, 'no-signal': 0, done: 0, unknown: 0 }
 }
 
 export function agentViewCounts(tasks: readonly Pick<AgentViewTask, 'state'>[]): AgentViewCounts {
@@ -383,10 +386,13 @@ export function agentBlockMarkers(lines: readonly string[]): Array<{ id: string;
  * travel: only when no agent has worked on any task of the block — every
  * marker in it, the task's and its subtasks', is queued (a report left from
  * an earlier attempt shows nothing then: it is discarded with the move) or
- * there is none.
+ * there is none. Nor when one of them is accepted (`displayOf`): an agent has
+ * it, and would not find it where it took it.
  */
-export function agentBlockTravels(lines: readonly string[]): boolean {
-  return agentBlockMarkers(lines).every((m) => m.state === 'queued')
+export function agentBlockTravels(lines: readonly string[], displayOf: AgentDisplayOf): boolean {
+  return agentTaskLines(lines.join('\n')).every(({ marker, checked }) => (
+    !marker || (marker.state === 'queued' && (checked || displayOf(marker.id, marker.state) === 'queued'))
+  ))
 }
 
 /**
@@ -394,11 +400,15 @@ export function agentBlockTravels(lines: readonly string[]): boolean {
  * kanban card (it moves in its board), and its block travels
  * (agentBlockTravels). False when it is not there any more.
  */
-export function agentViewTaskTravels(content: string, task: Pick<AgentViewTask, 'id' | 'lineIndex' | 'line' | 'inKanban'>): boolean {
+export function agentViewTaskTravels(
+  content: string,
+  task: Pick<AgentViewTask, 'id' | 'lineIndex' | 'line' | 'inKanban'>,
+  displayOf: AgentDisplayOf,
+): boolean {
   if (task.inKanban) return false
   const at = locateAgentViewTask(content, task)
   const cut = at < 0 ? null : agentCutTask(content, at)
-  return cut !== null && agentBlockTravels(cut.lines)
+  return cut !== null && agentBlockTravels(cut.lines, displayOf)
 }
 
 /**
@@ -442,7 +452,7 @@ export function agentViewTaskPinHolds(pin: AgentViewTaskPin, tasks: readonly Age
 }
 
 /** The order of the header's pill and of the list it opens: what needs the user first. Done and open are not in it. */
-export const AGENT_VIEW_PILL_ORDER = ['waiting', 'running', 'no-signal', 'queued', 'review', 'failed', 'interrupted'] as const satisfies readonly AgentViewState[]
+export const AGENT_VIEW_PILL_ORDER = ['waiting', 'running', 'no-signal', 'accepted', 'queued', 'review', 'failed', 'interrupted'] as const satisfies readonly AgentViewState[]
 
 /** A state of that list (and of the pill). */
 export type AgentViewListState = (typeof AGENT_VIEW_PILL_ORDER)[number]
@@ -476,15 +486,15 @@ export function agentViewListGroups(projects: readonly AgentViewProject[]): Arra
   })).filter((g) => g.rows.length > 0)
 }
 
-/** The order a ganglion picks its signals in (SPEC § 4): needs you, failed, running, to review, queued. */
-export const AGENT_VIEW_SIGNAL_ORDER = ['waiting', 'failed', 'interrupted', 'running', 'no-signal', 'review', 'queued'] as const satisfies readonly AgentViewState[]
+/** The order a ganglion picks its signals in (SPEC § 4): needs you, failed, running, to review, accepted, queued. */
+export const AGENT_VIEW_SIGNAL_ORDER = ['waiting', 'failed', 'interrupted', 'running', 'no-signal', 'review', 'accepted', 'queued'] as const satisfies readonly AgentViewState[]
 
 /** The signals of a ganglion: the most urgent states of the project with their number, at most `max`. */
 export function agentProjectSignals(counts: AgentViewCounts, max = 2): Array<{ state: (typeof AGENT_VIEW_SIGNAL_ORDER)[number]; count: number }> {
   return AGENT_VIEW_SIGNAL_ORDER.filter((s) => counts[s] > 0).slice(0, max).map((state) => ({ state, count: counts[state] }))
 }
 
-/** The queued tasks of a project, in the order of the note: what Run hands over (an id seen twice, once). */
+/** The queued tasks of a project, in the order of the note, without the accepted ones: what Run hands over (an id seen twice, once). */
 export function agentQueuedIds(tasks: readonly Pick<AgentViewTask, 'id' | 'state'>[]): string[] {
   const ids: string[] = []
   for (const task of tasks) {

@@ -37,6 +37,8 @@ Otras facetas: producto en `.agents/context/agent-tasks/product.md`, interfaz en
 - Se escriben: `queued`, `running`, `waiting`, `review`, `done`, `failed`, `interrupted`.
 - **`no-signal` no se escribe nunca**: es derivado (`running`/`waiting` cuyo `lastSignal` supera
   `agentTasks.staleMinutes`, 90 por defecto; `agentDisplayState`).
+- **`accepted` tampoco:** es una tarea `queued` que un agente tiene y no ha empezado; sale de la clave
+  `accepted` de su bloque (§ "`accepted`").
 - **`interrupted` lo escribe un único sitio:** el cierre de `noteflow run`, para una tarea de su tanda que
   sigue `running`/`waiting` cuando el agente ha salido. Ningún comando `task` lo escribe; `task start` lo
   acepta como punto de partida.
@@ -141,8 +143,8 @@ en cada sync de la nota. Detalle en `.agents/context/agent-tasks/cli-task.md` §
 ## Claves fuera de `AGENT_META_KEYS`
 
 Van detrás de las conocidas, en el mismo sitio en todas las versiones: `run`, `model`, `effort`, `claim`,
-`percent`, `progressLog`, `askedAt`, `usage`, `gitFiles`, `desktopSession` y las de una petición a otro
-equipo. Motivo común: un cliente que no las conoce (un CLI anterior, la app, que no escribe la mayoría) las
+`percent`, `progressLog`, `askedAt`, `usage`, `gitFiles`, `desktopSession`, `accepted` y las de una petición
+a otro equipo. Motivo común: un cliente que no las conoce (un CLI anterior, la app, que no escribe la mayoría) las
 conserva al reescribir el bloque **en el mismo sitio**, así que una fusión por líneas de un cliente viejo no
 ve movimiento. Si alguna se añade algún día a `AGENT_META_KEYS`, hay que hacerlo a la vez en
 `electron/agentTasks.ts` y `src/lib/agentTasks.ts` (test en `tests/cli/agentRun.test.ts`).
@@ -270,6 +272,27 @@ La sesión de **Claude Desktop** del agente que empezó la tarea, `local_<uuid>`
 - Es contenido de disco y de sync: main la vuelve a validar antes de construir ningún enlace
   (`.agents/context/agent-tasks/ui.md` § "Open in Claude").
 
+### `accepted`
+
+`<ISO> ids=<id>,<id>,… [machine=…] [agent=…] [session=local_…] [run=<token>]`: un agente tiene la tarea
+junto con las de `ids` (todas las del grupo, también la que empieza) y no la ha empezado. La línea sigue
+diciendo `queued`. Valores con los blancos y `%` en %XX; lectura tolerante e idéntica en el CLI y los dos
+espejos (`parseAgentAccepted`); `session`, con la validación de `desktopSession`.
+
+- **La escriben** `task start` / `run` con varios ids, en las que no empiezan, y `task accept <ids>`. **La
+  borran** el claim de la tarea, cualquier paso a otro estado, `task queue`, una petición a otro equipo, el
+  cierre del run que la puso (por su token) y *Back to the queue* de la app.
+- **Se enseña** (`agentTaskDisplayState`) con la línea `queued` sin marcar y sin una petición a otro equipo
+  pendiente o rechazada, que mandan. **Caduca**: la última noticia del grupo (la hora de la marca, o el
+  `lastSignal`/`finishedAt` de un bloque de `ids`) tiene que tener menos de `staleMinutes`.
+- **Una marca anterior al `startedAt` de su bloque no vale:** un CLI que no conoce la clave no la borra al
+  empezar la tarea. Una hora más de 5 min en el futuro tampoco (`AGENT_CLOCK_SLACK_MS`): no caducaría.
+- Las tareas del grupo que viven en otra nota solo cuentan si ese `agent.md` está a la vista: el CLI lee
+  todos; una ventana, los de las notas que vigila.
+- No bloquea nada: `task start` la empieza quien sea, porque nada distingue a un subagente de otro agente.
+
+Decisión: `.agents/decisions/agent-tasks-accepted-derived.md`.
+
 ### Petición de «Run en otro equipo»
 
 `runOn` (el `hostId` del anfitrión, 10 hex), `runVia` (el id del par con que se firmó, 8 hex), `runAt` (ISO
@@ -387,6 +410,8 @@ Canales `agent-tasks:*` (contrato en `.agents/context/architecture.md` § "Canal
 - `reconcileAgentBlock`: el bloque toma el estado de su línea **en disco** (main lo lee; no se fía del que le
   digan) y `finishedAt` al pasar a `done`/`failed`; sin bloque, devuelve el que la app descartó si su
   marcador ha vuelto (`.agents/context/agent-tasks/ui.md` § "Descartar y deshacer").
+- `agent-tasks:reconcile` lleva un tercer argumento, `release`: quita la marca `accepted` de una tarea cuya
+  línea ya dice `queued` (*Back to the queue* de una aceptada, donde la línea no cambia).
 - `noteMdLooksEncrypted` mira la clave `encryption:` de primer nivel **del frontmatter**, no la palabra en
   el título ni en el cuerpo.
 

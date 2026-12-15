@@ -799,8 +799,8 @@ const api = {
     ipcRenderer.invoke('agent-tasks:dismiss', dirOrPath, id),
   agentTasksMaintain: (dirOrPath: string, liveIds?: string[]): Promise<{ ok: boolean; changed: boolean; blocks: Array<{ id: string; meta: Record<string, string>; body: string }>; busy?: boolean; error?: string }> =>
     ipcRenderer.invoke('agent-tasks:maintain', dirOrPath, liveIds),
-  agentTasksReconcile: (dirOrPath: string, id: string): Promise<{ ok: boolean; changed: boolean; busy?: boolean; error?: string }> =>
-    ipcRenderer.invoke('agent-tasks:reconcile', dirOrPath, id),
+  agentTasksReconcile: (dirOrPath: string, id: string, release?: boolean): Promise<{ ok: boolean; changed: boolean; busy?: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent-tasks:reconcile', dirOrPath, id, release),
   agentTasksNewId: (alsoTaken?: string[]): Promise<string> => ipcRenderer.invoke('agent-tasks:new-id', alsoTaken),
   agentTasksGetSettings: (): Promise<AgentTaskSettings> => ipcRenderer.invoke('agent-tasks:get-settings'),
   agentTasksSetSettings: (patch: Partial<AgentTaskSettings>): Promise<AgentTaskSettings> =>

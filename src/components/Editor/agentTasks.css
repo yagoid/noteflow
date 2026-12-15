@@ -21,6 +21,7 @@
 .agent-tone--queued,
 .agent-tone--unknown,
 .agent-tone--no-signal { --c: var(--text-muted); }
+.agent-tone--accepted,
 .agent-tone--running { --c: var(--cyan); }
 .agent-tone--waiting { --c: var(--accent-3); }
 .agent-tone--review { --c: var(--purple); }
@@ -89,6 +90,7 @@ svg.agent-g[class*="agent-tone--"] { color: rgb(var(--c)); }
   color: rgb(var(--c));
   cursor: pointer;
 }
+.agent-box--accepted,
 .agent-box--running { --c: var(--cyan); }
 /* Done by an agent: blue, so it does not read as a box ticked by hand (green). */
 .agent-box--done,

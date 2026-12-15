@@ -710,7 +710,7 @@ describe('the pill over a selection', () => {
     act(() => runButton()!.click())
     await flush()
     expect(asked('open-app')).toHaveLength(1)
-    expect(status()).toBe('Sent as text: those tasks are done or in progress')
+    expect(status()).toBe('Sent as text: those tasks are done or an agent has them')
   })
 })
 

@@ -279,6 +279,32 @@ describe('reconcileAgentBlock', () => {
     expect(parseAgentDoc(store.note.agent ?? '')[0].meta).toMatchObject({ state: 'queued', finishedAt: started, failReason: 'Tests red' })
   })
 
+  describe('the `accepted` mark', () => {
+    const accepted = `${started} ids=taken,other machine=PC`
+    const after = (state: string, line: string, release?: unknown) => {
+      const { store, deps } = fakeFolder({ note: { sections: [`- [ ] T ${ROBOT}taken:${line}`], agent: serializeAgentDoc([block('taken', { state, accepted })]) } })
+      const res = reconcileAgentBlock(deps, 'note', 'taken', NOW, release)
+      return { ...res, accepted: parseAgentDoc(store.note.agent ?? '')[0].meta.accepted }
+    }
+
+    it('"back to the queue" (release) drops it, though line and block already say queued', () => {
+      expect(after('queued', 'queued')).toEqual({ changed: false, accepted })
+      expect(after('queued', 'queued', true)).toEqual({ changed: true, accepted: undefined })
+      expect(after('queued', 'queued', 'yes')).toEqual({ changed: false, accepted }) // the page's word, checked
+    })
+
+    it('goes with any change of state', () => {
+      expect(after('queued', 'done')).toEqual({ changed: true, accepted: undefined })
+      expect(after('running', 'queued')).toEqual({ changed: true, accepted: undefined })
+    })
+
+    it('releasing a task without one writes nothing', () => {
+      const { log, deps } = fakeFolder({ note: { sections: [`- [ ] T ${ROBOT}taken:queued`], agent: serializeAgentDoc([block('taken', { state: 'queued' })]) } })
+      expect(reconcileAgentBlock(deps, 'note', 'taken', NOW, true)).toEqual({ changed: false })
+      expect(log).toEqual([])
+    })
+  })
+
   it('the state is read from the line on disk, never taken from the caller: no line, no change', () => {
     const agent = serializeAgentDoc([block('revw1', { state: 'review' })])
     for (const note of [
@@ -423,6 +449,19 @@ describe('agentSessionLink (agent-tasks:open-session)', () => {
     expect(agentSessionLink(folder({ desktopSession: SESSION }), 'n', 'zzzzz', HOST)).toEqual(none)
     expect(agentSessionLink(fakeFolder({ n: {} }).deps, 'n', 'k3f9a', HOST)).toEqual(none)
     expect(agentSessionLink(folder({ desktopSession: SESSION }, ENCRYPTED_NOTE_MD), 'n', 'k3f9a', HOST)).toEqual(none)
+  })
+
+  it('a queued task an agent accepted: the session of that mark, not the one of an earlier attempt', () => {
+    const now = new Date().toISOString()
+    const queued = (accepted: string, meta: Record<string, string> = {}) => agentSessionLink(folder({ state: 'queued', desktopSession: SESSION, accepted, ...meta }), 'n', 'k3f9a', HOST)
+    expect(queued(`${now} ids=k3f9a machine=desktop-abc session=local_new`)).toEqual({ ok: true, url: 'claude://code/continue?session=local_new' })
+    const none = { ok: false, code: 'no_session' }
+    expect(queued(`${now} ids=k3f9a machine=LAPTOP session=local_new`)).toEqual(none)
+    expect(queued(`${now} ids=k3f9a machine=desktop-abc session=local_x&folder=C:\\`)).toEqual(none)
+    expect(queued(`${now} ids=k3f9a machine=desktop-abc`)).toEqual(none)
+    // Started since: its own session again.
+    expect(agentSessionLink(folder({ desktopSession: SESSION, accepted: `${now} ids=k3f9a machine=${HOST} session=local_new` }), 'n', 'k3f9a', HOST))
+      .toEqual({ ok: true, url: `claude://code/continue?session=${SESSION}` })
   })
 
   it('agent.md is outside input: an id that is not a Claude Desktop session never becomes a link', () => {

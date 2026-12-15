@@ -473,9 +473,10 @@ export function agentRequestSignatureValid(secret: string, f: AgentRequestFields
   return want.length === got.length && timingSafeEqual(want, got)
 }
 
-/** A block's meta with a request set (and an earlier refusal cleared). Mutates and returns `meta`. */
+/** A block's meta with a request set (an earlier refusal and an agent's acceptance cleared). Mutates and returns `meta`. */
 export function setAgentRequest(meta: Record<string, string>, req: { hostId: string; pairId: string; runAt: string; sig: string }): Record<string, string> {
   for (const key of AGENT_REJECT_KEYS) delete meta[key]
+  delete meta.accepted
   meta.runOn = req.hostId
   meta.runVia = req.pairId
   meta.runAt = req.runAt

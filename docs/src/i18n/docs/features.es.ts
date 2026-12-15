@@ -333,7 +333,7 @@ export const featuresEs: FeaturesContent = {
       caption: 'un estado por tarea · en vivo',
     },
     facts: [
-      { title: 'Una barra junto al título', desc: 'Cuenta lo que hay en cola, en curso o esperándote en la sección, con Ejecutar. Varias tareas van una detrás de otra, o <strong>en paralelo</strong> con un subagente cada una.' },
+      { title: 'Una barra junto al título', desc: 'Cuenta lo que hay en cola, en curso o esperándote en la sección, con Ejecutar. Las que un agente ha cogido y aún no ha empezado cuentan como <strong>Aceptadas</strong>, y Ejecutar se las salta. Varias tareas van una detrás de otra, o <strong>en paralelo</strong> con un subagente cada una.' },
       { title: 'Selecciona y envía', desc: 'Selecciona texto: las tareas que toca se ponen en cola y el resto viaja como contexto.' },
       { title: 'Ejecutar con', desc: 'Una terminal — Claude Code, Codex, Gemini CLI, OpenCode o tu propio comando — o una app de escritorio (Claude Desktop, Codex, OpenCode, tu propio enlace), donde pulsas Enter sobre el prompt. En una terminal, Claude Code, Codex y Gemini CLI pueden arrancar con el <strong>modelo</strong> que elijas — en Claude Code, el más nuevo de una familia o una versión fija — y Claude Code con el <strong>esfuerzo</strong> que elijas.' },
       { title: 'Al terminar', desc: 'El agente marca la tarea, o te la deja <strong>Para revisar</strong>. Lo eliges en Ajustes.' },

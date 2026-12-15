@@ -24,8 +24,10 @@ import {
   isAgentProject,
   locateAgentViewTask,
   withTaskChecked,
+  emptyAgentViewCounts,
   type AgentViewNote,
 } from '../../src/lib/agentsView'
+import type { AgentDisplayOf } from '../../src/lib/agentSend'
 
 /** The display state as written (no block knowledge): a running task stays running. */
 const asWritten = (_id: string, state: string) => state
@@ -242,21 +244,37 @@ describe('the projects of the view', () => {
   })
 })
 
+describe('a task an agent has accepted', () => {
+  const taken: AgentDisplayOf = (id, state) => (id.startsWith('t') ? 'accepted' : state)
+  const content = '- [ ] a 🤖taaa1:queued\n- [ ] b 🤖qqqq2:queued\n- [x] c 🤖tccc3:queued\n- [ ] d 🤖rrrr4:running'
+
+  it('has a state of its own — not once it is ticked — and Run does not hand it over', () => {
+    const [p] = agentProjects([note('q', [['A', content]])], taken, { folderNoteIds: new Set(), showDone: true })
+    expect(p.tasks.map((x) => x.state)).toEqual(['accepted', 'queued', 'done', 'running'])
+    expect(p.counts).toMatchObject({ accepted: 1, queued: 1, running: 1 })
+    expect(agentQueuedIds(p.tasks)).toEqual(['qqqq2'])
+    const groups = agentViewListGroups([p])
+    expect(groups.map((g) => g.state)).toEqual(['running', 'accepted', 'queued'])
+    expect(groups.map((g) => g.rows[0].queuePosition)).toEqual([null, null, 1])
+    expect(agentProjectSignals({ ...emptyAgentViewCounts(), accepted: 2, queued: 3 })).toEqual([{ state: 'accepted', count: 2 }, { state: 'queued', count: 3 }])
+  })
+})
+
 describe('which tasks can go to another note', () => {
   it('one no agent has worked on: no marker, or queued; a report stays with its note', () => {
-    expect(agentBlockTravels(['- [ ] A'])).toBe(true)
-    expect(agentBlockTravels(['- [ ] A 🤖abc12:queued'])).toBe(true)
+    expect(agentBlockTravels(['- [ ] A'], asWritten)).toBe(true)
+    expect(agentBlockTravels(['- [ ] A 🤖abc12:queued'], asWritten)).toBe(true)
     for (const state of ['running', 'waiting', 'review', 'failed', 'done', 'interrupted', 'newer']) {
-      expect(agentBlockTravels([`- [ ] A 🤖abc12:${state}`])).toBe(false)
+      expect(agentBlockTravels([`- [ ] A 🤖abc12:${state}`], asWritten)).toBe(false)
     }
   })
 
   it('every marker of the block counts: a subtask an agent worked on keeps the whole task in its note', () => {
     const block = ['- [ ] Parent 🤖ppp11:queued', 'its brief', '  - [ ] Child 🤖ccc11:review', '  - [ ] Plain']
-    expect(agentBlockTravels(block)).toBe(false)
+    expect(agentBlockTravels(block, asWritten)).toBe(false)
     expect(agentBlockMarkers(block)).toEqual([{ id: 'ppp11', state: 'queued' }, { id: 'ccc11', state: 'review' }])
-    expect(agentBlockTravels(['- [ ] Parent', '  - [ ] Child 🤖ccc11:running'])).toBe(false)
-    expect(agentBlockTravels(['- [ ] Parent', '  - [ ] Child 🤖ccc11:queued', '    - [ ] Deeper 🤖ddd11:queued'])).toBe(true)
+    expect(agentBlockTravels(['- [ ] Parent', '  - [ ] Child 🤖ccc11:running'], asWritten)).toBe(false)
+    expect(agentBlockTravels(['- [ ] Parent', '  - [ ] Child 🤖ccc11:queued', '    - [ ] Deeper 🤖ddd11:queued'], asWritten)).toBe(true)
     expect(agentBlockMarkers(['- [ ] Parent', '  - [ ] Child 🤖ccc11:queued', '    - [ ] Deeper 🤖ddd11:queued']).map((m) => m.id)).toEqual(['ccc11', 'ddd11'])
   })
 
@@ -265,18 +283,25 @@ describe('which tasks can go to another note', () => {
     // (A nested task with a marker of its own is shown as a task too: picked by title.)
     const tasks = agentSectionTasks(content, 'n', 's', asWritten)
     const [free, held, last] = ['Free', 'Held', 'Last'].map((title) => tasks.find((x) => x.title === title)!)
-    expect(agentViewTaskTravels(content, free)).toBe(true)
-    expect(agentViewTaskTravels(content, held)).toBe(false)
-    expect(agentViewTaskTravels(content, last)).toBe(true)
+    expect(agentViewTaskTravels(content, free, asWritten)).toBe(true)
+    expect(agentViewTaskTravels(content, held, asWritten)).toBe(false)
+    expect(agentViewTaskTravels(content, last, asWritten)).toBe(true)
     // Gone from the section: nothing to move.
-    expect(agentViewTaskTravels('- [ ] other', last)).toBe(false)
+    expect(agentViewTaskTravels('- [ ] other', last, asWritten)).toBe(false)
+  })
+
+  it('nor one an agent has accepted, or with an accepted subtask: it would not find it where it took it', () => {
+    const taken: AgentDisplayOf = (id, state) => (id === 'ccc11' ? 'accepted' : state)
+    expect(agentBlockTravels(['- [ ] A 🤖ccc11:queued'], taken)).toBe(false)
+    expect(agentBlockTravels(['- [ ] Parent 🤖ppp11:queued', '  - [ ] Child 🤖ccc11:queued'], taken)).toBe(false)
+    expect(agentBlockTravels(['- [ ] Parent', '  - [x] Child 🤖ccc11:queued'], taken)).toBe(true) // ticked: nobody's
   })
 
   it('never a kanban card: it moves in its board', () => {
     const board = ['<!-- kanban -->', '- Todo', '  - [ ] Card', '<!-- /kanban -->'].join('\n')
     const [card] = agentSectionTasks(board, 'n', 's', asWritten)
     expect(card.inKanban).toBe(true)
-    expect(agentViewTaskTravels(board, card)).toBe(false)
+    expect(agentViewTaskTravels(board, card, asWritten)).toBe(false)
   })
 })
 

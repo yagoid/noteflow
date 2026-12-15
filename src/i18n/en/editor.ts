@@ -350,6 +350,8 @@ export const editor = {
     openReport: 'Agent task: {state}. Open the report',
     states: {
       queued: 'Queued',
+      // An agent took it with others (or said it has it) and has not started it yet.
+      accepted: 'Accepted',
       running: 'Running',
       waiting: 'Needs you',
       review: 'To review',
@@ -369,6 +371,8 @@ export const editor = {
     untitled: 'Untitled task',
     // Under the state's name: "machine · {time} so far" while the agent works ({time} = "12m").
     elapsed: '{time} so far',
+    // Of an accepted task, under its name: "machine · {time} ago" since its agent took it ({time} = "5m").
+    acceptedAgo: '{time} ago',
     // Once the task is over, in the line below it, next to the model, the effort Claude Code ran with: "claude (Opus 5.5 · high effort)".
     // {level} = one of run.effortLevels, in lower case.
     effortShown: '{level} effort',
@@ -444,6 +448,9 @@ export const editor = {
     emptyMissing: 'The report is not on this device yet. It arrives with the next sync.',
     // Back in the queue: nothing of an earlier attempt shows.
     emptyQueued: 'In the queue. No agent has started it yet.',
+    // Accepted: an agent took it. Then, when that agent is on another task of the same handful and its text is known, which one.
+    emptyAccepted: 'An agent has it and has not started it yet.',
+    acceptedNowOn: 'Now on “{title}”.',
     // An encrypted note keeps no agent reports (they are deleted when it is encrypted).
     emptyEncrypted: "This note is encrypted, and encrypted notes don't keep agent reports. The state is the one written on the task.",
     markDone: 'Mark as done',
@@ -491,7 +498,7 @@ export const editor = {
       // The prompt did not fit in the link.
       promptCopiedPaste: 'Prompt copied: paste it in {agent}',
       // Over a selection whose tasks were all left out (done, or an agent is on them).
-      sentTextOnly: 'Sent as text: those tasks are done or in progress',
+      sentTextOnly: 'Sent as text: those tasks are done or an agent has them',
       // Added to an error when the launch failed after this click had already queued the tasks.
       tasksStayQueued: 'The tasks stay queued',
       // What "Run" launches (Settings → Agent tasks → Run with).
@@ -645,6 +652,7 @@ export const editor = {
     queueBar: {
       label: 'Agent tasks of this section',
       queued: { one: '{count} queued', other: '{count} queued' },
+      accepted: { one: '{count} accepted', other: '{count} accepted' },
       running: { one: '{count} running', other: '{count} running' },
       waiting: { one: '{count} needs you', other: '{count} need you' },
       noSignal: { one: '{count} with no signal', other: '{count} with no signal' },
@@ -697,7 +705,7 @@ export const editor = {
       // Feedback after copying: with tasks ({count} = tasks in the prompt)…
       copiedTasks: { one: 'Prompt copied · {count} task', other: 'Prompt copied · {count} tasks' },
       // …and when every task in the selection was left out (done, or an agent is on it).
-      copiedTextOnly: 'Copied as text: those tasks are done or in progress',
+      copiedTextOnly: 'Copied as text: those tasks are done or an agent has them',
     },
 
     // The prompt itself: the text an agent receives. Commands stay in English
@@ -733,6 +741,8 @@ export const editor = {
       // Several tasks in parallel (Settings → Agent tasks → Several tasks): one subagent per
       // task, each starting its own; {count} / {ids} as in `intro`.
       introParallel: 'Do these {count} NoteFlow tasks at the same time, one subagent per task: {ids}',
+      /** Followed by `noteflow task accept <ids>`. A noteflow CLI older than 2.34.0 does not have it: the agent must go on without it. */
+      acceptParallel: 'Before anything else, run this command once: it shows in the note that you have all these tasks, so that nobody hands them to another agent meanwhile. If it fails or does not exist, go on all the same:',
       startParallel: 'Launch one subagent per task, all at once. Each one starts its task with:',
       startParallelHint: 'Its output gives the subagent the details of its task.',
       parallelGroup: 'If two tasks touch the same files, or one depends on the other, give them to the same subagent, one after the other.',

@@ -5,8 +5,11 @@ import './agentTasks.css'
 //   - AgentStateGlyph ("orbit"): one ring per state that fills as the task
 //     goes — the text chip, the report's head and the queue bar's counts;
 //   - AgentTaskBoxGlyph: a task's own checkbox drawn with its state — running
-//     (its border runs), done (the tick with a spark), or a state that asks
-//     for a look (a dot on the corner, the pause bars) — AgentTaskBox;
+//     (its border runs), done (the tick with a spark), accepted (a solid
+//     border with the queue's spark), or a state that asks for a look (a dot
+//     on the corner, the pause bars) — AgentTaskBox;
+// The stroke of the ones that wait says how far an agent has committed: dashed
+// = queued, solid and still = accepted, moving = running.
 //   - AgentHandOverGlyph: the dashed tick with a spark, "hand it to an agent"
 //     — the pill over a text selection.
 // All of them draw in `currentColor` on a 16-unit grid; the state's colour
@@ -28,6 +31,13 @@ function orbit(tone: AgentTone) {
       return (
         <>
           <circle cx="8" cy="8" r={R} strokeDasharray="2.2 1.9" />
+          <path d="M5.6 8.2l1.6 1.6 3.2-3.5" />
+        </>
+      )
+    case 'accepted':
+      return (
+        <>
+          <circle cx="8" cy="8" r={R} />
           <path d="M5.6 8.2l1.6 1.6 3.2-3.5" />
         </>
       )
@@ -104,8 +114,8 @@ export function AgentStateGlyph({ tone, size = 16, className }: { tone: AgentTon
 // 1.5 px border, radius 3) on a 14-unit grid, so it lines up with its neighbours.
 const BOX = { x: 0.75, y: 0.75, width: 12.5, height: 12.5, rx: 2.25 }
 
-/** The states drawn in the task's own checkbox: agentBoxGlyph (running, done) + agentBoxTint (the ones that ask for a look). */
-export type AgentBoxDrawing = AgentBoxGlyph | 'waiting' | 'review' | 'failed' | 'interrupted' | 'no-signal'
+/** The states drawn in the task's own checkbox: agentBoxGlyph (running, done) + agentBoxTint (accepted, and the ones that ask for a look). */
+export type AgentBoxDrawing = AgentBoxGlyph | 'accepted' | 'waiting' | 'review' | 'failed' | 'interrupted' | 'no-signal'
 /**
  * Every box the agents view of the brain draws (one per task, whatever its
  * state): the editor's drawings, plus the two the editor leaves to its own CSS
@@ -120,9 +130,9 @@ function cornerDot(pulse = false, small = false) {
 }
 
 /**
- * A task's checkbox drawn with its agent state: running (the border runs),
- * done (tick + spark), waiting (the box glows, its corner dot pulses), to
- * review / failed (a dot on the corner), interrupted (pause bars in the box),
+ * A task's checkbox drawn with its agent state: accepted (the queue's box with
+ * its border solid), running (the border runs), done (tick + spark),
+ * waiting (the box glows, its corner dot pulses), to review / failed (a dot on the corner), interrupted (pause bars in the box),
  * no signal (a dotted border that fades, as its orbit glyph).
  * Strokes thinner than the 1.5 of the CSS box: a centred SVG stroke in a
  * bright colour reads heavier.
@@ -140,6 +150,13 @@ export function AgentTaskBoxGlyph({ kind, size = 14 }: { kind: AgentBoxKind; siz
           <>
             <rect {...BOX} strokeWidth="1.2" strokeDasharray="2.2 2.2" />
             <path d={spark} stroke="none" className="agent-box-g-spark agent-box-g-spark--queued" />
+          </>
+        )
+      case 'accepted':
+        return (
+          <>
+            <rect {...BOX} strokeWidth="1.2" opacity=".75" />
+            <path d={spark} fill="currentColor" stroke="none" className="agent-box-g-spark" />
           </>
         )
       case 'running':

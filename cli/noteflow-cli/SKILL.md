@@ -1,7 +1,7 @@
 ---
 name: noteflow-cli
 description: Guía del CLI de NoteFlow para agentes de IA. Úsala cuando necesites leer, crear, editar u organizar las notas del usuario (secciones, grupos, carpetas) desde la terminal, sincronizarlas con GitHub o NoteFlow Cloud, o integrar NoteFlow en scripts y flujos automatizados.
-version: 2.33.0
+version: 2.34.0
 ---
 
 # NoteFlow CLI — guía para agentes
@@ -167,11 +167,12 @@ Protocolo en [Tareas para agentes](#tareas-para-agentes).
   tarea sin marcar que coincide y le da un id · `task next "<nota>" ["<sección>"] [--any]` — la
   siguiente en cola, sin empezarla (`--any`: si no hay, la primera sin marcar de las más externas; la
   subtarea de una tarea abierta va en el encargo de esa tarea).
+- `noteflow task accept <id> [<id>…]` (CLI 2.34.0+) — avisa en la nota de que las tienes todas, sin
+  empezarlas: se ven `accepted` y nadie más las recibe mientras el grupo dé señales.
 - `noteflow task start <id> [<id>…] [--on-finish check|review] [--agent nombre] [--parallel]` ·
   `report <id> "<texto>" [--percent n]` · `ask <id> "<pregunta>"` · `finish <id> (--file f | --stdin
   | --summary "<texto>")` · `fail <id> "<motivo>"` · `dismiss <id>` (quita marcador e informe, no la
-  casilla). Los comandos por id aceptan `--title <nombre de carpeta>`, que solo hace falta si dos
-  notas llevan el mismo id (una copia de conflicto).
+  casilla). Los comandos por id aceptan `--title <nombre de carpeta>`, por si dos notas lo llevan.
 - `noteflow run …` — **lo ejecuta el usuario (o la app), no tú**: ver [`noteflow
   run`](#noteflow-run-lo-lanza-el-usuario-no-tú).
 - `noteflow task request <id>… --on "<equipo>"` · `noteflow devices [pair <código> | remove
@@ -207,7 +208,7 @@ informe en el fichero reservado `agent.md` de la carpeta de la nota.
    ella) y las **reglas**, con el id ya puesto: síguelas al pie de la letra. Te dicen **en qué
    idioma** escribir el informe, el progreso y las preguntas (el de la app del usuario, aunque el
    encargo esté en inglés) y, si trabajas en un **repositorio git**, si debes **hacer commit** al
-   terminar. Con varios ids solo empieza la primera; las demás quedan en cola.
+   terminar. Con varios ids solo empieza la primera; las demás quedan `accepted` (tuyas).
    - **No hace falta `pull` antes:** con sync, `task start` y `task next` lo hacen solos. Si ese
      pull falla (`Warning: could not pull before looking for the task`) siguen con lo local: si no
      encuentran la tarea, díselo al usuario.
@@ -233,8 +234,7 @@ informe en el fichero reservado `agent.md` de la carpeta de la nota.
    `![](diagrama.mmd)` (Mermaid) o `![](boceto.excalidraw)`: `finish` incrusta esos ficheros locales
    (detalle en `noteflow help task`). Entre todos, **1 MB como mucho** (el informe viaja con la nota
    en cada sync): recorta la captura a lo que cambió o guárdala como JPEG/WebP.
-6. `finish` y `fail` acaban con `Next: noteflow task start <id>` (ejecútalo y sigue con esa tarea)
-   o con `Queue complete` (has terminado).
+6. `finish` y `fail` acaban con `Next: noteflow task start <id>` (sigue con ella) o `Queue complete`.
 
 ### Estado y sync de una tarea
 
@@ -288,10 +288,10 @@ Ese equipo lanza `noteflow run <ids> --unattended …`, **sin nadie delante**, y
 
 ### Varias tareas en paralelo, con subagentes
 
-El usuario puede pedir que varias tareas se hagan **a la vez, un subagente por tarea** (en la app,
-*Varias tareas*; en la terminal, `noteflow run … --parallel`). Lo notarás en el prompt: dice «un
-subagente por tarea» y el comando de arranque lleva `<id>` en vez de la lista de ids. Entonces:
+El prompt puede pedirte varias tareas **a la vez**: dice «un subagente por tarea» y el comando de
+arranque lleva `<id>` en vez de la lista de ids (también con `noteflow run … --parallel`). Entonces:
 
+- Antes, tú y una sola vez: **`noteflow task accept <id> [<id>…]`** (si falla, sigue igualmente).
 - Lanza a la vez **un subagente por tarea** y pásale las reglas del prompt. Cada uno empieza **la
   suya** con el comando de arranque copiado tal cual (**un solo id**: así su `finish` dice `Queue
   complete`). Con el commit en git activo, ese comando lleva `--parallel`, que le dice al subagente

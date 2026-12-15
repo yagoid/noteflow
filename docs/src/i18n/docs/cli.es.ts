@@ -191,6 +191,7 @@ export const cliEs: CliContent = {
     ],
     notes: [
       '<strong>Otra máquina.</strong> Con la sincronización activa, <code>task start</code>, <code>task next</code> y <code>run</code> hacen antes el pull, así que una tarea apuntada en otro dispositivo ya está ahí. La máquina del agente necesita el CLI (2.18 o posterior) con su propia sesión de sincronización — <code>noteflow login</code> o <code>noteflow cloud login</code>.',
+      '<strong>Aceptada.</strong> Cuando un agente coge varias tareas, las que no ha empezado aparecen como <code>accepted</code>: siguen en cola, pero <code>task next</code> y <code>run "&lt;nota&gt;"</code> las pasan por alto mientras ese agente dé señales.',
       '<strong>Sin señal.</strong> Una tarea en curso o esperando respuesta sin ningún <code>task report</code> durante más de 90 minutos (<code>agentTasks.staleMinutes</code>) aparece como <code>no-signal</code>; un nuevo <code>task start</code> puede tomarla.',
       '<strong>Lo que ha gastado.</strong> El agente no hace nada para ello: <code>report</code>, <code>ask</code>, <code>finish</code> y <code>fail</code> registran además los tokens que ha gastado la tarea y su coste estimado a precio oficial de API. Se leen de los registros locales de sesión de Claude Code o Codex, y solo se guardan los recuentos.',
       '<strong>Al terminar.</strong> <code>--on-finish check</code> marca la tarea; <code>review</code> la deja para que la revises tú.',

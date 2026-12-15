@@ -127,7 +127,9 @@ function quotedText(text: string | null | undefined): string {
  *   - With tasks: what to do (the ids, the note and the section), the command
  *     that starts them and the rules of the protocol; `contextText`, if any,
  *     goes last, quoted between two marker lines. Several tasks in 'parallel'
- *     mode: one subagent per task, each starting ITS OWN with
+ *     mode: first the main agent says once that it has them all
+ *     (`task accept`: until then nothing in the note tells the tasks no
+ *     subagent has started from ones nobody sent), then one subagent per task, each starting ITS OWN with
  *     `task start <id>` (one id: no batch, so no subagent is told to start
  *     another's task), the questions relayed by the main agent, and the rules
  *     for each subagent (agentParallelLines; the CLI's `run --parallel` says
@@ -196,6 +198,9 @@ function agentParallelLines(
   return [
     tf(p.introParallel, { count: ids.length, ids: agentPromptTaskList(ids, texts, p.taskTitled) }),
     tf(p.source, names),
+    '',
+    p.acceptParallel,
+    `    noteflow task accept ${ids.join(' ')}`,
     '',
     p.startParallel,
     `    noteflow task start <id> --on-finish ${onFinish}${commit ? ' --parallel' : ''}`,

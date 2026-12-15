@@ -25,8 +25,9 @@ import { settleNoteWrites, useNotesStore } from './notesStore'
 //     go: closing and reopening the list reads nothing again (an editor
 //     opening a note always reads it: its forced maintenance needs a fresh
 //     answer). Watches started together (watchMany) land in one update.
-//   - `now` is the clock the chips derive 'no signal' from. It only ticks (once
-//     a minute) while some watched block is running / waiting.
+//   - `now` is the clock the chips derive 'no signal' and 'accepted' from. It only
+//     ticks (once a minute) while some watched block is running / waiting, or
+//     queued with an acceptance that can expire.
 //   - "Run" (launch an agent from the app): whether this build can open a
 //     terminal with the CLI (`runTerminal` / `runNode`: asked when it loads and again when the feature or the launch mode changes) and the project folder
 //     of each note that asked for it (`folders`, local to this machine).
@@ -158,7 +159,7 @@ interface AgentTasksState {
   byId: Record<string, AgentBlock>
   /** Reads in flight for notes not read yet: a task without a block is not "lost" until they land. */
   pendingLoads: number
-  /** The clock 'no signal' is derived from (epoch ms). */
+  /** The clock 'no signal' and 'accepted' are derived from (epoch ms). */
   now: number
   /** "Run" in a terminal is possible in this build (false in the Microsoft Store one); null until main answers. */
   runTerminal: boolean | null
@@ -212,6 +213,11 @@ interface AgentTasksState {
    */
   reconcileTask: (noteId: string, id: string) => Promise<void>
   /**
+   * "Back to the queue" of an ACCEPTED task: its line already says queued, so
+   * nothing of the note changes — main drops the `accepted` mark of its block.
+   */
+  releaseTask: (noteId: string, id: string) => Promise<void>
+  /**
    * An edit of an editor showing note `noteId` changed its agent markers
    * (lib/agentTaskNodes.ts → agentMarkerChanges; DeadlineTaskItem calls this
    * for every local edit, undo and redo included): a task whose state changed
@@ -249,7 +255,7 @@ function indexById(byDir: Record<string, AgentBlock[]>): Record<string, AgentBlo
 }
 
 export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
-  /** The minute timer runs only while some watched block's 'no signal' depends on the clock. */
+  /** The minute timer runs only while the state shown of some watched block depends on the clock. */
   const syncTicker = () => {
     const needed = Object.values(get().byDir).some(hasLiveAgentBlocks)
     if (needed && !ticker) {
@@ -339,15 +345,17 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
   /**
    * reconcileTask's work, once the operations asked before it are done.
    * `onlyKnown`: skipped for a task without a report here nor discarded by this
-   * window (a task just queued: no IPC for it).
+   * window (a task just queued: no IPC for it). `release`: releaseTask.
    */
-  const reconcile = async (noteId: string, id: string, onlyKnown: boolean) => {
+  const reconcile = async (noteId: string, id: string, onlyKnown: boolean, release = false) => {
     // Checked first: nothing to reconcile must not flush the editor's pending save.
     if (onlyKnown && get().byId[id] === undefined && !discardedIds.has(id)) return
     await settleNoteWrites(noteId)
     const note = useNotesStore.getState().notes.find((n) => n.id === noteId)
     if (!note || note.linked || note.encryption || !agentIdsIn(note.sections).has(id)) return
-    const res = await retryWhenBusy(() => window.noteflow.agentTasksReconcile(note.filePath, id))
+    const res = await retryWhenBusy(() => (release
+      ? window.noteflow.agentTasksReconcile(note.filePath, id, true)
+      : window.noteflow.agentTasksReconcile(note.filePath, id)))
     if (res.ok && res.changed) discardedIds.delete(id)
   }
 
@@ -533,6 +541,8 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     }),
 
     reconcileTask: (noteId, id) => serial(noteId, () => reconcile(noteId, id, false)),
+
+    releaseTask: (noteId, id) => serial(noteId, () => reconcile(noteId, id, false, true)),
 
     followLines: (noteId, changes) => {
       const fail = (err: unknown) => { console.error('Failed to update the agent report:', err) }

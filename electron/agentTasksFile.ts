@@ -168,14 +168,17 @@ export function forgetDismissedAgentBlocks(dir?: string): void {
  * what the block gets. A block that becomes done / failed without a
  * `finishedAt` gets one (the discard by age counts from it). Nothing else of
  * the block is touched — a task sent back to the queue keeps the facts of its
- * last run until an agent starts it again.
+ * last run until an agent starts it again — but its `accepted` mark goes with
+ * the change of state. `release` (exactly true): the user put an ACCEPTED task
+ * back in the queue; its line already says `queued`, so dropping the mark is
+ * the whole change.
  * Without a block, the one the app discarded for this id comes back (an undo
  * returned the marker its discard had removed), with the line's state and
  * without `orphanedAt`. No-op without a block to update or bring back,
  * without a line for the id, when the two already agree, or for an
  * unreadable / encrypted note. Throws on an id that is not one.
  */
-export function reconcileAgentBlock(deps: AgentNoteDeps, dir: string, id: unknown, nowMs: number): { changed: boolean } {
+export function reconcileAgentBlock(deps: AgentNoteDeps, dir: string, id: unknown, nowMs: number, release?: unknown): { changed: boolean } {
   if (typeof id !== 'string' || !agentTasks.AGENT_ID_RE.test(id)) throw new Error('Invalid task id')
   const key = dismissedKey(dir, id)
   const text = deps.readAgentText(dir)
@@ -191,11 +194,14 @@ export function reconcileAgentBlock(deps: AgentNoteDeps, dir: string, id: unknow
   if (state === undefined) return { changed: false }
   let block: agentTasks.AgentBlock
   if (found) {
-    if (found.meta.state === state) return { changed: false }
+    if (found.meta.state === state && !(release === true && found.meta.accepted !== undefined)) return { changed: false }
     block = found
+    delete block.meta.accepted
   } else if (kept) {
     const meta = { ...kept.meta }
     delete meta.orphanedAt
+    // Still queued: the undo of a discard brings the mark back too (the agent never knew).
+    if (state !== 'queued' || release === true) delete meta.accepted
     block = { id, meta, body: kept.body }
     blocks.push(block)
     dismissedBlocks.delete(key)
@@ -273,14 +279,17 @@ export type AgentSessionLink = { ok: true; url: string } | { ok: false; code: 'n
  * (agent.md comes from disk and from the sync: what it says is checked like any
  * outside input). 'no_session' unless the block has a valid `desktopSession`
  * and was started on this machine (`host`; agentDesktopSessionHere), or for an
- * unreadable / encrypted note. Throws on an id that is not one.
+ * unreadable / encrypted note. A queued task an agent accepted has the session
+ * of its `accepted` mark instead (the block's own is of an earlier attempt);
+ * whether the mark has expired is the page's business: it only opens a view. Throws on an id that is not one.
  */
 export function agentSessionLink(deps: AgentNoteDeps, dir: string, id: unknown, host: string): AgentSessionLink {
   if (typeof id !== 'string' || !agentTasks.AGENT_ID_RE.test(id)) throw new Error('Invalid task id')
   if (isNoteDirEncrypted(deps, dir)) return { ok: false, code: 'no_session' }
   const text = deps.readAgentText(dir)
   const block = text === null ? undefined : agentTasks.parseAgentDoc(text).find((b) => b.id === id)
-  const session = agentTasks.agentDesktopSessionHere(block?.meta, host)
+  const accepted = block?.meta.state === 'queued' ? agentTasks.agentAcceptance(block.meta, () => null, Infinity, Date.now()) : null
+  const session = accepted ? agentTasks.agentAcceptedSessionHere(accepted, host) : agentTasks.agentDesktopSessionHere(block?.meta, host)
   return session ? { ok: true, url: agentDesktopSessionUrl(session) } : { ok: false, code: 'no_session' }
 }
 

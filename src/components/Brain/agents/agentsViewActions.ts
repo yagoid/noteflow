@@ -24,7 +24,7 @@ import { useAgentTasksStore } from '../../../stores/agentTasksStore'
 import { useEditorSettingsStore } from '../../../stores/editorSettingsStore'
 import type { AgentViewTaskRef } from '../../../stores/agentsViewStore'
 import { useNotesStore } from '../../../stores/notesStore'
-import { newAgentTaskIdInWindow, prepareAgentRunFor, requestAgentTasksFor, runAgentTasksFor, type AgentRemoteOutcome } from '../../Editor/useAgentTask'
+import { agentDisplayStateNow, newAgentTaskIdInWindow, prepareAgentRunFor, requestAgentTasksFor, runAgentTasksFor, type AgentRemoteOutcome } from '../../Editor/useAgentTask'
 
 // What the agents view does to a task, on the note itself: the same lines and
 // the same reports the editor touches, with the same rules — only without an
@@ -119,9 +119,13 @@ export async function dismissAgentViewTask(task: AgentViewTask): Promise<AgentVi
 /** Takes a queued task out of the queue (dismissAgentViewTask). */
 export const unqueueAgentViewTask = dismissAgentViewTask
 
-/** A failed / interrupted / to review / silent task back in the queue, its box unticked (the report's "Back to the queue"). */
+/** A failed / interrupted / to review / silent / accepted task back in the queue, its box unticked (the report's "Back to the queue"). From accepted the line already says so: only the mark of its block goes. */
 export async function requeueAgentViewTask(task: AgentViewTask): Promise<boolean> {
   if (!task.id) return false
+  if (task.state === 'accepted') {
+    void useAgentTasksStore.getState().releaseTask(task.noteId, task.id).catch(report('update the agent report'))
+    return true
+  }
   const ok = !!await writeTask(task, { id: task.id, state: 'queued', checked: false })
   if (ok) void useAgentTasksStore.getState().reconcileTask(task.noteId, task.id).catch(report('update the agent report'))
   return ok
@@ -263,7 +267,7 @@ function targetIn(content: string, anchor: AgentViewMoveTarget['anchor']): Agent
  * Moves `task` — its line with its brief and what hangs under it — to `to`:
  * inside its section (reorder), to another section of its note (one write), or
  * to another note (only a block no agent has worked on — the task's marker and
- * its subtasks': agentBlockTravels, checked on the lines being moved; the task
+ * its subtasks' — nor has accepted: agentBlockTravels, checked on the lines being moved; the task
  * is written into the new note first and only then taken out of the old one,
  * so a failure in between leaves it twice, never nowhere — and not taken out
  * at all when its lines changed meanwhile). Never a kanban card: it moves in
@@ -307,7 +311,7 @@ export async function moveAgentViewTask(task: AgentViewTask, to: AgentViewMoveTa
   const at = source ? locateAgentViewTask(source.content, task) : -1
   const cut = source && at >= 0 ? agentCutTask(source.content, at) : null
   // A report of the block (the task's or a subtask's) would be left behind, an orphan: it stays.
-  if (!cut || !agentBlockTravels(cut.lines)) return null
+  if (!cut || !agentBlockTravels(cut.lines, agentDisplayStateNow)) return null
   const spot = await rewriteSection(to.noteId, to.sectionId, (content) => {
     const target = targetIn(content, to.anchor)
     return target && agentInsertTask(content, cut, target)

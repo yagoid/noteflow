@@ -24,9 +24,9 @@ import { useAgentsScene } from './sceneContext'
 //     brighter for the focused one, fainter when the node faces away);
 //   - the brain's core → each project an agent works on (cyan, impulses);
 //   - each section of the focused ganglion → each of its tasks, as its state
-//     says (dotted grey not handed over, dashed queued, cyan with impulses
-//     running, a beating amber with impulses back when it needs you, purple to
-//     review, red cut at 70 % with a ring when failed — orange when
+//     says (dotted grey not handed over, dashed queued, a still, faint cyan
+//     accepted by an agent, cyan with impulses running, a beating amber with
+//     impulses back when it needs you, purple to review, red cut at 70 % with a ring when failed — orange when
 //     interrupted —, a still muted grey with no signal (not running), a faint
 //     green done), and → its "+ task" (dotted grey; dashed amber while a task
 //     is being written there);
@@ -480,6 +480,8 @@ export function AgentSynapses({ viewRef, info }: { viewRef: RefObject<HTMLDivEle
               case 'add': syn(pts, color['--text-muted'], 0.3 * dim, t, { dash: [1, 4] }); break
               case 'adding': syn(pts, color['--accent'], 0.8 * dim, t, { dash: [4, 4] }); break
               case 'queued': syn(pts, focusRgb, 0.6 * dim, t, { dash: [4, 4] }); break
+              // An agent has it and has not started: running's colour, solid and still.
+              case 'accepted': syn(pts, color['--cyan'], 0.45 * dim, t); break
               case 'running': syn(pts, color['--cyan'], 0.95 * dim, t, { flow: true, ph: q.y * 0.01 }); break
               // Not running (nothing heard for a while): still, in the muted grey of its box.
               case 'no-signal': syn(pts, color['--text-muted'], 0.45 * dim, t); break

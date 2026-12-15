@@ -3205,10 +3205,11 @@ electron_1.ipcMain.handle('agent-tasks:maintain', async (_event, dirOrPath, live
 });
 // The app changed the state on a task's line and saved it: the block of that
 // task takes the state its line has on disk (agentTasksFile.reconcileAgentBlock).
-electron_1.ipcMain.handle('agent-tasks:reconcile', async (_event, dirOrPath, id) => {
+// `release`: back to the queue from "Accepted" — the line does not change, the mark goes.
+electron_1.ipcMain.handle('agent-tasks:reconcile', async (_event, dirOrPath, id, release) => {
     try {
         const dir = agentTasksDir(dirOrPath);
-        return { ok: true, ...(await withAgentNoteLock(dir, () => agentTasksFile.reconcileAgentBlock(agentFileDeps, dir, id, Date.now()))) };
+        return { ok: true, ...(await withAgentNoteLock(dir, () => agentTasksFile.reconcileAgentBlock(agentFileDeps, dir, id, Date.now(), release))) };
     }
     catch (err) {
         return { ok: false, changed: false, busy: err instanceof AgentLockBusyError, error: String(err) };

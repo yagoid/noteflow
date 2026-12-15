@@ -38,12 +38,15 @@ import { useAgentReportFigures } from '../../Editor/agentReportFigures'
 import { AgentFigureViewer } from '../../Editor/AgentFigureViewer'
 import { dueDate, dueUrgency } from '../../Editor/taskBadge'
 import {
+  agentAcceptedText,
+  agentDisplayStateNow,
   agentRemoteFeedback,
   agentRemoteLine,
   agentRunAgentName,
   agentRunFeedback,
   copyAgentPromptFor,
   requestAgentTasksFor,
+  useAgentAccepted,
   useAgentRemoteHosts,
   useAgentRemoteMark,
   useAgentRunVisible,
@@ -83,7 +86,7 @@ import '../../Editor/agentTasks.css'
 //      kanban card moves in its board, not from here (both menus disabled);
 //   4. one line of facts: importance, deadline, subtasks, agent · machine;
 //   5. by state: what the agent is doing, its question, why it failed, or a
-//      line that says what a queued / not handed over task waits for;
+//      line that says what a queued / accepted / not handed over task waits for;
 //   6. its brief (the continuation lines of the task), rendered; a press turns
 //      it into a field, written when left (a kanban card has none: one line);
 //   7. the timeline of what the agent's block records (lib/agentTaskUi.ts →
@@ -182,10 +185,12 @@ function DetailBody({ project, task, projects, onOpenNote }: {
   const display = editorDisplayState(task)
   const words = s.states[VIEW_STATE_WORDS[state]]
   // Back in the queue, what the block holds is from an earlier attempt (the report shows none of it either).
-  const meta = state === 'queued' || state === 'open' ? undefined : block?.meta
+  // Accepted too: nobody has started it — what there is to say is who has it.
+  const meta = state === 'queued' || state === 'accepted' || state === 'open' ? undefined : block?.meta
+  const accepted = useAgentAccepted(t, task.id, display)
   const facts = useMemo(() => agentFacts(meta ?? {}, display ?? '', now), [meta, display, now])
   const thread = useMemo(() => (meta && display ? agentThread(meta, display, facts) : null), [meta, display, facts])
-  const session = task.id ? agentDesktopSessionHere(meta, host) : null
+  const session = accepted ? accepted.sessionHere : task.id !== null && agentDesktopSessionHere(meta, host) !== null
   const desktop = AGENT_DESKTOP_SESSION_RE.test(meta?.desktopSession?.trim() ?? '')
 
   /** The selection follows a task whose key changed (a marker set or removed, a new title, a move). */
@@ -230,7 +235,7 @@ function DetailBody({ project, task, projects, onOpenNote }: {
   // ── The facts.
   const urgency = task.due && state !== 'done' ? dueUrgency(task.due) : null
   const importanceWord = task.importance === 'high' ? t.editor.task.importanceHigh : task.importance === 'medium' ? t.editor.task.importanceMedium : t.editor.task.importanceLow
-  const who = [facts.agent, facts.machine].filter(Boolean).join(' · ')
+  const who = accepted ? accepted.who : [facts.agent, facts.machine].filter(Boolean).join(' · ')
 
   // ── What the state says.
   const line = (v: string | undefined) => v?.replace(/\s+/g, ' ').trim() || null
@@ -284,6 +289,8 @@ function DetailBody({ project, task, projects, onOpenNote }: {
     )
   } else if (state === 'queued' && remote) {
     say = <p className="av-d-hint av-d-remote"><Monitor size={12} aria-hidden />{agentRemoteLine(t, remote, now)}</p>
+  } else if (state === 'accepted') {
+    say = <p className="av-d-hint">{agentAcceptedText(t, accepted?.nowOn ?? null)}</p>
   } else if (state === 'queued') {
     say = <p className="av-d-hint">{runVisible ? tf(s.detail.queuedRun, { agent: agentRunAgentName(t) }) : s.detail.queuedCopy}</p>
   } else if (state === 'open' && !task.id) {
@@ -379,7 +386,7 @@ function DetailBody({ project, task, projects, onOpenNote }: {
     follow(await dismissAgentViewTask(task))
   })
 
-  /** Back to the queue: what failed / interrupted / no signal wait for, and the way back for a task to review (which is not sent from here). */
+  /** Back to the queue: what failed / interrupted / no signal wait for, and the way back for a task to review or accepted (which are not sent from here). */
   const requeue = () => act(async () => { if (await requeueAgentViewTask(task)) scene.current?.fireWave(task.noteId) })
   let primary: ReactNode = null
   const prim = (label: string, icon: ReactNode, onClick: () => void, title?: string) => (
@@ -389,6 +396,9 @@ function DetailBody({ project, task, projects, onOpenNote }: {
   else if (state === 'queued') primary = runVisible
     ? prim(s.detail.runNow, <Play size={12} aria-hidden />, () => { void runNow() })
     : prim(a.copyPrompt, <ClipboardCopy size={13} aria-hidden />, () => { void copyPrompt() })
+  else if (state === 'accepted') primary = session
+    ? prim(a.session.label, <MessageSquareShare size={13} aria-hidden />, () => { void act(() => openSession(task.id as string)) }, a.session.hint)
+    : prim(s.retry, <RotateCcw size={13} aria-hidden />, () => { void requeue() })
   else if (state === 'waiting') primary = session
     ? prim(a.session.label, <MessageSquareShare size={13} aria-hidden />, () => { void act(() => openSession(task.id as string)) }, a.session.hint)
     : <span className="av-d-hint">{desktop ? a.thread.replyHintDesktop : a.thread.replyHint}</span>
@@ -399,7 +409,10 @@ function DetailBody({ project, task, projects, onOpenNote }: {
   const copyIcon = sendable && !(state === 'queued' && !runVisible)
 
   // ── Moving: the project and the section (a kanban card moves in its board: neither).
-  const travels = useMemo(() => agentViewTaskTravels(content, task), [content, task])
+  // (`task` is a new object on every change of the reports and the clock: what agentDisplayStateNow reads.)
+  const travels = useMemo(() => agentViewTaskTravels(content, task, agentDisplayStateNow), [content, task])
+  // It stays only because an agent has it (or a subtask), not for a report it would leave behind.
+  const taken = useMemo(() => !travels && agentViewTaskTravels(content, task, (_id, st) => st), [travels, content, task])
   const moveTo = (noteId: string, sectionId: string) => act(async () => {
     const moved = await moveAgentViewTask(task, { noteId, sectionId, anchor: null })
     if (!moved) return
@@ -426,7 +439,7 @@ function DetailBody({ project, task, projects, onOpenNote }: {
             <span className="av-tab" aria-hidden />
             <select
               aria-label={s.detail.project}
-              title={task.inKanban ? s.detail.kanbanStays : travels ? s.detail.moveHint : s.detail.stays}
+              title={task.inKanban ? s.detail.kanbanStays : travels ? s.detail.moveHint : taken ? s.detail.staysAccepted : s.detail.stays}
               value={task.noteId}
               disabled={busy || !travels}
               onChange={(e) => {
@@ -556,7 +569,7 @@ function DetailBody({ project, task, projects, onOpenNote }: {
                 <ClipboardCopy size={14} aria-hidden />
               </button>
             )}
-            {state === 'review' && (
+            {(state === 'review' || (state === 'accepted' && session)) && (
               <button
                 type="button"
                 className="av-ib"

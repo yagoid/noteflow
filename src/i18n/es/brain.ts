@@ -107,6 +107,7 @@ export const brain: Messages['brain'] = {
     states: {
       open: 'Sin encargar',
       queued: 'En cola',
+      accepted: 'Aceptada',
       running: 'En curso',
       waiting: 'Te necesita',
       review: 'Para revisar',
@@ -137,6 +138,7 @@ export const brain: Messages['brain'] = {
       section: 'Sección',
       moveHint: 'Mueve la tarea, con sus subtareas y su encargo',
       stays: 'Un agente ha trabajado en esta tarea o en una de sus subtareas: su informe se queda con esta nota, así que solo puede cambiar de sección',
+      staysAccepted: 'Un agente tiene esta tarea o una de sus subtareas, así que solo puede cambiar de sección',
       kanbanStays: 'Una tarjeta de kanban se mueve en su tablero: abre la nota para moverla',
       changed: 'Esta tarea ha cambiado en la nota (¿hay otra con el mismo título?). Comprueba que es la que quieres y vuelve a intentarlo.',
       subtasks: { one: '{count} subtarea', other: '{count} subtareas' },

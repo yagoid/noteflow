@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import { agentListTasksOfDoc, type AgentListTask } from '../../lib/agentTaskList'
+import { agentDisplayStateNow } from './useAgentTask'
 
 // Going from the list of the queue bar (AgentTaskList.tsx) to a task in the editor.
 
@@ -38,7 +39,8 @@ export function revealAgentTask(editor: Editor, picked: AgentListTask): boolean 
   const owner = task.kind === 'item' ? 'li[data-type="taskItem"]' : '[data-kanban-card]'
   const control = Array.from(target.querySelectorAll<HTMLElement>('.agent-box, .agent-task-trigger'))
     .find((b) => b.closest(owner) === target)
-  if (task.state !== 'queued' && control) {
+  // The state SHOWN: the chip of an accepted task opens its report, though its line says queued.
+  if ((task.checked ? task.state : agentDisplayStateNow(task.id, task.state)) !== 'queued' && control) {
     control.click()
     return true
   }

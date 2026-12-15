@@ -33,7 +33,7 @@ import { convertBoardToTaskList } from './kanbanCommands'
 import { CardView, InlineEditor, KanbanMenu, type MenuItem, type PickerKind } from './KanbanParts'
 import type { AgentChipAction } from '../../lib/agentTaskUi'
 import { AgentReportPopover } from './AgentReportPopover'
-import { agentCheckRuleOf, agentNoteId, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, requestAgentTasks, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled } from './useAgentTask'
+import { agentCheckRuleOf, agentNoteId, copyAgentPrompt, dismissAgentReport, newAgentTaskIdFor, prepareAgentRun, reconcileAgentReport, releaseAgentReport, requestAgentTasks, runAgentTasks, useAgentEditorEncrypted, useAgentTasksEnabled } from './useAgentTask'
 import { withTasksQueued } from '../../lib/agentRun'
 import {
   DRAG_THRESHOLD,
@@ -668,7 +668,7 @@ export function KanbanBoardView({ node, editor, getPos, updateAttributes, delete
                           // Clicking the box of an agent card (agentCheckEffect): a queued one only
                           // leaves the queue, unticked — the same as its "Queued" chip. One an agent is
                           // on (running, waiting) never ticks, and neither does one that asks for a look (to
-                          // review / failed / interrupted / no signal): their box opens the report.
+                          // review / failed / interrupted / no signal) or an agent has (accepted): their box opens the report.
                           onToggle={() => {
                             const effect = card.checked || !card.agentId || !card.agentState ? 'keep' : agentCheckRuleOf(editor)(card.agentId, card.agentState)
                             if (effect === 'blocked') return
@@ -803,6 +803,11 @@ export function KanbanBoardView({ node, editor, getPos, updateAttributes, delete
             reconcileAgentReport(editor, agentReport.id)
           }}
           onRequeue={() => {
+            // From "Accepted" the card already says queued: only the mark of its block goes.
+            if (reportCard.agentState === 'queued' && !reportCard.checked) {
+              releaseAgentReport(editor, agentReport.id)
+              return
+            }
             applyToAgentCard(agentReport.id, (b, ref) => {
               const queued = updateCard(b, ref, { agentState: 'queued' })
               return b.columns[ref.col].cards[ref.idx].checked ? toggleCard(queued, ref) : queued

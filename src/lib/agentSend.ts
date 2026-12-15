@@ -13,7 +13,7 @@ import { agentCanSend } from './agentTaskUi'
 import { normalizeBoard, updateCard, type CardRef } from './kanbanOps'
 import { htmlToMarkdown } from './markdownHtml'
 
-/** The state to SHOW for a marker (useAgentTask.ts → agentDisplayStateNow): 'no-signal' is derived, never written. */
+/** The state to SHOW for a marker (useAgentTask.ts → agentDisplayStateNow): 'no-signal' and 'accepted' are derived, never written. Of an unticked task. */
 export type AgentDisplayOf = (id: string, state: string) => string
 
 // ── The tasks of a section ───────────────────────────────────────────────────
@@ -83,9 +83,13 @@ export function agentTaskTextsOfDoc(doc: PMNode, ids: readonly string[]): Record
   return texts
 }
 
-/** The ids "Copy prompt" of the queue bar hands over: the queued, unchecked tasks, in document order. */
-export function queuedAgentIds(tasks: readonly AgentDocTask[]): string[] {
-  return [...new Set(tasks.filter((t) => t.state === 'queued' && !t.checked).map((t) => t.id))]
+/**
+ * The ids "Copy prompt" and Run of the queue bar hand over: the queued, unchecked
+ * tasks, in document order — without the accepted ones: their lines say queued
+ * too, but an agent has them.
+ */
+export function queuedAgentIds(tasks: readonly AgentDocTask[], displayOf: AgentDisplayOf): string[] {
+  return [...new Set(tasks.filter((t) => t.state === 'queued' && !t.checked && displayOf(t.id, t.state) === 'queued').map((t) => t.id))]
 }
 
 /** A task item has text of its own (its first line): an empty task is never handed to an agent. */

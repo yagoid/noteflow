@@ -382,7 +382,7 @@ describe('AgentSelectionButton', () => {
     expect(saved()).toBe(before)
     expect(copied[0]).toBe('- [ ] Working\n- [x] Shipped\n\n(From the note "Website relaunch", section "Backlog", in NoteFlow.)')
     expect(pill()?.classList.contains('agent-select--warn')).toBe(true)
-    expect(pill()?.querySelector('[role="status"]')?.textContent).toBe('Copied as text: those tasks are done or in progress')
+    expect(pill()?.querySelector('[role="status"]')?.textContent).toBe('Copied as text: those tasks are done or an agent has them')
   })
 
   it('a failure while reading the selection: the error shows, nothing is queued, nothing is copied', async () => {

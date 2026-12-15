@@ -81,6 +81,8 @@ el orden de la nota; una anidada solo si lleva marcador propio.
   mostrado): los carriles y la cabecera de la consola, la sinapsis del núcleo, las notas encendidas del
   cerebro y el recuento del botón *brain*. `no-signal` va aparte (píldora, señales del ganglio, sinapsis gris
   quieta) y la ficha usa los textos del informe del editor, sin «X so far».
+- `accepted` se deriva como en el editor y tiene píldora, señal del ganglio y sinapsis propias (cian continua,
+  tenue y quieta). No cuenta como en curso ni entra en *Run N*.
 - Lo hecho por un agente va en verde aquí (en el editor, cian).
 
 ## Composición
@@ -113,9 +115,9 @@ izquierda (`AgentsConsole`, el prompt que `/` enfoca).
 
 - Se lleva su bloque entero: línea, encargo y subtareas anidadas (`agentCutTask`).
 - **A otra nota** solo puede ir un bloque en el que **todo** marcador (el de la tarea y los de sus anidadas)
-  esté `queued` o no exista (`agentBlockTravels`, comprobado en `moveAgentViewTask`; la ficha deshabilita el
+  esté `queued` o no exista, y ninguno aceptado (`agentBlockTravels`, comprobado en `moveAgentViewTask`; la ficha deshabilita el
   selector de proyecto). Motivo: un `agent.md` vive en la carpeta de su nota y no viaja, y una anidada en
-  `review`/`running` dejaría su bloque huérfano en la de origen.
+  `review`/`running` dejaría su bloque huérfano en la de origen. A una aceptada la buscaría allí su agente.
 - Al moverse, se descartan en la nota de origen los bloques viejos de todos los ids del bloque
   (`dismissTask`, que solo actúa cuando el id ya no está allí).
 - **La nota de destino recibe la tarea primero** y solo después se quita de la de origen: si falla a medias,

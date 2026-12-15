@@ -189,6 +189,7 @@ export const cliEn = {
     ],
     notes: [
       '<strong>Another machine.</strong> With sync on, <code>task start</code>, <code>task next</code> and <code>run</code> pull first, so a task queued on another device is there. The agent’s machine needs the CLI (2.18 or later) with its own sync login — <code>noteflow login</code> or <code>noteflow cloud login</code>.',
+      '<strong>Accepted.</strong> When an agent takes several tasks, the ones it has not started show as <code>accepted</code>: still queued, but <code>task next</code> and <code>run "&lt;note&gt;"</code> pass over them while that agent gives signs of life.',
       '<strong>No signal.</strong> A task that is running or waiting with no <code>task report</code> for more than 90 minutes (<code>agentTasks.staleMinutes</code>) shows as <code>no-signal</code>; a new <code>task start</code> can take it.',
       '<strong>What it has spent.</strong> The agent does nothing for it: <code>report</code>, <code>ask</code>, <code>finish</code> and <code>fail</code> also record the tokens the task has spent and their estimated cost at official API prices. They are read from the local session records of Claude Code or Codex, and only the counts are kept.',
       '<strong>When it finishes.</strong> <code>--on-finish check</code> checks the task off; <code>review</code> leaves it for you to check.',

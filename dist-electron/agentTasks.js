@@ -13,8 +13,8 @@
 //        ---
 //        …markdown report…
 //        <!-- /task:k3f9a -->
-// The LINE is the source of truth for the state; 'no-signal' is derived and
-// never written. Docs: `.agents/context/agent-tasks/format.md`.
+// The LINE is the source of truth for the state; 'no-signal' and 'accepted' are
+// derived and never written on it. Docs: `.agents/context/agent-tasks/format.md`.
 //
 // ⚠️ MIRRORS: this file and src/lib/agentTasks.ts are the SAME text below the
 // marker line (electron/ does not import from src/ and vice versa), and both
@@ -22,7 +22,7 @@
 // tests/electron/agentTasks.test.ts (file identity + parity with the CLI).
 // ── mirrored below this line ──
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DEFAULT_AGENT_TASK_SETTINGS = exports.AGENT_EFFORT_LEVELS = exports.AGENT_EFFORT_PRESETS = exports.AGENT_MODEL_RE = exports.AGENT_MODEL_PRESETS = exports.AGENT_TEMPLATE_MAX = exports.AGENT_RUN_PRESET_NAMES = exports.AGENT_LAUNCH_MODES = exports.AGENT_DESKTOP_SESSION_RE = exports.AGENT_META_KEYS = exports.AGENT_MARKER_RE = exports.AGENT_STATE_RE = exports.AGENT_ID_RE = exports.AGENT_ORPHAN_TTL_MS = exports.AGENT_DISCARD_AFTER_DAYS = exports.AGENT_STALE_MINUTES = exports.AGENT_NO_SIGNAL = exports.AGENT_FINISHED_STATES = exports.AGENT_LIVE_STATES = exports.AGENT_TASK_STATES = exports.AGENT_MD = void 0;
+exports.DEFAULT_AGENT_TASK_SETTINGS = exports.AGENT_EFFORT_LEVELS = exports.AGENT_EFFORT_PRESETS = exports.AGENT_MODEL_RE = exports.AGENT_MODEL_PRESETS = exports.AGENT_TEMPLATE_MAX = exports.AGENT_RUN_PRESET_NAMES = exports.AGENT_LAUNCH_MODES = exports.AGENT_CLOCK_SLACK_MS = exports.AGENT_DESKTOP_SESSION_RE = exports.AGENT_META_KEYS = exports.AGENT_MARKER_RE = exports.AGENT_STATE_RE = exports.AGENT_ID_RE = exports.AGENT_ORPHAN_TTL_MS = exports.AGENT_DISCARD_AFTER_DAYS = exports.AGENT_STALE_MINUTES = exports.AGENT_ACCEPTED = exports.AGENT_NO_SIGNAL = exports.AGENT_FINISHED_STATES = exports.AGENT_LIVE_STATES = exports.AGENT_TASK_STATES = exports.AGENT_MD = void 0;
 exports.isAgentFile = isAgentFile;
 exports.isAgentFilePath = isAgentFilePath;
 exports.agentMarkerText = agentMarkerText;
@@ -38,6 +38,11 @@ exports.clearAgentMarkersInContent = clearAgentMarkersInContent;
 exports.agentDisplayState = agentDisplayState;
 exports.agentSameMachine = agentSameMachine;
 exports.agentDesktopSessionHere = agentDesktopSessionHere;
+exports.parseAgentAccepted = parseAgentAccepted;
+exports.serializeAgentAccepted = serializeAgentAccepted;
+exports.agentAcceptance = agentAcceptance;
+exports.agentTaskDisplayState = agentTaskDisplayState;
+exports.agentAcceptedSessionHere = agentAcceptedSessionHere;
 exports.parseAgentDoc = parseAgentDoc;
 exports.serializeAgentDoc = serializeAgentDoc;
 exports.agentDocHasConflictMarks = agentDocHasConflictMarks;
@@ -63,6 +68,8 @@ exports.AGENT_LIVE_STATES = ['running', 'waiting'];
 /** States of a task whose agent is through with it: their blocks may be discarded by age. */
 exports.AGENT_FINISHED_STATES = ['done', 'failed'];
 exports.AGENT_NO_SIGNAL = 'no-signal';
+/** Shown for a queued task an agent already took and has not started (agentAcceptance). Derived too: never written on a line. */
+exports.AGENT_ACCEPTED = 'accepted';
 exports.AGENT_STALE_MINUTES = 90;
 exports.AGENT_DISCARD_AFTER_DAYS = 30;
 exports.AGENT_ORPHAN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -293,6 +300,113 @@ function agentDesktopSessionHere(meta, host) {
     if (!exports.AGENT_DESKTOP_SESSION_RE.test(session))
         return null;
     return agentSameMachine(meta?.machine, host) ? session : null;
+}
+const AGENT_ISO_RE = /^\d{4}-\d{2}-\d{2}T\S+$/;
+const AGENT_RUN_TOKEN_RE = /^[a-f0-9]{16}$/;
+/** How far ahead of this clock a time of another device is still taken as it says (its clock off a little). */
+exports.AGENT_CLOCK_SLACK_MS = 5 * 60000;
+/**
+ * The `accepted` value of a block, or null when it can't be read: no date
+ * first, no valid id. Tolerant with the rest: words it does not know are
+ * skipped, a malformed session or run reads ''. It is synced content.
+ */
+function parseAgentAccepted(value) {
+    const [at, ...words] = String(value ?? '').trim().split(/\s+/);
+    if (!AGENT_ISO_RE.test(at) || !Number.isFinite(Date.parse(at)))
+        return null;
+    const read = {};
+    for (const word of words) {
+        const eq = word.indexOf('=');
+        if (eq > 0)
+            read[word.slice(0, eq)] = word.slice(eq + 1);
+    }
+    const ids = [...new Set((read.ids || '').split(',').filter((id) => exports.AGENT_ID_RE.test(id)))];
+    if (ids.length === 0)
+        return null;
+    const decode = (v) => agentOneLine((v || '').replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+        try {
+            return decodeURIComponent(run);
+        }
+        catch {
+            return run;
+        }
+    }));
+    return {
+        at,
+        ids,
+        machine: decode(read.machine),
+        agent: decode(read.agent),
+        session: exports.AGENT_DESKTOP_SESSION_RE.test(read.session || '') ? read.session : '',
+        run: AGENT_RUN_TOKEN_RE.test(read.run || '') ? read.run : '',
+    };
+}
+/** The inverse of parseAgentAccepted. White space, control characters and '%' of a value go as %XX: a space ends a word. */
+function serializeAgentAccepted(a) {
+    // eslint-disable-next-line no-control-regex
+    const encode = (v) => agentOneLine(v).replace(/[%\s\x00-\x1f\x7f]/g, (ch) => encodeURIComponent(ch));
+    const words = [a.at, `ids=${a.ids.join(',')}`];
+    if (encode(a.machine))
+        words.push(`machine=${encode(a.machine)}`);
+    if (encode(a.agent))
+        words.push(`agent=${encode(a.agent)}`);
+    if (a.session)
+        words.push(`session=${a.session}`);
+    if (a.run)
+        words.push(`run=${a.run}`);
+    return words.join(' ');
+}
+/**
+ * Is the task of a block (`meta`) accepted right now? Only for a task whose
+ * line says `queued` and is not ticked (agentTaskDisplayState checks it).
+ * Returns what its `accepted` key says, or null:
+ *   - without the key, or with one older than the block's own `startedAt`: the
+ *     task was started since, by a version that does not know the key;
+ *   - with a request to run it on another computer, pending or refused
+ *     (`runOn` / `runRejected`): that is what the task is waiting on;
+ *   - once nothing has been heard of its GROUP for `staleMinutes`: the latest of
+ *     the time it was taken and any later `lastSignal` / `finishedAt` of the
+ *     blocks of `ids` (`metaOf`; one that is not known says nothing). A time
+ *     further ahead than AGENT_CLOCK_SLACK_MS says nothing either: a wrong
+ *     clock would hold the task for hours.
+ */
+function agentAcceptance(meta, metaOf, staleMinutes, nowMs) {
+    if (!meta || meta.runOn || meta.runRejected)
+        return null;
+    const accepted = parseAgentAccepted(meta.accepted);
+    if (!accepted)
+        return null;
+    const at = Date.parse(accepted.at);
+    const startedAt = Date.parse(meta.startedAt || '');
+    if (at - nowMs > exports.AGENT_CLOCK_SLACK_MS || (Number.isFinite(startedAt) && at < startedAt))
+        return null;
+    let last = at;
+    for (const id of accepted.ids) {
+        const mate = metaOf(id);
+        for (const value of [mate?.lastSignal, mate?.finishedAt]) {
+            const ms = Date.parse(value || '');
+            if (Number.isFinite(ms) && ms > last && ms - nowMs <= exports.AGENT_CLOCK_SLACK_MS)
+                last = ms;
+        }
+    }
+    return nowMs - last <= staleMinutes * 60000 ? accepted : null;
+}
+/**
+ * The state to SHOW of a task: `state` and `checked` are its LINE's, `meta`
+ * its block's. The two derived ones: 'accepted' for a queued, unticked task an
+ * agent has taken (agentAcceptance) and 'no-signal' (agentDisplayState).
+ */
+function agentTaskDisplayState(state, checked, meta, metaOf, staleMinutes, nowMs) {
+    if (state === 'queued')
+        return !checked && agentAcceptance(meta, metaOf, staleMinutes, nowMs) ? exports.AGENT_ACCEPTED : state;
+    return agentDisplayState(state, meta?.lastSignal, staleMinutes, nowMs);
+}
+/**
+ * The Claude Desktop session that accepted the task of a block, when it can be
+ * opened on this computer (`host`): as agentDesktopSessionHere, from the
+ * `accepted` key instead of the block's own (those are of an earlier attempt).
+ */
+function agentAcceptedSessionHere(accepted, host) {
+    return accepted?.session && agentSameMachine(accepted.machine, host) ? accepted.session : null;
 }
 /** Any value as the one line a header key holds. */
 function agentOneLine(value) {

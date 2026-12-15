@@ -1000,10 +1000,12 @@ declare global {
       /** Orphan bookkeeping of the note's blocks (sections read from disk + `liveIds`). */
       agentTasksMaintain: (dirOrPath: string, liveIds?: string[]) => Promise<{ ok: boolean; changed: boolean; blocks: AgentBlock[]; busy?: boolean; error?: string }>
       /** Makes the block of task `id` mirror the state its LINE has on disk (call it after the
-       *  line's change is saved). Sets `finishedAt` on a block that becomes done / failed. */
-      agentTasksReconcile: (dirOrPath: string, id: string) => Promise<{ ok: boolean; changed: boolean; busy?: boolean; error?: string }>
-      /** Opens the Claude Desktop session task `id` was started from: main reads its block's
-       *  `desktopSession` from disk, checks it and that the task ran on this machine, and builds
+       *  line's change is saved). Sets `finishedAt` on a block that becomes done / failed.
+       *  `release`: the user put an accepted task back in the queue — its line already says so,
+       *  and main drops the block's `accepted` mark. */
+      agentTasksReconcile: (dirOrPath: string, id: string, release?: boolean) => Promise<{ ok: boolean; changed: boolean; busy?: boolean; error?: string }>
+      /** Opens the Claude Desktop session task `id` was started from (or accepted from): main reads its block's
+       *  `desktopSession` (`accepted`) from disk, checks it and that the task ran on this machine, and builds
        *  the `claude://` link itself. 'open_failed': the OS has nothing to open it with. */
       agentTasksOpenSession: (dirOrPath: string, id: string) => Promise<{ ok: true } | { ok: false; code: 'no_session' | 'open_failed' }>
       /** A fresh task id, unique across the notes dir (+ `alsoTaken`). Reads every note on disk:
