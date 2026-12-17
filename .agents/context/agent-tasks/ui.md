@@ -265,6 +265,8 @@ agentes cuando reutiliza piezas (`AgentChangedFiles`, figuras, pliegue de la lí
 - La pregunta de `waiting` va a la hora de `askedAt` (sin ella, sin hora); las preguntas ya contestadas no
   quedan, porque `ask` no escribe en el histórico.
 - **No hay evento "encargada"**: `createdAt` es cuando el CLI escribió el bloque, a menudo al empezar.
+- Cada evento enseña **fecha y hora siempre**, también los de hoy (petición del usuario), aquí y en la ficha de
+  la vista de agentes. Con el informe estrecho, la hora baja bajo la fecha en vez de quitarle ancho al texto.
 - Pliegue (`foldAgentThread`): con más de 8 avisos se ven los 5 últimos y un botón para el resto.
 - Una tira de datos recoge lo que ningún evento lleva (la rama sin *Started*, los recuentos sin
   *Finished*).

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { isSameDay } from 'date-fns'
 import { CalendarDays, Check, ClipboardCopy, CornerDownRight, ExternalLink, ListTree, MessageSquareShare, Monitor, Pencil, Play, Plus, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
 import { useT } from '../../../i18n/useT'
 import { plural, tf } from '../../../i18n/format'
@@ -298,7 +297,6 @@ function DetailBody({ project, task, projects, onOpenNote }: {
   }
 
   // ── The timeline (what the block records) and the report.
-  const when = (ms: number) => formatDate(ms, isSameDay(ms, now) ? a.timeFormat : a.dayFormat)
   const eventText = (e: AgentThreadEvent): ReactNode => {
     switch (e.kind) {
       case 'started': return <>{a.thread.started}{facts.branch && <> · <code>{facts.branch}</code></>}</>
@@ -319,7 +317,7 @@ function DetailBody({ project, task, projects, onOpenNote }: {
   const threadEvent = (e: AgentThreadEvent, i: number) => (
     <li key={i} className={e.now ? 'is-now' : undefined}>
       {e.at !== null
-        ? <time dateTime={new Date(e.at).toISOString()} title={formatDate(e.at, a.dateFormat)}>{when(e.at)}</time>
+        ? <time dateTime={new Date(e.at).toISOString()} title={formatDateStyle(e.at, 'dateTime')}>{formatDate(e.at, a.dateFormat)}</time>
         : <span className="av-d-tl-time"><CornerDownRight size={11} aria-hidden /></span>}
       <span>{eventText(e)}</span>
     </li>

@@ -4,7 +4,7 @@ import { Bot, Check, CircleCheck, ClipboardCopy, Hash, MessageSquareShare, Monit
 import { isSameDay } from 'date-fns'
 import { useT } from '../../i18n/useT'
 import { plural, tf } from '../../i18n/format'
-import { formatDate } from '../../i18n/formatDate'
+import { formatDate, formatDateStyle } from '../../i18n/formatDate'
 import { OWN_KEYS_PROPS } from '../../lib/keyScope'
 import { htmlFromMarkdown } from '../../lib/markdownHtml'
 import { AGENT_ACCEPTED, AGENT_DESKTOP_SESSION_RE, AGENT_NO_SIGNAL, agentDesktopSessionHere } from '../../lib/agentTasks'
@@ -576,8 +576,10 @@ export function AgentReportPopover({
     (live || display === AGENT_NO_SIGNAL) && s.usage.live,
   ].filter(Boolean).join('\n')
 
-  // ── Timeline.
+  // When another device was asked to run it.
   const when = (at: number) => formatDate(at, isSameDay(at, now) ? s.timeFormat : s.dayFormat)
+
+  // ── Timeline.
   const lastSignal = Date.parse(meta?.lastSignal || '')
   const eventText = (e: AgentThreadEvent): ReactNode => {
     switch (e.kind) {
@@ -619,7 +621,7 @@ export function AgentReportPopover({
   const threadEvent = (e: AgentThreadEvent, i: number) => (
     <li key={i} className={`agent-report-ev agent-report-ev--${e.kind}${e.now ? ' is-now' : ''}`}>
       {e.at !== null
-        ? <time dateTime={new Date(e.at).toISOString()} title={formatDate(e.at, s.dateFormat)}>{when(e.at)}</time>
+        ? <time dateTime={new Date(e.at).toISOString()} title={formatDateStyle(e.at, 'dateTime')}>{formatDate(e.at, s.dateFormat)}</time>
         : <span className="agent-report-ev-time" />}
       <p>{eventText(e)}</p>
     </li>

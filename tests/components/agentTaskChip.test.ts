@@ -9,6 +9,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import { AgentTaskBox, AgentTaskTrigger } from '../../src/components/Editor/AgentTaskChip'
 import { AgentReportPopover } from '../../src/components/Editor/AgentReportPopover'
 import { resetAgentTasksStoreForTests, useAgentTasksStore } from '../../src/stores/agentTasksStore'
+import { useLanguageStore } from '../../src/stores/languageStore'
+import { getMessages } from '../../src/i18n'
+import { getDateLocale } from '../../src/i18n/dateLocale'
 import type { AgentBlock } from '../../src/types'
 
 declare global {
@@ -273,6 +276,21 @@ describe('AgentReportPopover', () => {
     expect(menu.querySelector('.agent-report-empty')).toBeNull()
     expect(labels()).toEqual(['Copy id', 'Discard', 'Back to the queue', 'Mark as done'])
     expect(menu.querySelector('.agent-report-btn--primary')?.textContent).toBe('Mark as done')
+  })
+
+  it('every event of the timeline has its date AND its time, of today or of another day, in the order of the UI language', () => {
+    const at = (day: number, h: number, m: number) => new Date(2026, 10, day, h, m).toISOString() // local: what is shown
+    setBlocks([{ id: 'aaaa1', meta: { state: 'review', startedAt: at(15, 9, 58), finishedAt: at(20, 10, 5) }, body: '' }])
+    const times = () => Array.from(mountReport({}).menu.querySelectorAll('.agent-report-ev time')).map((e) => e.textContent)
+    expect(times()).toEqual(['Nov 15, 09:58', 'Nov 20, 10:05'])
+    act(() => root?.unmount())
+    const before = useLanguageStore.getState()
+    useLanguageStore.setState({ lang: 'es', dict: getMessages('es'), dateLocale: getDateLocale('es') })
+    try {
+      expect(times()).toEqual(['15 nov, 09:58', '20 nov, 10:05'])
+    } finally {
+      act(() => useLanguageStore.setState(before))
+    }
   })
 
   it('shows what the task has spent; the agent and its model come after it, and only once it is over', () => {

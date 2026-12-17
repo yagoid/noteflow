@@ -389,9 +389,10 @@ html[data-color-scheme="light"] .agent-report {
 }
 .agent-report-scroll > * { flex-shrink: 0; }
 
-/* The timeline: a thin line on the left, a dot per event, the time in a column;
-   the current event's dot is filled with the state's colour. */
+/* The timeline: a thin line on the left, a dot per event, its date and time in a
+   column; the current event's dot is filled with the state's colour. */
 .agent-report-thread {
+  container: agent-thread / inline-size;
   margin: 0 0 0 7.5px;
   padding: 2px 0 0 18px;
   list-style: none;
@@ -425,11 +426,17 @@ html[data-color-scheme="light"] .agent-report {
 .agent-report-ev time,
 .agent-report-ev-time {
   flex: none;
-  width: 42px;
+  width: 13ch; /* "Dec 15, 14:30" */
   font-size: 11px;
   line-height: 18px;
   color: rgb(var(--text-muted));
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* A report dragged narrow, or in a small sticky: the time goes under the date. */
+@container agent-thread (max-width: 260px) {
+  .agent-report-ev time,
+  .agent-report-ev-time { width: 7ch; white-space: normal; }
 }
 .agent-report-ev p {
   margin: 0;
