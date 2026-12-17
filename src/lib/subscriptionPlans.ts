@@ -27,7 +27,7 @@ const formatters = new Map<Lang, Intl.NumberFormat>()
 export function formatPrice(amount: number, lang: Lang): string {
   let fmt = formatters.get(lang)
   if (!fmt) {
-    fmt = new Intl.NumberFormat(lang === 'es' ? 'es-ES' : 'en-IE', { style: 'currency', currency: 'EUR' })
+    fmt = new Intl.NumberFormat(lang === 'zh-CN' ? lang : lang === 'es' ? 'es-ES' : 'en-IE', { style: 'currency', currency: 'EUR' })
     formatters.set(lang, fmt)
   }
   return fmt.format(amount)

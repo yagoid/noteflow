@@ -33,8 +33,12 @@ export const settings = {
     system: 'Sistema',
     english: 'English',
     spanish: 'Español',
+    chinese: '简体中文',
     detected: 'Detectado: {lang}',
     activity: {
+      cellFormat: 'EEE d MMM',
+      sinceFormat: 'MMM yyyy',
+      axisFormat: 'd MMM',
       title: 'Actividad',
       since: 'desde {date}',
       notes: { one: 'nota', other: 'notas' },

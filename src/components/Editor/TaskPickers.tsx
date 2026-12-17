@@ -473,7 +473,7 @@ export function TaskMenuPopover({ trigger, due, alarm, importance, onChange, onC
               >
                 <Icon size={13} className="task-menu-quick-icon" />
                 <span className="task-menu-quick-label">{quickLabels[kind]}</span>
-                <span className="task-menu-quick-hint">{format(date, 'EEE d', { locale: dateLocale })}</span>
+                <span className="task-menu-quick-hint">{format(date, t.editor.task.dueWeekdayFormat, { locale: dateLocale })}</span>
               </button>
             )
           })}

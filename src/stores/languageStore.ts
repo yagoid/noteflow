@@ -4,7 +4,7 @@ import { getMessages, resolveLang, en, type Lang, type LanguageSetting, type Mes
 import { getDateLocale } from '../i18n/dateLocale'
 
 interface LanguageState {
-  /** The persisted user choice: 'system' | 'en' | 'es'. */
+  /** The persisted user choice: 'system' | 'en' | 'es' | 'zh-CN'. */
   setting: LanguageSetting
   /** The resolved language actually in use. */
   lang: Lang
@@ -22,6 +22,7 @@ function apply(
   setting: LanguageSetting,
 ): { setting: LanguageSetting; lang: Lang; dict: Messages; dateLocale: Locale | undefined } {
   const lang = resolveLang(setting)
+  if (typeof document !== 'undefined') document.documentElement.lang = lang
   return { setting, lang, dict: getMessages(lang), dateLocale: getDateLocale(lang) }
 }
 

@@ -107,5 +107,5 @@ export function getProfileFields(t: Messages): ProfileField[] {
  */
 export function detectLocale(): string {
   const lang = useLanguageStore.getState().lang
-  return lang === 'es' ? 'Spanish' : 'English'
+  return lang === 'zh-CN' ? 'Simplified Chinese' : lang === 'es' ? 'Spanish' : 'English'
 }

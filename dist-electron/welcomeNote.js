@@ -119,6 +119,93 @@ The **brain** button in the title bar shows your notes as a graph. From there yo
         },
     ],
 };
+const ZH_CN = {
+    title: '欢迎使用 NoteFlow',
+    sections: [
+        {
+            name: '欢迎',
+            body: (k) => `# 欢迎使用 NoteFlow
+
+NoteFlow 是一款常驻系统托盘的速记应用。在任何地方按 **${k.mod}+${k.shift}+Space** 即可显示或隐藏窗口。
+
+上方每个标签页都是这篇笔记的一个**分区**。点击标签或按 **${k.control}+Tab**，快速了解各项功能。
+
+> 这篇欢迎笔记仅保存在本机，即使编辑后也**不会同步**到 NoteFlow Cloud 或 GitHub。你可以随时删除它。
+`,
+        },
+        {
+            name: '笔记',
+            body: (k) => `## 创建
+
+- **${k.mod}+N** 新建笔记
+- **${k.mod}+${k.shift}+N** 新建临时笔记（24 小时后自动删除）
+
+## 查找
+
+- **${k.mod}+P** 打开命令面板，跳转到笔记或执行操作
+- **${k.mod}+${k.shift}+F** 搜索全部笔记
+
+## 整理
+
+- 在侧边栏用**分组**和**文件夹**整理笔记。
+- 收藏笔记（⭐）即可将它置顶。
+- 按住 **${k.mod}** 点击侧边栏中的笔记，即可并排打开。
+`,
+        },
+        {
+            name: '分区',
+            body: (k) => `一篇笔记可以有多个分区，就像上面的标签页一样。
+
+- **${k.mod}+T** 新建分区
+- **${k.mod}+W** 删除当前分区
+- **${k.control}+Tab** / **${k.control}+${k.shift}+Tab** 切换到下一分区或上一分区
+- 双击标签重命名，拖动排序，右键点击可更改颜色、创建副本或作为便签打开。
+`,
+        },
+        {
+            name: '写作',
+            body: (k) => `在分区内使用 **Markdown** 写作，编辑器会自动渲染格式。
+
+- **加粗**（${k.mod}+B）、*斜体*（${k.mod}+I）和 \`行内代码\`（${k.mod}+E）
+- 行首输入 \`#\` 创建标题，输入 \`-\` 创建列表
+- 输入 \`/\` 链接其他分区或插入文本片段
+
+\`\`\`js
+const idea = '趁灵感还在，赶紧记下来'
+\`\`\`
+
+## 任务
+
+- [x] 完成任务后勾选
+- [ ] 将鼠标悬停在任务上，设置截止日期、提醒或重要性
+- [ ] 试着勾选这一项
+
+按 **${k.mod}+M** 在 Markdown 模式（渲染格式）和文本模式（原样显示）之间切换。
+`,
+        },
+        {
+            name: '便签',
+            body: (k) => `将分区作为**便签**置于所有窗口上方：
+
+- **${k.mod}+S** 将当前分区作为便签打开
+- **${k.mod}+G** 将这篇笔记的所有分区作为便签打开
+
+便签与主窗口保持同步，会记住摆放位置，还能折叠成小条。
+`,
+        },
+        {
+            name: '同步与 AI',
+            body: () => `## 同步
+
+笔记以 Markdown 文件保存在本机。打开**设置 → 同步**，选择 **NoteFlow Cloud** 或 **GitHub 同步**（使用你的私有仓库），即可在多台设备上使用笔记。
+
+## AI
+
+点击标题栏的**知识图谱**按钮查看笔记之间的关系。你可以在这里启用本地 AI 查找相关笔记，也可以与笔记对话。
+`,
+        },
+    ],
+};
 const ES = {
     title: 'Bienvenida a NoteFlow',
     sections: [
@@ -213,7 +300,7 @@ El botón del **cerebro** en la barra de título muestra tus notas como un grafo
  * `.agents/context/note-format.md` § "`created` por sección").
  */
 function buildWelcomeNote(lang, platform, now, newId) {
-    const text = lang === 'es' ? ES : EN;
+    const text = lang === 'zh-CN' ? ZH_CN : lang === 'es' ? ES : EN;
     const keys = shortcutKeys(platform);
     const sections = text.sections.map((s) => ({
         id: newId(6),

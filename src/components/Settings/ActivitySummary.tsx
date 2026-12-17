@@ -83,11 +83,11 @@ export function ActivitySummary() {
 
   const fmt = (d: Date, pattern: string) => format(d, pattern, { locale: dateLocale })
   // Native tooltip of each cell: short local date · touched or not (· today on the last one)
-  const cellDates = cellDays.map((d) => fmt(d, 'EEE d MMM'))
+  const cellDates = cellDays.map((d) => fmt(d, tA.cellFormat))
   const cellTitle = (i: number, on: boolean) =>
     [cellDates[i], on ? tA.cellTouched : tA.cellUntouched, ...(i === FOCUS_DAYS - 1 ? [tA.today] : [])].join(' · ')
 
-  const since = totals.oldestCreated ? fmt(new Date(totals.oldestCreated), 'MMM yyyy') : null
+  const since = totals.oldestCreated ? fmt(new Date(totals.oldestCreated), tA.sinceFormat) : null
   const tasksProgress = totals.tasksTotal > 0 ? totals.tasksDone / totals.tasksTotal : 0
 
   return (
@@ -166,7 +166,7 @@ export function ActivitySummary() {
               <div className="flex flex-shrink-0 gap-2">
                 {Array.from({ length: BLOCKS }, (_, b) => (
                   <div key={b} className="flex justify-between whitespace-nowrap" style={{ width: BLOCK_W }}>
-                    <span>{fmt(cellDays[b * BLOCK_DAYS], 'd MMM')}</span>
+                    <span>{fmt(cellDays[b * BLOCK_DAYS], tA.axisFormat)}</span>
                     {b === BLOCKS - 1 && <span>{tA.today}</span>}
                   </div>
                 ))}

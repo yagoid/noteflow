@@ -166,10 +166,10 @@ const api = {
   getUiSettings: (): UiSettingsPayload => ipcRenderer.sendSync('ui-settings:get'),
   // Partial patch — main merges it over what is on disk (see ui-settings:set).
   setUiSettings: (patch: UiSettingsPayload): Promise<void> => ipcRenderer.invoke('ui-settings:set', patch),
-  getLanguage: (): 'en' | 'es' | 'system' => ipcRenderer.sendSync('settings:get-language'),
-  setLanguage: (setting: 'en' | 'es' | 'system') => ipcRenderer.send('settings:set-language', setting),
-  onLanguageChanged: (callback: (setting: 'en' | 'es' | 'system') => void) => {
-    const wrapper = (_event: any, setting: 'en' | 'es' | 'system') => callback(setting)
+  getLanguage: (): import('./i18n').LanguageSetting => ipcRenderer.sendSync('settings:get-language'),
+  setLanguage: (setting: import('./i18n').LanguageSetting) => ipcRenderer.send('settings:set-language', setting),
+  onLanguageChanged: (callback: (setting: import('./i18n').LanguageSetting) => void) => {
+    const wrapper = (_event: any, setting: import('./i18n').LanguageSetting) => callback(setting)
     ipcRenderer.on('language-changed', wrapper)
     return () => ipcRenderer.removeListener('language-changed', wrapper)
   },

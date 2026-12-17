@@ -5,6 +5,7 @@
 // tests/lib/agentTaskUi.test.ts.
 // Docs: `.agents/context/agent-tasks/ui.md`.
 
+import type { Lang } from '../i18n/types'
 import {
   AGENT_ACCEPTED,
   AGENT_FINISHED_STATES,
@@ -407,11 +408,11 @@ export function agentUsage(meta: Readonly<Record<string, string>> | null | undef
 }
 
 const usageFormats = new Map<string, Intl.NumberFormat>()
-function usageFormat(lang: 'en' | 'es', kind: 'tokens' | 'usd'): Intl.NumberFormat {
+function usageFormat(lang: Lang, kind: 'tokens' | 'usd'): Intl.NumberFormat {
   let fmt = usageFormats.get(lang + kind)
   if (!fmt) {
     fmt = new Intl.NumberFormat(
-      lang === 'es' ? 'es-ES' : 'en-US',
+      lang === 'zh-CN' ? lang : lang === 'es' ? 'es-ES' : 'en-US',
       kind === 'usd' ? { style: 'currency', currency: 'USD' } : { notation: 'compact', maximumFractionDigits: 1 },
     )
     usageFormats.set(lang + kind, fmt)
@@ -420,7 +421,7 @@ function usageFormat(lang: 'en' | 'es', kind: 'tokens' | 'usd'): Intl.NumberForm
 }
 
 /** A count of tokens for the UI: "950", "12.3K" / "12,3 mil", "1.2M" / "1,2 M". */
-export function formatAgentTokens(tokens: number, lang: 'en' | 'es'): string {
+export function formatAgentTokens(tokens: number, lang: Lang): string {
   return usageFormat(lang, 'tokens').format(tokens)
 }
 
@@ -429,7 +430,7 @@ export function formatAgentTokens(tokens: number, lang: 'en' | 'es'): string {
  * under a cent, "≥ …" when some model of it has no price (`partial`). Null
  * without one, or when all that is known is "at least less than a cent".
  */
-export function formatAgentUsd(usd: number | null, lang: 'en' | 'es', partial = false): string | null {
+export function formatAgentUsd(usd: number | null, lang: Lang, partial = false): string | null {
   if (usd === null) return null
   const fmt = usageFormat(lang, 'usd')
   if (usd < 0.01) return partial ? null : `< ${fmt.format(0.01)}`
