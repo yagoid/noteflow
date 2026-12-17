@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { en } from '../../src/i18n/en'
 import { es } from '../../src/i18n/es'
+import { zhCN } from '../../src/i18n/zh-CN'
+import { getMessages } from '../../electron/i18n'
 
-// Guards the EN/ES message trees against the failure modes TypeScript can't see:
+// Guards the message trees against the failure modes TypeScript can't see:
 // keys that slip through via `as any`, empty strings, and — the most likely
 // translation bug — a `{placeholder}` present in one language but not the other.
 
@@ -31,32 +33,36 @@ function leafMap(tree: Tree): Map<string, string> {
   return new Map(leaves(tree))
 }
 
-describe('i18n EN/ES parity', () => {
-  const enLeaves = leafMap(en as unknown as Tree)
-  const esLeaves = leafMap(es as unknown as Tree)
+describe.each([
+  ['es', en, es],
+  ['zh-CN', en, zhCN],
+  ['electron zh-CN', getMessages('en'), getMessages('zh-CN')],
+] as const)('i18n parity: %s', (locale, source, target) => {
+  const enLeaves = leafMap(source as unknown as Tree)
+  const translated = leafMap(target as unknown as Tree)
 
   it('has the exact same set of keys in both languages', () => {
     const enKeys = [...enLeaves.keys()].sort()
-    const esKeys = [...esLeaves.keys()].sort()
-    expect(esKeys).toEqual(enKeys)
+    const translatedKeys = [...translated.keys()].sort()
+    expect(translatedKeys).toEqual(enKeys)
   })
 
   it('has no empty string values', () => {
     for (const [path, value] of enLeaves) {
       expect(value.length, `en.${path} is empty`).toBeGreaterThan(0)
     }
-    for (const [path, value] of esLeaves) {
-      expect(value.length, `es.${path} is empty`).toBeGreaterThan(0)
+    for (const [path, value] of translated) {
+      expect(value.length, `${locale}.${path} is empty`).toBeGreaterThan(0)
     }
   })
 
   it('has matching {placeholder} sets for every string', () => {
     for (const [path, enValue] of enLeaves) {
-      const esValue = esLeaves.get(path)
-      expect(esValue, `es is missing ${path}`).toBeDefined()
+      const translation = translated.get(path)
+      expect(translation, `${locale} is missing ${path}`).toBeDefined()
       const enVars = [...placeholders(enValue)].sort()
-      const esVars = [...placeholders(esValue as string)].sort()
-      expect(esVars, `placeholder mismatch at ${path}`).toEqual(enVars)
+      const translatedVars = [...placeholders(translation as string)].sort()
+      expect(translatedVars, `placeholder mismatch at ${path}`).toEqual(enVars)
     }
   })
 })
