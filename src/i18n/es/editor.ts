@@ -199,9 +199,16 @@ export const editor = {
     sortCheckedDescription: 'Lleva al final las tareas marcadas de esta lista',
     table: 'Tabla',
     tableDescription: 'Una tabla de 3 × 3 con fila de encabezado',
+    formula: 'Fórmula',
+    formulaDescription: 'LaTeX, en su línea o dentro del texto',
     noCommands: 'Sin comandos',
     snippetsHeading: 'Fragmentos',
     snippet: 'Fragmento',
+  },
+
+  math: {
+    field: 'Fórmula en LaTeX',
+    tooLong: 'Esta fórmula es demasiado larga para mostrarla',
   },
 
   sectionLink: {

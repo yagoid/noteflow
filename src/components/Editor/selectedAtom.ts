@@ -1,5 +1,5 @@
 // Blocks that a node selection can cover whole and that must never be REPLACED by what is
-// typed, pasted or inserted: the drawing block and the divider (horizontal rule). Only
+// typed, pasted or inserted: the drawing block, the formula block and the divider. Only
 // Backspace / Delete remove them; anything else goes to a paragraph right below.
 // ProseMirror's default is to replace the selected node — arrowing onto a divider and
 // typing wiped it, and with a drawing ending a section, Ctrl+End and typing did the same.
@@ -10,7 +10,7 @@ import type { EditorView } from '@tiptap/pm/view'
 import { caretBesideBlock } from '../../lib/blockEdges'
 
 export const HORIZONTAL_RULE_NODE_NAME = 'horizontalRule'
-const KEPT_NODES: readonly string[] = ['drawingBlock', HORIZONTAL_RULE_NODE_NAME]
+const KEPT_NODES: readonly string[] = ['drawingBlock', 'mathBlock', HORIZONTAL_RULE_NODE_NAME]
 
 /** The position of the kept block (of type `name`, or any) the selection is on as a whole, if any. */
 export function selectedAtomPos(selection: Selection, name?: string): number | null {

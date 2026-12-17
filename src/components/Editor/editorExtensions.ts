@@ -29,6 +29,7 @@ import { SectionRelation } from './SectionRelation'
 import { KanbanBoard } from './KanbanBoard'
 import { DrawingBlock } from './DrawingBlock'
 import { Divider } from './Divider'
+import { MathBlock, MathInline } from './MathNodes'
 import { COLUMN_WIDTH_ATTR, COLUMN_WIDTH_VAR, widthFromAttr, widthOfColwidth } from '../../lib/tableWidth'
 import { withLanguageDetection } from '../../lib/codeLanguage'
 
@@ -210,6 +211,9 @@ export function schemaExtensions(opts: SchemaOptions = {}): Extensions {
       : Link.configure({ openOnClick: false, autolink: false }),
     ResizableImage.configure({ inline: true, allowBase64: true, displaySrc: opts.imageSrc ?? null }),
     Divider,
+    // `$…$` and `$$…$$` formulas, also in plain Markdown (Obsidian's and GitHub's syntax).
+    MathInline,
+    MathBlock,
     // resizable:false — no prosemirror-tables column resizing (its px widths and
     // TableView wrapper): columns fit their content unless the user gives one a
     // width, from the table controls (TableControls.tsx resize strips →

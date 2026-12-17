@@ -6,6 +6,7 @@ import { useNotesStore } from '../../stores/notesStore'
 import { proseFontStack, useEditorSettingsStore } from '../../stores/editorSettingsStore'
 import { useSectionHoverPreview } from '../SectionPreview/hoverPreviewContext'
 import { htmlFromMarkdown } from '../../lib/markdownHtml'
+import { dollarsFromTexDelimiters } from '../../lib/mathDelimiters'
 import { buildStarterSuggestions, splitSuggestions } from '../../lib/chatSuggestions'
 import { chatActivityCue, msUntilStalled } from '../../lib/chatActivity'
 import { useT } from '../../i18n/useT'
@@ -167,7 +168,8 @@ function ChatActivityIndicator() {
 function MarkdownMessage({ content }: { content: string }) {
   // Hide the trailing suggestion marker/block live while streaming (the store keeps the
   // raw content until the turn finishes; suggestions become chips below the chat).
-  const html = useMemo(() => htmlFromMarkdown(splitSuggestions(content).visible, { columnWidths: false }), [content])
+  // TeX in `\(…\)` / `\[…\]`, as many models write it, shows as a formula too.
+  const html = useMemo(() => htmlFromMarkdown(dollarsFromTexDelimiters(splitSuggestions(content).visible), { columnWidths: false }), [content])
   // Rendered outside the editor that defines --prose-font-family: set it here so the
   // reply follows the editor font setting instead of the CSS fallback (JetBrains Mono).
   const proseFont = proseFontStack(useEditorSettingsStore((s) => s.fontFamily))

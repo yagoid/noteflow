@@ -8,6 +8,7 @@ import { countKanbanMatches } from '../../lib/kanbanSearch'
 import { KANBAN_NODE_NAME, normalizeBoard } from '../../lib/kanbanOps'
 import { drawingFromHtmlData, countDrawingMatches, type DrawingHtmlData } from '../../lib/drawing/drawingBlock'
 import { DRAWING_NODE_NAME } from './drawingCommands'
+import { MATH_BLOCK_NODE_NAME, MATH_INLINE_NODE_NAME } from './MathNodes'
 
 interface Match {
   from: number
@@ -15,8 +16,8 @@ interface Match {
   /** Set for a match inside an atom kanban board (from/to = the whole node):
    *  its running number among that board's matches. The NodeView paints it. */
   boardIndex?: number
-  /** Set for a match inside an atom drawing block (from/to = the whole node). */
-  drawing?: boolean
+  /** Set for a match inside an atom marked as a whole: a drawing block, a formula (from/to = the node). */
+  whole?: boolean
 }
 
 /** Decoration spec the kanban NodeView reads to highlight its own matches. */
@@ -53,7 +54,13 @@ function findMatches(doc: ProseMirrorNode, regex: RegExp | null): Match[] {
     if (node.type.name === DRAWING_NODE_NAME) {
       const block = drawingFromHtmlData(node.attrs.drawing as DrawingHtmlData)
       const count = block ? countDrawingMatches(block, regex) : 0
-      for (let i = 0; i < count; i++) matches.push({ from: pos, to: pos + node.nodeSize, drawing: true })
+      for (let i = 0; i < count; i++) matches.push({ from: pos, to: pos + node.nodeSize, whole: true })
+      return false
+    }
+    // A formula: what its TeX says.
+    if (node.type.name === MATH_INLINE_NODE_NAME || node.type.name === MATH_BLOCK_NODE_NAME) {
+      const count = [...(node.attrs.tex as string).matchAll(regex)].filter((m) => m[0]).length
+      for (let i = 0; i < count; i++) matches.push({ from: pos, to: pos + node.nodeSize, whole: true })
       return false
     }
     if (!node.isText) return
@@ -75,9 +82,9 @@ function findMatches(doc: ProseMirrorNode, regex: RegExp | null): Match[] {
 // the selection alone: the board paints it and InNoteSearchBar scrolls the
 // active `.nf-search-match-active` element into view.
 function selectMatch(tr: Transaction, match: Match) {
-  // …and so does one inside a drawing: the block itself is the match (marked by a node
+  // …and so does one inside a drawing or a formula: the block itself is the match (marked by a node
   // decoration, which the search bar scrolls to).
-  if (match.boardIndex !== undefined || match.drawing) return
+  if (match.boardIndex !== undefined || match.whole) return
   tr.setSelection(TextSelection.create(tr.doc, match.from, match.to))
   tr.scrollIntoView()
 }
@@ -183,13 +190,13 @@ export const SearchHighlight = Extension.create<unknown, SearchHighlightStorage>
             // One node decoration per board carrying the query; the NodeView
             // re-renders when it changes and highlights inside its cards.
             const boards = new Map<number, KanbanSearchSpec & { to: number }>()
-            // A drawing with matches is marked as a whole (several matches, one block).
-            const drawings = new Map<number, { to: number; active: boolean }>()
+            // A drawing or a formula with matches is marked as a whole (several matches, one node).
+            const atoms = new Map<number, { to: number; active: boolean }>()
             s.matches.forEach((m, i) => {
-              if (m.drawing) {
-                const d = drawings.get(m.from) ?? { to: m.to, active: false }
+              if (m.whole) {
+                const d = atoms.get(m.from) ?? { to: m.to, active: false }
                 if (i === s.activeIndex) d.active = true
-                drawings.set(m.from, d)
+                atoms.set(m.from, d)
                 return
               }
               if (m.boardIndex === undefined) {
@@ -206,7 +213,7 @@ export const SearchHighlight = Extension.create<unknown, SearchHighlightStorage>
               if (i === s.activeIndex) board.active = m.boardIndex
               boards.set(m.from, board)
             })
-            for (const [from, { to, active }] of drawings) {
+            for (const [from, { to, active }] of atoms) {
               decos.push(Decoration.node(from, to, { class: active ? 'nf-search-match nf-search-match-active' : 'nf-search-match' }))
             }
             for (const [from, { to, ...kanbanSearch }] of boards) {

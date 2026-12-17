@@ -1,8 +1,10 @@
 import { Extension } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { isHistoryTransaction } from '@tiptap/pm/history'
 import { SuggestionPluginKey } from '@tiptap/suggestion'
+import { formulasInInserted } from './MathEditing'
 import { dispatchOwnUndoStep } from './tableOps'
 import { useAiAutocompleteStore } from '../../stores/aiAutocompleteStore'
 import {
@@ -68,6 +70,15 @@ function completionPos(state: EditorState): number | null {
     if (name === 'table' || name === 'codeBlock') return null
   }
   return $pos.pos
+}
+
+/** The text around the caret that the model gets: a formula as its source, any other node without text as a line break. */
+export function completionContext(doc: PMNode, pos: number): { before: string; after: string } {
+  const leaf = (node: PMNode) => node.type.spec.leafText?.(node) ?? '\n'
+  return {
+    before: doc.textBetween(0, pos, '\n', leaf).slice(-AUTOCOMPLETE_BEFORE_CHARS),
+    after: doc.textBetween(pos, doc.content.size, '\n', leaf).slice(0, AUTOCOMPLETE_AFTER_CHARS),
+  }
 }
 
 /** Caret (or a selection) inside a paragraph that hangs from the document, directly or
@@ -169,9 +180,8 @@ export const AiGhostText = Extension.create<AiGhostTextOptions>({
       if (ghostKey.getState(state)?.ghost || slashMenuOpen(state)) return
       const pos = completionPos(state)
       if (pos === null) return
-      const before = state.doc.textBetween(0, pos, '\n', '\n').slice(-AUTOCOMPLETE_BEFORE_CHARS)
+      const { before, after } = completionContext(state.doc, pos)
       if (!hasEnoughContext(before) || endsSentence(before)) return
-      const after = state.doc.textBetween(pos, state.doc.content.size, '\n', '\n').slice(0, AUTOCOMPLETE_AFTER_CHARS)
 
       const id = `ac-${Date.now()}-${++requestSeq}`
       inFlight = { id, pos, doc: state.doc }
@@ -254,7 +264,8 @@ export const AiGhostText = Extension.create<AiGhostTextOptions>({
               // Its own undo step (the history group is closed before and after: one Ctrl+Z
               // removes the suggestion only, not the typing around it). It carries our meta,
               // so it doesn't count as typing: no new request until the user types again.
-              dispatchOwnUndoStep(view, view.state.tr.insertText(ghost.text, ghost.pos).setMeta(ghostKey, { type: 'clear' } satisfies GhostMeta).scrollIntoView())
+              const tr = formulasInInserted(view.state.tr.insertText(ghost.text, ghost.pos), ghost.pos, ghost.pos + ghost.text.length)
+              dispatchOwnUndoStep(view, tr.setMeta(ghostKey, { type: 'clear' } satisfies GhostMeta).scrollIntoView())
               return true
             }
             if (event.key === 'Escape') {

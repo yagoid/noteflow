@@ -4,6 +4,7 @@
 // htmlToMarkdown expects (it must run in the renderer — DOMParser), and convert.
 // Page metadata (properties table, description) and images are dropped for v1.
 import { htmlToMarkdown } from './markdownHtml'
+import { asInlineMath, mathFromElement, mathToHtml } from './mathMarkdown'
 
 /** Reads the page title from a Notion <body> fragment, if present. */
 export function notionTitle(bodyHtml: string): string | null {
@@ -40,10 +41,33 @@ function wrapLooseInline(doc: Document, el: Element): void {
   flush(null)
 }
 
+/**
+ * Notion exports a formula as KaTeX's markup, its TeX in an annotation, inside a
+ * `figure.equation` (a block) or a `span.notion-text-equation-token`, next to a
+ * <style> and zero-width spaces. Each becomes our own element before the steps
+ * below, which would drop the figure (it has no link).
+ */
+function replaceEquations(root: Element): void {
+  for (const el of Array.from(root.querySelectorAll('.katex-display, .katex'))) {
+    if (!root.contains(el)) continue
+    const math = mathFromElement(el)
+    if (!math) continue
+    const own = el.closest('figure.equation, .notion-text-equation-token')
+    const target = own && own.querySelectorAll('.katex').length === 1 ? own : el
+    const block = 'block' in math && !target.closest('li, td, th, p')
+    const holder = root.ownerDocument.createElement('div')
+    holder.innerHTML = mathToHtml(block ? math : asInlineMath(math))
+    target.replaceWith(holder.firstElementChild!)
+  }
+  for (const style of Array.from(root.querySelectorAll('style'))) style.remove()
+}
+
 /** Converts a Notion <body> fragment to markdown (content only, no title). */
 export function notionBodyToMarkdown(bodyHtml: string): string {
   const doc = new DOMParser().parseFromString(`<body>${bodyHtml}</body>`, 'text/html')
   const root = doc.querySelector('.page-body') ?? doc.body
+
+  replaceEquations(root)
 
   // To-do lists → TipTap task lists (checkbox state → data-checked).
   for (const ul of Array.from(root.querySelectorAll('ul.to-do-list'))) {

@@ -10,6 +10,7 @@ import { act } from 'react'
 import { load, save } from '../helpers/editorPipeline'
 import { decryptSections } from '../../src/lib/cryptoUtils'
 import { useNotesStore } from '../../src/stores/notesStore'
+import { insertFormula } from '../../src/components/Editor/MathEditing'
 import { openLiveNote, type LiveNote, type Pane } from '../helpers/liveNote'
 
 const R = '🤖'
@@ -296,6 +297,85 @@ describe('undo', () => {
     await live.settle()
     expect(pane.text()).toContain('from the agent')
     expect(live.writes).toHaveLength(0) // not even in the editor's own Markdown
+  })
+})
+
+describe('the field of a formula, open', () => {
+  const field = () => document.querySelector<HTMLTextAreaElement>('.math-popover textarea')
+  const write = (tex: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), tex)
+    field()!.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const key = (name: string) => act(async () => { field()!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })) })
+  /** A formula inserted right after `after`, or alone in a new item below it. */
+  async function insert(pane: Pane, after: string, newItem = false): Promise<void> {
+    await pane.type(after, '')
+    await act(async () => {
+      if (newItem) pane.editor().commands.splitListItem('listItem')
+      insertFormula(pane.editor())
+    })
+    expect(field()!.value).toBe('')
+  }
+
+  // In a text, and alone in an item: without its formula, that one isn't in the markdown.
+  for (const [before, after, want] of [['a: b', 'a:', 'a:$x$ b'], ['- uno\n- dos', 'uno', '- uno\n- $x$\n- dos']]) {
+    it(`still empty, what arrives waits for it: ${JSON.stringify(before)}`, async () => {
+      const pane = await open('rich', `top\n\n${before}`)
+      await insert(pane, after, after === 'uno')
+      const input = field()
+      await live.tick(500)
+      live.external('a', (c) => c.replace('top', 'top!'))
+      await live.tick(2000)
+      expect(field()).toBe(input)
+      await write('x')
+      await live.settle()
+      expect(field()).toBe(input)
+      expect(live.content()).toBe(`top!\n\n${want}`)
+      expect(pane.text()).toBe(live.content())
+    })
+  }
+
+  it('left empty, what arrived goes in', async () => {
+    const pane = await open('rich', 'top\n\na b')
+    await insert(pane, 'a')
+    live.external('a', (c) => c.replace('top', 'top!'))
+    await live.tick(1000)
+    expect(pane.text()).toBe('top\n\na b')
+    await key('Escape')
+    await live.settle()
+    expect(live.content()).toBe('top!\n\na b')
+    expect(pane.text()).toBe(live.content())
+  })
+
+  it('half typed while contents keep arriving: what is typed goes on, and everything is there', async () => {
+    const pane = await open('rich', 'top\n\na: b\n\nend')
+    await insert(pane, 'a:')
+    const tex = 'x \\frac{1}{2} \\ '
+    for (let i = 1; i <= tex.length; i++) {
+      await write(tex.slice(0, i))
+      if (i % 4 === 0) live.external('a', (c) => c.replace(/^top.*$/m, `top ${i}`).replace(/^end.*$/m, `end ${i}`))
+      await live.tick(i % 3 === 0 ? 450 : 90)
+      expect(field()!.value).toBe(tex.slice(0, i))
+    }
+    await write(`${tex}y`)
+    await live.settle()
+    expect(live.content()).toBe(`top 16\n\na:$${tex}y$ b\n\nend 16`)
+    expect(pane.text()).toBe(live.content())
+  })
+
+  it('its line deleted there: closes, and nothing is written over what came', async () => {
+    const pane = await open('rich', '- $a$\n- $b$')
+    await act(async () => {
+      const e = pane.editor()
+      e.commands.setNodeSelection(3)
+      e.view.someProp('handleKeyDown', (f) => f(e.view, new KeyboardEvent('keydown', { key: 'Enter' })))
+    })
+    expect(field()!.value).toBe('a')
+    live.external('a', () => '- $b$')
+    await live.settle()
+    expect(field()).toBeNull()
+    expect(live.content()).toBe('- $b$')
+    expect(pane.text()).toBe('- $b$')
   })
 })
 

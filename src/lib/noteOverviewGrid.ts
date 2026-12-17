@@ -5,6 +5,7 @@
 
 import { htmlFromMarkdown, type MarkdownHtmlOptions } from './markdownHtml'
 import { escapeHtml } from './markdownInline'
+import { matchMathBlock } from './mathMarkdown'
 import { stripAgentMarkers } from './agentTasks'
 import { mapDrawingBlocks, sceneSummary } from './drawing/drawingCollapse'
 
@@ -354,8 +355,17 @@ function clipHoldingImagesOnly(markdown: string, maxChars: number): { text: stri
   if ((clipped.split(IMAGE_HOLD).length - 1) % 2 === 1) clipped = clipped.slice(0, clipped.lastIndexOf(IMAGE_HOLD))
   clipped = clipped.replace(/\s+$/, '')
   let inFence = false
-  for (const l of clipped.split('\n')) {
-    if (inFence ? FENCE_CLOSE_RE.test(l) : FENCE_OPEN_RE.test(l)) inFence = !inFence
+  // A formula block the cut halved is left out: without its `$$` it would show as raw TeX.
+  const lines = text.split('\n')
+  const kept = clipped.split('\n')
+  for (let i = 0; i < kept.length; i++) {
+    const math = inFence ? null : matchMathBlock(lines, i)
+    if (math && (math.end >= kept.length || kept[math.end] !== lines[math.end])) {
+      if (i > 0) clipped = kept.slice(0, i).join('\n').replace(/\s+$/, '')
+      break
+    }
+    if (math) i = math.end
+    else if (inFence ? FENCE_CLOSE_RE.test(kept[i]) : FENCE_OPEN_RE.test(kept[i])) inFence = !inFence
   }
   return { text: inFence ? `${clipped}\n\`\`\`` : clipped, held }
 }
@@ -364,7 +374,7 @@ function clipHoldingImagesOnly(markdown: string, maxChars: number): { text: stri
  * The start of a long section, cut for its card preview so a huge section doesn't build a
  * huge DOM per card: up to `maxChars`, preferably at a block boundary (blank line) or else
  * a line break, closing a code fence the cut left open (or the rest of the preview would
- * render as code-fence text). A pasted image counts PREVIEW_IMAGE_CHARS, not its data URI's
+ * render as code-fence text) and leaving out a `$$` formula block it would halve. A pasted image counts PREVIEW_IMAGE_CHARS, not its data URI's
  * length, and the cut never splits one (an image left without its `)` is dropped); a
  * drawing block counts PREVIEW_DRAWING_CHARS and is kept whole or left out. Short
  * markdown is returned as is. The cards render through sectionPreviewHtml (same clipping).

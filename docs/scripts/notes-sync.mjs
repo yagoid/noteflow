@@ -20,6 +20,7 @@ import { lf, rewriteCopy } from './web-copy.mjs'
 export const COPIES = {
   'markdownHtml.ts': 'markdownHtml.ts',
   'markdownInline.ts': 'markdownInline.ts',
+  'mathMarkdown.ts': 'mathMarkdown.ts',
   'kanban.ts': 'kanban.ts',
   'tableWidth.ts': 'tableWidth.ts',
   'drawing/drawingBlock.ts': 'drawingBlock.ts',
@@ -41,6 +42,7 @@ export const IMPORTS = {
   './drawing/drawingBlock': './drawingBlock',
   './markdownInline': './markdownInline',
   '../markdownInline': './markdownInline',
+  './mathMarkdown': './mathMarkdown',
   './tableWidth': './tableWidth',
   './agentTasks': './agentTasks',
 }

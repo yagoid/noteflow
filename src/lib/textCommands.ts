@@ -7,6 +7,7 @@
 import type { Editor } from '@tiptap/core'
 import { TextSelection, type EditorState } from '@tiptap/pm/state'
 import { isEditorWidgetTarget } from './editorFocus'
+import { mathElementsIn, withMathSources } from './mathElement'
 import { wholeEditorTextForClipboard } from './sectionClipboard'
 import { isSpellingCommand, isTextField, pointInRects, suggestionOf, type TextMenuCommand, type TextMenuTarget } from './textContextMenu'
 
@@ -116,7 +117,9 @@ function writeClipboard(text: string, html?: string): void {
 function copyAll(owner: TextOwner): void {
   if (owner.kind === 'field') writeClipboard(owner.field.value)
   else if (owner.kind === 'text') {
-    if (owner.whole) writeClipboard(owner.whole.innerText, owner.whole.innerHTML)
+    const { whole } = owner
+    // Formulas as their source, not the pieces KaTeX draws them with.
+    if (whole) withMathSources(mathElementsIn(whole), () => writeClipboard(whole.innerText, whole.innerHTML))
   } else {
     const { view, state: { doc } } = owner.editor
     const { dom } = view.serializeForClipboard(doc.slice(0, doc.content.size))

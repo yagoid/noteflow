@@ -1,0 +1,110 @@
+/* ── Formulas (lib/mathElement.ts: <nf-math>; MathPopover.tsx: its field) ──────────────────
+   Wherever a formula shows: the editor, the previews, the chat. KaTeX takes the colour and
+   the size of the text around it. */
+nf-math .katex {
+  /* KaTeX's own is 1.21em: too big beside the editor's fonts, and it opens up the lines. */
+  font-size: 1.08em;
+  line-height: 1.2;
+  text-indent: 0;
+}
+nf-math[data-display='block'] {
+  display: block;
+  margin: 0.9em 0;
+  text-align: center;
+}
+nf-math[data-display='block'] .katex { font-size: 1.16em; }
+nf-math .katex-display {
+  /* The margin goes outside; inside, room for what sticks out of the line box (the tail of
+     an integral, the 2px KaTeX lets out on the right), which overflow-x would cut or give a
+     scrollbar of its own. */
+  margin: 0;
+  padding: 0.25em 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+/* The numbers `align` and the like give each line: the same formula shows in the note and in
+   its previews, so they would mean nothing. A `\tag{…}` shows. */
+nf-math .katex .katex-html .eqn-num { display: none; }
+
+/* `$$…$$` inside a text: display style, on the line. */
+nf-math[data-delim='$$']:has(.katex-display) {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+/* The source, while KaTeX loads. Its line breaks are the writer's. */
+nf-math[data-display='block']:not(:has(.katex)) { white-space: pre-wrap; }
+
+.nf-math-error {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.9em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-decoration: underline dotted rgb(var(--red) / 0.8);
+  text-underline-offset: 3px;
+}
+
+/* The place of a formula with nothing in it yet. */
+.nf-math-empty {
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.2em;
+  border: 1px dashed rgb(var(--text-muted) / 0.7);
+  border-radius: 3px;
+}
+
+/* In the editor: a click edits it. */
+.prose-editor .ProseMirror[contenteditable='true'] nf-math {
+  cursor: pointer;
+  border-radius: 3px;
+}
+.prose-editor .ProseMirror nf-math:is(.ProseMirror-selectednode, [data-editing]) {
+  outline: none;
+  background: rgb(var(--accent) / 0.14);
+}
+/* Taken whole by a selection of text: one even tint, not the browser's on each glyph. */
+.prose-editor .ProseMirror nf-math.nf-math-selected { background: rgba(122, 162, 247, 0.25); }
+.prose-editor .ProseMirror nf-math ::selection { background: transparent; }
+
+.math-popover {
+  position: fixed;
+  z-index: 9999;
+  max-width: min(480px, calc(100vw - 16px));
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgb(var(--bg-2));
+  box-shadow: 0 0 0 1px rgb(var(--border)), 0 12px 28px -12px rgb(0 0 0 / 0.55);
+  color: rgb(var(--text));
+}
+html[data-color-scheme='light'] .math-popover {
+  box-shadow: 0 0 0 1px rgb(var(--border)), 0 12px 28px -12px rgb(0 0 0 / 0.2);
+}
+.math-popover textarea {
+  display: block;
+  /* Grows with the TeX, both ways. */
+  field-sizing: content;
+  min-width: min(220px, calc(100vw - 36px));
+  max-width: 100%;
+  max-height: min(240px, 40vh);
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: inherit;
+  font: 13px/1.55 'JetBrains Mono', monospace;
+  font-variant-ligatures: none;
+  overflow-wrap: anywhere;
+}
+.math-popover textarea::placeholder { color: rgb(var(--text-muted) / 0.7); }
+.math-popover-error {
+  /* As wide as the field, whatever it says. */
+  contain: inline-size;
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgb(var(--red));
+  overflow-wrap: anywhere;
+}

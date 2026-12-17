@@ -13,7 +13,7 @@
 El editor TipTap guarda Markdown plano en el cuerpo de la sección. El CLI y la app móvil leen y
 escriben el mismo Markdown, así que el ciclo md → html → md tiene que ser estable: cualquier asimetría
 reescribe las notas del usuario en silencio al guardar. Las tablas están en
-`.agents/context/editor/tables.md`.
+`.agents/context/editor/tables.md` y las fórmulas LaTeX en `.agents/context/editor/math.md`.
 
 ## Dónde vive la conversión
 
@@ -36,7 +36,7 @@ reescribe las notas del usuario en silencio al guardar. Las tablas están en
 ### Espejo en la app móvil
 
 `noteflow-mobile/src/editor-web/converters.ts` (repo aparte) es una copia literal de
-`markdownHtml.ts`, con `kanban.ts`, `markdownInline.ts` y `tableWidth.ts` también copiados bajo los
+`markdownHtml.ts`, con `kanban.ts`, `markdownInline.ts`, `mathMarkdown.ts` y `tableWidth.ts` también copiados bajo los
 mismos nombres. Todo cambio en estos ficheros se porta al móvil como diff; nunca se edita allí primero.
 El esquema del editor web móvil se mantiene a la par (por ejemplo, ítems de lista `paragraph+ list*`).
 
@@ -87,8 +87,8 @@ Nunca se relaja una aserción. Un bug de «línea que vuelve» de una nota real 
 ### Orden de detección de bloque
 
 `blockKind` es la única función que decide el tipo de bloque (la usan el render y `groupBlocks`):
-code fence → heading → HR → kanban → lista → blockquote → tabla → párrafo. Pipeline: pre-pasadas
-`isolateCodeFences` → `isolateKanbanBlocks`, split por `\n\n`, `groupBlocks` y `blockToHtml` por bloque.
+code fence → fórmula → heading → HR → kanban → lista → blockquote → tabla → párrafo. Pipeline: pre-pasadas
+`isolateCodeFences` → `isolateKanbanBlocks` → `isolateMathBlocks`, split por `\n\n`, `groupBlocks` y `blockToHtml` por bloque.
 
 ### Invariante del separador en `blockElToMd`
 
@@ -165,7 +165,8 @@ celda pegada de una hoja de cálculo) no puede volver en cursiva.
 - **Lectura (`markdownInline.ts`):** `INLINE_ESCAPABLE` = `` ` * _ ~ [ ] ! + = ``. La barra solo escapa
   ante esos caracteres; ante cualquier otro es texto, así `C:\Users\me` y `\\server\share` se leen tal
   cual. Ante uno de ellos las barras se emparejan (`\\*` = `\` + un `*` que sigue siendo sintaxis).
-  `inlineLiteralSpans` lee code spans y escapes de izquierda a derecha antes que nada: un backtick
+  `$` tiene un escape contextual (`.agents/context/editor/math.md` § "Escape contextual del dólar").
+  `inlineLiteralSpans` lee code spans, fórmulas y escapes de izquierda a derecha antes que nada: un backtick
   escapado no abre código y dentro de un code span no hay escapes. El escape se aparta con su fuente,
   así que en URLs y `src` de imágenes se reescribe exacto.
 - **Escritura (`writeLine` en `markdownHtml.ts`):** cada línea se escribe y se relee con el parser
@@ -471,6 +472,10 @@ nombra uno a uno y esta lista se mantiene en sync con ella.
   que se relee como ese bloque en cuanto deja de ir pegado a texto. También un marcador
   `<!-- kanban -->` de un tablero inválido. Es lo que hace que el markdown ambiguo necesite dos
   guardados para el punto fijo.
+- **Fórmulas:** un párrafo que es solo un `$$…$$` inline vuelve como bloque, y las líneas de texto que
+  empiezan por `$$` y encuentran su cierre, también. Un `$$…$$` con un backtick suelto antes de otro
+  backtick de su línea se escribe con `\lq`. En una cita, las líneas en blanco de un bloque pierden sus
+  espacios.
 - **Tabla con anchos cuyo separador quedaría alineado con la cabecera:** el escritor suma un guion a la
   última columna con ancho (resta en 80) → vuelve 0,5em más ancha, estable desde ahí (ver
   `.agents/context/note-format.md` § "Tablas: ancho de columna (cuerpo de sección)").

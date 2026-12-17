@@ -73,6 +73,8 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
 | Lista de tareas | `- [ ] tarea` | Toolbar |
 | Tablero kanban | `<!-- kanban -->` … `<!-- /kanban -->` | `/kanban` · Toolbar |
 | Dibujo | `<!-- drawing -->` + fence `mermaid` o `excalidraw` + `<!-- /drawing -->` | `/draw` |
+| Fórmula en el texto | `$x^2$` (LaTeX) | escribirla · `/math` |
+| Fórmula en bloque | `$$` … `$$` | `$$` + Enter · `/math` |
 | Cita / Blockquote | `> texto` | Toolbar |
 | Tabla | Pipe-table GFM (`\| a \| b \|` + `\|---\|---\|`) | `/table` · Toolbar |
 | Link | `[texto](url)` | Toolbar |
@@ -94,6 +96,23 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
 - Limitación del formato: una **línea en blanco** dentro de un ítem o párrafo (dos `Shift+Enter`
   seguidos con texto detrás) se guarda igual que dos bloques y al reabrir se parte en dos. Lista
   completa de ambigüedades del formato: `.agents/context/editor/markdown.md`.
+
+### Fórmulas (LaTeX)
+
+- Se escriben como en Obsidian y GitHub: al teclear el `$` que cierra `$x^2$` se ve la fórmula. `$$` y
+  **Enter** en una línea vacía abre un bloque centrado. `/math`, `/latex`, `/fórmula`… hace lo uno o lo
+  otro según la línea. Sin botón en la barra.
+- Los precios y el código no se convierten: `$5 y $10` o `$HOME/$USER` quedan como texto. **Backspace** justo
+  después de que se convierta la devuelve a texto.
+- **Clic** en una fórmula (o Enter con ella seleccionada) abre debajo un campo pequeño con su LaTeX; la de la
+  nota cambia mientras se escribe. Inline, Enter cierra y sigue detrás; en un bloque, Enter es un salto y
+  **Ctrl+Enter** baja a la línea siguiente. Esc, o un clic fuera, cierra y conserva; vacía, se borra.
+- Si el LaTeX tiene un error se ve la fuente con un subrayado punteado rojo, y el motivo al pasar el puntero o
+  bajo el campo. Incluye química (`\ce{H2O}`).
+- Pegar texto con `$…$`, o una fórmula de una web o de ChatGPT, la conserva; también `\(…\)` y `\[…\]` cuando
+  está claro que es LaTeX. Copiar da la fuente.
+- Se ven igual en listas, tablas, citas, títulos, tarjetas de kanban, previews, informes y el chat de IA. La
+  búsqueda en la nota mira su LaTeX. Las notas publicadas en la web muestran la fuente.
 
 ### Autocierre de paréntesis (modo markdown)
 

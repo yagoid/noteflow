@@ -5,6 +5,7 @@
 // cycle between them.
 
 import { AGENT_MARKER_RE, agentMarkerText } from './agentTasks'
+import { deadEnds, mathToHtml, readMathSpan, type InlineMath } from './mathMarkdown'
 
 export type TaskImportance = 'low' | 'medium' | 'high'
 
@@ -66,35 +67,47 @@ export function flankedMarkPairs(md: string, char: '+' | '='): [number, number][
  * `\\*` is a `\` and then a `*` that still counts as syntax. htmlToMarkdown
  * writes an escape only where the text would otherwise read back as syntax
  * (writeLine in markdownHtml.ts), and doubles a literal `\` only before these.
+ *
+ * `$` isn't one of them: `\$` is an escape only where that dollar, without the
+ * backslash, would open a formula (readMathSpan). `C:\$Recycle.Bin` and
+ * `$dir\$file` keep theirs.
  */
 export const INLINE_ESCAPABLE = '`*_~[]!+='
 
-/** A code span or a backslash escape of a line of inline markdown (inlineLiteralSpans). */
+/** A code span, a formula or a backslash escape of a line of inline markdown (inlineLiteralSpans). */
 export interface InlineLiteralSpan {
   start: number
   /** Exclusive. */
   end: number
   code: boolean
-  /** What it stands for: the code (without its backticks), or the escaped text. */
+  /** Set when it's a formula. */
+  math?: InlineMath
+  /** What it stands for: the code (without its backticks), the TeX, or the escaped text. */
   text: string
 }
 
 /**
- * The code spans and backslash escapes of a line, left to right: the first thing
- * inlineToHtml reads, and literal for every rule after it. A code span runs from
+ * The code spans, formulas and backslash escapes of a line, left to right (what
+ * starts first wins): the first thing inlineToHtml reads, and literal for every
+ * rule after it. Formulas: readMathSpan in mathMarkdown.ts. A code span runs from
  * a backtick to the next one with at least one character between (its content
  * is literal, escapes included: `` `C:\` `` is code); an escape is a run of
- * backslashes before an INLINE_ESCAPABLE character (an escaped backtick never
- * opens a code span).
+ * backslashes before an INLINE_ESCAPABLE character, or before a `$` that opens a
+ * formula (an escaped backtick never opens a code span).
  */
 export function inlineLiteralSpans(s: string): InlineLiteralSpan[] {
   const spans: InlineLiteralSpan[] = []
+  const ends = deadEnds(s)
+  // The line up to `at`, its formulas as two dollars.
+  let left = ''
+  let from = 0
+  const before = (at: number) => () => left + s.slice(from, at)
   for (let i = 0; i < s.length;) {
     if (s[i] === '\\') {
       let j = i + 1
       while (s[j] === '\\') j++
       const next = s[j]
-      if (next !== undefined && INLINE_ESCAPABLE.includes(next)) {
+      if (next !== undefined && (INLINE_ESCAPABLE.includes(next) || (next === '$' && readMathSpan(s, j, before(j), ends)))) {
         const odd = (j - i) % 2 === 1
         const end = odd ? j + 1 : j
         spans.push({ start: i, end, code: false, text: '\\'.repeat((j - i) >> 1) + (odd ? next : '') })
@@ -111,6 +124,15 @@ export function inlineLiteralSpans(s: string): InlineLiteralSpan[] {
         i = close + 1
         continue
       }
+    }
+    const math = s[i] === '$' ? readMathSpan(s, i, before(i), ends) : null
+    if (math) {
+      const { end, tex, delim } = math
+      spans.push({ start: i, end, code: false, math: { tex, delim }, text: tex })
+      left += `${s.slice(from, i)}$$`
+      from = end
+      i = end
+      continue
     }
     i++
   }
@@ -134,7 +156,7 @@ const EMPHASIS: { re: RegExp; delim: number; open: string; close: string }[] = [
 
 /** How inlineToHtml reads one line of markdown, by position (readInline). */
 export interface InlineReading {
-  /** Code spans and escapes (inlineLiteralSpans). */
+  /** Code spans, formulas and escapes (inlineLiteralSpans). */
   literal: InlineLiteralSpan[]
   /** Where each image, section relation and link starts. */
   links: number[]
@@ -208,25 +230,27 @@ export function inlineToHtml(s: string, opts?: InlineHtmlOptions): string {
   const source = (v: string): string => v.replace(HOLD_RE, (_, i) => source(held[Number(i)].md))
   const restore = (v: string): string => v.replace(HOLD_RE, (_, i) => restore(held[Number(i)].html))
 
-  // Code spans and backslash escapes first: what they hold is literal (no links,
-  // images or marks). An escape keeps its source for attribute values: a URL
-  // is written back exactly as it was (`C:\_x.png`).
+  const escapeText = (v: string) => escapeHtml(v.replace(HOLD_CHAR_RE, (ch) => hold(ch)))
+    // Preserve runs of 2+ spaces: ProseMirror collapses regular spaces when
+    // parsing HTML, so we use &nbsp; to keep them intact.
+    .replace(/ {2,}/g, (m) => '&nbsp;'.repeat(m.length))
+
+  // Code spans, formulas and backslash escapes first, on the markdown as written:
+  // what they hold is literal (no links, images or marks). They keep their source
+  // for attribute values: a URL is written back exactly as it was (`C:\_x.png`).
   const holdLiterals = (v: string): string => {
     let res = ''
     let at = 0
     for (const sp of inlineLiteralSpans(v)) {
-      res += v.slice(at, sp.start) + hold(sp.code ? `<code>${sp.text}</code>` : sp.text, v.slice(sp.start, sp.end))
+      const html = sp.math ? mathToHtml(sp.math).replace(HOLD_CHAR_RE, (ch) => hold(ch))
+        : sp.code ? `<code>${escapeText(sp.text)}</code>` : escapeText(sp.text)
+      res += escapeText(v.slice(at, sp.start)) + hold(html, escapeText(v.slice(sp.start, sp.end)))
       at = sp.end
     }
-    return res + v.slice(at)
+    return res + escapeText(v.slice(at))
   }
 
-  const out = holdLiterals(s
-    .replace(HOLD_CHAR_RE, (ch) => hold(ch))
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    // Preserve runs of 2+ spaces: ProseMirror collapses regular spaces when
-    // parsing HTML, so we use &nbsp; to keep them intact.
-    .replace(/ {2,}/g, (m) => '&nbsp;'.repeat(m.length)))
+  const out = holdLiterals(s)
     // Attribute values (alt/src/href/ids) are already &<>-escaped by the first
     // replace; `attr` also escapes `"` so a URL or alt text can't close the
     // attribute and inject markup (this HTML is rendered with innerHTML by the

@@ -245,11 +245,19 @@ export const editor = {
     sortCheckedDescription: 'Put the checked tasks of this list at the end',
     table: 'Table',
     tableDescription: 'A 3 × 3 table with a header row',
+    formula: 'Formula',
+    formulaDescription: 'LaTeX, on its own line or in the text',
     noCommands: 'No commands',
     // Heading over the user's snippets in the menu.
     snippetsHeading: 'Snippets',
     // Description of a snippet entry with no previewable text.
     snippet: 'Snippet',
+  },
+
+  // The field of a formula.
+  math: {
+    field: 'Formula in LaTeX',
+    tooLong: 'This formula is too long to show',
   },
 
   // Section-link picker overlay, and the link itself (inline or as a card).

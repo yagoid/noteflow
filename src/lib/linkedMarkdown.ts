@@ -9,6 +9,7 @@
 // Pure — tests in tests/lib/linkedMarkdown.test.ts.
 
 import { diffSequences } from './externalContentSync'
+import { matchMathBlock } from './mathMarkdown'
 
 // How the rich editor of a linked note renders + serializes markdown (parse with the plain
 // schema, serialize back). Registered by Editor.tsx, which owns the schema; the store uses it
@@ -35,8 +36,8 @@ const FENCE_CLOSE_RE = /^```[ \t]*$/
 
 /**
  * Splits markdown into its top-level blocks at blank lines. A fenced code block
- * (``` in column 0 up to its closing ```) is never split, whatever blank lines
- * it holds. `joinTopBlocks(splitTopBlocks(md)) === md`.
+ * (``` in column 0 up to its closing ```) or a `$$` formula block is never split,
+ * whatever blank lines it holds. `joinTopBlocks(splitTopBlocks(md)) === md`.
  */
 export function splitTopBlocks(md: string): TopBlocks {
   const lines = md.split('\n')
@@ -44,7 +45,10 @@ export function splitTopBlocks(md: string): TopBlocks {
   const ranges: Array<[number, number]> = []
   let start = -1
   let inFence = false
+  // Last line of the formula block being read.
+  let mathEnd = -1
   lines.forEach((line, i) => {
+    if (i <= mathEnd) return
     if (!inFence && !line.trim()) {
       if (start >= 0) { ranges.push([start, i]); start = -1 }
       return
@@ -54,6 +58,8 @@ export function splitTopBlocks(md: string): TopBlocks {
       if (FENCE_CLOSE_RE.test(line)) inFence = false
     } else if (FENCE_OPEN_RE.test(line)) {
       inFence = true
+    } else {
+      mathEnd = matchMathBlock(lines, i)?.end ?? -1
     }
   })
   if (start >= 0) ranges.push([start, lines.length])

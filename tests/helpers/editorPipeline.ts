@@ -11,6 +11,10 @@ import type { Node as PMNode, Schema } from '@tiptap/pm/model'
 import { schemaExtensions } from '../../src/components/Editor/editorExtensions'
 import { htmlFromMarkdown, htmlToMarkdown } from '../../src/lib/markdownHtml'
 
+// happy-dom keeps every element of an undefined custom tag (with its whole document)
+// waiting for its definition: a long fuzz ran out of memory on `<nf-math>`.
+if (!customElements.get('nf-math')) customElements.define('nf-math', class extends HTMLElement {})
+
 export const schema: Schema = getSchema(schemaExtensions())
 
 /** Open a section: what Editor.tsx does with the stored markdown (its initial

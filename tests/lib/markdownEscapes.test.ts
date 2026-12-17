@@ -14,7 +14,7 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { htmlFromMarkdown, htmlToMarkdown } from '../../src/lib/markdownHtml'
 import { inlineToHtml } from '../../src/lib/markdownInline'
 import { load, save, schema } from '../helpers/editorPipeline'
-import { makeRng, type JMark, type JNode, type Rng } from '../helpers/docFuzz'
+import { makeRng, mathInline, sameDelims, type JMark, type JNode, type Rng } from '../helpers/docFuzz'
 
 const SEEDS = Number(process.env.FUZZ_SEEDS ?? 3000)
 const FUZZ_TIMEOUT = Math.max(120_000, SEEDS * 10)
@@ -42,7 +42,7 @@ function docOf(content: JNode[]): PMNode {
 function roundTrip(doc: PMNode, label = ''): string {
   const md = save(doc)
   const back = load(md)
-  expect(back.toJSON(), `${label}\nmarkdown: ${JSON.stringify(md)}`).toEqual(doc.toJSON())
+  expect(sameDelims(back), `${label}\nmarkdown: ${JSON.stringify(md)}`).toEqual(sameDelims(doc))
   expect(save(back), label).toBe(md)
   return md
 }
@@ -248,7 +248,10 @@ describe('reading markdown with escapes (notes written elsewhere, older notes)',
 const ATOMS = [
   'w', 'snake_case', '*', '**', '_', '__', '~', '~~', '`', '[', ']', '(', ')', '](x)', '!', '+', '++',
   '=', '==', '\\', 'C:\\Users\\', '&', '<b>', '|', '2*3', 'x', '{', '}', '.', ':',
+  '$', '$', '$$', '$x$', '$`', '\\$', 'C:\\$Bin', '5$',
 ]
+// Formulas glued to that text, with TeX full of the same characters.
+const TEX = ['x', 'a_b*c', '\\$', '`', 'a\\', '|', '](', '&<b>', 'x`$y', '$a$', 'a  b', '++', '~~`a`']
 const MARK_SETS: JMark[][] = [[], [], [], [B], [I], [S], [U], [H], [C], [L], [B, I], [B, H], [I, U], [S, B], [B, L]]
 
 function segment(rng: Rng, first: boolean, marks: JMark[]): string {
@@ -259,6 +262,17 @@ function segment(rng: Rng, first: boolean, marks: JMark[]): string {
   return marks.includes(C) ? s.replace(/`/g, "'") : s
 }
 
+function genMath(rng: Rng, marks: JMark[]): JNode {
+  // What a formula loaded from markdown can hold: a `` $` `` can't have its own end
+  // inside, a `$$` neither touches a dollar nor ends in a backslash.
+  let tex = rng.pick(TEX)
+  if (tex.includes('`$')) tex = 'y'
+  let delim = rng.pick(['$', '$', '$$', '$`'] as const)
+  // A `$$` with a lone backtick or `](` pairs up with the text after it: tests/lib/mathMarkdown.test.ts.
+  if (delim === '$$' && /[$`]|\\$/.test(tex)) delim = '$'
+  return { ...mathInline(tex, delim), ...(marks.length && !marks.includes(C) ? { marks } : {}) }
+}
+
 function genInline(rng: Rng, breaks: boolean): JNode[] {
   const out: JNode[] = []
   let lineStart = true
@@ -267,6 +281,11 @@ function genInline(rng: Rng, breaks: boolean): JNode[] {
       if (breaks && rng.chance(0.2)) { out.push(br); lineStart = true } else out.push(text(' '))
     }
     const marks = rng.pick(MARK_SETS)
+    if (!lineStart && rng.chance(0.25)) {
+      out.push(genMath(rng, marks))
+      if (rng.chance(0.3)) out.push(genMath(rng, marks))
+      if (rng.chance(0.5)) continue
+    }
     out.push(text(segment(rng, lineStart, marks), marks))
     lineStart = false
   }

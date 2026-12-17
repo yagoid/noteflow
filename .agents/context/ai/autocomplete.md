@@ -115,7 +115,9 @@ apagado. La sugerencia es un widget decoration (`span.nf-ai-ghost`), nunca texto
 - Una sola petición en vuelo por editor: cualquier cambio de doc o de selección la cancela. Un solo
   listener IPC de `ai:complete-partial` por ventana.
 - **Tab** (sin modificadores, con sugerencia visible) inserta como paso de undo propio
-  (`dispatchOwnUndoStep` de `tableOps.ts`), así Ctrl+Z quita solo la sugerencia. **Esc** descarta;
+  (`dispatchOwnUndoStep` de `tableOps.ts`), así Ctrl+Z quita solo la sugerencia. Sus fórmulas `$…$` completas entran como
+  nodos, también la que el usuario dejó a medias (`formulasInInserted`): como texto se guardarían `\$x$`.
+  **Esc** descarta;
   teclear lo que la sugerencia empieza diciendo conserva el resto (`remainingSuggestion`).
 
 ### Exclusiones
