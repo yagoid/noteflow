@@ -14,7 +14,7 @@ import { CellSelection, TableMap } from '@tiptap/pm/tables'
 import { en } from '../../src/i18n/en'
 import { es } from '../../src/i18n/es'
 import {
-  HANDLE_GROWN, HANDLE_GROWN_OFFSET, HOVER_GUTTER, MENU_MARGIN, MIN_PLUS_SIZE, NEAR_BOTTOM, NEAR_RIGHT, PLUS_GAP, PLUS_SIZE, cellMenu, clipSpan, clipboardItems, columnDropTarget,
+  HANDLE_GROWN, HANDLE_GROWN_OFFSET, HOVER_GUTTER, MENU_MARGIN, MIN_PLUS_SIZE, NEAR_BOTTOM, NEAR_RIGHT, PLUS_GAP, PLUS_SIZE, cellMenu, clipSpan, clipboardItems, spellingItems, columnDropTarget,
   columnHandleSpan, columnMenu, columnName, focusableItems, gapPosition, handleAnchor, hotLines, menuKeyAction, menuShortcutHints, pillBox, pillParts, selectionStats,
   PILL_BAR_GAP, PILL_HEIGHT, MIN_ROW_BAR_WIDTH, type Box, hoverZone, menuMaxHeight, nearEdges,
   placeMenu, plusBars, rowDropTarget, rowHandleSpan, rowMenu, rowName, stepFocus, visibleBody,
@@ -876,5 +876,21 @@ describe('clipboardItems', () => {
   it('cuts and copies only a selection; pasting is always there', () => {
     expect(ids(true)).toEqual(['cut', 'copy', 'paste'])
     expect(ids(false)).toEqual(['paste'])
+  })
+})
+
+describe('spellingItems', () => {
+  const labels = { ignoreWord: 'Ignore spelling', noSuggestions: 'No suggestions' }
+
+  it('offers the fix and ignoring the word', () => {
+    const entries = spellingItems('text', labels)
+    expect(entries.map((e) => (e.type === 'item' ? e.label : e.type))).toEqual(['text', 'Ignore spelling', 'separator'])
+    expect(focusableItems(entries).map((e) => e.id)).toEqual(['suggest', 'ignoreWord'])
+  })
+
+  it('without a fix says so, and only ignoring can be chosen', () => {
+    const entries = spellingItems(null, labels)
+    expect(entries[0]).toMatchObject({ label: 'No suggestions', disabled: true, strong: false })
+    expect(focusableItems(entries).map((e) => e.id)).toEqual(['ignoreWord'])
   })
 })

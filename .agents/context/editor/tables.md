@@ -308,7 +308,8 @@ bloqueada. `Esc` cancela; el clic posterior se traga (`swallowNextClick`).
 - El menú de celda (clic derecho y toolbar) es corto a propósito, a petición del usuario: la lista
   completa vive en las asas.
 - Clic derecho sobre una celda de una CellSelection la conserva (su `mousedown` se para en captura
-  antes de que ProseMirror mueva el cursor); en otra celda, el cursor va al punto pulsado.
+  antes de que ProseMirror mueva el cursor); en otra celda, el cursor va al punto pulsado, pero solo tras
+  saber si la palabra está mal escrita (`.agents/context/editor/spellcheck.md`).
 
 ## Atajos de teclado
 

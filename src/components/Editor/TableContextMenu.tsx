@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Editor } from '@tiptap/react'
 import { TextSelection } from '@tiptap/pm/state'
 import { CellSelection } from '@tiptap/pm/tables'
+import { askSpelling, canAskSpelling, claimContextMenu, isFromKeyboard } from '../../lib/spellingClick'
+import { spellingFits, textMenuContext } from '../../lib/textCommands'
+import type { TextMenuSpelling } from '../../lib/textContextMenu'
 import { getCellSelectionRect } from './tableOps'
 import { cellIndexOf, tablePosOfDom } from './tableDom'
 import type { TableMenuState } from './tableMenus'
@@ -31,6 +34,10 @@ function inCellSelection(editor: Editor, table: HTMLTableElement, row: number, c
  * inside the current cell selection keeps it (its right mousedown is stopped
  * before the browser / ProseMirror move the caret); anywhere else the caret
  * goes to the clicked spot first, so "the cell" is the one under the pointer.
+ *
+ * Outside a cell selection the click is claimed, not cancelled, and the menu waits (briefly) for
+ * main to say if the word under it is misspelled: its fix then leads the menu. The caret must not
+ * move meanwhile: Chromium has selected that word, and only reports it while it stays selected.
  */
 export function TableContextMenu({ editor }: { editor: Editor }) {
   const [menu, setMenu] = useState<TableMenuState | null>(null)
@@ -46,11 +53,29 @@ export function TableContextMenu({ editor }: { editor: Editor }) {
         e.stopPropagation()
       }
     }
+    let stopWaiting: (() => void) | undefined
     const onContextMenu = (e: MouseEvent) => {
       if (!editor.isEditable) return
       const cell = cellAt(editor, e.target)
       if (!cell) return
-      e.preventDefault()
+      stopWaiting?.()
+      if (!canAskSpelling() || inCellSelection(editor, cell.table, cell.row, cell.col)) {
+        e.preventDefault()
+        open(e, null)
+        return
+      }
+      claimContextMenu(e)
+      stopWaiting = askSpelling(e, (spelling) => open(e, spelling))
+    }
+    const open = (e: MouseEvent, spelling: TextMenuSpelling | null) => {
+      // Again: the note may have changed during the wait.
+      const cell = editor.isDestroyed || !editor.isEditable ? null : cellAt(editor, e.target)
+      if (!cell) return
+      // Before the caret moves: the word is the selected one.
+      const clicked = spelling && e.target instanceof Element
+        ? textMenuContext(e.target, e.clientX, e.clientY, isFromKeyboard(e)) : null
+      const misspelled = clicked && spelling && spellingFits(clicked, spelling.word)
+        ? { ...clicked, target: { ...clicked.target, spelling } } : undefined
       if (!inCellSelection(editor, cell.table, cell.row, cell.col)) {
         const at = editor.view.posAtCoords({ left: e.clientX, top: e.clientY })
         // Text selected under the pointer stays selected (to copy it).
@@ -65,11 +90,13 @@ export function TableContextMenu({ editor }: { editor: Editor }) {
         spec: { kind: 'cell', row: cell.row, col: cell.col },
         anchor: { left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY },
         placement: 'point',
+        misspelled,
       })
     }
     dom.addEventListener('mousedown', onMouseDown, true)
     dom.addEventListener('contextmenu', onContextMenu)
     return () => {
+      stopWaiting?.()
       dom.removeEventListener('mousedown', onMouseDown, true)
       dom.removeEventListener('contextmenu', onContextMenu)
     }

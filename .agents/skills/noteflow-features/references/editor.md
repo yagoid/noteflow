@@ -143,7 +143,8 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
   o `Shift+F10`; `↑`/`↓`, `Enter` y `Esc`.
 - Sobre una palabra marcada, el menú empieza por **una sola sugerencia**, la más parecida a lo escrito
   (o «Sin sugerencias»), e **Ignorar corrección** (la palabra deja de marcarse en todas partes y se
-  recuerda). Elegir la sugerencia la sustituye conservando el formato; `Ctrl+Z` la deshace.
+  recuerda). Elegir la sugerencia la sustituye conservando el formato; `Ctrl+Z` la deshace. En una celda
+  de tabla van delante del menú de la celda, salvo con varias celdas seleccionadas.
 
 ### Corrector ortográfico
 
