@@ -521,7 +521,7 @@ export const editor = {
       chooseFolder: 'Choose…',
       changeFolder: 'Change',
       removeFolder: 'Remove',
-      // The ▾ half of the bar's Run button: what Run opens and the project folder.
+      // The ▾ half of the bar's Run button: what Run opens, the project folder and Copy prompt.
       more: 'Run options',
       // In the same popover, first: what Run opens (the setting of Settings → Agent tasks →
       // Run with, changed from here too). Its choices use the names of that setting.
@@ -589,13 +589,11 @@ export const editor = {
         openFailed: 'Could not open {agent}. Is it installed?',
         failed: 'Could not run the agent',
       },
-      // The same errors as said by the queue bar next to the title, which has no "Copy prompt":
-      // they point to where it is. Only the ones that send the user to it.
+      // The same errors as said by the queue bar next to the title, whose "Copy prompt" is in the ▾ of
+      // Run: only the ones where Run (and its ▾) is not offered afterwards. They point to the agents view.
       errorsInBar: {
-        noTerminal: 'Could not open a terminal. Copy the prompt from the agents view instead',
         notAvailable: 'Not available in the Microsoft Store version. Copy the prompt from the agents view',
         nodeNotFound: 'Run in a terminal needs Node.js 18 or later installed on this computer. Choose a desktop app in Settings → Agent tasks, or copy the prompt from the agents view',
-        unsafePath: 'A path has characters a terminal script cannot carry. Copy the prompt from the agents view',
       },
     },
 

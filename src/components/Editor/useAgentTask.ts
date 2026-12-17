@@ -532,8 +532,8 @@ export async function runAgentTasksFor(
  * a prompt that had to be copied instead of sent. The first time a desktop app
  * opens, the text adds that the prompt is waiting there for Enter.
  */
-/** `inBar`: said by the queue bar, which has no "Copy prompt" — the errors that send the user to it
- *  name where it is (run.errorsInBar). */
+/** `inBar`: said by the queue bar, whose "Copy prompt" hangs from Run — the errors that leave this
+ *  computer without Run point to the agents view instead (run.errorsInBar). */
 export function agentRunFeedback(t: Messages, outcome: AgentRunOutcome, { inBar = false }: { inBar?: boolean } = {}): { text: string; tone: 'ok' | 'warn' } | null {
   const run = t.editor.agentTask.run
   const agent = agentRunAgentName(t)

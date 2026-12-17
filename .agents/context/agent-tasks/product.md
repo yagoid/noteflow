@@ -207,8 +207,9 @@ A la derecha del título de la nota, si la sección abierta tiene alguna tarea e
     líneas con sus informes tras preguntar en el sitio (una hecha con subtareas abiertas se queda). Las dos
     se deshacen con un `Ctrl+Z` y valen para tarjetas kanban; no salen en solo lectura.
 - Tras los recuentos, el botón partido **▶ Run | ▾** (las tareas en cola, en orden; el ▾ abre los ajustes
-  de *Run*). La barra no tiene *Copy prompt* ni el atajo a la vista de agentes: el prompt se copia desde la
-  vista de agentes, el informe o la gota de selección.
+  de *Run* y, al final, **Copy prompt** de esas mismas tareas). A la vista no hay botón de copiar ni atajo a
+  la vista de agentes. Donde *Run* no está disponible no hay ▾: el prompt se copia desde la vista de agentes,
+  el informe o la gota de selección (o la píldora, en una ventana estrecha).
 - Con alguna ya en cola sale **Queue all N open tasks**: pone en cola de una vez las tareas abiertas de la
   sección (sin agente, sin marcar y con texto; las más externas con sus subtareas), en un paso que deshace
   un `Ctrl+Z`. Las que ya tienen estado se re-encolan una a una.

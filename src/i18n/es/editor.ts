@@ -448,10 +448,8 @@ export const editor = {
         failed: 'No se pudo ejecutar el agente',
       },
       errorsInBar: {
-        noTerminal: 'No se pudo abrir una terminal. Copia el prompt desde la vista de agentes',
         notAvailable: 'No disponible en la versión de Microsoft Store. Copia el prompt desde la vista de agentes',
         nodeNotFound: 'Ejecutar en una terminal necesita Node.js 18 o posterior instalado en este equipo. Elige una app de escritorio en Ajustes → Tareas con agentes, o copia el prompt desde la vista de agentes',
-        unsafePath: 'Una ruta tiene caracteres que un script de terminal no puede llevar. Copia el prompt desde la vista de agentes',
       },
     },
 

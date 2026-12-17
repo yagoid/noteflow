@@ -127,7 +127,7 @@ describe('the queue bar', () => {
   const runButton = () => host!.querySelector<HTMLButtonElement>('.agent-queue-full .agent-queue-btn--run')
   const note = () => host!.querySelector('.agent-queue-full .agent-run-note')?.textContent ?? null
 
-  it('"Run" is the action of the bar (no "Copy prompt" nor a way to the agents view), and says what it opens', () => {
+  it('"Run" is the action of the bar ("Copy prompt" is in its ▾; no way to the agents view), and says what it opens', () => {
     makeEditor(`- [ ] Two ${ROBOT}bbbb2:queued`)
     render(createElement(AgentQueueBar, { editor }))
     expect(buttons().map((b) => b.textContent)).toEqual(['Run'])
@@ -189,7 +189,7 @@ describe('the queue bar', () => {
     ['agent_not_found', { agent: 'aider' }, 'aider was not found on this computer'],
     ['agent_invalid', {}, 'The agent command in Settings → Agent tasks is not valid'],
     ['agent_missing', {}, 'The agent command is missing. Write it in Settings → Agent tasks'],
-    ['no_terminal', {}, 'Could not open a terminal. Copy the prompt from the agents view instead'],
+    ['no_terminal', {}, 'Could not open a terminal. Use Copy prompt instead'],
     ['node_not_found', {}, 'Run in a terminal needs Node.js 18 or later installed on this computer. Choose a desktop app in Settings → Agent tasks, or copy the prompt from the agents view'],
     ['task_not_found', {}, 'The task is not saved yet. Try again in a moment'],
     ['something_new', {}, 'Could not run the agent'],
@@ -267,7 +267,7 @@ describe('the queue bar', () => {
     await flush()
     expect(pop.querySelector('.agent-folder-path')?.textContent).toBe('Not chosen yet')
     // (The model and effort rows — their own tests below — have buttons of their own.)
-    expect(Array.from(pop.querySelectorAll('button:not(.agent-model-pick):not(.agent-effort-step)')).map((b) => b.textContent)).toEqual(['Choose…'])
+    expect(Array.from(pop.querySelectorAll('button:not(.agent-model-pick):not(.agent-effort-step)')).map((b) => b.textContent)).toEqual(['Choose…', 'Copy prompt'])
     expect(asked('pick-folder')).toEqual(['n1'])
     expect(asked('clear-folder')).toEqual(['n1'])
   })
@@ -581,7 +581,7 @@ describe('the queue bar', () => {
     await flush()
     const pop = document.querySelector<HTMLElement>('.agent-queue-pop')!
     expect(pop.querySelector('.agent-queue-count')?.textContent).toBe('1 queued')
-    expect(Array.from(pop.querySelectorAll('.agent-queue-btn')).map((b) => b.textContent)).toEqual(['Run'])
+    expect(Array.from(pop.querySelectorAll('.agent-queue-btn')).map((b) => b.textContent)).toEqual(['Copy prompt', 'Run'])
     expect(pop.querySelector('.agent-folder-path')?.classList.contains('is-missing')).toBe(true)
     expect(pop.querySelector('.agent-folder-warning')?.textContent).toBe('This folder no longer exists')
   })

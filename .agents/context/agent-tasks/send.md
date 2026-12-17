@@ -169,10 +169,11 @@ por cada estado presente su glifo y su número. Sin ninguna tarea con agente que
   marcadores de las terminadas.
 - Los textos (`1 running`, `2 to review`…) usan claves propias con `plural()` en
   `editor.agentTask.queueBar`, no los nombres de estado: «te necesita / te necesitan» no sale de concatenar.
-- **Acciones solo con alguna `queued` sin marcar y sin aceptar** (estado mostrado): *Run* toma esas tareas en orden de documento (ítems y
-  tarjetas kanban) sin tocar la nota. La barra no copia el prompt ni lleva a la vista de agentes (lo pidió
-  el usuario: menos botones junto al título); donde *Run* no se ofrece, el prompt sale de la vista de
-  agentes, del menú del informe o de la gota de selección.
+- **Acciones solo con alguna `queued` sin marcar y sin aceptar** (estado mostrado): *Run* toma esas
+  tareas en orden de documento (ítems y tarjetas kanban) sin tocar la nota. *Copy prompt* copia las mismas,
+  pero solo desde el ▾ y el popover de la píldora: a la vista no hay botón de copiar ni de ir a la vista de
+  agentes (lo pidió el usuario: menos botones junto al título). En la barra ancha, donde *Run* no se ofrece (y sin equipos
+  emparejados) no hay ▾: el prompt sale de la vista de agentes, del menú del informe o de la gota.
 - **Quién la pinta:** `Editor.tsx` (tiene el documento), en la capa sticky de la cabecera de la nota, sobre
   la fila del título, que le guarda el sitio (`.agents/context/editor/editing.md` § "Editor: cabecera de la
   nota (título que se va con el scroll)"). Así cambia sola con la sección (el editor se remonta por sección)
@@ -245,7 +246,7 @@ editor y su ámbito es la sección abierta en ese editor, así que nunca hay tar
 
 El **▾** de *Run* (y el popover de la píldora) lleva, en este orden, qué abre *Run* (`AgentRunWithRow`),
 varias tareas (`AgentBatchRow`, solo con 2+ en cola), modelo y esfuerzo (`AgentModelRow`, `AgentEffortRow`,
-solo cuando aplican) y la carpeta del proyecto. Las filas viven en
+solo cuando aplican), la carpeta del proyecto y, al final del ▾, *Copy prompt*. Las filas viven en
 `Editor/AgentRunSettingsRows.tsx` y las comparte la vista de agentes. Qué significa cada ajuste:
 `.agents/context/agent-tasks/run.md` § "Qué lanza" y § "Modelo y esfuerzo".
 
@@ -302,7 +303,7 @@ intermedio).
   macOS con el CLI instalado a mano) recibe `Unknown flag: --percent` en `task report`, que no escribe nada.
 - **Accesibilidad:** la gota no es alcanzable con teclado (vive en un portal al final de `<body>` y `Tab`
   dentro del editor es del editor). Alternativas con teclado: chip de la tarea → informe → *Copy prompt*, y
-  la barra de cola → *Run*. Lo que solo da la gota (mandar texto como contexto, encolar una
+  la barra de cola → *Run* o, en su ▾, *Copy prompt*. Lo que solo da la gota (mandar texto como contexto, encolar una
   selección concreta) no tiene alternativa; queda por valorar un atajo o un comando del menú `/`.
 - Tests: `tests/lib/agentPrompt.test.ts`, `tests/lib/agentSend.test.ts`,
   `tests/lib/agentSelectionPlacement.test.ts`, `tests/lib/agentTaskList.test.ts`,
