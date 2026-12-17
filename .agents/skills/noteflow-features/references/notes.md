@@ -307,7 +307,7 @@ archivador (sin scroll horizontal):
   cancelas).
 - **Eliminar:** `Ctrl+W` o `Delete section` en su menú (con **Undo**); no se puede si es la única.
 - **Navegar:** `Ctrl+Tab` / `Ctrl+Shift+Tab`. Al cambiar de sección con la anterior desplazada, la nueva aparece a
-  esa altura y sube sola al principio con scroll suave (como en las notas de la web; también en stickies).
+  esa altura y sube sola al principio en 0,1-0,2 s (en la web, más despacio; también en stickies).
 - **Sticky:** `Open as sticky note` (menú `⋯` o de la sección) abre la sección en ventana flotante.
 
 ### Menú contextual de una pestaña

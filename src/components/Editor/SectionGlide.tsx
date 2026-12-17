@@ -4,11 +4,11 @@ import type { EditorView } from '@tiptap/pm/view'
 import { prefersReducedMotion } from '../../lib/flip'
 
 // Switching section within a note, as the published notes do it (docs/src/notes/post.ts,
-// `showTop` under the site's `scroll-behavior: smooth`): the new section shows at once at the
-// scroll the previous one had (clamped to its own height), then scrolls smoothly up to the top.
-// It is the browser's own smooth scroll, so there is no transform over the sticky pieces, and
-// a switch halfway goes on from where it was. The browser only drops it when something else
-// scrolls, so a click or a key in the text stops it here, or the caret would be left behind.
+// `showTop`): the new section shows at once at the scroll the previous one had (clamped to its
+// own height), then scrolls up to the top. It moves the real scroll, so there is no transform
+// over the sticky pieces, and a switch halfway goes on from where it was. Driven by hand, not by
+// the browser's smooth scroll: that one takes up to 700 ms and its duration can't be set. The
+// user scrolling, clicking or typing in the text stops it, and so does any other scroll.
 
 /** What scrolls a section's text: the rich editor's scroller, or the text mode textarea. */
 const SCROLLER = '.editor-scroll, textarea'
@@ -21,47 +21,83 @@ const UNRENDERED_NODE_VIEW = '.react-renderer:empty'
 /** A node view that draws nothing must not hold the glide. */
 const MAX_WAIT_FRAMES = 10
 
+/** How long the way up takes: a bit more with the distance, never long enough to wait for it. */
+const MIN_MS = 120
+const MAX_MS = 220
+const MS_PER_PX = 0.1
+/** What a step counts at most, however long the frame: see `step`. */
+const MAX_STEP_MS = 34
+const FIRST_STEP_MS = 16
+/** Fast at once, slowing down into the top. */
+const easeOut = (p: number) => 1 - (1 - p) ** 3
+
 /** Scrollers on their way up. */
 const gliding = new WeakSet<HTMLElement>()
 
 const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'AltGraph', 'Meta'])
 
-/** Calls `onTake` when the user clicks or types inside `el`. Returns the removal. */
+/** Calls `onTake` when the user clicks, types or turns the wheel inside `el`. Returns the removal. */
 function onUserTakesOver(el: HTMLElement, onTake: () => void): () => void {
   const onKey = (e: KeyboardEvent) => {
     // Ctrl held from the Ctrl+Tab that switched section keeps repeating here.
     if (!MODIFIER_KEYS.has(e.key) && !e.defaultPrevented) onTake()
   }
+  const onWheel = (e: WheelEvent) => {
+    // Ctrl + wheel zooms.
+    if (e.deltaY && !e.ctrlKey) onTake()
+  }
   // Capture: before the editor acts on them. `beforeinput`: text that comes without a key (IME, emoji panel).
   el.addEventListener('pointerdown', onTake, true)
   el.addEventListener('keydown', onKey, true)
   el.addEventListener('beforeinput', onTake, true)
+  el.addEventListener('wheel', onWheel, { capture: true, passive: true })
   return () => {
     el.removeEventListener('pointerdown', onTake, true)
     el.removeEventListener('keydown', onKey, true)
     el.removeEventListener('beforeinput', onTake, true)
+    el.removeEventListener('wheel', onWheel, true)
   }
 }
 
 interface Glide {
   /** Its start while it waits for its first frame: the new scroller isn't there yet, if another switch asks. */
   waitingFrom: number | null
-  /** Ends it, leaving no listener behind. The scroll itself goes on, unless `stopScroll`. */
-  end: (stopScroll?: boolean) => void
+  /** Ends it where it is, leaving no listener or frame behind. */
+  end: () => void
 }
 
 /** Takes `el` from the scroll `from` to the top, once its text has its height. */
 function startGlide(el: HTMLElement, from: number): Glide {
   let frame = 0
   let frames = 0
-  let start = 0
-  let placing = false
+  /** Where the last step left the scroll, as the browser rounded it. */
+  let at = 0
 
-  const onScrollEnd = () => {
-    // Placing it at `start` fires a `scrollend` of its own, with the way up still to come.
-    if (placing && el.scrollTop === start) placing = false
-    else glide.end()
+  const climb = (start: number) => {
+    const ms = Math.min(MAX_MS, MIN_MS + start * MS_PER_PX)
+    let last = 0
+    let elapsed = 0
+    const step = (now: number) => {
+      // Something else scrolled it (the search, the index, the scrollbar): it is theirs now.
+      // Not when it is the text that got shorter, which only clamps it.
+      const clamped = el.scrollTop < at && el.scrollTop >= el.scrollHeight - el.clientHeight - 1
+      if (Math.abs(el.scrollTop - at) > 1 && !clamped) {
+        glide.end()
+        return
+      }
+      // Counted from the first step, and a slow frame (a long text being painted) only counts
+      // as a short one: or the way up would be skipped instead of seen.
+      elapsed += last ? Math.min(now - last, MAX_STEP_MS) : FIRST_STEP_MS
+      last = now
+      const p = Math.min(1, elapsed / ms)
+      el.scrollTop = start * (1 - easeOut(p))
+      at = el.scrollTop
+      if (p < 1) frame = requestAnimationFrame(step)
+      else glide.end()
+    }
+    frame = requestAnimationFrame(step)
   }
+
   // From a frame callback, so it is placed before that frame is painted.
   const run = () => {
     if (el.querySelector(UNRENDERED_NODE_VIEW) && frames++ < MAX_WAIT_FRAMES) {
@@ -72,29 +108,28 @@ function startGlide(el: HTMLElement, from: number): Glide {
     }
     glide.waitingFrom = null
     el.style.opacity = ''
-    const before = el.scrollTop
     el.scrollTop = from
-    start = el.scrollTop
-    if (start <= 0) {
+    at = el.scrollTop
+    if (at <= 0) {
       glide.end()
       return
     }
-    placing = start !== before
     gliding.add(el)
-    el.addEventListener('scrollend', onScrollEnd)
-    el.scrollTo({ top: 0, behavior: 'smooth' })
+    // An image loading above would move the scroll, and that would pass for someone else's.
+    el.style.overflowAnchor = 'none'
+    climb(at)
   }
-  const stopWatching = onUserTakesOver(el, () => glide.end(true))
+  const stopWatching = onUserTakesOver(el, () => glide.end())
 
   const glide: Glide = {
     waitingFrom: from,
-    end: (stopScroll = false) => {
+    end: () => {
       cancelAnimationFrame(frame)
       glide.waitingFrom = null
       el.style.opacity = ''
+      el.style.overflowAnchor = ''
       stopWatching()
-      el.removeEventListener('scrollend', onScrollEnd)
-      if (gliding.delete(el) && stopScroll) el.scrollTo({ top: el.scrollTop, behavior: 'instant' })
+      gliding.delete(el)
     },
   }
   frame = requestAnimationFrame(run)

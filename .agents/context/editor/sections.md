@@ -151,19 +151,22 @@ la fila de nota (marca `newlyCreatedNoteId`), las cabeceras de grupo y carpeta y
 
 ## Editor: transición al cambiar de sección
 
-Misma que la de las notas publicadas en la web (`showTop` en `docs/src/notes/post.ts`): la sección nueva
-aparece de golpe **al scroll que tenía la anterior** y sube al principio con el scroll suave del navegador.
+Como la de las notas publicadas en la web (`showTop` en `docs/src/notes/post.ts`), pero más rápida: la
+sección nueva aparece de golpe **al scroll que tenía la anterior** y sube al principio en 0,1-0,2 s.
 Si ya se estaba arriba no se mueve nada. `Editor/SectionGlide.tsx`, en `NoteEditor` (paneles y ventana de
 sección) y en los stickies, en Modo markdown y Modo texto.
 
-- **No lo cambies por un `transform` animado:** en la web la curva y la duración son las del navegador, y un
-  `transform` descolocaría las píldoras sticky y la animación ligada al scroll de la cabecera.
+- **No uses el scroll suave del navegador** (lo hace la web): tarda hasta 0,7 s, no deja elegir la duración y
+  el usuario lo encontró lento. Tampoco un `transform` animado: descolocaría las píldoras sticky y la
+  animación ligada al scroll de la cabecera.
 - **El autofocus lo cortaría:** TipTap enfoca al montar y pide scroll instantáneo al caret. Mientras sube,
   `leaveScrollToGlide` ignora esa petición, solo si el caret está al principio.
-- **Un clic o una tecla la paran a mano** (`onUserTakesOver`), también durante la espera: ProseMirror no toca
+- **Cualquier otro scroll la para:** cada paso comprueba que el scroll sigue donde lo dejó el anterior; si no,
+  lo ha movido otro (búsqueda, índice, barra) y lo suelta. Por eso quita el `overflow-anchor` mientras sube:
+  una imagen que carga arriba pasaría por un scroll ajeno y la dejaría a medias.
+- **Un clic, una tecla o la rueda la paran** (`onUserTakesOver`), también durante la espera: ProseMirror no toca
   el scroll si el caret ya está a la vista, así que sin eso la subida seguiría y dejaría atrás lo que se
-  escribe. No cuentan los modificadores solos: el Ctrl de `Ctrl+Tab` se repite sobre el editor nuevo. La
-  rueda no la para, como en la web.
+  escribe. No cuentan los modificadores solos: el Ctrl de `Ctrl+Tab` se repite sobre el editor nuevo.
 - **Tareas, tableros y dibujos llegan tarde:** React rellena sus node views después de montar el editor, y
   hasta entonces el texto no tiene altura y el scroll se recortaría a 0. Por eso espera unos frames.
 - Con `prefers-reduced-motion` salta al principio. La web no lo respeta en las notas (su regla está en
