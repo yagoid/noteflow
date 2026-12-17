@@ -136,13 +136,15 @@
   appearance: none;
   width: 14px;
   height: 14px;
-  margin: 0;
+  /* Chromium's default checkbox margin and baseline alignment, as the app leaves them (index.css):
+     the box sits on the first line's text, not 2px below it. */
+  margin: 3px 3px 3px 4px;
   border: 1.5px solid rgb(var(--text-muted));
   border-radius: 3px;
   background: transparent;
   position: relative;
   flex-shrink: 0;
-  vertical-align: middle;
+  vertical-align: baseline;
 }
 .prose-editor .ProseMirror ul[data-type="taskList"] li input[type="checkbox"]:checked {
   background: rgb(var(--accent-2) / 0.15);
