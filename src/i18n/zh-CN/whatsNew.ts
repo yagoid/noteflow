@@ -37,11 +37,11 @@ export const whatsNew = {
     },
     brain: {
       title: '认识知识图谱',
-      body: '每篇笔记都是一个节点，链接形成连线，所有关系均在本机计算。在 AI 面板中选择服务商（使用自己的 API 密钥、本地模型或 NoteFlow AI）并提问，回答用到的笔记会亮起。',
+      body: '每篇笔记都是一个节点，链接形成连线，所有关系均在本机计算。在 AI 面板中选择服务商（使用你的 AI 订阅、自己的 API 密钥或本地模型）并提问，回答用到的笔记会亮起。',
     },
     ai: {
       title: '了解你笔记的 AI',
-      body: '与笔记对话，让智能体帮你整理笔记，充实你的第二大脑。可使用自己的 API 密钥或 NoteFlow AI。',
+      body: '与笔记对话，让智能体帮你整理笔记，充实你的第二大脑。可登录你的 ChatGPT、Claude 或 Copilot 订阅，或使用自己的 API 密钥。',
     },
     agents: {
       title: 'AI 智能体也能记笔记',
@@ -95,7 +95,6 @@ export const whatsNew = {
     import: '从 Notion、Keep 和 OneNote 导入',
     tables: '电子表格式操作',
     versionHistory: '分区版本历史',
-    autocomplete: 'AI 自动补全（测试版）',
     navHistory: '后退与前进 ({nav})',
     dragOut: '将笔记拖出为独立窗口',
     taskDrag: '拖动任务排序',
@@ -121,7 +120,6 @@ export const whatsNew = {
     import: '前往「设置 → 数据 → 导入笔记」，选择 Notion、Google Keep 或 OneNote，查看导出笔记的步骤。',
     tables: '输入 /table 插入表格。悬停在单元格上可显示行列手柄，点击打开菜单，拖动调整位置。拖动列的右边缘调整列宽，选中单元格查看总和，还能与 Excel 或 Google 表格互相复制粘贴。',
     versionHistory: 'NoteFlow Cloud 为每个分区保留 30 天历史版本。打开编辑器中分区的 ⋯ 菜单（或右键点击标签），选择「版本历史」即可比较、预览和恢复。',
-    autocomplete: '订阅 NoteFlow AI 后，可在「设置 → AI → 自动补全」中开启。输入时会以灰色显示简短的续写建议，按 Tab 接受，按 Esc 忽略。',
     navHistory: '使用鼠标侧键或 {nav}，就能像在浏览器里一样在访问过的笔记和视图间后退或前进。',
     dragOut: '从侧边栏或内容视图拖动笔记，在 NoteFlow 窗口外松开，即可在该位置打开独立窗口。',
     taskDrag: '悬停在任务上，拖动左侧的 ⋮⋮ 手柄，即可将任务连同子任务移到列表中的任意位置。',

@@ -261,7 +261,7 @@ Persistencia en `snippets.json` (`.agents/context/architecture.md`); UX en la sk
 - **Tokenizador propio estilo moment/dayjs** (`formatDateToken`), no los tokens de date-fns, donde `dd`, `D`
   o `YYYY` significan otra cosa. Texto literal entre `[corchetes]`, coincidencia más larga primero, `yyyy`/`yy`
   como alias del año. **`MM` = mes, `mm` = minutos**: lo avisan la leyenda y la vista previa del modal.
-- **Nombres de día y mes = tablas estáticas EN/ES** por idioma de la UI, no `Intl.DateTimeFormat`: la salida
+- **Nombres de día y mes = tablas estáticas** por idioma de la UI, no `Intl.DateTimeFormat`: la salida
   debe ser idéntica en cualquier build de ICU (los meses cortos en español varían) y testeable.
 
 ### Inserción (`snippetCommands.ts`)

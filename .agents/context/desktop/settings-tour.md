@@ -55,7 +55,7 @@ que este dispositivo no ha visto.
 (`{id, combo}`, tokens que `keyLabel` resuelve por plataforma) y, en `more` y las diapositivas de versión,
 `extras`. El texto vive en el namespace i18n `whatsNew` (`slides.<id>.{title,body}`); los `{placeholders}`
 del cuerpo son los `keys[].id` de la diapositiva y se pintan como `<kbd>`. Nunca escribir «Ctrl+…» literal
-en el copy (lo comprueba `tests/lib/whatsNew.test.ts` en EN y ES).
+en el copy (lo comprueba `tests/lib/whatsNew.test.ts` en los tres idiomas).
 
 ### Lógica pura y persistencia
 

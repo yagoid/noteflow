@@ -199,9 +199,16 @@ export const editor = {
     sortCheckedDescription: '将此列表中已勾选的任务移至末尾',
     table: '表格',
     tableDescription: '带表头的 3 × 3 表格',
+    formula: '公式',
+    formulaDescription: 'LaTeX，可独占一行或嵌入文字中',
     noCommands: '暂无命令',
     snippetsHeading: '文本片段',
     snippet: '文本片段',
+  },
+
+  math: {
+    field: 'LaTeX 公式',
+    tooLong: '公式过长，无法显示',
   },
 
   sectionLink: {
@@ -448,10 +455,8 @@ export const editor = {
         failed: '无法运行智能体',
       },
       errorsInBar: {
-        noTerminal: '无法打开终端，请从智能体视图复制提示词',
         notAvailable: 'Microsoft Store 版本不支持，请从智能体视图复制提示词',
         nodeNotFound: '在终端运行需要本机安装 Node.js 18 或更高版本。请在「设置 → 智能体任务」中选择桌面应用，或从智能体视图复制提示词',
-        unsafePath: '路径中含有终端脚本无法传递的字符，请从智能体视图复制提示词',
       },
     },
 

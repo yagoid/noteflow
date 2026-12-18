@@ -74,9 +74,6 @@ export const common = {
   groupRoot: '分组根目录',
   noFoldersYet: '暂无文件夹',
 
-  aiUsageResets: '将于 {date} 重置',
-  aiUsageResetDateFormat: 'M月d日',
-
   customColor: '自定义颜色',
 
   groupNamePlaceholder: '分组名称…',

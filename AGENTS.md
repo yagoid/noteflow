@@ -8,9 +8,9 @@ flujo de trabajo. El detalle vive en ficheros hoja que caben en una lectura; el 
 
 ## Reglas
 
-- **Textos de UI = i18n en `src/i18n/`** (EN/ES, configurable en Ajustes → General). Al añadir o editar
-  cualquier label, botón, placeholder, tooltip, aria-label o mensaje de UI: la clave va en `en/` (la
-  fuente de verdad) y su traducción en `es/`, y se consume con `useT()`. El contenido del usuario y las
+- **Textos de UI = i18n en `src/i18n/`** (EN, ES y zh-CN, configurable en Ajustes → General). Al añadir o
+  editar cualquier label, botón, placeholder, tooltip, aria-label o mensaje de UI: la clave va en `en/` (la
+  fuente de verdad) y su traducción en `es/` y en `zh-CN/`, y se consume con `useT()`. El contenido del usuario y las
   respuestas del LLM van en el idioma del usuario. Detalle en `.agents/rules/i18n.md`.
 - **GitHub y NoteFlow Cloud, a la par:** si cambias la sincronización de uno de los dos, valora si el otro
   necesita el mismo cambio y, si lo necesita, hazlo también (en la app y en el CLI). Lo que es distinto a
@@ -45,7 +45,7 @@ resumen, no la sustituye.
 | `electron/` | `.agents/rules/electron.md` | Tras tocarlo, `npm run build` y commitea `dist-electron/` (versionado; `npm run check:dist-electron` lo comprueba). Canal IPC nuevo en tres puntos: `electron/main.ts`, `electron/preload.ts` y `src/types/index.ts` |
 | `cli/` | `.agents/rules/cli.md` | Si tocas `cli/noteflow.js` o `cli/noteflow-cli/SKILL.md`, sube juntos `CLI_VERSION`, la cabecera `// v` y el `version:` de la skill (`npm test` lo comprueba). El CLI escribe en la cuenta real de Cloud |
 | El formato de nota: `src/lib/noteUtils.ts`, `electron/noteFormat.ts`, `cli/noteflow.js` | `.agents/rules/note-format.md` | Todo cambio del formato va a los tres espejos a la vez; ninguno conserva claves que no conoce |
-| `src/i18n/`, `electron/i18n.ts` | `.agents/rules/i18n.md` | `en/` define `Messages`; `es/` es espejo completo; el main tiene su propio espejo |
+| `src/i18n/`, `electron/i18n.ts` | `.agents/rules/i18n.md` | `en/` define `Messages`; `es/` y `zh-CN/` son espejos completos; el main tiene su propio espejo |
 | `AGENTS.md`, `.agents/`, las skills | `.agents/rules/docs-authoring.md` | Qué se documenta, dónde va y presupuestos; `npm run check:docs` lo comprueba |
 
 ## Documentación para agentes

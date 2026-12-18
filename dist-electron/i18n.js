@@ -382,13 +382,6 @@ const zhCN = {
         agentRemotePairConfirm: '生成配对码',
     },
     chatErrors: {
-        quotaExceeded: '本月 NoteFlow AI 额度已用完或不足以完成本次请求，请尝试费用更低的模型。额度将在下月 1 日重置。',
-        managedSignInAgain: 'NoteFlow 会话已过期，请在「设置 → 账号」中重新登录。',
-        managedSubscriptionInactive: 'NoteFlow AI 需要有效订阅。你的订阅尚未生效或已失效，请在「设置 → 账号」中检查方案。',
-        managedNoSession: 'NoteFlow AI 需要 NoteFlow 账号。请在「设置 → 账号」中登录后重试。',
-        managedOffline: '无法连接 NoteFlow AI，请检查网络连接后重试。',
-        managedKeychainLocked: '无法解锁已保存的 NoteFlow 会话，系统钥匙串可能已锁定。请解锁后重试。',
-        managedServiceUnavailable: 'NoteFlow 账号服务暂不可用，请稍后重试。',
         assistantOff: 'AI 助手已关闭。可在「设置 → AI」中重新开启。',
     },
     llmConnection: {

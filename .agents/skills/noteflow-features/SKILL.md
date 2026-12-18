@@ -16,7 +16,7 @@ description: Funcionalidades, diseño de UI y experiencia de usuario de NoteFlow
 > literal (⌃)** porque `Cmd+Tab` es el conmutador del sistema. El renderer resuelve las etiquetas con
 > `src/lib/platform.ts` (`modKey`/`controlKey`/`keyLabel`, leyendo `window.noteflow.platform`).
 >
-> **Idioma de la UI:** la app soporta **idioma de interfaz configurable** (inglés y español) desde
+> **Idioma de la UI:** la app soporta **idioma de interfaz configurable** (inglés, español y chino simplificado) desde
 > **Ajustes → General**, con opción **System** (sigue el idioma del sistema operativo) y **cambio en
 > caliente** (sin reiniciar; incluye el menú del tray y diálogos nativos). Persiste en `settings.json`.
 > El inglés es la fuente de verdad de las traducciones (`src/i18n/`). El contenido del usuario y las

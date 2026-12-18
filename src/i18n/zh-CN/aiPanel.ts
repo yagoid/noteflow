@@ -45,13 +45,12 @@ export const aiPanel = {
     stop: '停止',
     send: '发送',
 
-    notConfigured: '选择 NoteFlow AI、已有订阅、API 密钥或本地模型，与笔记对话。',
+    notConfigured: '登录你的 AI 订阅，或使用 API 密钥或本地模型，与笔记对话。',
     configureProvider: '配置服务商',
 
     historyTooltip: '聊天记录',
     newChat: '新建聊天',
     modelSelectTitle: '下一个问题使用的模型',
-    modelCostBadgeTitle: '此模型消耗的额度是推荐模型的 {mult} 倍',
     noModel: '（无模型）',
     loadModelsTitle: '从服务商加载模型',
     noSavedChats: '还没有保存的聊天记录。',
@@ -89,7 +88,7 @@ export const aiPanel = {
     history: '历史记录',
     detach: '在独立窗口中打开',
     detachBusy: '请等待回复结束',
-    notConfigured: '使用 NoteFlow AI 或连接自己的服务商，与笔记对话。',
+    notConfigured: '连接你的 AI 订阅、API 密钥或本地模型，与笔记对话。',
     openAiSettings: '打开 AI 设置',
   },
 
@@ -159,12 +158,6 @@ export const aiPanel = {
     needsKeyAndModel: '添加 API 密钥并选择模型以使用 {provider}。',
     needsKey: '添加 API 密钥以使用 {provider}。',
     needsModel: '选择模型以使用 {provider}。',
-    backToOptions: 'AI 选项',
-    noteflowCard: {
-      subtitle: '托管方案，无需 API 密钥即可与笔记对话。',
-      usage: '本月 AI 额度已用 {percent}%',
-      viewPlan: '查看方案',
-    },
     subscription: {
       title: '你的订阅', subtitle: '使用你的 ChatGPT、Claude 或 GitHub Copilot 订阅。',
       account: 'ChatGPT 账号', addAccount: '添加其他账号', continueChatGpt: '使用 ChatGPT 继续',
@@ -178,6 +171,7 @@ export const aiPanel = {
       continueGitHub: '使用 GitHub 继续', providerLinked: '已连接。文本请求计入你在此服务商的订阅用量。',
       linkSession: '连接已登录的账号', disconnect: '断开与 NoteFlow 的连接', working: '正在更新连接…',
     },
+    recommended: '推荐',
     keyCard: {
       title: '你的 API 密钥',
       subtitle: 'Anthropic、OpenAI、OpenRouter、DeepSeek 等，费用直接支付给服务商。',
@@ -196,8 +190,6 @@ export const aiPanel = {
     turnOff: '关闭助手',
     offActiveHint: '助手已关闭，所有服务商设置均已保留。选择并使用任一服务商即可重新开启。',
     assistantIsOff: '助手已关闭。',
-    quota: '额度',
-    plan: '方案',
     provider: '服务商',
     server: '服务器',
     url: 'URL',
@@ -208,8 +200,6 @@ export const aiPanel = {
     hintOpenAiCompat: '兼容 OpenAI 的接口。',
     keySaved: '已保存',
     changeKey: '更改',
-    modelRecommended: '推荐',
-    modelQuotaChip: '约消耗 {mult} 倍额度',
     chooseModel: '选择模型',
     noModels: '暂无模型。',
     otherModel: '输入其他模型…',

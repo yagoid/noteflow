@@ -20,6 +20,9 @@ export const linked = {
     insideNotesDir: '位于 NoteFlow 笔记文件夹内',
     alreadyLinked: '已有其他笔记链接到此文件',
     notLinked: '笔记已解除链接',
+    unreadable: '无法读取文件',
+    invalidExport: '不是有效的 .noteflow 文件，或由更新版本的 NoteFlow 导出',
+    importFailed: '无法保存其中的笔记',
   },
   ok: '确定',
 
