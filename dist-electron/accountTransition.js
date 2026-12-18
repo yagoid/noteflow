@@ -1,6 +1,6 @@
 "use strict";
-// Pure decision logic for what the app does with the PAID subsystems (NoteFlow
-// Cloud + managed NoteFlow AI) when the account session appears or disappears.
+// Pure decision logic for what the app does with the PAID subsystem (NoteFlow
+// Cloud, the only paid product) when the account session appears or disappears.
 // Lives in electron/ (not src/lib/) for the same reason as entitlements.ts:
 // tsconfig.electron.json (rootDir: 'electron') cannot import renderer code, and
 // only the main process owns this state. Covered by
@@ -11,26 +11,24 @@
 // neither notes nor configuration. So on sign-out we turn Cloud sync OFF (which
 // releases the mutual exclusion and lets GitHub Sync resume), we DROP the DEK
 // (this machine must no longer be able to decrypt the user's notes, and a second
-// account signing in here must never inherit the first one's key) and we revert
-// the assistant to a BYO/local provider. What was on is remembered — WITHOUT any
-// secret — in a small `accountRestore` record.
+// account signing in here must never inherit the first one's key). What was on is
+// remembered — WITHOUT any secret — in a small `accountRestore` record.
 //
-// Signing IN (the real signed-out → signed-in edge in this process) switches on
-// whatever the account has PAID for: Cloud with the 'cloud' entitlement, the
-// managed assistant with the 'ai' one (bundle = both). That covers a first
-// sign-in and a new device, and supersedes any record a previous session left
-// behind (same account or another). A session restored from disk at boot is NOT
-// a sign-in, so a user who turned Cloud off is not overruled on every launch.
+// Signing IN (the real signed-out → signed-in edge in this process) switches
+// Cloud on when the account has the 'cloud' entitlement (a historical 'bundle'
+// row grants it too — entitlements.ts). That covers a first sign-in and a new
+// device, and supersedes any record a previous session left behind (same account
+// or another). A session restored from disk at boot is NOT a sign-in, so a user
+// who turned Cloud off is not overruled on every launch.
 //
-// While signed in, buying a plan is the other activation point: a REAL
-// false→true flip of an entitlement for the same identity (stepEntitlementBaseline)
-// switches that surface on. The opposite is symmetrical but stricter: once the
-// app CONFIRMS that an entitlement is gone (a fresh server answer, never the
-// unknown placeholder nor the on-disk cache), the surface it paid for is switched
-// off exactly as on sign-out — Cloud disabled (journal kept, GitHub Sync resumes),
-// the assistant back to the last BYO provider (planEntitlementSurfaces).
+// While signed in, buying the plan is the other activation point: a REAL
+// false→true flip of the entitlement for the same identity (stepEntitlementBaseline)
+// switches Cloud on. The opposite is symmetrical but stricter: once the app
+// CONFIRMS that the entitlement is gone (a fresh server answer, never the
+// unknown placeholder nor the on-disk cache), Cloud is switched off exactly as on
+// sign-out — journal kept, GitHub Sync resumes (planEntitlementSurfaces).
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.NO_ENTITLEMENT_BASELINE = exports.ENTITLEMENT_KEYS = void 0;
+exports.NO_ENTITLEMENT_BASELINE = void 0;
 exports.parseAccountRestore = parseAccountRestore;
 exports.clearRestoreSurface = clearRestoreSurface;
 exports.planAccountTransition = planAccountTransition;
@@ -40,7 +38,6 @@ const NO_OP = {
     disableCloud: false,
     resetKeys: false,
     enableCloud: false,
-    setAiProvider: null,
 };
 /** Emails are compared case-insensitively (GoTrue normalizes, we don't rely on it). */
 function sameIdentity(a, b) {
@@ -58,7 +55,6 @@ function parseAccountRestore(raw) {
     return {
         identity: o.identity,
         cloudEnabled: o.cloudEnabled === true,
-        aiManaged: o.aiManaged === true,
     };
 }
 /**
@@ -66,30 +62,19 @@ function parseAccountRestore(raw) {
  * async), which means it could otherwise sit there for boots on end and one day
  * overrule the user: if the entitlements fetch fails (verifyOtp's is
  * best-effort; until one succeeds they stay unknown), a user who signs
- * in and DELIBERATELY leaves Cloud off — or picks a BYO provider — would see it
- * flipped back on behind their back by a later refreshEntitlements.
+ * in and DELIBERATELY leaves Cloud off would see it flipped back on behind
+ * their back by a later refreshEntitlements.
  *
- * So an explicit user action on a surface, while signed in, WINS: it drops that
- * half of the record (Cloud enable/disable, or changing the active LLM
- * provider). Per-half rather than all-or-nothing, so touching the assistant
- * doesn't silently forfeit the Cloud restore that is still waiting for the
- * entitlements to land. Signed out, the record is untouched — it exists exactly
- * to describe the state of the session that left.
+ * So an explicit user action on Cloud (enable/disable), while signed in, WINS:
+ * it drops the pending activation. Signed out, the record is untouched — it
+ * exists exactly to describe the state of the session that left.
  *
- * Returns undefined when nothing changes, null to delete the record, or the
- * narrowed record to persist.
+ * Returns undefined when nothing changes, or null to delete the record.
  */
-function clearRestoreSurface(record, signedIn, surface) {
-    if (!record || !signedIn)
+function clearRestoreSurface(record, signedIn) {
+    if (!record || !signedIn || !record.cloudEnabled)
         return undefined;
-    const next = {
-        ...record,
-        cloudEnabled: surface === 'cloud' ? false : record.cloudEnabled,
-        aiManaged: surface === 'ai' ? false : record.aiManaged,
-    };
-    if (next.cloudEnabled === record.cloudEnabled && next.aiManaged === record.aiManaged)
-        return undefined;
-    return next.cloudEnabled || next.aiManaged ? next : null;
+    return null;
 }
 /**
  * Decides what to do given the PREVIOUS observation of the account, the CURRENT
@@ -99,10 +84,10 @@ function clearRestoreSurface(record, signedIn, surface) {
  * (an entitlements refresh on a stable session, say) is a no-op, so it can
  * safely run on every `account:status-changed`.
  *
- * On sign-in the effective record is "both halves requested" for the new
- * identity (it replaces any older record); from there the usual rules apply:
- * wait for the entitlements, then switch on each half whose entitlement is
- * alive and is not already on, and consume the record.
+ * On sign-in the effective record is "Cloud requested" for the new identity (it
+ * replaces any older record); from there the usual rules apply: wait for the
+ * entitlements, then switch Cloud on if its entitlement is alive and it is not
+ * already on, and consume the record.
  */
 function planAccountTransition(previous, current, local) {
     // ── Sign-out (explicit, or a revoked refresh token clearing the session) ────
@@ -113,15 +98,10 @@ function planAccountTransition(previous, current, local) {
             // notes" — and it stops a different account from inheriting the key state.
             resetKeys: true,
             enableCloud: false,
-            setAiProvider: local.aiManaged ? local.aiFallbackProvider : null,
             // With no known identity there is nothing to match on the way back in —
             // drop any stale record instead of writing an unmatchable one.
             restore: previous.identity
-                ? {
-                    identity: previous.identity,
-                    cloudEnabled: local.cloudEnabled,
-                    aiManaged: local.aiManaged,
-                }
+                ? { identity: previous.identity, cloudEnabled: local.cloudEnabled }
                 : null,
         };
     }
@@ -130,7 +110,7 @@ function planAccountTransition(previous, current, local) {
     if (!current.signedIn)
         return NO_OP;
     // ── Sign-in (real edge in this process — never a session restored at boot) ─
-    // Switch on whatever the account pays for. This supersedes any older record:
+    // Switch Cloud on if the account pays for it. This supersedes any older record:
     // the same account's sign-out snapshot (a fresh sign-in is the moment to turn
     // the paid features on, whatever was on before) or another account's (which
     // must never leak into this one).
@@ -141,7 +121,7 @@ function planAccountTransition(previous, current, local) {
         // stale record left behind.
         if (!current.identity)
             return local.restore ? { ...NO_OP, restore: null } : NO_OP;
-        record = { identity: current.identity, cloudEnabled: true, aiManaged: true };
+        record = { identity: current.identity, cloudEnabled: true };
     }
     else {
         // ── Signed in (stable): consume a pending record, if any ──────────────────
@@ -152,9 +132,9 @@ function planAccountTransition(previous, current, local) {
         // previous one had switched on.
         if (!sameIdentity(record.identity, current.identity))
             return { ...NO_OP, restore: null };
-        // Nothing left to switch on (both halves were decided by hand meanwhile,
-        // or the record asks for nothing) — done.
-        if (!record.cloudEnabled && !record.aiManaged)
+        // Nothing left to switch on (decided by hand meanwhile, or the record asks
+        // for nothing) — done.
+        if (!record.cloudEnabled)
             return { ...NO_OP, restore: null };
     }
     // Entitlements not fetched yet: keep the record and wait for the next status
@@ -165,25 +145,21 @@ function planAccountTransition(previous, current, local) {
     return {
         disableCloud: false,
         resetKeys: false,
-        // Each half is switched on only if its entitlement is alive (and it is not
-        // already on); without it the feature is simply offered by the UI.
+        // Switched on only if its entitlement is alive (and it is not already on);
+        // without it the feature is simply offered by the UI.
         enableCloud: record.cloudEnabled && current.entitlements.cloud && !local.cloudEnabled,
-        setAiProvider: record.aiManaged && current.entitlements.ai && !local.aiManaged ? 'noteflow' : null,
         restore: null, // consumed
     };
 }
-// ── Auto-activation on subscribe (while signed in) ───────────────────────────
-/** The entitlements that auto-activate their surface: 'ai' → managed provider, 'cloud' → Cloud sync. */
-exports.ENTITLEMENT_KEYS = ['ai', 'cloud'];
-exports.NO_ENTITLEMENT_BASELINE = { identity: null, ai: null, cloud: null };
+exports.NO_ENTITLEMENT_BASELINE = { identity: null, cloud: null };
 /**
- * Steps the baseline with a new observation and says which surfaces to
- * auto-activate (bundle = both). Only a REAL false→true flip seen for the SAME
- * identity triggers it (the user subscribes while the app runs and hits Refresh):
+ * Steps the baseline with a new observation and says whether to auto-activate
+ * Cloud. Only a REAL false→true flip seen for the SAME identity triggers it (the
+ * user subscribes while the app runs and hits Refresh):
  *  - an identity change (boot, sign-in, account switch, sign-out) only
  *    establishes a fresh baseline — a naive false→true on the first read would
  *    force-switch an already-subscribed user on every launch, even one who
- *    deliberately kept a BYO-key provider or Cloud off. Activation on sign-in is
+ *    deliberately kept Cloud off. Activation on sign-in is
  *    planAccountTransition's job;
  *  - `fresh` must be false for anything not fetched in THIS run (unknown, or
  *    the on-disk cache): it never sets nor moves the baseline, so unknown→true
@@ -192,41 +168,31 @@ exports.NO_ENTITLEMENT_BASELINE = { identity: null, ai: null, cloud: null };
  * which composes this step with the confirmed-loss rule.
  */
 function stepEntitlementBaseline(prev, obs) {
-    const none = { ai: false, cloud: false };
     if (obs.identity !== prev.identity) {
         const seeded = obs.identity !== null && obs.fresh;
         return {
-            next: {
-                identity: obs.identity,
-                ai: seeded ? obs.entitlements.ai : null,
-                cloud: seeded ? obs.entitlements.cloud : null,
-            },
-            activate: none,
+            next: { identity: obs.identity, cloud: seeded ? obs.entitlements.cloud : null },
+            activateCloud: false,
         };
     }
     if (obs.identity === null || !obs.fresh)
-        return { next: prev, activate: none };
-    const activate = { ...none };
-    for (const key of exports.ENTITLEMENT_KEYS)
-        activate[key] = prev[key] === false && obs.entitlements[key];
+        return { next: prev, activateCloud: false };
     return {
-        next: { identity: obs.identity, ai: obs.entitlements.ai, cloud: obs.entitlements.cloud },
-        activate,
+        next: { identity: obs.identity, cloud: obs.entitlements.cloud },
+        activateCloud: prev.cloud === false && obs.entitlements.cloud,
     };
 }
 /**
- * What an account status change means for the paid surfaces WHILE SIGNED IN
- * (sign-in / sign-out edges are planAccountTransition's): steps the baseline
+ * What an account status change means for Cloud WHILE SIGNED IN (sign-in /
+ * sign-out edges are planAccountTransition's): steps the baseline
  * (stepEntitlementBaseline — a real false→true for the same identity switches
- * the surface on) and applies the confirmed-loss rule:
+ * Cloud on) and applies the confirmed-loss rule:
  *
- *  - a FRESH observation (fetched from the server in this run) that says an
- *    entitlement is missing while its surface is on switches it OFF, like a
- *    sign-out does: `cloud` → Cloud disabled; `ai` → the assistant back to the
- *    BYO fallback. Bundle = both; each half only for its own entitlement.
- *    It is a state check, not an edge, so it also covers a subscription that
- *    lapsed while the app was closed (boot with Cloud/AI on, first fetch says
- *    false) — and is idempotent (already off → nothing).
+ *  - a FRESH observation (fetched from the server in this run) that says the
+ *    'cloud' entitlement is missing while Cloud is on switches it OFF, like a
+ *    sign-out does. It is a state check, not an edge, so it also covers a
+ *    subscription that lapsed while the app was closed (boot with Cloud on,
+ *    first fetch says false) — and is idempotent (already off → nothing).
  *  - unknown entitlements and the on-disk cache are NEVER enough to switch
  *    anything off: a failed fetch or a stale cache must not tear down a paid
  *    feature. (A failed fetch keeps the last known answer — account.ts never
@@ -238,12 +204,9 @@ function stepEntitlementBaseline(prev, obs) {
 function planEntitlementSurfaces(prev, obs, local) {
     const step = stepEntitlementBaseline(prev, obs);
     const confirmed = obs.identity !== null && obs.fresh;
-    const lostCloud = confirmed && !obs.entitlements.cloud && local.cloudEnabled;
-    const lostAi = confirmed && !obs.entitlements.ai && local.aiManaged;
     return {
         next: step.next,
-        enableCloud: step.activate.cloud && !local.cloudEnabled,
-        disableCloud: lostCloud,
-        setAiProvider: step.activate.ai && !local.aiManaged ? 'noteflow' : lostAi ? local.aiFallbackProvider : null,
+        enableCloud: step.activateCloud && !local.cloudEnabled,
+        disableCloud: confirmed && !obs.entitlements.cloud && local.cloudEnabled,
     };
 }

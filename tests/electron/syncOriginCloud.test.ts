@@ -59,7 +59,7 @@ vi.mock('../../electron/account', () => ({
     signedIn: !!env.userId,
     email: env.userId ? env.email : undefined,
     entitlementsKnown: !!env.userId,
-    entitlements: { ai: false, cloud: !!env.userId },
+    entitlements: { cloud: !!env.userId },
   }),
   getUserId: () => env.userId,
   areEntitlementsFromCache: () => false,
@@ -486,7 +486,7 @@ describe('NoteFlow Cloud asks before mixing notes from another account', () => {
   it('"cancel" (Cloud off) leaves notes and origin intact, and a restart neither asks nor uploads', async () => {
     await syncedWithAThenSignedOut()
     await signInBWithAutoActivation()
-    cloud.disableCloudSync() // what sync:resolve-origin does for 'cancel' (+ stopCloudAutoSync, dropRestoreSurface)
+    cloud.disableCloudSync() // what sync:resolve-origin does for 'cancel' (+ stopCloudAutoSync, dropCloudRestore)
     expect(cloud.getCloudOriginChoice()).toBeNull()
     expect(cloud.isCloudOriginGateBlocked()).toBe(false)
     await boot()
@@ -500,17 +500,17 @@ describe('NoteFlow Cloud asks before mixing notes from another account', () => {
     expect(cloud.enableCloudSync().ok).toBe(true)
     expect(cloud.getCloudOriginChoice()?.previous.userId).toBe(A.id)
 
-    // main.ts' half (accountTransition.ts): the cancel drops the Cloud half of a
-    // pending restore record, so entitlements landing later can't switch Cloud
-    // back on — and a session restored at boot is not a sign-in.
-    const record = { identity: B.email, cloudEnabled: true, aiManaged: true }
-    const narrowed = clearRestoreSurface(record, true, 'cloud')
-    expect(narrowed).toEqual({ identity: B.email, cloudEnabled: false, aiManaged: true })
+    // main.ts' half (accountTransition.ts): the cancel drops the pending restore
+    // record, so entitlements landing later can't switch Cloud back on — and a
+    // session restored at boot is not a sign-in.
+    const record = { identity: B.email, cloudEnabled: true }
+    const narrowed = clearRestoreSurface(record, true)
+    expect(narrowed).toBeNull()
     const stable = { signedIn: true, identity: B.email }
     const plan = planAccountTransition(
       stable,
-      { ...stable, entitlements: { ai: false, cloud: true }, entitlementsKnown: true },
-      { cloudEnabled: false, aiManaged: false, aiFallbackProvider: 'anthropic', restore: narrowed ?? null },
+      { ...stable, entitlements: { cloud: true }, entitlementsKnown: true },
+      { cloudEnabled: false, restore: narrowed ?? null },
     )
     expect(plan.enableCloud).toBe(false)
   })

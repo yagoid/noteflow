@@ -302,9 +302,6 @@ const api = {
     // Opens the Lemon Squeezy customer portal: the user's pre-signed link, or the
     // store's generic portal as fallback (`via` says which).
     accountOpenBillingPortal: () => electron_1.ipcRenderer.invoke('account:open-billing-portal'),
-    // Upgrades the current AI / Cloud subscription to the Bundle (plan change of
-    // the same Lemon Squeezy subscription, prorated — never a second one).
-    accountUpgradeToBundle: () => electron_1.ipcRenderer.invoke('account:upgrade-to-bundle'),
     onAccountStatusChanged: (cb) => {
         const wrapper = (_event, status) => cb(status);
         electron_1.ipcRenderer.on('account:status-changed', wrapper);
@@ -377,7 +374,7 @@ const api = {
     aiChatGptAccounts: () => electron_1.ipcRenderer.invoke('ai:chatgpt-accounts'),
     aiLlmLinkSubscription: (id, connect, registration) => electron_1.ipcRenderer.invoke('ai:llm-link-subscription', id, connect, registration),
     aiLlmCancelSubscriptionLink: (id) => electron_1.ipcRenderer.invoke('ai:llm-cancel-subscription-link', id),
-    // NoteFlow AI's model catalog changed (downloaded from the proxy) → re-pull the presets.
+    // The assistant config changed in main (turned off/on, a subscription linked) → re-pull.
     onAiLlmPresetsChanged: (cb) => {
         const wrapper = () => cb();
         electron_1.ipcRenderer.on('ai:llm-presets-changed', wrapper);
@@ -386,10 +383,6 @@ const api = {
     aiLlmSetConfig: (patch) => electron_1.ipcRenderer.invoke('ai:llm-set-config', patch),
     aiLlmListModels: (preset) => electron_1.ipcRenderer.invoke('ai:llm-list-models', preset),
     aiLlmTest: (preset) => electron_1.ipcRenderer.invoke('ai:llm-test', preset),
-    // NoteFlow AI managed plan: monthly consumption (abstract units: only used/limit matters).
-    // Null on any failure — the UI just hides the usage bar. `autocomplete` = the share inline
-    // autocomplete may spend (absent with a proxy that doesn't report it yet).
-    aiLlmUsage: () => electron_1.ipcRenderer.invoke('ai:llm-usage'),
     aiChatsLoad: () => electron_1.ipcRenderer.invoke('ai:chats-load'),
     aiChatsSave: (sessions) => electron_1.ipcRenderer.invoke('ai:chats-save', sessions),
     // Per-device activity log (userData/activity-log.json): ids of the notes the user
@@ -445,7 +438,7 @@ const api = {
     aiChatRemoveFile: (id) => electron_1.ipcRenderer.invoke('ai:chat-remove-file', id),
     aiChatCancel: (requestId) => electron_1.ipcRenderer.send('ai:chat-cancel', requestId),
     // Inline AI autocomplete (ghost text, src/components/Editor/AiGhostText.ts). The switch is a
-    // local setting; `available` = the account has a usable NoteFlow AI plan.
+    // local setting; `available` is always false while it waits for a provider (main.ts).
     aiAutocompleteGet: () => electron_1.ipcRenderer.invoke('ai:autocomplete-get'),
     aiAutocompleteSet: (enabled) => electron_1.ipcRenderer.invoke('ai:autocomplete-set', enabled),
     onAiAutocompleteChanged: (cb) => {

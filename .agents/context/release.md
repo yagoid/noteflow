@@ -33,9 +33,6 @@ release publicado antes de tiempo rompe la actualización de todos los usuarios 
      `AGENT_CLAUDE_PRICES` y `AGENT_OPENAI_PRICES` en `cli/noteflow.js` (cabecera "Official API
      prices… read on <fecha>"). Un modelo que no esté ahí se registra sin `usd`. Si se tocan: subir
      `CLI_VERSION` y la skill a la vez (regla de `AGENTS.md`) y actualizar la fecha de la cabecera.
-   - **NoteFlow AI (plan gestionado), no es de la app:** sus modelos son las filas de
-     `public.ai_models` en Supabase; tampoco siguen solas las versiones nuevas de OpenRouter. Se cambian
-     en el servidor, sin release (paso 1).
 1. **Servidor (Supabase) antes que el cliente:** todo lo que la versión nueva llama tiene que estar
    desplegado **antes** de publicar. Se comprueba contra el proyecto real, no contra la memoria ni la doc:
    - **Migraciones:** `supabase migration list`, cada fila con `local` y `remote`. Si falta alguna,
@@ -49,16 +46,25 @@ release publicado antes de tiempo rompe la actualización de todos los usuarios 
    - **Secretos:** `supabase secrets list` (solo nombres) frente a los `Deno.env.get(...)` de las
      funciones nuevas.
    - Buscar además `pendiente del operador` en `.agents/context/` y `supabase/README.md`.
-   - **Catálogo de NoteFlow AI** (no bloquea el release): filas `enabled` de `public.ai_models` (Table
-     Editor del Dashboard) frente a los modelos actuales de OpenRouter. Si hay versiones nuevas, el
-     cambio es de datos, sin release ni redeploy: insertar la fila nueva y retirar la vieja **con
-     `replaced_by`** (receta en `supabase/README.md` § 6, "Gestionar el catálogo de modelos"), mejor
-     como migración versionada de solo datos (modelo: `supabase/migrations/0019_ai_models_gpt6.sql`)
-     aplicada con `supabase db push`. La app no conoce los alias: quien tenía elegido el modelo retirado
-     pasa al **primero** del catálogo, no a su sucesor (`effectiveModel`, ver
-     `.agents/context/ai/llm-chat.md` § "Presets y modelo efectivo").
 
-   Desplegar funciones, tocar secretos de cobro o el catálogo es decisión del propietario: avisar y
+   - **Pendiente del operador, una sola vez: retirada de NoteFlow AI y del Bundle**
+     (`.agents/decisions/monetization-ai-retired.md`; pasos de producción en `supabase/README.md` § 6).
+     Borrar este punto cuando esté todo hecho. El orden importa, porque las versiones ya instaladas
+     (escritorio y móvil) siguen ofreciendo el plan y llamando a `ai-proxy`:
+     - **Antes del tag:** el propietario cancela su suscripción de AI desde "Manage subscription"
+       (Ajustes → Cuenta), que lleva al portal de Lemon Squeezy.
+     - **Web:** la web retirada sale al empujar `main`. Si se empuja antes del paso 12, la web dirá que
+       no hay plan de IA mientras la versión publicada aún lo vende; mejor que coincidan.
+     - **Notas de release (paso 11):** NoteFlow AI y el Bundle desaparecen; la IA va con la suscripción
+       de ChatGPT, Claude o Copilot, una API key propia o un modelo local; quien tenía NoteFlow AI pasa
+       solo a su último proveedor propio; el autocompletado del editor queda desactivado por ahora.
+     - **Al publicar (paso 12):** archivar en Lemon Squeezy los productos AI y Bundle. Antes no, porque
+       la versión publicada aún enseña su checkout.
+     - **Después de publicar escritorio y móvil sin NoteFlow AI:** `supabase functions delete ai-proxy`
+       y `billing-change-plan`, quitar sus secretos y revocar la key de OpenRouter. Antes no: el chat
+       gestionado de las versiones instaladas fallaría.
+
+   Desplegar funciones o tocar secretos de cobro es decisión del propietario: avisar y
    esperar su OK. Lo que se despliegue sin probar de punta a punta **no se anuncia** en las notas y se
    deja escrito como "sin probar" en `.agents/context/monetization.md` § "Roadmap y huecos abiertos".
 2. **Bump de versión**, solo tras preguntar al usuario y recibir su sí (regla de `AGENTS.md`), aunque
@@ -201,7 +207,6 @@ supabase secrets list                            # solo nombres
 # Modelos registrados a mano
 #   src/lib/agentRun.ts: AGENT_MODEL_CHOICES.claude (versiones fijas) + tests/lib/agentRun.test.ts
 #   cli/noteflow.js: AGENT_CLAUDE_PRICES / AGENT_OPENAI_PRICES (y su fecha "read on")
-#   Supabase: filas enabled de public.ai_models (catálogo de NoteFlow AI, sin release)
 
 # Lint contra el tag anterior (worktree temporal que reutiliza node_modules con un junction)
 $wt = "$env:TEMP\opencode\nf-prev"

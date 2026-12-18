@@ -112,15 +112,14 @@ proveedor. Detalle técnico: `.agents/context/ai/llm-chat.md`.
 
 Responde **usando las notas como contexto** (RAG): streaming, botón de parar y **citas** clicables bajo
 la respuesta (abren la nota en su sección e iluminan esas notas en el cerebro). Arriba: historial de
-chats (local), nuevo chat y **selector de modelo** para la siguiente pregunta. Con NoteFlow AI, un
-modelo que gasta la cuota al menos el doble de rápido que el recomendado lleva un badge rojo con el
-multiplicador («x14»). Sin proveedor configurado, invita a ir a Ajustes.
+chats (local), nuevo chat y **selector de modelo** para la siguiente pregunta. Sin proveedor
+configurado, invita a ir a Ajustes.
 
 - **¿Ha terminado?** Mientras la IA trabaja siempre hay una señal al pie: «Thinking…» cuando piensa
   sin escribir (también si se queda ~1 s callada a mitad), tres puntos mientras escribe, o la fila de
   la acción en curso o la tarjeta de confirmación. Sin señal, la respuesta ha terminado.
 - **Adjuntar archivos (📎):** imágenes, PDF y .txt/.md, según lo que admita el **modelo activo**
-  (.txt/.md siempre; en NoteFlow AI la visión la marca el catálogo del servidor). Salen como chips
+  (.txt/.md siempre). Salen como chips
   removibles sobre el campo; se puede enviar solo adjuntos. La app no extrae texto: el .txt/.md se
   incrusta y el PDF o la imagen van nativos al proveedor, desde el proceso principal. Siguen
   disponibles para las preguntas de seguimiento.
@@ -129,7 +128,7 @@ multiplicador («x14»). Sin proveedor configurado, invita a ir a Ajustes.
   inline (en curso → hecho / error) y los cambios aparecen al instante. Las **acciones destructivas
   piden confirmación** (tarjeta Confirm / Cancel). Las notas cifradas se listan, pero el agente no lee
   ni edita su contenido. Es tool-calling nativo, no el CLI.
-- **Si algo falla a media respuesta** (p. ej. se agota la cuota mensual), el texto ya escrito se
+- **Si algo falla a media respuesta** (p. ej. se agota la cuota del proveedor), el texto ya escrito se
   conserva y el error sale debajo en una fila roja con el motivo; nunca se corta en seco.
 - **Deshacer lo que hizo la IA:** cada edición de una nota muestra **Deshacer** en su fila y revierte
   solo lo que cambió esa edición (si creó la nota, la borra); lo editado después en otras partes se
@@ -170,48 +169,17 @@ Igual en Ajustes → IA y en el panel del Cerebro (estrecho: etiquetas encima de
 - **Resumen junto al título:** «Answers with <modelo>» solo si el proveedor activo **ha respondido**
   (un Test correcto o una respuesta del chat); configurado sin respuesta, «<modelo> · not tested yet»;
   sin configurar, «Not set up». Una prueba fallida o cambiar clave, modelo o URL lo devuelve a «sin
-  probar». Motivo: la app nunca gasta la clave del usuario en una comprobación propia. NoteFlow AI no
-  necesita prueba: basta con el plan.
-- **Cinco filas con radio:** **NoteFlow AI**, **Your API key**, **Your subscription**, **Local model**
-  y **Off**. La del proveedor en uso lleva la pastilla «In use · <proveedor>» (solo si ha respondido;
+  probar». Motivo: la app nunca gasta la clave del usuario en una comprobación propia.
+- **Cuatro filas con radio:** **Your subscription** (con la etiqueta «Recommended»: la vía fácil para
+  quien ya paga ChatGPT, Claude o Copilot), **Your API key**, **Local model** y **Off**. NoteFlow no
+  vende IA: todo usa lo del usuario (las dos últimas llevan «Free»). Sin nada configurado se abre
+  desplegada Your subscription. La del proveedor en uso lleva la pastilla «In use · <proveedor>» (solo si ha respondido;
   si no, «Not tested · <proveedor>»). La fila elegida se despliega con su formulario.
 - **Todos los campos se ven y se guardan antes de activar** la fuente: si la elegida no es la que usa
   el chat, un pie dice «The chat now uses X.» con **Use <proveedor>**; si aún no puede responder, el
   pie dice qué falta y el botón queda deshabilitado.
-- **Model:** desplegable con chip «Recommended» y chip «≈N× quota» (rojo desde ≈10×). **Connection:**
-  botón Test con el resultado al lado.
-
-### NoteFlow AI (plan gestionado)
-
-- Sin API key ni Base URL: usa la cuenta NoteFlow. **Quota** muestra el porcentaje gastado de la
-  asignación mensual, que se mide por el **coste real** de cada petición (los modelos caros la gastan
-  antes), y «Resets on <fecha>»: el día 1, porque el proxy mide el mes natural en UTC.
-- **Model** ofrece solo los modelos curados que sirve el servidor: los nuevos aparecen sin actualizar
-  la app, la lista se recuerda offline y el modelo elegido no cambia salvo que se retire (entonces pasa
-  al primero del catálogo).
-- **Sin el plan**, la fila muestra **Plan** con el precio y *View plan*, que abre el **detalle del
-  plan** (*What's included* y una caja con el precio mensual y el anual; el periodo se elige en la
-  página de pago). Sin sesión, el inicio de sesión (correo → código) está ahí mismo; con sesión,
-  **Continue to payment** abre el checkout de Lemon Squeezy en el navegador. El Bundle es solo una
-  línea al pie.
-- **Si ya paga Cloud**, la caja es la **mejora a Bundle** con el diferencial y *Switch to Bundle* →
-  confirmación con prorrateo (`.agents/skills/noteflow-features/references/sync-account.md`
-  § "Pasarse al Bundle"). Motivo: no
-  se vende la IA suelta a quien tiene Cloud porque las dos sueltas costarían más que el Bundle.
-- Con el plan sin verificar, «Couldn't verify your plan yet — Retry» en lugar de cualquier oferta.
-  Precios en el formato del idioma; cifras en `src/lib/subscriptionPlans.ts`.
-
-### Se activa solo lo que tienes pagado
-
-- NoteFlow AI con el plan AI, NoteFlow Cloud con el plan Cloud, ambos con el Bundle, en dos momentos:
-  **al iniciar sesión** (primer login, dispositivo nuevo o vuelta a la cuenta) y **al suscribirse con
-  la sesión abierta** (pagar → Refresh en Ajustes → Cuenta).
-- Una sesión **restaurada al arrancar no cuenta como login**: si el usuario apagó Cloud o eligió su
-  propio proveedor, no se le cambia en cada arranque.
-- Cuando la app **confirma** con el servidor que una suscripción ya no está activa, apaga sola lo que
-  pagaba, igual que al cerrar sesión: Cloud se desactiva (los cambios pendientes no se pierden y GitHub
-  Sync se reanuda si estaba conectado) y el asistente vuelve al último proveedor propio. Sin poder
-  verificar (sin red), no se apaga nada. Volver a suscribirse con la app abierta lo reactiva.
+- **Model:** desplegable (sugeridos, la lista del proveedor y el guardado) o escrito a mano.
+  **Connection:** botón Test con el resultado al lado.
 
 ### Your subscription, Your API key y Local model
 
@@ -236,10 +204,9 @@ Igual en Ajustes → IA y en el panel del Cerebro (estrecho: etiquetas encima de
   Related y ⚙), los comandos de IA de la paleta y la fila Profile de Ajustes → IA.
 - **No se pierde nada:** el proveedor en uso y los ajustes de cada uno se conservan; la fila Off dice
   «Assistant off» y su pie ofrece **Use <proveedor>** para volver al de antes.
-- Siguen igual la IA local (Related, conexiones del cerebro), el **autocompletado** (tiene su propio
-  interruptor y no usa este proveedor), las tareas con agentes y el historial de chats.
-- Es un ajuste **de este dispositivo** (no se sincroniza). Iniciar sesión o suscribirse a NoteFlow AI
-  no lo vuelve a encender.
+- Siguen igual la IA local (Related, conexiones del cerebro), las tareas con agentes y el historial de
+  chats.
+- Es un ajuste **de este dispositivo** (no se sincroniza). Iniciar sesión no lo vuelve a encender.
 
 ### Chat en el editor (sidebar flotante)
 

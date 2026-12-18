@@ -50,7 +50,7 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../../electron/account', () => ({
-  getAccountStatus: () => ({ signedIn: true, entitlementsKnown: true, entitlements: { ai: false, cloud: true } }),
+  getAccountStatus: () => ({ signedIn: true, entitlementsKnown: true, entitlements: { cloud: true } }),
   getUserId: () => 'user-1',
   areEntitlementsFromCache: () => false,
   refreshEntitlements: async () => {},

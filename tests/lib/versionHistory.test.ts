@@ -226,7 +226,7 @@ describe('diffSequencesWithStatus', () => {
 
 describe('decideHistoryPanelState', () => {
   const account = (o: Partial<PlanAccountView> = {}): PlanAccountView => ({
-    signedIn: true, entitlementsKnown: true, entitlements: { ai: false, cloud: true }, ...o,
+    signedIn: true, entitlementsKnown: true, entitlements: { cloud: true }, ...o,
   })
   const err = (code: CloudVersionsErrorCode) => ({ status: 'error' as const, code })
 
@@ -237,12 +237,12 @@ describe('decideHistoryPanelState', () => {
 
   it('no usable Cloud → offer, whatever the list says', () => {
     expect(decideHistoryPanelState(account({ signedIn: false }), { status: 'loading' })).toBe('offer')
-    expect(decideHistoryPanelState(account({ entitlements: { ai: true, cloud: false } }), { status: 'loading' })).toBe('offer')
+    expect(decideHistoryPanelState(account({ entitlements: { cloud: false } }), { status: 'loading' })).toBe('offer')
     expect(decideHistoryPanelState(account(), err('not-signed-in'))).toBe('offer')
   })
 
   it('unknown entitlements never show the offer', () => {
-    const unknown = account({ entitlementsKnown: false, entitlements: { ai: false, cloud: false } })
+    const unknown = account({ entitlementsKnown: false, entitlements: { cloud: false } })
     expect(decideHistoryPanelState(unknown, { status: 'loading' })).toBe('loading')
     expect(decideHistoryPanelState(unknown, { status: 'ok', count: 2 })).toBe('list')
     expect(decideHistoryPanelState(unknown, err('not-signed-in'))).toBe('plan-unknown')
@@ -266,8 +266,8 @@ describe('decideHistoryPanelState', () => {
   it('shouldListVersions: only with a session that may own Cloud', () => {
     expect(shouldListVersions(null)).toBe(false)
     expect(shouldListVersions(account({ signedIn: false }))).toBe(false)
-    expect(shouldListVersions(account({ entitlements: { ai: false, cloud: false } }))).toBe(false)
-    expect(shouldListVersions(account({ entitlementsKnown: false, entitlements: { ai: false, cloud: false } }))).toBe(true)
+    expect(shouldListVersions(account({ entitlements: { cloud: false } }))).toBe(false)
+    expect(shouldListVersions(account({ entitlementsKnown: false, entitlements: { cloud: false } }))).toBe(true)
     expect(shouldListVersions(account())).toBe(true)
   })
 })

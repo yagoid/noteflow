@@ -1,11 +1,13 @@
-// Inline AI autocomplete (ghost text in the editor) through the managed NoteFlow AI
-// proxy: one short streamed request per suggestion to POST <ai-proxy>/autocomplete.
-// The SERVER owns the prompt, the model and max_tokens; the client only sends the plain
-// text around the caret plus what the note is about (its title, the name of the section
-// being written and the names of its other sections) and cleans what comes back. No
-// electron imports — the pure pieces (cleanSuggestion, noteContextFields, the backoff
-// rules) are covered by tests/electron/autocomplete.test.ts. Wired to IPC in main.ts
-// (`ai:complete`).
+// Inline AI autocomplete (ghost text in the editor) — client side. INACTIVE: it ran on
+// the retired NoteFlow AI proxy (one short streamed request per suggestion to
+// POST <ai-proxy>/autocomplete, where the SERVER owned the prompt, the model and
+// max_tokens) and waits to be wired to the user's own providers; main's `ai:complete`
+// answers 'unavailable' meanwhile. What the server did and what this client expects
+// from a reply (the "+"/"_" marker): `.agents/context/ai/autocomplete.md`. The client
+// sends the plain text around the caret plus what the note is about (its title, the
+// name of the section being written and the names of its other sections) and cleans
+// what comes back. No electron imports — the pure pieces (cleanSuggestion,
+// noteContextFields, the backoff rules) are covered by tests/electron/autocomplete.test.ts.
 
 /** Context sent with each request (characters of plain text around the caret). */
 export const AUTOCOMPLETE_BEFORE_CHARS = 1500
@@ -295,18 +297,6 @@ export function blockedUntilAfterFailure(blockedUntil: number, status: number, c
  */
 export function blockedUntilAfterAccountChange(blockedUntil: number): number {
   return blockedUntil === Infinity ? Infinity : 0
-}
-
-/**
- * The `autocomplete` field of the proxy's GET /usage body ({used, limit}), or null when it
- * is absent (an older proxy) or malformed — "unknown", never an error.
- */
-export function parseAutocompleteUsage(raw: unknown): { used: number; limit: number } | null {
-  if (!raw || typeof raw !== 'object') return null
-  const o = raw as Record<string, unknown>
-  if (typeof o.used !== 'number' || typeof o.limit !== 'number') return null
-  if (!Number.isFinite(o.used) || !Number.isFinite(o.limit) || o.used < 0 || o.limit <= 0) return null
-  return { used: o.used, limit: o.limit }
 }
 
 // ── The request ────────────────────────────────────────────────────────────────

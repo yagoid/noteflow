@@ -2,7 +2,7 @@
 // Cloud managed encryption mode). Deliberately uses ONLY standard Web/JS APIs
 // — no Deno.*, no Buffer — so it runs unchanged in the Edge Function (Deno)
 // and under vitest on Node. Covered by tests/supabase/cloud-keys.test.ts.
-// Same philosophy as ai-proxy/logic.ts and billing-webhook/logic.ts.
+// Same philosophy as billing-webhook/logic.ts.
 //
 // What it does: wraps/unwraps the user's DEK with the OPERATOR key
 // (CLOUD_MANAGED_KEK secret) using the project-wide sealed-blob format of

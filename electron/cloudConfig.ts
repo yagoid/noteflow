@@ -17,31 +17,23 @@ export const SUPABASE_URL = 'https://bolnhekicavuzscdjoty.supabase.co'
 /** Supabase anon (public) API key. */
 export const SUPABASE_ANON_KEY = 'sb_publishable_1Ifj7iwZ7w_Xx5B2aLcDfQ_4AbBeFFx'
 
-/** NoteFlow AI managed-LLM proxy (Edge Function ai-proxy, OpenAI-compatible). */
-export const AI_PROXY_URL = `${SUPABASE_URL}/functions/v1/ai-proxy`
-
 /** NoteFlow Cloud managed-mode key service (Edge Function cloud-keys: setup/unlock). */
 export const CLOUD_KEYS_URL = `${SUPABASE_URL}/functions/v1/cloud-keys`
 
 /** Fresh Lemon Squeezy customer-portal link for the caller (Edge Function billing-portal). */
 export const BILLING_PORTAL_FN_URL = `${SUPABASE_URL}/functions/v1/billing-portal`
 
-/** Upgrade AI / Cloud → Bundle by changing the plan of the same LS subscription (Edge Function billing-change-plan). */
-export const BILLING_CHANGE_PLAN_FN_URL = `${SUPABASE_URL}/functions/v1/billing-change-plan`
-
 /** Permanently deletes the caller's account, its Cloud data and its subscription (Edge Function delete-account). */
 export const DELETE_ACCOUNT_FN_URL = `${SUPABASE_URL}/functions/v1/delete-account`
 
 /**
- * Lemon Squeezy checkout URLs per product. Filled in once the products exist
- * in the LS store (see supabase/README.md § 6). While a URL is empty, its
+ * Lemon Squeezy checkout URL per product — NoteFlow Cloud is the only one on sale
+ * (the AI and Bundle products were retired). While a URL is empty, its
  * `<product>CheckoutConfigured` flag is false and the plan card in the UI shows
  * "Coming soon" instead of the "Subscribe" button.
  */
-export const LEMONSQUEEZY_CHECKOUT_URLS: { ai: string; cloud: string; bundle: string } = {
-  ai: 'https://noteflow-app.lemonsqueezy.com/checkout/buy/d37cfca1-d828-42f7-93bb-20d747ac3ef1',
+export const LEMONSQUEEZY_CHECKOUT_URLS: { cloud: string } = {
   cloud: 'https://noteflow-app.lemonsqueezy.com/checkout/buy/0010d7c7-46c5-4635-b214-0e2b378230b0',
-  bundle: 'https://noteflow-app.lemonsqueezy.com/checkout/buy/4eb2e564-2c2b-4765-bfd0-a20bf3752cad',
 }
 
 /**

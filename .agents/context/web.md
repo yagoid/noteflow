@@ -45,7 +45,7 @@ cada idioma tiene su slug). Componentes en
 | `/features` | Detalles de producto | |
 | `/agents` | Página SEO «Notes app for AI agents» | |
 | `/sticky-notes-linux` | Página SEO «Sticky notes for Linux» | fuera del rail |
-| `/pricing` | Precios y planes gestionados | |
+| `/pricing` | Precios: gratis y NoteFlow Cloud | |
 | `/privacy`, `/terms`, `/delete-account` | Texto legal | § "Páginas legales" |
 | `/legal-notice` | Aviso legal LSSI-CE art. 10 | gateada por los datos del titular |
 | `/notes/<slug>`, `/es/notes/<slug>` | Notas publicadas, con el aspecto del editor | § "Notas publicadas"; un slug por idioma; `/notes` abre la más reciente de su idioma |

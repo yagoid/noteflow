@@ -124,12 +124,14 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
   Los `)` escritos a mano no se saltan ni se borran.
 - Funciona también en código. Un solo `Ctrl+Z` deshace el par.
 
-### Autocompletado con IA (modo markdown, Beta)
+### Autocompletado con IA (modo markdown, inactivo)
 
-- **Solo con plan NoteFlow AI** (sea cual sea el proveedor del chat) y **apagado por defecto**: Ajustes
-  → IA → "Your notes and AI" → **Autocomplete**; sin plan, el interruptor sale deshabilitado con
-  "Requires an active NoteFlow AI plan". Ajuste **de este dispositivo**, aplica al momento.
-- Privacidad: activado, se envía a NoteFlow AI el texto cercano al cursor y el **título de la nota y
+- **Hoy no está disponible:** funcionaba con el plan NoteFlow AI, que se retiró, y espera a
+  conectarse a los proveedores del usuario (su suscripción, su API key o un modelo local). Mientras
+  tanto el interruptor de Ajustes → IA → "Your notes and AI" está **oculto** y el editor no pide nada;
+  lo que sigue describe cómo funciona cuando tiene proveedor.
+- **Apagado por defecto**, ajuste **de este dispositivo**, aplica al momento.
+- Privacidad: activado, se envía al proveedor el texto cercano al cursor y el **título de la nota y
   los nombres de sus secciones** (para que la sugerencia sepa de qué va la nota); el nombre de una
   sección oculta a la IA no se envía.
 - Tras una pausa breve al teclear con el cursor al **final de un párrafo** (también en un ítem de
@@ -145,9 +147,7 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
 - **Nunca** se usa en notas cifradas, secciones ocultas a la IA, notas vinculadas, código, tablas, con
   texto seleccionado, con el menú `/` abierto, en Modo texto ni con menos de unos 20 caracteres
   escritos.
-- Gasta de la asignación mensual de NoteFlow AI con un **techo propio (30 %)**: la fila del ajuste
-  muestra el porcentaje usado de ese techo y el día en que se renueva. Al agotarlo, las sugerencias
-  dejan de aparecer **sin avisos en el editor**; la fila dice "Suggestions resume on <fecha>".
+- Si el proveedor falla, las sugerencias dejan de aparecer **sin avisos en el editor**.
 - Limitación conocida: si una sugerencia empezara de verdad por `+` o `_`, ese primer carácter puede
   perderse (se usa internamente como marcador de "pegado a la palabra" / "palabra nueva").
 

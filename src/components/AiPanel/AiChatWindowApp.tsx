@@ -89,14 +89,12 @@ export function AiChatWindowApp() {
     const offClose = window.noteflow.onAiChatWindowRequestClose(giveBack)
     // "Ask AI" from the main window's command palette.
     const offAsk = window.noteflow.onAiChatWindowAsk((prompt) => useAiChatStore.getState().askInNewChat(prompt))
-    // New NoteFlow AI catalog, or an account change (main switches the active provider on
-    // sign-out / subscribe): re-pull the LLM config so the chat shows what will really run.
-    const reloadConfig = () => {
+    // The assistant config changed in main (turned off/on, a subscription linked): re-pull it
+    // so the chat shows what will really run.
+    const offPresets = window.noteflow.onAiLlmPresetsChanged(() => {
       if (useAiChatStore.getState().configLoaded) void useAiChatStore.getState().loadConfig()
-    }
-    const offPresets = window.noteflow.onAiLlmPresetsChanged(reloadConfig)
-    const offAccount = window.noteflow.onAccountStatusChanged(reloadConfig)
-    return () => { cancelled = true; offListeners(); offTarget(); offClose(); offAsk(); offPresets(); offAccount() }
+    })
+    return () => { cancelled = true; offListeners(); offTarget(); offClose(); offAsk(); offPresets() }
   }, [giveBack])
 
   const openNote = useCallback((noteId: string, sectionId: string) => {

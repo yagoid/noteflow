@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 
-// electron/ai/llm pulls in account.ts → electron (app/safeStorage). The stub lets the module
+// electron/ai/llm pulls in electron (safeStorage) through its providers. The stub lets the module
 // load; encryptSecret round-trips through it.
 vi.mock('electron', () => ({
   app: { getPath: () => '.' },
@@ -12,30 +12,30 @@ vi.mock('electron', () => ({
 }))
 
 const {
-  isKnownPreset, asActivePreset, toPublicFor, toPublic, withPresetFields, resolveConfig, withAssistantDisabled, withActiveProvider,
+  isKnownPreset, asActivePreset, toPublicFor, toPublic, withPresetFields, resolveConfig, withAssistantDisabled,
 } = await import(
   '../../electron/ai/llm'
 )
-const { NOTEFLOW_AI_MODELS } = await import('../../electron/ai/llm/presets')
 type LlmConfigStored = import('../../electron/ai/llm').LlmConfigStored
 
 // Settings → AI edits a source before activating it: ai:llm-* take an optional `preset`
 // and work on THAT preset's own state, never on `active`.
 
 const cfg: LlmConfigStored = {
-  active: 'noteflow',
+  active: 'chatgpt',
   byPreset: { ollama: { model: 'llama3', baseUrl: 'http://box:11434/v1' } },
-  lastByoProvider: 'ollama',
+  disabled: true,
 }
 
 describe('isKnownPreset', () => {
   it('accepts the ids of the catalog', () => {
     expect(isKnownPreset('openai')).toBe(true)
-    expect(isKnownPreset('noteflow')).toBe(true)
+    expect(isKnownPreset('chatgpt')).toBe(true)
   })
 
   it('rejects unknown ids and non-strings (never mapped to the Anthropic fallback)', () => {
     expect(isKnownPreset('gone-provider')).toBe(false)
+    expect(isKnownPreset('noteflow')).toBe(false) // the retired NoteFlow AI plan
     expect(isKnownPreset(undefined)).toBe(false)
     expect(isKnownPreset(42)).toBe(false)
   })
@@ -50,10 +50,10 @@ describe('withPresetFields', () => {
     expect(toPublic(edited)).toMatchObject({ model: 'opus', configured: true, hasKey: false })
     expect(resolveConfig(edited)).toMatchObject({ impl: 'claude-plan', baseUrl: '', apiKey: '' })
   })
-  it('edits only the given preset and never touches active nor the BYO memory', () => {
+  it('edits only the given preset and never touches active nor disabled', () => {
     const next = withPresetFields(cfg, 'openai', { model: 'gpt-4o', apiKey: 'sk-test' })
-    expect(next.active).toBe('noteflow')
-    expect(next.lastByoProvider).toBe('ollama')
+    expect(next.active).toBe('chatgpt')
+    expect(next.disabled).toBe(true)
     expect(next.byPreset.ollama).toEqual(cfg.byPreset.ollama)
     expect(next.byPreset.openai?.model).toBe('gpt-4o')
     expect(resolveConfig(asActivePreset(next, 'openai')).apiKey).toBe('sk-test')
@@ -61,12 +61,12 @@ describe('withPresetFields', () => {
     expect(cfg.byPreset.openai).toBeUndefined()
   })
 
-  it('applies the guards of THAT preset: no free model nor base URL on the managed one', () => {
+  it('applies the guards of THAT preset: no base URL on a pinned one', () => {
     const base: LlmConfigStored = { active: 'openai', byPreset: {} }
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(withPresetFields(base, 'noteflow', { model: 'not-in-catalog', baseUrl: 'https://evil.example' }).byPreset.noteflow).toEqual({})
+    expect(withPresetFields(base, 'anthropic', { model: 'claude-x', baseUrl: 'https://evil.example' }).byPreset.anthropic).toEqual({ model: 'claude-x' })
     warn.mockRestore()
-    expect(withPresetFields(base, 'noteflow', { model: NOTEFLOW_AI_MODELS[0] }).byPreset.noteflow?.model).toBe(NOTEFLOW_AI_MODELS[0])
+    expect(withPresetFields(base, 'ollama', { baseUrl: 'http://box:11434/v1' }).byPreset.ollama?.baseUrl).toBe('http://box:11434/v1')
   })
 
   it('clears a key', () => {
@@ -78,16 +78,16 @@ describe('withPresetFields', () => {
 
 describe('toPublicFor', () => {
   it('is toPublic for the active preset', () => {
-    expect(toPublicFor(cfg, 'noteflow')).toEqual(toPublic(cfg))
+    expect(toPublicFor(cfg, 'chatgpt')).toEqual(toPublic(cfg))
   })
 
-  it("shows a non-active preset's own config, without the active-only lastByoProvider", () => {
+  it("shows a non-active preset's own config, without the active-only `disabled`", () => {
     const view = toPublicFor(cfg, 'ollama')
     expect(view.active).toBe('ollama')
     expect(view.model).toBe('llama3')
     expect(view.baseUrl).toBe('http://box:11434/v1')
     expect(view.configured).toBe(true)
-    expect(view.lastByoProvider).toBeUndefined()
+    expect(view.disabled).toBeUndefined()
   })
 
   it('reports a BYO preset without its key as not configured', () => {
@@ -99,7 +99,7 @@ describe('toPublicFor', () => {
 
 // Settings → AI → "Off": the assistant is hidden without forgetting its configuration.
 describe('withAssistantDisabled', () => {
-  const byo: LlmConfigStored = { active: 'ollama', byPreset: { ollama: { model: 'llama3' } }, lastByoProvider: 'deepseek' }
+  const byo: LlmConfigStored = { active: 'ollama', byPreset: { ollama: { model: 'llama3' } } }
 
   it('turns it off keeping the provider in use and every preset config', () => {
     const off = withAssistantDisabled(byo, true)
@@ -113,10 +113,8 @@ describe('withAssistantDisabled', () => {
     expect(toPublic(byo).disabled).toBeUndefined()
   })
 
-  it('is only reported on the active view, and survives the automatic provider switches', () => {
+  it('is only reported on the active view', () => {
     const off = withAssistantDisabled(byo, true)
     expect(toPublicFor(off, 'anthropic').disabled).toBeUndefined()
-    // Account transitions (sign-in activates NoteFlow AI) go through withActiveProvider: still off.
-    expect(withActiveProvider(off, 'noteflow').disabled).toBe(true)
   })
 })

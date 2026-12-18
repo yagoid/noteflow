@@ -7,7 +7,6 @@
 - [Entitlements y tabla subscriptions](#entitlements-y-tabla-subscriptions)
 - [Merchant of Record: Lemon Squeezy](#merchant-of-record-lemon-squeezy)
 - [Gestionar la suscripción: portal de cliente](#gestionar-la-suscripción-portal-de-cliente)
-- [Pasar al Bundle: cambio de plan](#pasar-al-bundle-cambio-de-plan)
 - [Borrado de cuenta](#borrado-de-cuenta)
 - [Webhook de billing](#webhook-de-billing)
 - [Billing en live mode](#billing-en-live-mode)
@@ -42,7 +41,7 @@
 ## Resiliencia de sesión y entitlements
 
 Con el checkout en live, un fallo puntual no puede dejar a un usuario que paga viendo "Subscribe"
-(riesgo de doble cobro) ni con la IA bloqueada. Código: `electron/account.ts` y lo puro en
+(riesgo de doble cobro) ni con Cloud apagado. Código: `electron/account.ts` y lo puro en
 `electron/entitlementsRetry.ts`.
 
 ### Desconocidas no son falsas
@@ -50,23 +49,21 @@ Con el checkout en live, un fallo puntual no puede dejar a un usuario que paga v
 `AccountStatus.entitlementsKnown` es `false` hasta el primer fetch OK (o hasta restaurar la cache).
 Mientras tanto `entitlements` es un placeholder y ningún consumidor actúa sobre él:
 
-- El preset `noteflow` se deja usar (`isManagedAiUsable`: sesión y (`ai` o desconocidas)); el proxy
-  es el juez y responde 403 si no hay plan.
-- Ninguna superficie pinta ofertas (precio, checkout, cambio a Bundle), ni el estado "sin plan", ni
+- Ninguna superficie pinta ofertas (precio, checkout), ni el estado "sin plan", ni
   el botón Enable de Cloud: muestran el aviso neutro "Couldn't verify your plan yet — Retry"
   (`PlanUnknownNotice`). Helpers en `src/lib/subscriptionPlans.ts`.
 - `cloudSync.removeRemoteByPathKeys` con entitlements no verificadas (desconocidas **o restauradas de
   la cache**, `account.areEntitlementsFromCache()`) intenta el tombstone y nunca cae al `DELETE`
   físico (decisión pura `planRemoteDelete` en `cloudSyncLogic.ts`).
-- Para las ofertas, en cambio, la cache sí cuenta como conocida (una cache `ai:false` muestra las
-  ofertas: aceptado).
+- Para las ofertas, en cambio, la cache sí cuenta como conocida (una cache `cloud:false` muestra la
+  oferta: aceptado).
 
 ### Cache persistida
 
-Cada fetch OK guarda `account.entitlementsCache` en `settings.json` (no es secreto, incluye los flags
-`billing` y `bundleUpgrade`). Al cargar solo se usa si su `userId` coincide con el de la sesión
-guardada; el fetch de fondo del boot la sobrescribe y se borra con la sesión.
-`persistAccountSettings` reemplaza la sección entera, así que la rotación de token y la cache se
+Cada fetch OK guarda `account.entitlementsCache` en `settings.json` (no es secreto, incluye el flag
+`billing`; los campos `ai` y `bundleUpgrade` de una cache antigua se ignoran). Al cargar solo se usa
+si su `userId` coincide con el de la sesión guardada; el fetch de fondo del boot la sobrescribe y
+se borra con la sesión. `persistAccountSettings` reemplaza la sección entera, así que la rotación de token y la cache se
 construyen siempre desde el `accountSettings` actual, nunca desde una copia vieja.
 
 ### Reintentos
@@ -95,7 +92,7 @@ bloqueada no se rota ni persiste nada. `AccountPanel` muestra un aviso recuperab
 ### Generación de sesión
 
 `sessionGeneration` sube en `clearSession` y en cada sign-in. `refreshAccessToken`,
-`refreshEntitlements`, `upgradeToBundle` y `deleteAccount` la capturan antes de la red y, si cambió,
+`refreshEntitlements` y `deleteAccount` la capturan antes de la red y, si cambió,
 descartan el resultado: persistir un token rotado tras un sign-out en vuelo resucitaría la sesión.
 
 ### Persistencia que no pierde tokens
@@ -108,7 +105,7 @@ para que una sesión cerrada no reaparezca tras reiniciar. `main.ts` llama a
 
 ### Access token rechazado
 
-Un 401 de PostgREST o del proxy de NoteFlow AI llama a `account.invalidateAccessToken()`: el siguiente
+Un 401 de PostgREST o de una Edge Function llama a `account.invalidateAccessToken()`: el siguiente
 uso acuña uno nuevo (o, si el refresh token también está revocado, el 400/401 cierra sesión) en vez
 de reutilizar uno muerto hasta su caducidad local.
 
@@ -144,13 +141,15 @@ email → código es `SignInInline.tsx`, compartido con el detalle de los planes
   status, renews_at, provider, provider_ref)`. RLS con una única policy `select` (`auth.uid() =
   user_id`) y ninguna de escritura: solo escribe el service role, es decir, el webhook del MoR (o el
   operador a mano). Cambiar de proveedor de pago no toca el cliente.
+- **Solo `cloud` concede algo:** una fila `bundle` concede Cloud (el Bundle se retiró, pero sus
+  suscripciones siguen vivas hasta que se cancelen) y una `ai` no concede nada.
 - **Activa = `status === 'active'`** (`computeEntitlements` en `electron/entitlements.ts`), sin mirar
-  `renews_at`; lo mismo hacen `ai-proxy` y la RLS de `files`. Una fila `active` nunca expira sola si
+  `renews_at`; lo mismo hace la RLS de `files`. Una fila `active` nunca expira sola si
   dejan de llegar sus eventos (ver § "Filas de test huérfanas").
 - `electron/entitlements.ts` vive en `electron/` y no en `src/lib/` porque `tsconfig.electron.json`
   (`rootDir: 'electron'`) no puede importar de `src/`; el renderer solo ve los booleanos derivados.
 - El fetch pide `select=product,status,renews_at,provider`: `provider` hace falta para
-  `hasBillingSubscription` y `canUpgradeToBundle`.
+  `hasBillingSubscription`.
 
 ## Merchant of Record: Lemon Squeezy
 
@@ -185,88 +184,8 @@ entitlements son desconocidas.
 - **Main revalida toda URL** con la misma allowlist (https, `lemonsqueezy.com` o subdominio, sin
   credenciales ni puerto; `parseBillingPortalUrl` en `electron/billingPortal.ts`) antes de
   `shell.openExternal`.
+- Cambiar de plan o de intervalo (mensual ↔ anual) no se ofrece en la app: portal de LS u operador.
 - Despliegue: `supabase/README.md` § 5.1.
-
-## Pasar al Bundle: cambio de plan
-
-Con AI o Cloud ya pagado, pasar al Bundle **cambia el plan de la suscripción existente** (PATCH de
-variante en LS); nunca abre un segundo checkout, que cobraría dos veces el producto ya pagado.
-Decisión: `.agents/decisions/monetization-bundle-plan-change.md`.
-
-### Cuándo se ofrece la mejora
-
-`canUpgradeToBundle(rows)` (`electron/entitlements.ts`): exactamente una de AI/Cloud y procede de
-exactamente una fila `active` `provider='lemonsqueezy'` con `product` `ai`|`cloud`. Llega al renderer
-como `AccountStatus.bundleUpgradeAvailable` (`false` mientras las entitlements son desconocidas). No
-se ofrece con una comp `manual` (no hay nada que cambiar en LS), con dos suscripciones sueltas AI +
-Cloud ni con dos filas activas del mismo producto (ambiguo).
-
-- **Con un plan mejorable, la mejora es la única oferta del otro producto** (`isPlanOffered`): no se
-  ofrece además el otro producto suelto, que costaría más que el Bundle.
-- **Si no es mejorable**, el otro producto sí se ofrece suelto con su propio checkout y la nota
-  "Billed as a separate subscription": comprar un producto distinto nunca cobra dos veces el que ya
-  tiene, mientras que un checkout de Bundle encima sí lo haría.
-- Tests: `tests/lib/subscriptionPlans.test.ts`.
-
-### Confirmación en la app
-
-No hay página de checkout que muestre el cargo, así que "Switch to Bundle" abre un panel con el aviso
-de prorrateo (i18n `settings.account.upgrade*`): se abona lo no usado del periodo, se cobra ya la
-diferencia a la tarjeta guardada, el ciclo mensual/anual y la fecha de renovación no cambian. Solo
-"Confirm upgrade" llama a `account:upgrade-to-bundle`. El cliente no conoce el periodo de la
-suscripción, así que muestra el diferencial mensual y el anual.
-
-### Función billing-change-plan
-
-`supabase/functions/billing-change-plan` (verify JWT), `POST {"plan":"bundle"}`:
-
-- Relee **todas** las filas del usuario con el service role (`pickUpgradeSubscription`, espejo de
-  `canUpgradeToBundle`): 409 `already_entitled`, 404 `no_subscription`, 409 `multiple_subscriptions`.
-- Si la variante en LS ya es de Bundle → 200 `{ok, changed:false}` sin volver a parchear (reintento,
-  doble clic, webhook en vuelo).
-- Si LS no la da por `active` sin cancelar → 409 `subscription_not_active`: cambiarle el plan a una
-  cancelada la reanudaría en silencio; el usuario la reactiva antes desde el portal.
-- Si no, `PATCH /v1/subscriptions/<id>` con la variante de Bundle **del mismo intervalo** e
-  `invoice_immediately: true`: con el default de LS (sumar la diferencia a la próxima factura) cabría
-  mejorar, usar el Bundle y cancelar antes de renovar sin pagar la diferencia.
-- La variante destino sale del secreto `LEMONSQUEEZY_BUNDLE_UPGRADE_MAP`, validado contra
-  `LEMONSQUEEZY_VARIANT_MAP` (origen ai/cloud, destino bundle; si no, 500 `not_configured`) para no
-  mover nunca a un cliente a una variante que el webhook no reconozca como `bundle` (cobrado sin
-  entitlement). `parseVariantMap` está duplicado del webhook porque cada función se despliega
-  autocontenida; el test fija que ambos parsean igual.
-
-### Entitlements sin duplicar ni perder
-
-La función **no escribe** en `subscriptions`. LS manda `subscription_updated` +
-`subscription_plan_changed` de la misma suscripción con la variante nueva; `billing-webhook` la mapea a
-`bundle` y `apply_subscription_event` actualiza `product` en la misma fila (upsert por `(provider,
-provider_ref)`). Una sola fila: ni doble entitlement ni pérdida, y el webhook sigue siendo el único
-escritor.
-
-### Cliente del cambio de plan
-
-`account.upgradeToBundle()` traduce la respuesta con `planChangeOutcome` (`electron/planChange.ts`).
-**Sin fallback** (a diferencia del portal): un fallo nunca abre un checkout. Tras el OK re-pide
-entitlements con backoff corto hasta ver ambas; la transición `false→true` enciende sola la superficie
-nueva (`.agents/context/monetization/plans.md` § "Auto-activación").
-
-- **Dos suscripciones sueltas AI + Cloud** no se fusionan automáticamente (la función respondería
-  `already_entitled`); si un cliente lo pide, a mano: `supabase/README.md` § 5.2.
-- **Cambiar de intervalo** (mensual ↔ anual) no se ofrece en la app: portal de LS u operador.
-
-### Riesgos abiertos del cambio de plan
-
-- **Sin probar contra la API real de LS:** falta comprobar en test mode que el `PATCH` con solo
-  `variant_id` basta para mover entre productos distintos de la store (si LS exigiera `product_id`,
-  añadirlo en `buildPlanChangeBody`), el importe prorrateado real y qué pasa si el cobro inmediato
-  falla. Pasos 4–5 de `supabase/README.md` § 5.2.
-- **Si el cobro inmediato falla (sin mitigar):** el `PATCH` ya cambió la variante y la UI ya dijo
-  "Plan changed". Si LS pone la suscripción en `past_due`, la fila queda `product='bundle'`,
-  `status='past_due'` y el usuario pierde también el producto que ya tenía pagado (la regla de
-  pérdida apaga esa superficie), y las ofertas vuelven a mostrar los checkouts, invitando a una
-  segunda suscripción. Salida actual: "Manage subscription" para actualizar la tarjeta; al cobrar, LS
-  la vuelve a `active`. Pendiente decidir si se mitiga (aviso de `past_due` en Ajustes → Cuenta y no
-  ofrecer checkouts con una fila de LS `past_due`).
 
 ## Borrado de cuenta
 
@@ -315,7 +234,9 @@ de escritura de `subscriptions`.
 
 - **Firma:** HMAC-SHA256 de `X-Signature` sobre el body crudo con `LEMONSQUEEZY_WEBHOOK_SECRET`,
   comparación en tiempo constante (`crypto.subtle.verify`).
-- **Variantes → producto** con el secreto `LEMONSQUEEZY_VARIANT_MAP` (`"<variante>:ai,…"`).
+- **Variantes → producto** con el secreto `LEMONSQUEEZY_VARIANT_MAP` (`"<variante>:cloud,…"`). Las
+  variantes de AI y Bundle siguen en el map mientras queden suscripciones suyas vivas: sin ellas, sus
+  eventos (cancelación, caducidad) se ignorarían.
 - **Estados:** `on_trial|active|cancelled → active` (una cancelada sigue pagada hasta `ends_at`);
   `past_due|unpaid|paused → past_due`; `expired → expired`.
 - **`apply_subscription_event`** (RPC, redefinida en la 0010): un único `INSERT … ON CONFLICT
@@ -329,7 +250,8 @@ de escritura de `subscriptions`.
 - **`custom_data.user_id` se valida como UUID:** la URL del checkout es pública; un valor basura se
   trata como ausente (solo-update + aviso) en vez de un 500 por el cast que dejaría a LS reintentando.
 - Eventos suscritos en el webhook de LS: los 7 `subscription_*` de estado más
-  `subscription_payment_refunded` y `subscription_plan_changed`.
+  `subscription_payment_refunded` y `subscription_plan_changed` (un cambio de variante hecho por el
+  operador en LS actualiza `product` en la misma fila).
 
 ### Reembolsos
 
@@ -361,9 +283,9 @@ entre modos**:
 
 | Producto | Live mensual / anual | Test mensual / anual |
 |---|---|---|
-| `ai` (LS: "NoteFlow IA") | 2268405 / 2268404 | 1892927 / 1892907 |
+| `ai` (LS: "NoteFlow IA", retirado) | 2268405 / 2268404 | 1892927 / 1892907 |
 | `cloud` | 2268416 / 2268417 | 1901112 / 1901138 |
-| `bundle` | 2268409 / 2268410 | 1901146 / 1901150 |
+| `bundle` (retirado) | 2268409 / 2268410 | 1901146 / 1901150 |
 
 Cada producto tiene además una variante `Default` en `pending` que no se vende y no va en el map.
 
@@ -373,7 +295,7 @@ Cada producto tiene además una variante `Default` en `pending` que no se vende 
   gratis (las URLs de test están en el historial público de `electron/cloudConfig.ts`).
 - **Volver a probar en test** reabre ese agujero: mantener la ventana corta y, al retirar los IDs,
   expirar o borrar las filas creadas durante ella.
-- Repetir el proceso en otro proyecto: `supabase/README.md` §§ 5-6.
+- Repetir el proceso en otro proyecto: `supabase/README.md` § "5. Lemon Squeezy (pagos)".
 
 ### Filas de test huérfanas
 

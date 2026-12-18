@@ -35,7 +35,6 @@ import {
   SquareArrowOutUpRight,
   Stamp,
   Table2,
-  TextCursorInput,
   Wand2,
   Zap,
   type LucideIcon,
@@ -138,7 +137,6 @@ export const WHATS_NEW_SLIDES: WhatsNewSlide[] = [
     extras: [
       { id: 'tables', icon: Table2, accent: 'accent-2' },
       { id: 'versionHistory', icon: History, accent: 'cyan' },
-      { id: 'autocomplete', icon: TextCursorInput, accent: 'purple' },
       { id: 'navHistory', icon: ArrowLeftRight, accent: 'accent' },
       { id: 'dragOut', icon: SquareArrowOutUpRight, accent: 'purple' },
       { id: 'taskDrag', icon: GripVertical, accent: 'accent-2' },

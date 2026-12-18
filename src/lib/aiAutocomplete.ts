@@ -13,7 +13,7 @@ export const AUTOCOMPLETE_AFTER_CHARS = 200
 export interface AutocompleteGate {
   /** The local switch (Settings → AI). */
   enabled: boolean
-  /** The account has a usable NoteFlow AI plan. */
+  /** A provider can serve it (always false for now — see electron/main.ts). */
   available: boolean
   /** Main asked not to request before this (epoch ms; Infinity = not in this session). */
   blockedUntil: number
@@ -84,11 +84,4 @@ export function autocompleteNoteContext(
 export function remainingSuggestion(suggestion: string, typed: string): string | null {
   if (!typed || typed.length >= suggestion.length || !suggestion.startsWith(typed)) return null
   return suggestion.slice(typed.length)
-}
-
-/** Share of the autocomplete ceiling spent this month, 0-100 (floored; 100 only once it is used up). */
-export function autocompleteUsagePercent(usage: { used: number; limit: number }): number {
-  if (usage.limit <= 0) return 0
-  if (usage.used >= usage.limit) return 100
-  return Math.max(0, Math.floor((usage.used / usage.limit) * 100))
 }

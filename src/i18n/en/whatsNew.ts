@@ -45,11 +45,11 @@ export const whatsNew = {
     },
     brain: {
       title: 'Meet the Brain',
-      body: 'Every note is a node and every link a connection, computed on your device. In its AI panel, pick a provider (your API key, a local model or NoteFlow AI) and ask: the notes it uses light up.',
+      body: 'Every note is a node and every link a connection, computed on your device. In its AI panel, pick a provider (your AI subscription, your API key or a local model) and ask: the notes it uses light up.',
     },
     ai: {
       title: 'AI that knows your notes',
-      body: 'Chat with your notes, let the agent organize them and grow your second brain. Bring your own API key or use NoteFlow AI.',
+      body: 'Chat with your notes, let the agent organize them and grow your second brain. Sign in with your ChatGPT, Claude or Copilot plan, or bring your own API key.',
     },
     agents: {
       title: 'Your AI agents take notes too',
@@ -110,7 +110,6 @@ export const whatsNew = {
     // release-2-3-0
     tables: 'Spreadsheet-style tables',
     versionHistory: 'Section version history',
-    autocomplete: 'AI autocomplete (beta)',
     navHistory: 'Back & forward ({nav})',
     dragOut: 'Drag a note out to a window',
     taskDrag: 'Drag tasks to reorder',
@@ -139,7 +138,6 @@ export const whatsNew = {
     import: 'Go to Settings → Data → Import notes and choose Notion, Google Keep or OneNote: it shows you how to export your notes from there.',
     tables: "Insert one with /table. Hover a cell for its row and column handles (menus, drag to move), drag a column's right edge to resize it, select cells to see their sum, and copy or paste to and from Excel or Sheets.",
     versionHistory: "With NoteFlow Cloud, each section keeps its earlier versions for 30 days. Open the section's ⋯ menu in the editor (or right-click its tab) → Version history to compare, preview and restore one.",
-    autocomplete: 'With a NoteFlow AI plan, turn it on in Settings → AI → Autocomplete. As you write, a short continuation shows up in grey: Tab accepts it, Esc dismisses it.',
     navHistory: "Your mouse's side buttons or {nav} step back and forward through the notes and views you visited, like in a browser.",
     dragOut: 'Drag a note from the sidebar or the content view and drop it outside the NoteFlow window: it opens in a window of its own, right where you let go.',
     taskDrag: 'Hover a task and grab the ⋮⋮ handle on its left to drag it, subtasks included, anywhere in the list.',

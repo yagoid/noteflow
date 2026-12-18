@@ -1,5 +1,5 @@
 // Supabase Edge Function: cloud-keys — NoteFlow Cloud MANAGED encryption mode.
-// Zero external dependencies (fetch only — same philosophy as ai-proxy). All
+// Zero external dependencies (fetch only). All
 // testable logic lives in ./logic.ts; this file is just the Deno glue: env,
 // HTTP routing and Supabase REST calls.
 //
@@ -28,8 +28,8 @@
 // readable, also with a lapsed subscription (mirror of the user_keys RLS).
 //
 // Auth: `Authorization: Bearer <Supabase access token>` — resolved to a user
-// id via /auth/v1/user (exact ai-proxy pattern). Deploy WITH JWT verification
-// (the default; no --no-verify-jwt).
+// id via /auth/v1/user (the pattern every function here follows). Deploy WITH
+// JWT verification (the default; no --no-verify-jwt).
 //
 // Env (set via `supabase secrets set`, except the SUPABASE_* ones which the
 // platform injects automatically):

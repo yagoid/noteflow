@@ -77,7 +77,7 @@ Un fichero por tema; todos caben en una lectura. Abre el de la fila cuya condici
 | Al tocar la sincronización de cualquier backend, en la app o en el CLI | `.agents/context/sync.md` (modelo común, lo distinto a propósito, fusión por ítems) · `.agents/context/sync/provider.md` (`SyncProvider`, estado) · `.agents/context/sync/edge-cases.md` (catch-up en vivo, solo-locales) · `.agents/context/sync/origin.md` (origen del dir de notas) · `.agents/context/sync/limits.md` (huecos y arnés de pruebas) · `.agents/context/sync/cli-github.md` |
 | Al tocar GitHub Sync (`electron/githubSync.ts`, `githubContents.ts`) | `.agents/context/sync/github.md` · `.agents/context/sync/github-conditional.md` (subida condicionada, conflictos) · `.agents/context/sync/github-mirror.md` |
 | Al tocar NoteFlow Cloud (`electron/cloud*.ts`, `supabase/`) | `.agents/context/cloud/overview.md` (modos, claves, modelo de datos) · `.agents/context/cloud/engine.md` (subidas, borrados, ciclo) · `.agents/context/cloud/pull.md` (pull, fusión, conflictos) · `.agents/context/cloud/settings.md` · `.agents/context/cloud/versions.md` · `.agents/context/cloud/cli.md` |
-| Al tocar la cuenta, suscripciones, pagos o el proxy LLM | `.agents/context/monetization.md` (visión, backend, fases) · `.agents/context/monetization/account.md` · `.agents/context/monetization/plans.md` · `.agents/context/monetization/managed-ai.md` |
+| Al tocar la cuenta, suscripciones o pagos | `.agents/context/monetization.md` (visión, precios, backend) · `.agents/context/monetization/account.md` · `.agents/context/monetization/plans.md` |
 | Al editar bajo `cli/` | `.agents/context/cli/core.md` (escrituras, resolución de notas, comandos, versionado) · `.agents/context/cli/auth-install.md` (logins, conexión desde la app, skill instalada) |
 | Al tocar la IA (`electron/ai/`, `src/components/Brain/`, `AiPanel/`) | `.agents/context/ai.md` (índice semántico, vista cerebro) · `.agents/context/ai/llm-chat.md` (chat agéntico, tools, perfil) · `.agents/context/ai/editor-chat.md` · `.agents/context/ai/autocomplete.md` · `.agents/context/ai/brain-2d.md` |
 | Al tocar la barra lateral o las vistas de contenido | `.agents/context/views/sidebar.md` · `.agents/context/views/sidebar-note-item.md` · `.agents/context/views/content-view.md` · `.agents/context/views/note-overview.md` (y previsualización al hover) |
@@ -137,7 +137,7 @@ obligatorio en todo cambio**: se lanza según el riesgo de la tarea.
 
 - Toca una **zona delicada**: `electron/` (IPC, main), formato de nota / migración / cifrado (los 3
   espejos), sync con GitHub, IA (embeddings, grafo, chat, tools del agente), monetización (cuenta,
-  entitlements, proxy LLM, nube), o build/release/CI.
+  entitlements, pagos, nube), o build/release/CI.
 - Es un cambio **amplio o estructural**: varios módulos, refactor transversal, nueva feature, nuevo
   canal IPC, cambio de esquema de datos o de ajustes.
 - Puede **romper o perder datos del usuario**, o cambia comportamiento ya documentado.

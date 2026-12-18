@@ -5,8 +5,6 @@ import {
   isRetryableEntitlementsFailure,
   parseEntitlementsCache,
   parseCachedBillingFlag,
-  parseCachedBundleUpgradeFlag,
-  isManagedAiUsable,
 } from '../../electron/entitlementsRetry'
 
 const mid = () => 0.5 // no jitter: factor exactly 1
@@ -61,11 +59,19 @@ describe('isRetryableEntitlementsFailure', () => {
 })
 
 describe('parseEntitlementsCache', () => {
-  const cache = { userId: 'u1', ai: true, cloud: false, fetchedAt: '2026-10-20T10:00:00.000Z' }
+  const cache = { userId: 'u1', cloud: true, fetchedAt: '2026-10-20T10:00:00.000Z' }
 
   it('restores a cache that belongs to the stored session', () => {
     expect(parseEntitlementsCache(cache, 'u1')).toEqual({
-      entitlements: { ai: true, cloud: false },
+      entitlements: { cloud: true },
+      fetchedAt: '2026-10-20T10:00:00.000Z',
+    })
+  })
+
+  it('reads a cache written while NoteFlow AI existed (its ai / bundleUpgrade flags are ignored)', () => {
+    const legacy = { userId: 'u1', ai: true, cloud: false, bundleUpgrade: true, fetchedAt: '2026-10-20T10:00:00.000Z' }
+    expect(parseEntitlementsCache(legacy, 'u1')).toEqual({
+      entitlements: { cloud: false },
       fetchedAt: '2026-10-20T10:00:00.000Z',
     })
   })
@@ -83,7 +89,7 @@ describe('parseEntitlementsCache', () => {
   it('rejects malformed shapes (hand-editable JSON)', () => {
     expect(parseEntitlementsCache(null, 'u1')).toBeNull()
     expect(parseEntitlementsCache('nope', 'u1')).toBeNull()
-    expect(parseEntitlementsCache({ ...cache, ai: 'yes' }, 'u1')).toBeNull()
+    expect(parseEntitlementsCache({ ...cache, cloud: 'yes' }, 'u1')).toBeNull()
     expect(parseEntitlementsCache({ ...cache, cloud: undefined }, 'u1')).toBeNull()
     expect(parseEntitlementsCache({ ...cache, fetchedAt: 'not a date' }, 'u1')).toBeNull()
     expect(parseEntitlementsCache({ ...cache, fetchedAt: 42 }, 'u1')).toBeNull()
@@ -91,7 +97,7 @@ describe('parseEntitlementsCache', () => {
 })
 
 describe('parseCachedBillingFlag', () => {
-  const cache = { userId: 'u1', ai: true, cloud: false, fetchedAt: '2026-10-20T10:00:00.000Z' }
+  const cache = { userId: 'u1', cloud: true, fetchedAt: '2026-10-20T10:00:00.000Z' }
 
   it('reads billing from a valid cache of the stored session', () => {
     expect(parseCachedBillingFlag({ ...cache, billing: true }, 'u1')).toBe(true)
@@ -105,54 +111,14 @@ describe('parseCachedBillingFlag', () => {
 
   it('false when the cache itself is rejected (other user, malformed)', () => {
     expect(parseCachedBillingFlag({ ...cache, billing: true }, 'u2')).toBe(false)
-    expect(parseCachedBillingFlag({ ...cache, billing: true, ai: 'x' }, 'u1')).toBe(false)
+    expect(parseCachedBillingFlag({ ...cache, billing: true, cloud: 'x' }, 'u1')).toBe(false)
     expect(parseCachedBillingFlag(null, 'u1')).toBe(false)
   })
 
   it('does not change what parseEntitlementsCache returns', () => {
     expect(parseEntitlementsCache({ ...cache, billing: true }, 'u1')).toEqual({
-      entitlements: { ai: true, cloud: false },
+      entitlements: { cloud: true },
       fetchedAt: '2026-10-20T10:00:00.000Z',
     })
-  })
-})
-
-describe('parseCachedBundleUpgradeFlag', () => {
-  const cache = { userId: 'u1', ai: true, cloud: false, fetchedAt: '2026-10-20T10:00:00.000Z' }
-
-  it('reads bundleUpgrade from a valid cache of the stored session', () => {
-    expect(parseCachedBundleUpgradeFlag({ ...cache, bundleUpgrade: true }, 'u1')).toBe(true)
-    expect(parseCachedBundleUpgradeFlag({ ...cache, bundleUpgrade: false }, 'u1')).toBe(false)
-  })
-
-  it('false for older caches, non-boolean values, another user or a malformed cache', () => {
-    expect(parseCachedBundleUpgradeFlag(cache, 'u1')).toBe(false)
-    expect(parseCachedBundleUpgradeFlag({ ...cache, bundleUpgrade: 'yes' }, 'u1')).toBe(false)
-    expect(parseCachedBundleUpgradeFlag({ ...cache, bundleUpgrade: true }, 'u2')).toBe(false)
-    expect(parseCachedBundleUpgradeFlag({ ...cache, bundleUpgrade: true, cloud: 1 }, 'u1')).toBe(false)
-    expect(parseCachedBundleUpgradeFlag(null, 'u1')).toBe(false)
-  })
-})
-
-describe('isManagedAiUsable — unknown is not "not entitled"', () => {
-  const view = (patch: Partial<Parameters<typeof isManagedAiUsable>[0]> = {}) => ({
-    signedIn: true,
-    entitlements: { ai: false, cloud: false },
-    entitlementsKnown: true,
-    ...patch,
-  })
-
-  it('needs a session', () => {
-    expect(isManagedAiUsable(view({ signedIn: false, entitlements: { ai: true, cloud: false } }))).toBe(false)
-    expect(isManagedAiUsable(view({ signedIn: false, entitlementsKnown: false }))).toBe(false)
-  })
-
-  it('known entitled → usable; known not entitled → not', () => {
-    expect(isManagedAiUsable(view({ entitlements: { ai: true, cloud: false } }))).toBe(true)
-    expect(isManagedAiUsable(view())).toBe(false)
-  })
-
-  it('unknown → usable (the proxy judges)', () => {
-    expect(isManagedAiUsable(view({ entitlementsKnown: false }))).toBe(true)
   })
 })

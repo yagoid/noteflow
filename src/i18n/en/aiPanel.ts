@@ -53,17 +53,13 @@ export const aiPanel = {
     send: 'Send',
 
     // Not-configured empty state.
-    notConfigured: 'Choose NoteFlow AI, your subscription, an API key or a local model to chat with your notes.',
+    notConfigured: 'Sign in with your AI subscription, or use an API key or a local model, to chat with your notes.',
     configureProvider: 'Configure provider',
 
     // Top bar + history.
     historyTooltip: 'Chat history',
     newChat: 'New chat',
     modelSelectTitle: 'Model used for the next question',
-    // Tooltip/aria-label of the red "x{mult}" badge next to the model picker (NoteFlow AI only),
-    // shown when the selected model spends the allowance at least twice as fast as the
-    // recommended one ({mult} = rounded relative cost of a typical message, e.g. 29).
-    modelCostBadgeTitle: 'This model uses {mult}× more of your quota than the recommended one',
     noModel: '(no model)',
     loadModelsTitle: 'Load models from provider',
     noSavedChats: 'No saved chats yet.',
@@ -109,7 +105,7 @@ export const aiPanel = {
     history: 'History',
     detach: 'Open in a separate window',
     detachBusy: 'Wait until the reply finishes',
-    notConfigured: 'Use NoteFlow AI or connect your own provider to chat about your notes.',
+    notConfigured: 'Connect your AI subscription, an API key or a local model to chat about your notes.',
     openAiSettings: 'Open AI settings',
   },
 
@@ -169,7 +165,7 @@ export const aiPanel = {
 
   provider: {
     // Settings → AI "Assistant" section (also the brain panel's settings tab): one bordered
-    // list with four sources (NoteFlow AI, API key, subscription, local model) plus "Off". The
+    // list with three sources (subscription, API key, local model) plus "Off". The
     // picked row unfolds into a label + control form; the source in use carries the "In use" pill.
     assistantTitle: 'Assistant (AI chat)',
     // Summary on the right of the section title: the model that answers, or not set up.
@@ -194,15 +190,6 @@ export const aiPanel = {
     needsKeyAndModel: 'Add an API key and choose a model to use {provider}.',
     needsKey: 'Add an API key to use {provider}.',
     needsModel: 'Choose a model to use {provider}.',
-    // Back link from the NoteFlow AI plan detail to the sources.
-    backToOptions: 'AI options',
-    noteflowCard: {
-      subtitle: 'Managed plan — chat with your notes without any API key.',
-      // Monthly consumption line under the progress bar. The allowance is measured by
-      // the real cost of each request, so only a percentage is shown ({percent}: 0-100).
-      usage: '{percent}% of this month’s AI allowance used',
-      viewPlan: 'View plan',
-    },
     subscription: {
       title: 'Your subscription', subtitle: 'Use your ChatGPT, Claude or GitHub Copilot plan.',
       account: 'ChatGPT account', addAccount: 'Add another account', continueChatGpt: 'Continue with ChatGPT',
@@ -216,6 +203,9 @@ export const aiPanel = {
       continueGitHub: 'Continue with GitHub', providerLinked: 'Connected. Text requests count toward your plan with this provider.',
       linkSession: 'Connect signed-in account', disconnect: 'Disconnect from NoteFlow', working: 'Updating connection…',
     },
+    // Tag on the "Your subscription" row: signing in with a plan the user already pays for is
+    // the easy way in.
+    recommended: 'Recommended',
     keyCard: {
       title: 'Your API key',
       subtitle: 'Anthropic, OpenAI, OpenRouter, DeepSeek… — you pay your provider directly.',
@@ -242,8 +232,6 @@ export const aiPanel = {
     // Footer of a source while the assistant is off, next to its "Use …" button.
     assistantIsOff: 'The assistant is off.',
     // Labels of the form rows.
-    quota: 'Quota',
-    plan: 'Plan',
     provider: 'Provider',
     server: 'Server',
     url: 'URL',
@@ -254,10 +242,7 @@ export const aiPanel = {
     hintOpenAiCompat: 'OpenAI-compatible endpoint.',
     keySaved: 'Saved',
     changeKey: 'Change',
-    // Model picker (a dropdown). Chips on each option: the recommended model, and how many
-    // times faster than it a model spends the monthly allowance ({mult}, shown from 2).
-    modelRecommended: 'Recommended',
-    modelQuotaChip: '≈{mult}× quota',
+    // Model picker (a dropdown).
     chooseModel: 'Choose a model',
     noModels: 'No models listed yet.',
     otherModel: 'Type another model…',

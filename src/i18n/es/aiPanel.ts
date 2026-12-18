@@ -47,13 +47,12 @@ export const aiPanel: Messages['aiPanel'] = {
     stop: 'Detener',
     send: 'Enviar',
 
-    notConfigured: 'Elige NoteFlow AI, tu suscripción, una clave API o un modelo local para chatear con tus notas.',
+    notConfigured: 'Inicia sesión con tu suscripción de IA, o usa una clave API o un modelo local, para chatear con tus notas.',
     configureProvider: 'Configurar proveedor',
 
     historyTooltip: 'Historial de chats',
     newChat: 'Chat nuevo',
     modelSelectTitle: 'Modelo usado para la próxima pregunta',
-    modelCostBadgeTitle: 'Este modelo consume {mult} veces más que el recomendado',
     noModel: '(sin modelo)',
     loadModelsTitle: 'Cargar modelos del proveedor',
     noSavedChats: 'Aún no hay chats guardados.',
@@ -92,7 +91,7 @@ export const aiPanel: Messages['aiPanel'] = {
     history: 'Historial',
     detach: 'Abrir en una ventana aparte',
     detachBusy: 'Espera a que termine la respuesta',
-    notConfigured: 'Usa NoteFlow AI o conecta tu propio proveedor para chatear sobre tus notas.',
+    notConfigured: 'Conecta tu suscripción de IA, una clave API o un modelo local para chatear sobre tus notas.',
     openAiSettings: 'Abrir ajustes de IA',
   },
 
@@ -162,12 +161,6 @@ export const aiPanel: Messages['aiPanel'] = {
     needsKeyAndModel: 'Añade una clave API y elige un modelo para usar {provider}.',
     needsKey: 'Añade una clave API para usar {provider}.',
     needsModel: 'Elige un modelo para usar {provider}.',
-    backToOptions: 'Opciones de IA',
-    noteflowCard: {
-      subtitle: 'Plan gestionado — chatea con tus notas sin ninguna clave API.',
-      usage: 'Has usado el {percent} % de la asignación de IA de este mes',
-      viewPlan: 'Ver plan',
-    },
     subscription: {
       title: 'Tu suscripción', subtitle: 'Usa tu plan de ChatGPT, Claude o GitHub Copilot.',
       account: 'Cuenta de ChatGPT', addAccount: 'Añadir otra cuenta', continueChatGpt: 'Continuar con ChatGPT',
@@ -181,6 +174,7 @@ export const aiPanel: Messages['aiPanel'] = {
       continueGitHub: 'Continuar con GitHub', providerLinked: 'Cuenta conectada. Las peticiones de texto consumen cuota de tu plan con el proveedor.',
       linkSession: 'Conectar cuenta del CLI', disconnect: 'Desconectar de NoteFlow', working: 'Actualizando conexión…',
     },
+    recommended: 'Recomendado',
     keyCard: {
       title: 'Tu clave API',
       subtitle: 'Anthropic, OpenAI, OpenRouter, DeepSeek…: pagas directamente a tu proveedor.',
@@ -199,8 +193,6 @@ export const aiPanel: Messages['aiPanel'] = {
     turnOff: 'Desactivar',
     offActiveHint: 'El asistente está desactivado. Cada proveedor conserva sus ajustes: elige uno y úsalo para volver a activar el asistente.',
     assistantIsOff: 'El asistente está desactivado.',
-    quota: 'Cuota',
-    plan: 'Plan',
     provider: 'Proveedor',
     server: 'Servidor',
     url: 'URL',
@@ -211,8 +203,6 @@ export const aiPanel: Messages['aiPanel'] = {
     hintOpenAiCompat: 'Endpoint compatible con OpenAI.',
     keySaved: 'Guardada',
     changeKey: 'Cambiar',
-    modelRecommended: 'Recomendado',
-    modelQuotaChip: '≈{mult}× cuota',
     chooseModel: 'Elige un modelo',
     noModels: 'Todavía no hay modelos en la lista.',
     otherModel: 'Escribir otro modelo…',

@@ -129,7 +129,7 @@ interface EditorProps {
    *  syntax), relative images shown from the file's folder and pasted images copied to its
    *  assets/ folder. Read once, at mount. */
   linked?: boolean
-  /** Whether this content may be sent to NoteFlow AI for inline autocomplete (AiGhostText.ts)
+  /** Whether this content may be sent to an AI provider for inline autocomplete (AiGhostText.ts)
    *  — false for encrypted notes, sections hidden from the AI and linked notes. Read live;
    *  the feature's own switch (Settings → AI) is checked by the extension. */
   aiAutocomplete?: boolean

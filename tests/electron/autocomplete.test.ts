@@ -4,7 +4,7 @@ import {
   AUTOCOMPLETE_QUOTA_BACKOFF_MS, AUTOCOMPLETE_SECTION_CHARS, AUTOCOMPLETE_SECTION_NAME_CHARS,
   AUTOCOMPLETE_TITLE_CHARS, AUTOCOMPLETE_TRANSIENT_BACKOFF_MS, AutocompleteRequestError,
   autocompleteBackoffMs, blockedUntilAfterAccountChange, blockedUntilAfterFailure, cleanSuggestion,
-  completeText, finishesLastWord, firstSentence, naturalEnd, noteContextFields, parseAutocompleteUsage, sliceEnd, sliceStart,
+  completeText, finishesLastWord, firstSentence, naturalEnd, noteContextFields, sliceEnd, sliceStart,
 } from '../../electron/ai/autocomplete'
 
 describe('cleanSuggestion — spacing', () => {
@@ -365,24 +365,6 @@ describe('backoff after a failed request', () => {
     expect(blockedUntilAfterAccountChange(123_456)).toBe(0)
     expect(blockedUntilAfterAccountChange(0)).toBe(0)
     expect(blockedUntilAfterAccountChange(Infinity)).toBe(Infinity)
-  })
-})
-
-describe('parseAutocompleteUsage', () => {
-  it('reads {used, limit}', () => {
-    expect(parseAutocompleteUsage({ used: 10, limit: 900_000 })).toEqual({ used: 10, limit: 900_000 })
-    expect(parseAutocompleteUsage({ used: 0, limit: 1, extra: true })).toEqual({ used: 0, limit: 1 })
-  })
-
-  it('absent or malformed → unknown', () => {
-    expect(parseAutocompleteUsage(undefined)).toBeNull()
-    expect(parseAutocompleteUsage(null)).toBeNull()
-    expect(parseAutocompleteUsage('x')).toBeNull()
-    expect(parseAutocompleteUsage({ used: '1', limit: 2 })).toBeNull()
-    expect(parseAutocompleteUsage({ used: 1 })).toBeNull()
-    expect(parseAutocompleteUsage({ used: 1, limit: 0 })).toBeNull()
-    expect(parseAutocompleteUsage({ used: -1, limit: 5 })).toBeNull()
-    expect(parseAutocompleteUsage({ used: NaN, limit: 5 })).toBeNull()
   })
 })
 

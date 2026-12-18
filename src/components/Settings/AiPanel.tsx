@@ -5,20 +5,14 @@ import { useAiStore } from '../../stores/aiStore'
 import { useAiAutocompleteStore } from '../../stores/aiAutocompleteStore'
 import { useNotesStore } from '../../stores/notesStore'
 import { useT } from '../../i18n/useT'
-import { plural, tf } from '../../i18n/format'
-import { formatDate } from '../../i18n/formatDate'
-import { autocompleteUsagePercent } from '../../lib/aiAutocomplete'
-import { usageResetDate } from '../../lib/llmSources'
-import type { AiUsage } from '../../types'
+import { plural } from '../../i18n/format'
 import { LlmConfigView } from '../AiPanel/LlmConfigView'
 import { SettingsListSection, SettingsToggle, StatusBadge, settingsButtonClass } from './ui'
-import { TONE_TEXT } from './statusTone'
 import { NotesRow } from './notesRows'
-import type { SettingsIntent } from './SettingsModal'
 
 const SMALL_BUTTON = `flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono flex-shrink-0 ${settingsButtonClass}`
 
-export function AiPanel({ intent, onClose }: { intent?: SettingsIntent; onClose: () => void }) {
+export function AiPanel({ onClose }: { onClose: () => void }) {
   const loadConfig = useAiChatStore((s) => s.loadConfig)
   const configLoaded = useAiChatStore((s) => s.configLoaded)
 
@@ -28,13 +22,10 @@ export function AiPanel({ intent, onClose }: { intent?: SettingsIntent; onClose:
     if (!configLoaded) void loadConfig()
   }, [configLoaded, loadConfig])
 
-  // Settings → Account's "View" on NoteFlow AI (or the Bundle) opens its plan detail.
-  const initialOffer = intent?.offer === 'ai' || intent?.offer === 'bundle' ? intent.offer : undefined
-
   return (
     <div className="space-y-6">
       {/* ── Assistant (LLM provider): the three sources as one radio list ── */}
-      <LlmConfigView embedded initialOffer={initialOffer} />
+      <LlmConfigView embedded />
       {/* ── Local AI index, profile and CLI skill ── */}
       <NotesAndAiSection onClose={onClose} />
     </div>
@@ -131,10 +122,10 @@ function NotesAndAiSection({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * Inline AI autocomplete in the editor (ghost text): a local, per-device switch, off by
- * default and only usable with a NoteFlow AI plan — whatever provider the chat uses. While
- * on, it shows how much of the month's autocomplete allowance is spent (the proxy caps it
- * at a share of the plan's allowance; hidden when the proxy doesn't report it).
+ * Inline AI autocomplete in the editor (ghost text): a local, per-device switch, off by default.
+ * HIDDEN while no provider can serve it (`available` is always false for now: it ran on the
+ * retired NoteFlow AI plan and waits to be wired to the user's own providers — electron/main.ts).
+ * The stored switch is kept as it is, so the row comes back as it was once `available` does.
  */
 function AutocompleteRow() {
   const t = useT()
@@ -143,21 +134,10 @@ function AutocompleteRow() {
   const available = useAiAutocompleteStore((s) => s.available)
   const ensureLoaded = useAiAutocompleteStore((s) => s.ensureLoaded)
   const setEnabled = useAiAutocompleteStore((s) => s.setEnabled)
-  const [usage, setUsage] = useState<AiUsage['autocomplete'] | null>(null)
 
   useEffect(() => { void ensureLoaded() }, [ensureLoaded])
 
-  const active = enabled && available
-  // Silent by design: no answer (offline, an older proxy) just hides the bar.
-  useEffect(() => {
-    if (!active) return
-    let cancelled = false
-    void window.noteflow.aiLlmUsage().then((u) => { if (!cancelled) setUsage(u?.autocomplete ?? null) })
-    return () => { cancelled = true }
-  }, [active])
-
-  const usedUp = !!usage && usage.used >= usage.limit
-  const resetDate = formatDate(usageResetDate(), t.common.aiUsageResetDateFormat)
+  if (!loaded || !available) return null
 
   return (
     <div className="grid grid-cols-[112px_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-3">
@@ -165,41 +145,10 @@ function AutocompleteRow() {
         <span className="text-xs font-mono font-semibold text-text">{t.settings.ai.autocomplete}</span>
         <StatusBadge tone="info">{t.settings.ai.autocompleteBeta}</StatusBadge>
       </div>
-      <div className="min-w-0 flex flex-col gap-1.5">
-        <p className="text-[11px] font-mono text-text-muted leading-relaxed">{t.settings.ai.autocompleteHint}</p>
-        {loaded && !available && (
-          <p className={`text-[11px] font-mono leading-relaxed ${TONE_TEXT.warn}`}>{t.settings.ai.autocompleteNeedsPlan}</p>
-        )}
-        {active && usage && (
-          <div className="flex flex-col gap-1 pt-0.5">
-            <div className="h-1.5 rounded-full bg-border/50 overflow-hidden">
-              <div
-                className={`h-full rounded-full ${usedUp ? 'bg-yellow-400' : 'bg-accent'}`}
-                style={{ width: `${Math.min(100, (usage.used / usage.limit) * 100)}%` }}
-              />
-            </div>
-            {usedUp ? (
-              <span className={`text-[11px] font-mono ${TONE_TEXT.warn}`}>
-                {tf(t.settings.ai.autocompleteUsedUp, { date: resetDate })}
-              </span>
-            ) : (
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                <span className="text-[11px] font-mono text-text-muted">
-                  {tf(t.settings.ai.autocompleteUsage, { percent: autocompleteUsagePercent(usage) })}
-                </span>
-                <span className="text-[11px] font-mono text-text-muted/70">
-                  {tf(t.common.aiUsageResets, { date: resetDate })}
-                </span>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      <p className="min-w-0 text-[11px] font-mono text-text-muted leading-relaxed">{t.settings.ai.autocompleteHint}</p>
       <div className="flex items-center justify-end">
-        {/* Without the plan it can only be switched OFF (a setting left on from before). */}
         <SettingsToggle
           on={enabled}
-          disabled={!loaded || (!available && !enabled)}
           title={enabled ? t.settings.ai.disableAutocomplete : t.settings.ai.enableAutocomplete}
           onToggle={() => void setEnabled(!enabled)}
         />

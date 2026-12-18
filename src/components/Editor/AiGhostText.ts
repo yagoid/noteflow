@@ -12,8 +12,9 @@ import {
   canRequestCompletion, endsSentence, hasEnoughContext, remainingSuggestion, type AutocompleteNoteContext,
 } from '../../lib/aiAutocomplete'
 
-// Inline AI autocomplete as ghost text (NoteFlow AI plan only; off by default — the switch
-// is in Settings → AI, a local setting read live from aiAutocompleteStore).
+// Inline AI autocomplete as ghost text (off by default — the switch is in Settings → AI, a
+// local setting read live from aiAutocompleteStore). INACTIVE for now: it never asks while the
+// store's `available` is false, which main keeps until a provider of the user's can serve it.
 //
 // After a typing pause it asks main (`ai:complete`) to continue the text at the caret (the
 // request also says what the note is about: title and section names, `getNoteContext`) and
@@ -27,7 +28,7 @@ import {
 // Never asked for: code blocks, tables, a non-empty selection, a caret that isn't at the end
 // of a paragraph, too little text, text that just ended a sentence ("." "…" "?" "!" —
 // `endsSentence`), an open "/" menu, an IME composition, a read-only or unfocused editor — nor content the AI must not see (`isAllowed`: encrypted notes, sections
-// hidden from the AI, linked notes). Main re-checks the switch and the plan.
+// hidden from the AI, linked notes). Main re-checks the switch.
 
 interface Ghost {
   text: string

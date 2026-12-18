@@ -233,7 +233,7 @@ function cacheDek() {
         console.error('[CloudKeys] failed to cache DEK:', String(err));
     }
 }
-/** POST to the cloud-keys Edge Function with a fresh access token (ai-proxy caller pattern). */
+/** POST to the cloud-keys Edge Function with a fresh access token. */
 async function callCloudKeysFn(route, body) {
     const tokenResult = await account.getAccessTokenResult();
     if (!tokenResult.ok)

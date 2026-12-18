@@ -26,13 +26,12 @@ En la transición real `signedIn` true → false (sign-out explícito y también
   `keysMode='e2ee'` una cuenta managed quedaría atascada para siempre en un formulario de passphrase, y
   reiniciar no lo cura porque está en disco; con `remoteKeysKnown === false` vería el setup y se comería un
   409. Todo se re-aprende en el primer auto-unlock de la cuenta nueva.
-- **IA:** si el proveedor activo era `noteflow`, vuelve al BYO/local
-  (`.agents/context/monetization/managed-ai.md` § "Al cerrar sesión, el asistente vuelve a BYO").
-- **Memoria de restauración:** `settings.json` → `accountRestore = {identity, cloudEnabled, aiManaged}`
-  (email de la sesión que se cierra y dos booleanos; nunca tokens ni secretos, `parseAccountRestore` lo valida).
+- **Memoria de restauración:** `settings.json` → `accountRestore = {identity, cloudEnabled}` (email de la
+  sesión que se cierra y un booleano; nunca tokens ni secretos, `parseAccountRestore` lo valida e ignora el
+  `aiManaged` de un registro de cuando existía NoteFlow AI).
 
 **Sesión bloqueada ≠ sign-out:** `status.sessionLocked` (llavero del sistema bloqueado) mantiene `signedIn` e
-identidad, así que no se apaga Cloud, ni se suelta la DEK, ni se vuelve a BYO.
+identidad, así que no se apaga Cloud ni se suelta la DEK.
 
 **Perder la suscripción con la sesión iniciada** apaga Cloud por el mismo camino, pero sin borrar las claves ni
 escribir `accountRestore` (la cuenta no cambia), y solo cuando un fetch **fresco** confirma la pérdida
@@ -42,12 +41,11 @@ escribir `accountRestore` (la cuenta no cambia), y solo cuando un fetch **fresco
 
 - En la transición real `signedIn` false → true **dentro del proceso** (`verifyOtp`; una sesión restaurada del
   disco al arrancar no cuenta, porque `lastAccountSnapshot` se siembra con ella) el registro pasa a ser
-  `{identity: <email nuevo>, cloudEnabled: true, aiManaged: true}` y **sustituye** a cualquier registro previo,
+  `{identity: <email nuevo>, cloudEnabled: true}` y **sustituye** a cualquier registro previo,
   de esta cuenta o de otra (que nunca se filtra a esta). Un login es el momento de encender lo pagado: cubre el
   primer login y el dispositivo nuevo.
-- Cada mitad se activa **condicionada a la entitlement viva** y solo si no está ya activa
-  (`entitlements.cloud` → `enableCloudSync()`; `entitlements.ai` → `aiLlm.active = 'noteflow'`), y el registro
-  se consume. Sin identidad no se hace nada y se borra el registro viejo. Sin entitlement, la función solo se
+- Cloud se activa **condicionado a la entitlement viva** y solo si no está ya activo
+  (`entitlements.cloud` → `enableCloudSync()`), y el registro se consume. Sin identidad no se hace nada y se borra el registro viejo. Sin entitlement, la función solo se
   ofrece.
 - Trampa: las entitlements llegan **asíncronas** (`initAccount` difiere el refresh 5 s; las de `verifyOtp` son
   best-effort). Si aún no se conocen, el registro se persiste y se evalúa en cada cambio de status mientras la
@@ -58,11 +56,10 @@ escribir `accountRestore` (la cuenta no cambia), y solo cuando un fetch **fresco
   `pullNotes()` solo dejaría «Cloud keys are locked». Se habilita, `startCloudAutoSync()` y
   `runCloudSyncCycle()`, que hace auto-unlock → pull → drain (e2ee → formulario de passphrase; sin claves →
   setup en la tarjeta).
-- **Corte anti-sorpresa** (`clearRestoreSurface`): una acción explícita del usuario sobre una superficie borra
-  **esa mitad** del registro pendiente (`cloud:enable`/`cloud:disable` → Cloud; `ai:llm-set-config` con
-  `active` → IA). Si no, quien entra con el fetch de entitlements caído y decide dejar Cloud apagado lo vería
-  encenderse por detrás con un refresh posterior. Por mitades: tocar el asistente no debe tirar la activación
-  de Cloud que aún espera sus entitlements.
+- **Corte anti-sorpresa** (`clearRestoreSurface`, `dropCloudRestore` en `electron/main.ts`): una acción
+  explícita del usuario sobre Cloud (`cloud:enable`, `cloud:disable`, cancelar la puerta de origen) borra el
+  registro pendiente. Si no, quien entra con el fetch de entitlements caído y decide dejar Cloud apagado lo
+  vería encenderse por detrás con un refresh posterior.
 - Comprar con la sesión ya iniciada es el otro momento de auto-activación (baseline por identidad,
   `stepEntitlementBaseline`, en `.agents/context/monetization/plans.md` § "Al comprar con la sesión iniciada"). No choca: en el login la
   baseline solo se fija, y cada camino omite lo que ya está activo.

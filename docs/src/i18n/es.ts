@@ -80,7 +80,7 @@ export const es: Content = {
     cards: [
       { tag: '01 / GRAFO', title: 'Dos capas de conexiones', p: 'Las líneas sólidas son la jerarquía que construiste. Las sinapsis tenues son lo que notó la IA — incluso entre grupos distintos.' },
       { tag: '02 / CHAT', title: 'Chatea con tus notas', p: 'Las respuestas RAG se escriben en directo, con citas clicables, y el agente puede crear, mover y organizar notas por ti.' },
-      { tag: '03 / PRIVADO', title: '100% local y tuyo', p: 'El índice semántico nunca sale de tu máquina. Usa tu propia clave de modelo — Anthropic, OpenAI, Ollama, lo que sea.' },
+      { tag: '03 / PRIVADO', title: '100% local y tuyo', p: 'El índice semántico nunca sale de tu máquina. La IA es gratis: inicia sesión con ChatGPT, Claude o Copilot, usa tu propia clave o ejecuta Ollama.' },
     ],
     aiCta: 'Cómo funciona la IA →',
   },
@@ -152,7 +152,7 @@ export const es: Content = {
       },
       {
         q: '¿Es gratis?',
-        a: 'Sí, y de código abierto (GPL-3.0). Todo lo esencial es gratis: las notas, el cerebro, el CLI, las tareas con agentes y la sincronización con tu propio GitHub. Hay dos <a href="{pricing}">planes de pago opcionales</a>, NoteFlow AI y NoteFlow Cloud, que son solo comodidad: lo mismo lo tienes gratis con tu propia clave de IA o tu propio repositorio.',
+        a: 'Sí, y de código abierto (GPL-3.0). Todo lo esencial es gratis: las notas, el cerebro, el CLI, las tareas con agentes y la sincronización con tu propio GitHub. La IA también es gratis: inicia sesión con tu suscripción de ChatGPT, Claude o GitHub Copilot, usa tu propia clave API o ejecuta Ollama. El único <a href="{pricing}">plan de pago</a>, NoteFlow Cloud, es solo comodidad: puedes sincronizar gratis con tu propio repositorio de GitHub.',
       },
       {
         q: '¿Funciona en Linux? ¿Y en macOS?',

@@ -83,7 +83,7 @@ diapositiva de su versión y antes de `more`.
   sola después. Si no queda nada que enseñar, no se abre.
 - A mano (`planFullTour`): excluidas del tour completo; abrir su tarjeta abre un tour solo con ella.
 - Un chip va en una sola diapositiva (lo comprueba el test). Cada `extrasInfo` dice qué hace y dónde está de
-  verdad (ruta de Ajustes, botón, si es solo Cloud o NoteFlow AI, si es beta): compruébalo en el código.
+  verdad (ruta de Ajustes, botón, si es solo Cloud, si es beta): compruébalo en el código.
 
 ### Marcado como visto
 

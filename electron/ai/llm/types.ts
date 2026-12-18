@@ -21,17 +21,16 @@ export interface LlmConfigStored {
   active: string                                  // selected preset id
   byPreset: Record<string, LlmPresetState>
   /**
-   * Last NON-managed preset that was active before switching to `noteflow`
-   * (see withActiveProvider). Lets a sign-out revert the assistant to the
-   * provider the user actually had, instead of the generic default.
+   * LEGACY, read only by the migration: the provider that was active before the retired
+   * NoteFlow AI plan (`noteflow`) took over. withoutRetiredPresets (llm/index.ts) restores it
+   * and drops the field.
    */
   lastByoProvider?: string
   /**
    * The user turned the assistant off (Settings → AI → "Off"): the chat, the profile generator
    * and every button that leads to them are hidden, and main refuses ai:chat / ai:profile-generate.
    * `active` and every preset's own config are KEPT, so turning it back on restores them as they
-   * were. Only an explicit choice clears it (ai:llm-set-config with `active` or `disabled: false`);
-   * the automatic switches of account transitions (withActiveProvider) leave it alone.
+   * were. Only an explicit choice clears it (ai:llm-set-config with `active` or `disabled: false`).
    */
   disabled?: boolean
 }
@@ -52,13 +51,6 @@ export interface LlmConfigPublic {
   hasKey: boolean
   configured: boolean
   capabilities: ProviderCapabilities
-  /**
-   * The stored lastByoProvider, only when it is a known non-managed preset
-   * (byoFallbackProvider's check). Lets Settings → AI preselect the provider the
-   * user had before NoteFlow AI in the "Your provider" card instead of the default.
-   * MIRROR: LlmConfigPublic in src/types/index.ts.
-   */
-  lastByoProvider?: string
   /** The assistant is turned off (LlmConfigStored.disabled). Independent of `configured`. */
   disabled?: boolean
 }

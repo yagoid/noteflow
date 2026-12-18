@@ -63,9 +63,7 @@ export const SidebarIdentity = memo(function SidebarIdentity({ onMenuOpenChange 
   }, [menuOpen])
 
   const planNames: Record<SubscriptionProduct, string> = {
-    bundle: t.sidebar.planBundle,
     cloud: t.sidebar.planCloud,
-    ai: t.sidebar.planAi,
   }
   const storage =
     syncBackend === 'cloud' ? t.sidebar.storageCloud

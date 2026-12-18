@@ -125,7 +125,7 @@ técnico: `.agents/context/cloud/overview.md` § "Modos de cifrado".
 
 - **Sin sesión:** el **detalle del plan** (*What's included* y una caja con precio mensual y anual; el
   periodo se elige en la página de pago) y el inicio de sesión ahí mismo (correo → código), que vale
-  igual para suscribirse que para entrar si ya paga. El Bundle, una línea al pie.
+  igual para suscribirse que para entrar si ya paga.
 - **Sin claves:** con la entitlement `cloud`, elección de modo con dos tarjetas (Standard
   preseleccionada); sin ella, el detalle del plan. Standard = un clic (*Enable*). Private = crear
   passphrase (con confirmación) → el **recovery code se muestra una sola vez**, copiable y con el
@@ -149,12 +149,23 @@ técnico: `.agents/context/cloud/overview.md` § "Modos de cifrado".
 
 - Exigen la entitlement `cloud` **crear las claves** (configurar una nube que no se podría activar no
   lleva a ninguna parte) y **Enable sync**. En su lugar sale el detalle del plan con **Continue to
-  payment** (checkout de Lemon Squeezy en el navegador). Si ya paga AI, la caja es la **mejora a
-  Bundle**, nunca Cloud suelto.
-- **Unlock, Sync now, Disable y Lock no se bloquean** (la nube solo rechaza escrituras). Cuando la app
-  confirma que la suscripción caducó, desactiva Cloud sola (`.agents/skills/noteflow-features/references/brain-ai.md` § "Se activa solo lo que
-  tienes pagado"); los cambios sin subir quedan pendientes. Mientras Cloud siga activo y la nube
-  rechace subidas, Sync now baja lo que haya pero **muestra el error de suscripción**.
+  payment** (checkout de Lemon Squeezy en el navegador).
+- **Unlock, Sync now, Disable y Lock no se bloquean** (la nube solo rechaza escrituras). Mientras
+  Cloud siga activo y la nube rechace subidas, Sync now baja lo que haya pero **muestra el error de
+  suscripción**.
+
+### Se activa solo si lo tienes pagado
+
+- Cloud se enciende solo en dos momentos: **al iniciar sesión** con el plan (primer login,
+  dispositivo nuevo o vuelta a la cuenta) y **al suscribirse con la sesión abierta** (pagar → Refresh
+  en Ajustes → Cuenta).
+- Una sesión **restaurada al arrancar no cuenta como login**: si el usuario apagó Cloud, no se le
+  vuelve a encender en cada arranque.
+- Cuando la app **confirma** con el servidor que la suscripción ya no está activa, desactiva Cloud
+  sola, igual que al cerrar sesión: los cambios sin subir quedan pendientes y GitHub Sync se reanuda
+  si estaba conectado. Sin poder verificar (sin red), no se apaga nada. Volver a suscribirse con la
+  app abierta lo reactiva.
+- La cuenta no toca el proveedor de IA: el asistente sigue con el que eligió el usuario.
 
 ## Historial de versiones de una sección (NoteFlow Cloud)
 
@@ -294,16 +305,12 @@ El apartado empieza por **el plan del usuario**, no por precios. Detalle técnic
 ### Tu plan y mejoras
 
 - **«Your plan: Free»** con lo que incluye gratis (notas ilimitadas, sync con GitHub, el Cerebro y
-  notas relacionadas con IA local, chat con clave propia u Ollama); sin sesión, además, «You don't
+  notas relacionadas con IA local, chat con tu suscripción de IA, tu clave propia u Ollama); sin sesión, además, «You don't
   need an account for any of this.». Todo lo gratuito funciona sin cuenta.
-- Debajo, **Optional upgrades** como filas compactas (Cloud, AI y Bundle, con lo que ahorra el Bundle),
-  cada una con su precio y **View**, que lleva a su detalle en Ajustes → Sync o Ajustes → IA.
-- **Si ya paga un plan**, «Your plan: <plan>» con badge Active y ninguna tarjeta de precio: en su lugar
-  una fila plegada «Add NoteFlow AI to your plan» (o Cloud) que explica que la suscripción **pasa a
-  ser el Bundle** («you never pay for two subscriptions»), con el diferencial, el total, que solo se
-  paga la parte prorrateada, **Switch to Bundle** y **Not now**. Si la suscripción no se puede cambiar
-  desde la app (p. ej. una regalada), ofrece el otro producto como suscripción aparte.
-- **Con el Bundle**, nada que vender.
+- Debajo, **Optional upgrade**: una fila compacta de NoteFlow Cloud, el único plan de pago, con su
+  precio y **View**, que lleva a su detalle en Ajustes → Sync. NoteFlow no vende IA.
+- **Con Cloud** (o con un Bundle antiguo, que lo incluye), «Your plan: Cloud» con badge Active y nada
+  que vender.
 
 ### Iniciar sesión
 
@@ -322,29 +329,19 @@ El apartado empieza por **el plan del usuario**, no por precios. Detalle técnic
   cualquier estado (sigue habiendo facturas); no con suscripciones regaladas ni con el plan sin
   comprobar. Abre el **portal de cliente de Lemon Squeezy** ya identificado; si no consigue el enlace,
   abre la página de facturación genérica y avisa de que hay que entrar con el email de la
-  suscripción. Es la única vía en la app para cancelar o cambiar de plan.
+  suscripción. Es la única vía en la app para cancelar o cambiar de plan o de periodo.
 - **Delete account:** confirmación en un modal; borra la cuenta y los datos de NoteFlow Cloud y
   cancela la suscripción, pero **las notas de este ordenador se conservan**. Si va bien, cierra la
   sesión y desactiva Cloud en este equipo. Si falla (sesión no válida, suscripción que no se pudo
   cancelar, red), la sesión sigue como estaba y no se borra nada. Mismo comportamiento que la app de
   Android.
 
-### Pasarse al Bundle
-
-Con **una** de las dos pagada con Lemon Squeezy, *Switch to Bundle* no abre checkout sino una
-**confirmación en la app** que explica que es un **cambio de plan de la suscripción actual, no una
-segunda**, y que se **prorratea** (se abona lo no usado y se cobra ya solo la diferencia; desde la
-renovación, precio del Bundle con el mismo ciclo; la fecha de renovación no cambia). No aparece con
-una suscripción regalada, con las dos sueltas ni con el plan sin verificar. Igual en los detalles de IA
-y de Cloud. Tras pagar AI, el proveedor NoteFlow AI se activa solo.
-
 ### Plan sin comprobar y llavero bloqueado
 
 - **Plan sin comprobar** (arranque sin red, servidor caído) y sin uno guardado de antes: la tarjeta y
-  los detalles de IA y Cloud muestran «Couldn't verify your plan yet — Retry» en vez de cualquier
+  el detalle de Cloud muestran «Couldn't verify your plan yet — Retry» en vez de cualquier
   precio o mejora. Motivo: nunca ofrecer pagar algo que quizá ya se paga. Reintenta solo (cada vez
-  más espaciado, al volver de suspensión y al recuperar la red); mientras, NoteFlow AI se deja usar
-  (decide el servidor). La última respuesta buena se recuerda entre arranques.
+  más espaciado, al volver de suspensión y al recuperar la red). La última respuesta buena se recuerda entre arranques.
 - **Llavero bloqueado** (Linux antes de desbloquear el llavero, Keychain denegado en macOS): **no** se
   cierra sesión; un aviso ofrece Refresh o Sign out, y se recupera solo al desbloquear el llavero.
 - Builds sin backend configurado (`cloudConfig.ts` vacío): el panel solo dice que los servicios de

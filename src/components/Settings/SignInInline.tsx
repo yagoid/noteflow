@@ -19,7 +19,7 @@ type Step = 'email' | 'code'
 
 /**
  * Passwordless NoteFlow sign-in (email → one-time code), inline wherever it is
- * needed: Settings → Account and the plan box of the NoteFlow Cloud / NoteFlow AI
+ * needed: Settings → Account and the plan box of the NoteFlow Cloud
  * detail — the user never has to leave the surface to sign in. All session
  * handling lives in main; on success the AccountStatus broadcast moves every
  * panel on, so this component only has to reset itself.

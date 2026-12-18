@@ -2,33 +2,32 @@
 // `PricingContent = typeof pricingEn`, see pricing.es.ts). Strings with inline HTML
 // are rendered with `set:html` in PricingPage.astro; %AI_PROVIDERS_URL% /
 // %AI_PRIVACY_URL% placeholders are filled with locale-aware links there.
-// All facts (plans, curated models, quota, Cloud status) come from
-// `.agents/context/monetization.md` — including the price figures in `plans`
-// and the ai/cloud bullets: keep them in sync with
+// All facts (plans, Cloud status) come from `.agents/context/monetization.md` —
+// including the price figures in `plans` and the cloud bullets: keep them in sync with
 // `.agents/context/monetization.md` § "Precios" and § "Visión de producto", and with
-// the Lemon Squeezy variants. The checkout still shows the final price.
+// the Lemon Squeezy variants. The checkout still shows the final price. There is no
+// AI plan: the `ai` section only says the AI is free with the user's own provider.
 
 export const pricingEn = {
   meta: {
-    title: 'NoteFlow pricing — free forever, plus optional managed plans',
+    title: 'NoteFlow pricing — free forever, AI included, plus optional NoteFlow Cloud',
     description:
-      'NoteFlow is free and everything essential stays free. Two optional subscriptions exist for convenience only — NoteFlow AI (managed LLM) and NoteFlow Cloud (encrypted managed sync), both available now — and both capabilities can be had for free by self-managing.',
+      'NoteFlow is free and everything essential stays free — the AI included, with the provider you already have: your ChatGPT, Claude or GitHub Copilot subscription, your own API key or Ollama. The only paid plan is NoteFlow Cloud (encrypted managed sync), for convenience: GitHub Sync stays free.',
   },
 
   hero: {
     kicker: 'NoteFlow · Pricing',
     h1: 'Free.<br />Forever.',
     tagline:
-      'Everything essential is free and stays free. The paid plans buy convenience, not capability — anything they do, you can self-manage at no cost.',
+      'Everything essential is free and stays free — the AI included. The one paid plan buys convenience, not capability: you can sync for free with your own GitHub repo.',
   },
 
   toc: [
     { id: 'free', label: 'Free forever' },
     { id: 'plans', label: 'Plans & pricing' },
-    { id: 'ai', label: 'NoteFlow AI' },
+    { id: 'ai', label: 'AI' },
     { id: 'cloud', label: 'NoteFlow Cloud' },
-    { id: 'compare', label: 'Managed vs DIY' },
-    { id: 'privacy', label: 'Privacy' },
+    { id: 'compare', label: 'Free vs Cloud' },
   ],
 
   free: {
@@ -47,7 +46,7 @@ export const pricingEn = {
       },
       {
         title: 'AI chat & agent',
-        html: 'Free NoteFlow includes connections to eligible <strong>ChatGPT</strong>, Claude and GitHub Copilot subscriptions. Usage counts toward your provider’s plan. You can also use your own API key or run Ollama locally. <a href="%AI_PROVIDERS_URL%">See supported providers</a>.',
+        html: 'Sign in with your <strong>ChatGPT</strong>, <strong>Claude</strong> or <strong>GitHub Copilot</strong> subscription — usage counts toward your provider’s plan. You can also use your own API key or run Ollama locally. <a href="%AI_PROVIDERS_URL%">See supported providers</a>.',
       },
       {
         title: 'Encryption',
@@ -63,73 +62,47 @@ export const pricingEn = {
       },
     ],
     keep: {
-      title: 'Plans add, they never replace',
-      html: 'The two subscriptions below are <strong>managed alternatives</strong> for people who don’t want to run anything themselves. The free routes — a local model, your own key, GitHub Sync — stay first-class and keep working exactly as they do today.',
+      title: 'The plan adds, it never replaces',
+      html: 'NoteFlow Cloud is a <strong>managed alternative</strong> to GitHub Sync for people who don’t want to run anything themselves. The free routes — GitHub Sync and the AI provider you choose — stay first-class and keep working exactly as they do today.',
     },
   },
 
   plans: {
     title: 'Plans & pricing',
     intro: [
-      'The plans buy convenience, not capability — and you subscribe <strong>from inside the app</strong>: Settings → Subscription, monthly or annual. The checkout opens in your browser and payment is processed by <strong>Lemon Squeezy</strong>, our merchant of record.',
+      'There is one paid plan, NoteFlow Cloud, and you subscribe <strong>from inside the app</strong>: Settings → Subscription, monthly or annual. The checkout opens in your browser and payment is processed by <strong>Lemon Squeezy</strong>, our merchant of record.',
     ],
     perMonth: '/month',
     perYear: '/year',
     cards: [
       {
-        name: 'NoteFlow AI',
-        subtitle: 'The managed model',
-        monthly: '€5.99',
-        yearly: '€49.99',
-        badge: '',
+        name: 'Free',
+        subtitle: 'The whole app, the AI included — no account needed',
+        monthly: '€0',
+        yearly: '€0',
       },
       {
         name: 'NoteFlow Cloud',
         subtitle: 'Encrypted managed sync',
         monthly: '€3.99',
         yearly: '€39.99',
-        badge: '',
-      },
-      {
-        name: 'NoteFlow Bundle',
-        subtitle: 'NoteFlow AI + NoteFlow Cloud together',
-        monthly: '€7.99',
-        yearly: '€79.99',
-        badge: 'Best value',
       },
     ],
     note: 'Prices include VAT. The final price is always shown at checkout. Annual billing costs less than 12 months at the monthly price.',
   },
 
   ai: {
-    badge: 'Available now',
-    title: 'NoteFlow AI — the managed model',
+    badge: 'Free',
+    title: 'AI — free with the provider you already have',
     intro: [
-      'The AI chat needs a language model. The free routes: run one locally with Ollama, or paste your own API key. <strong>NoteFlow AI</strong> is the third route, for people who don’t want to deal with either — a model managed by NoteFlow that just works the moment you subscribe.',
+      'NoteFlow has no AI plan. The chat and the agent run on a provider you choose in Settings → AI, on the free app and with NoteFlow Cloud alike:',
     ],
     bullets: [
-      'No Ollama to install, no third-party account, no API key to buy, store or rotate.',
-      'A <strong>monthly AI allowance</strong> is included, measured by the real compute cost of each request — so how far it goes depends on the model you pick and on how long your conversations get.',
-      'Monthly or annual subscription — <strong>€5.99/month or €49.99/year</strong>, VAT included. Subscribe from inside the app: <strong>Settings → Subscription → Subscribe</strong> — checkout opens in your browser, handled by Lemon Squeezy, our merchant of record.',
-      'NoteFlow AI activates itself as your provider as soon as the payment goes through, and whenever you sign in to an account that has it — nothing to configure.',
+      '<strong>The easy way:</strong> under <strong>Your subscription</strong>, sign in with your <strong>ChatGPT</strong>, <strong>Claude</strong> or <strong>GitHub Copilot</strong> plan. No API key to create; usage counts toward that plan.',
+      'Or paste your own API key — Anthropic, OpenAI, DeepSeek, OpenRouter and more — and pay the provider directly, at its prices.',
+      'Or run a model locally with <strong>Ollama</strong>: no key, no account, and nothing ever leaves your machine.',
+      'Requests go <strong>straight from your device to the provider you chose</strong>, never through NoteFlow’s servers. The semantic index stays on your machine, and sections marked <em>Hide from AI</em> and encrypted notes are never sent. <a href="%AI_PRIVACY_URL%">What the AI never sees</a>.',
     ],
-    modelsTitle: 'Everyday models',
-    models: [
-      'deepseek/deepseek-v4.1-flash-1017',
-      'openai/gpt-6-luna',
-      'anthropic/claude-haiku-5.5',
-      'xiaomi/mimo-v2.6-pro',
-    ],
-    modelsAdvancedTitle: 'Advanced model — spends the allowance much faster',
-    modelsAdvanced: [
-      'openai/gpt-6.2-sol',
-    ],
-    modelsNote:
-      'All curated models support tool-calling (the agent) and vision (image attachments); <strong>deepseek-v4.1-flash</strong> is the recommended default. Because the allowance follows the real cost of each request, pricier models use it up sooner: the everyday models cost about the same per message as the default, or up to roughly twice as much, while the advanced model — the most capable one — spends it <strong>around 14× faster</strong>. Keep it for the hardest questions.',
-    alt: {
-      title: 'The free way to the same capability',
-      html: 'Run a local model with <strong>Ollama</strong> — nothing ever leaves your machine — or bring your own API key from any supported provider. Same chat, same agent, same features; you just manage the model yourself.',
-    },
   },
 
   cloud: {
@@ -154,65 +127,40 @@ export const pricingEn = {
   },
 
   compare: {
-    title: 'Managed vs self-managed',
+    title: 'Free vs NoteFlow Cloud',
     intro: [
-      'Same capabilities, two ways to get them. Pick per capability — they mix freely, and switching is never locked.',
+      'The plan only changes how your notes sync. Everything else is the same on both — and switching is never locked.',
     ],
     cols: {
       capability: 'Capability',
-      managed: 'Managed (subscription)',
-      self: 'Self-managed (free)',
+      free: 'Free',
+      cloud: 'NoteFlow Cloud',
     },
     rows: [
       {
-        capability: 'AI model',
-        managed: '<strong>NoteFlow AI</strong> — curated models, zero setup, monthly AI allowance included',
-        self: '<strong>Ollama</strong> locally (no key, offline) or your own API key from any of the 9 supported providers',
+        capability: 'Note sync',
+        free: '<strong>GitHub Sync</strong> with your own private repo',
+        cloud: 'Automatic, encrypted sync (managed by default, or opt-in E2EE)',
       },
       {
         capability: 'Setup & upkeep',
-        managed: 'None — subscribe in-app and it activates itself',
-        self: 'Install Ollama, or create a provider account and manage a key',
-      },
-      {
-        capability: 'Note sync',
-        managed: '<strong>NoteFlow Cloud</strong> — automatic, encrypted sync (managed by default, or opt-in E2EE)',
-        self: '<strong>GitHub Sync</strong> with your own private repo',
+        free: 'Connect your GitHub account and a private repo',
+        cloud: 'None — subscribe in-app and it switches itself on',
       },
       {
         capability: 'Version history',
-        managed: 'Per section, inside the app — 30 days, compare and restore with a click',
-        self: 'The Git history of your repo, browsed on GitHub',
+        free: 'The Git history of your repo, browsed on GitHub',
+        cloud: 'Per section, inside the app — 30 days, compare and restore with a click',
+      },
+      {
+        capability: 'AI chat & agent',
+        free: 'Free with your own provider — your ChatGPT, Claude or Copilot subscription, an API key or Ollama',
+        cloud: 'Same — the plan doesn’t include or change the AI',
       },
       {
         capability: 'Everything else',
-        managed: 'Free for everyone — editor, the Brain, encryption, stickies, CLI',
-        self: 'Same — no plan involved',
-      },
-    ],
-  },
-
-  privacy: {
-    title: 'Privacy with the managed AI',
-    intro: [
-      'Subscribing to NoteFlow AI does not change the local-first architecture — the boundaries documented in <a href="%AI_PRIVACY_URL%">How the AI works → privacy</a> hold exactly the same.',
-    ],
-    items: [
-      {
-        title: 'The index never leaves',
-        html: 'The semantic index — embeddings, graph, search — is built and stored <strong>100% on your machine</strong>. Subscribing changes nothing about it.',
-      },
-      {
-        title: 'Same data as with your own key',
-        html: 'What travels to the NoteFlow proxy is exactly what would travel to any provider you use with your own key: your question plus the retrieved note fragments.',
-      },
-      {
-        title: 'Hidden stays hidden',
-        html: 'Sections marked <em>Hide from AI</em> and encrypted notes are excluded from the index, so they are never sent — to NoteFlow AI or to any other provider.',
-      },
-      {
-        title: 'Independent subsystems',
-        html: 'NoteFlow AI does not route through the notes cloud: the managed AI and NoteFlow Cloud are separate subsystems. Using one never implies the other.',
+        free: 'Editor, the Brain, encryption, stickies, CLI',
+        cloud: 'Same',
       },
     ],
   },

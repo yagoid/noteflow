@@ -35,16 +35,15 @@ export function isLocalAddress(baseUrl: string): boolean {
 
 /**
  * The message to show for a failed request to the provider: `raw` unless the server couldn't be
- * reached. NoteFlow AI has its own offline message; the subscriptions (ChatGPT, Claude, Copilot)
- * already word their errors, so only the key-based and local servers are reworded here.
+ * reached. The subscriptions (ChatGPT, Claude, Copilot) already word their errors, so only the
+ * key-based and local servers are reworded here.
  */
 export function friendlyConnectionError(
   raw: string,
   target: { presetId: string; impl: LlmImpl; baseUrl: string },
-  messages: { llmConnection: LlmConnectionMessages; managedOffline: string },
+  messages: { llmConnection: LlmConnectionMessages },
 ): string {
   if (!isUnreachableError(raw)) return raw
-  if (target.presetId === 'noteflow') return messages.managedOffline
   if (target.impl !== 'openai' && target.impl !== 'anthropic') return raw
   const url = target.baseUrl || (target.impl === 'anthropic' ? 'https://api.anthropic.com' : '')
   if (!url) return raw

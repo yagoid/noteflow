@@ -18,12 +18,12 @@ export const legalNoticeEn: LegalContent = {
   hero: {
     kicker: 'NoteFlow · Legal',
     h1: 'Legal<br />Notice',
-    tagline: 'Last updated: October 19, 2026',
+    tagline: 'Last updated: December 18, 2026',
   },
 
   summary: {
     title: 'Summary',
-    html: 'This website is owned and run by an <strong>independent developer — a self-employed individual based in Spain</strong>, whose identification details are listed in section 1. It informs about NoteFlow, a free and open-source desktop notes app, and its optional NoteFlow AI and NoteFlow Cloud subscriptions. How we handle data is explained in the <a href="%PRIVACY_URL%">Privacy Policy</a>, and the paid services are governed by the <a href="%TERMS_URL%">Terms of Service</a>.',
+    html: 'This website is owned and run by an <strong>independent developer — a self-employed individual based in Spain</strong>, whose identification details are listed in section 1. It informs about NoteFlow, a free and open-source desktop notes app, and its optional NoteFlow Cloud subscription. How we handle data is explained in the <a href="%PRIVACY_URL%">Privacy Policy</a>, and the paid services are governed by the <a href="%TERMS_URL%">Terms of Service</a>.',
   },
 
   toc: [
@@ -68,7 +68,7 @@ export const legalNoticeEn: LegalContent = {
       blocks: [
         {
           t: 'p',
-          html: 'This website provides information about <strong>NoteFlow</strong>, a free and open-source desktop notes app, and its documentation, as well as about the <strong>optional NoteFlow AI and NoteFlow Cloud subscriptions</strong>. The app is downloaded from GitHub Releases.',
+          html: 'This website provides information about <strong>NoteFlow</strong>, a free and open-source desktop notes app, and its documentation, as well as about the <strong>optional NoteFlow Cloud subscription</strong>. The app is downloaded from GitHub Releases.',
         },
         {
           t: 'p',
@@ -122,7 +122,7 @@ export const legalNoticeEn: LegalContent = {
           t: 'ul',
           items: [
             '<a href="%PRIVACY_URL%">Privacy Policy</a> — how the app, the optional services and this website handle personal data.',
-            '<a href="%TERMS_URL%">Terms of Service</a> — the NoteFlow Account and the paid NoteFlow AI and NoteFlow Cloud plans.',
+            '<a href="%TERMS_URL%">Terms of Service</a> — the NoteFlow Account and the paid NoteFlow Cloud plan.',
             'Cookies — this website uses Google Analytics cookies only if you accept them in the consent banner (details in the <a href="%PRIVACY_URL%#website">Privacy Policy</a>). You can change your choice at any time: <a href="%PRIVACY_URL%#website" data-cookie-settings>cookie settings</a>.',
           ],
         },

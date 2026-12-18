@@ -15,7 +15,7 @@ export const deleteAccountEs: LegalContent = {
   hero: {
     kicker: 'NoteFlow · Cuenta',
     h1: 'Eliminar tu<br />cuenta',
-    tagline: 'Última actualización: 14 de noviembre de 2026',
+    tagline: 'Última actualización: 18 de diciembre de 2026',
   },
 
   summary: {
@@ -87,7 +87,7 @@ export const deleteAccountEs: LegalContent = {
           items: [
             'Tu <strong>cuenta</strong>: dirección de correo e ID de usuario.',
             'Tus <strong>datos de NoteFlow Cloud</strong>: tus notas cifradas y las claves cifradas que las protegen.',
-            'Tus <strong>registros de uso de NoteFlow AI</strong> (datos de medición) y tus <strong>registros de suscripción</strong>.',
+            'Tus <strong>registros de suscripción</strong>.',
             'Tu <strong>suscripción</strong> se <strong>cancela</strong> antes de nada, para que no se te vuelva a cobrar.',
           ],
         },

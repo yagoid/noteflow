@@ -1,7 +1,7 @@
 // English copy for the /delete-account page: the public "how to delete your account"
 // page Google Play requires for apps that create accounts (the URL goes in the Play
 // Console's Data safety form, next to the privacy policy). Same LegalContent shape and
-// renderer as /privacy. The facts here mirror /privacy §14 (`deletion`) and what the
+// renderer as /privacy. The facts here mirror /privacy §13 (`deletion`) and what the
 // delete-account Edge Function does (supabase/functions/delete-account) — keep the
 // three in sync. The in-app paths must match the apps' labels (Settings →
 // Subscription → Delete account): the Android app's in noteflow-mobile's
@@ -19,7 +19,7 @@ export const deleteAccountEn: LegalContent = {
   hero: {
     kicker: 'NoteFlow · Account',
     h1: 'Delete your<br />account',
-    tagline: 'Last updated: November 14, 2026',
+    tagline: 'Last updated: December 18, 2026',
   },
 
   summary: {
@@ -91,7 +91,7 @@ export const deleteAccountEn: LegalContent = {
           items: [
             'Your <strong>account</strong>: email address and user ID.',
             'Your <strong>NoteFlow Cloud data</strong>: your encrypted notes and the encrypted keys that protect them.',
-            'Your <strong>NoteFlow AI usage records</strong> (metering data) and your <strong>subscription records</strong>.',
+            'Your <strong>subscription records</strong>.',
             'Your <strong>subscription</strong> is <strong>cancelled</strong> first, so you are not charged again.',
           ],
         },

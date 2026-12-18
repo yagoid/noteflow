@@ -16,12 +16,12 @@ export const legalNoticeEs: LegalContent = {
   hero: {
     kicker: 'NoteFlow · Legal',
     h1: 'Aviso<br />legal',
-    tagline: 'Última actualización: 19 de octubre de 2026',
+    tagline: 'Última actualización: 18 de diciembre de 2026',
   },
 
   summary: {
     title: 'Resumen',
-    html: 'Este sitio web pertenece a un <strong>desarrollador independiente — una persona física autónoma con domicilio en España</strong> — que lo gestiona y cuyos datos identificativos figuran en la sección 1. Informa sobre NoteFlow, una app de notas de escritorio gratuita y open source, y sobre sus suscripciones opcionales NoteFlow AI y NoteFlow Cloud. Cómo tratamos los datos se explica en la <a href="%PRIVACY_URL%">Política de privacidad</a>, y los servicios de pago se rigen por los <a href="%TERMS_URL%">Términos del servicio</a>.',
+    html: 'Este sitio web pertenece a un <strong>desarrollador independiente — una persona física autónoma con domicilio en España</strong> — que lo gestiona y cuyos datos identificativos figuran en la sección 1. Informa sobre NoteFlow, una app de notas de escritorio gratuita y open source, y sobre su suscripción opcional NoteFlow Cloud. Cómo tratamos los datos se explica en la <a href="%PRIVACY_URL%">Política de privacidad</a>, y los servicios de pago se rigen por los <a href="%TERMS_URL%">Términos del servicio</a>.',
   },
 
   toc: [
@@ -66,7 +66,7 @@ export const legalNoticeEs: LegalContent = {
       blocks: [
         {
           t: 'p',
-          html: 'Este sitio web ofrece información sobre <strong>NoteFlow</strong>, una app de notas de escritorio gratuita y open source, y su documentación, así como sobre las <strong>suscripciones opcionales NoteFlow AI y NoteFlow Cloud</strong>. La app se descarga desde GitHub Releases.',
+          html: 'Este sitio web ofrece información sobre <strong>NoteFlow</strong>, una app de notas de escritorio gratuita y open source, y su documentación, así como sobre la <strong>suscripción opcional NoteFlow Cloud</strong>. La app se descarga desde GitHub Releases.',
         },
         {
           t: 'p',
@@ -120,7 +120,7 @@ export const legalNoticeEs: LegalContent = {
           t: 'ul',
           items: [
             '<a href="%PRIVACY_URL%">Política de privacidad</a> — cómo tratan los datos personales la app, los servicios opcionales y este sitio web.',
-            '<a href="%TERMS_URL%">Términos del servicio</a> — la cuenta de NoteFlow y los planes de pago NoteFlow AI y NoteFlow Cloud.',
+            '<a href="%TERMS_URL%">Términos del servicio</a> — la cuenta de NoteFlow y el plan de pago NoteFlow Cloud.',
             'Cookies — este sitio web usa cookies de Google Analytics solo si las aceptas en el banner de consentimiento (detalles en la <a href="%PRIVACY_URL%#website">Política de privacidad</a>). Puedes cambiar tu elección en cualquier momento: <a href="%PRIVACY_URL%#website" data-cookie-settings>configuración de cookies</a>.',
           ],
         },
