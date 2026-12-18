@@ -110,7 +110,8 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
 - Si el LaTeX tiene un error se ve la fuente con un subrayado punteado rojo, y el motivo al pasar el puntero o
   bajo el campo. Incluye química (`\ce{H2O}`).
 - Pegar texto con `$…$`, o una fórmula de una web o de ChatGPT, la conserva; también `\(…\)` y `\[…\]` cuando
-  está claro que es LaTeX. Copiar da la fuente.
+  está claro que es LaTeX, y los `$…$` y `$$…$$` que una respuesta con negritas (la de Claude) trae como
+  texto. Copiar da la fuente.
 - Se ven igual en listas, tablas, citas, títulos, tarjetas de kanban, previews, informes y el chat de IA. La
   búsqueda en la nota mira su LaTeX. Las notas publicadas en la web muestran la fuente.
 

@@ -10,7 +10,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { Editor } from '@tiptap/core'
 import History from '@tiptap/extension-history'
 import Placeholder from '@tiptap/extension-placeholder'
-import { DOMSerializer, Slice } from '@tiptap/pm/model'
+import { DOMParser as PMDOMParser, DOMSerializer, Slice } from '@tiptap/pm/model'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { ActiveTableCell } from '../../src/components/Editor/ActiveTableCell'
 import { AiGhostText, completionContext } from '../../src/components/Editor/AiGhostText'
@@ -611,6 +611,83 @@ describe('pasting', () => {
     expect(paste({ 'text/plain': 'cuesta $5 y $10' })).toBe('cuesta $5 y $10')
     expect(paste({ 'text/plain': 'La raíz es:\n\n\\[\n\\sqrt{x}\n\\]\n\ncon \\(x\\)' })).toBe('La raíz es:\n\n$$\n\\sqrt{x}\n$$\n\ncon $x$')
     expect(paste({ 'text/plain': '$x$' }, '```\na\n```')).toBe('```\na$x$\n```')
+  })
+
+  describe('rich HTML (a chat, a page) with the formulas as text', () => {
+    const rich = (html: string, markdown = '') => paste({ 'text/html': html, 'text/plain': 'x' }, markdown)
+
+    it('a paragraph that is just `$$…$$`: a block; inside a text, inline', () => {
+      open()
+      expect(rich('<p>$$1 + 2 + \\dots + n = \\frac{n(n+1)}{2}$$</p><p>Es la suma de los primeros <em>n</em> números, <strong>ojo</strong>.</p>'))
+        .toBe('$$1 + 2 + \\dots + n = \\frac{n(n+1)}{2}$$\n\nEs la suma de los primeros *n* números, **ojo**.')
+      expect(nodes(editor!)).toEqual(['mathBlock'])
+      expect(rich('<p>Sea <strong>x</strong> con $x^2$ dentro.</p>')).toBe('Sea **x** con $x^2$ dentro.')
+      expect(rich('<p><strong>Sea</strong> $$x^2$$ dentro</p>')).toBe('**Sea** $$x^2$$ dentro')
+      expect(nodes(editor!)).toEqual(['mathInline'])
+      expect(rich('<p><em>Sea</em></p><p>$$<br>x^2<br>$$</p>')).toBe('*Sea*\n\n$$\nx^2\n$$')
+      expect(rich('<blockquote><p>$$x^2$$</p></blockquote>')).toBe('> $$x^2$$')
+      expect(nodes(editor!)).toEqual(['mathBlock'])
+      expect(rich('<p>Sea <strong>$y$</strong> y <a href="https://a.b">$z$</a></p>')).toBe('Sea **$y$** y [$z$](https://a.b)')
+    })
+
+    it('a block pasted after text goes below it', () => {
+      open()
+      expect(rich('<p>$$x^2$$</p><p><b>fin</b></p>', 'Hola')).toBe('Hola\n\n$$x^2$$\n\n**fin**')
+    })
+
+    it('the same strict rules for a `$` as anywhere', () => {
+      open()
+      for (const text of ['cuesta $5 y $10', '$HOME/$USER', 'C:\\$Recycle.Bin', '${a}/${b}', '$(a)$(b)']) {
+        expect(rich(`<p><strong>Ojo:</strong> ${text}</p>`)).toBe(`**Ojo:** ${text}`)
+        expect(nodes(editor!)).toEqual([])
+      }
+      // The dollar after a bold word is read after its letters, as the page shows it: text
+      // (saved escaped, as after `**` it would open one).
+      expect(rich('<p><strong>US</strong>$5 y 6$</p>')).toBe('**US**\\$5 y 6$')
+      expect(nodes(editor!)).toEqual([])
+      // One that takes two texts with different marks stays text.
+      expect(nodes((rich('<p>$a <em>b</em> c$ y $d$</p>'), editor!))).toEqual(['mathInline'])
+    })
+
+    it('nothing in code', () => {
+      open()
+      expect(nodes((rich('<p><strong>a</strong> <code>$x$</code> y</p><pre><code>$$y$$</code></pre>'), editor!))).toEqual([])
+      expect(nodes((rich('<p><b>a</b> `$HOME` o $x$</p>'), editor!))).toEqual([])
+    })
+
+    it('KaTeX already painted is read from its annotation, next to formulas as text', () => {
+      open()
+      const katex = '<span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x^2</annotation></semantics></math></span><span class="katex-html">x2</span></span>'
+      expect(rich(`<p><strong>Sea</strong> ${katex} y $z$</p>`)).toBe('**Sea** $x^2$ y $z$')
+      expect(rich(`<p><strong>Sea</strong></p><span class="katex-display">${katex}</span>`)).toBe('**Sea**\n\n$$\nx^2\n$$')
+    })
+
+    it('`\\(…\\)` and `\\[…\\]`, with what was pasted as the text around each pair', () => {
+      open()
+      expect(rich('<p>Sea <em>n</em> con \\(x\\) y \\(\\frac{a}{b}\\)</p>')).toBe('Sea *n* con $x$ y $\\frac{a}{b}$')
+      expect(rich('<p><b>a</b> \\(x\\)</p><p>\\[\\sqrt{2}\\]</p>')).toBe('**a** $x$\n\n$$\\sqrt{2}$$')
+      expect(rich('<p><b>a</b>\\(x_{1}\\)b</p>')).toBe('**a**$`x_{1}`$b')
+      expect(nodes((rich('<p><b>usa</b> \\(foo\\|bar\\) o \\[\\w+\\]</p>'), editor!))).toEqual([])
+    })
+
+    it('in a list item, a heading or a table, a `$$` paragraph stays inline', () => {
+      open()
+      expect(nodes((rich('<p>$$x^2$$</p><p><b>y</b></p>', '- uno'), editor!))).toEqual(['mathInline'])
+      expect(nodes((rich('<p>$$x^2$$</p><p><b>y</b></p>', '## Título'), editor!))).toEqual(['mathInline'])
+      const table = '| a | b |\n| --- | --- |\n| c | d |'
+      expect(rich('<p><strong>$$x^2$$</strong></p>', table)).toBe('| a | b |\n| --- | --- |\n| c | d**$$x^2$$** |')
+      expect(nodes(editor!)).toEqual(['mathInline'])
+    })
+
+    it('in a linked note (plain Markdown) too', () => {
+      editor?.destroy()
+      const e = editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: [...schemaExtensions({ plain: true }), MathEditing, TableClipboard] })
+      const source = document.createElement('div')
+      source.innerHTML = '<p>$$x^2$$</p><p>Sea <strong>y</strong> con $z$</p>'
+      const event = Object.assign(new Event('paste'), { clipboardData: { getData: (t: string) => (t === 'text/html' ? source.innerHTML : 'x') } }) as unknown as ClipboardEvent
+      expect(handleEditorPaste(e.view, event, PMDOMParser.fromSchema(e.schema).parseSlice(source), { plain: true })).toBe(true)
+      expect(nodes(e)).toEqual(['mathBlock', 'mathInline'])
+    })
   })
 
   it('what was copied has the source as text and the formula as HTML', () => {

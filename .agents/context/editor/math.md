@@ -174,9 +174,14 @@ no dice si la fórmula sigue ahí: puede caer en otra, y las teclas del campo la
 
 ## Pegar y copiar
 
-- Texto plano: si es markdown, lo lee el lector; si no, `withFormulas` convierte solo sus `$…$` y deja el
-  resto del pegado como estaba.
+- Texto plano: si es markdown, lo lee el lector. Si no, y con HTML rico (un chat o una web traen `<strong>`
+  y el `$$…$$` como texto), `withPastedFormulas` convierte las fórmulas y deja el resto del pegado como
+  estaba. Lee el texto de cada bloque, fuera de código, como la línea de markdown que sería: las marcas no
+  la cortan (`<b>US</b>$5 y 6$` es texto), pero solo toma una fórmula que cae entera en un nodo de texto.
+  Un párrafo que es solo un bloque `$$` pasa a bloque donde cabe uno (`blockFits` del destino); en un ítem,
+  una celda o un heading queda inline.
 - `\(…\)` y `\[…\]` (`src/lib/mathDelimiters.ts`) se convierten al pegar y, solo en pantalla, en el chat. No
   se leen en una nota. Son también los grupos de una regex y un corchete escapado, así que exigen una señal
-  que una regex no tiene; una pareja sin ella solo cuenta si otra del mismo texto la tiene.
+  que una regex no tiene; una pareja sin ella solo cuenta si otra del mismo pegado la tiene, aunque esté
+  en otro párrafo del HTML.
 - El texto plano de lo copiado es la fuente; el HTML, `<nf-math>` sin pintar.

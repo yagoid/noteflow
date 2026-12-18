@@ -377,7 +377,8 @@ Es la prop de la vista, así corre antes que el `handlePaste` de prosemirror-tab
    filas y columnas, y la primera fila pegada son datos.
 4. Markdown (`looksLikeMarkdown`, sin HTML rico); dentro de una tabla, una tabla markdown entra como
    celdas.
-5. Resto (HTML rico) → nativo, con marcas. Dentro de una tabla, celdas en celdas; una tabla rodeada
+5. Resto (HTML rico) → nativo, con marcas y con sus fórmulas de texto convertidas
+   (`.agents/context/editor/math.md` § "Pegar y copiar"). Dentro de una tabla, celdas en celdas; una tabla rodeada
    solo de bloques vacíos (el `<br />` que pone Google Docs) también, porque `loneTableSlice` los
    descarta antes de `__pastedCells`. Con texto real alrededor, todo entra en la celda del cursor con
    las tablas aplanadas a texto: nada se pierde.

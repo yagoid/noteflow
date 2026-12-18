@@ -4,7 +4,8 @@ import { Fragment, Slice } from '@tiptap/pm/model'
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { caretBesideBlock } from '../../lib/blockEdges'
-import { mathBlockTex, mathSource, oneLineTex, readMathSpan, type InlineMath, type MathSpan } from '../../lib/mathMarkdown'
+import { matchMathBlock, mathBlockTex, mathSource, oneLineTex, readMathSpan, type InlineMath, type MathSpan } from '../../lib/mathMarkdown'
+import { texDelimiterEdits } from '../../lib/mathDelimiters'
 import { isSameFormula, locateFormula } from './locateFormula'
 import { MATH_BLOCK_NODE_NAME, MATH_INLINE_NODE_NAME, mathOfNode, mathPosOf } from './MathNodes'
 import { keepSelectedAtomProps, newLineBelowAtom } from './selectedAtom'
@@ -135,10 +136,14 @@ export function leaveFormula(view: EditorView, to: 'after' | 'before' | 'on' | n
   if (to) view.focus()
 }
 
-/** True where a formula block can go: a paragraph of the note or of a quote (in a list or a cell they are inline). */
+/**
+ * True where a formula block can go: a paragraph of the note or of a quote, or between their
+ * blocks (all selected). In a list, a cell or a heading they are inline.
+ */
 function blockFits($pos: ResolvedPos): boolean {
-  if ($pos.parent.type.name !== 'paragraph') return false
-  for (let d = $pos.depth - 1; d > 0; d--) if ($pos.node(d).type.name !== 'blockquote') return false
+  const inText = $pos.parent.isTextblock
+  if (inText && $pos.parent.type.name !== 'paragraph') return false
+  for (let d = $pos.depth - (inText ? 1 : 0); d > 0; d--) if ($pos.node(d).type.name !== 'blockquote') return false
   return true
 }
 
@@ -294,36 +299,166 @@ const BackToText = Extension.create({
 
 // ── Pasting ──────────────────────────────────────────────────────────────────
 
-/** `slice`, pasted from plain text, with the `$…$` of its text as formulas; the same one when it has none. */
-export function withFormulas(slice: Slice, schema: Schema): Slice {
+/** Text a formula can be read from: any text but code. */
+const isProse = (node: PMNode): boolean => node.isText && !node.marks.some((m) => m.type.spec.code)
+
+/** Whether `text` may hold a formula: a `$`, or (`delimited`) a `\(` or `\[`. */
+const mayHoldFormula = (text: string, delimited: boolean) =>
+  text.includes('$') || (delimited && (text.includes('\\(') || text.includes('\\[')))
+
+/** Where each of `texts` starts in them joined, and where the last one ends. */
+function startsOf(texts: readonly string[]): number[] {
+  const starts = [0]
+  for (const text of texts) starts.push(starts[starts.length - 1] + text.length)
+  return starts
+}
+
+/** The one of the texts at `starts` that [from, to) is inside of; -1 if it takes more than one. */
+function textHolding(starts: readonly number[], from: number, to: number): number {
+  let i = 0
+  while (starts[i + 1] <= from) i++
+  return to <= starts[i + 1] ? i : -1
+}
+
+/**
+ * Consecutive text nodes of a text block, whatever their marks (the text of a paste with
+ * bold in it), read as the line of markdown they would be: their `\(…\)` / `\[…\]` first
+ * (`delimited`: what was pasted has some with clearly TeX in them), then their formulas.
+ * Only what falls inside one node is taken, with its marks; the same nodes when there's none.
+ */
+function proseWithFormulas(run: PMNode[], schema: Schema, delimited: boolean): PMNode[] {
+  const line = run.map((node) => node.text!).join('')
+  // Nothing in a text with code in backticks: which is which is for the markdown reader.
+  if (!mayHoldFormula(line, delimited) || line.includes('`')) return run
+  const texts = run.map((node) => node.text!)
+  if (delimited) {
+    const starts = startsOf(texts)
+    for (const edit of texDelimiterEdits(line, true).reverse()) {
+      const i = textHolding(starts, edit.from, edit.to)
+      if (i >= 0) texts[i] = texts[i].slice(0, edit.from - starts[i]) + edit.text + texts[i].slice(edit.to - starts[i])
+    }
+  }
+  const starts = startsOf(texts)
+  const formulas = formulasIn(texts.join(''))
+    .map((formula) => ({ ...formula, node: textHolding(starts, formula.start, formula.end) }))
+    .filter((formula) => formula.node >= 0)
+  if (!formulas.length && texts.every((text, i) => text === run[i].text)) return run
   const mathInline = schema.nodes[MATH_INLINE_NODE_NAME]
-  if (!mathInline) return slice
-  const walk = (content: Fragment): Fragment => {
+  return run.flatMap((node, i) => {
+    const out: PMNode[] = []
+    const piece = (from: number, to: number) => { if (to > from) out.push(schema.text(texts[i].slice(from, to), node.marks)) }
+    let at = 0
+    for (const { start, end, tex, delim } of formulas.filter((formula) => formula.node === i)) {
+      piece(at, start - starts[i])
+      out.push(mathInline.create({ tex, delim }, null, node.marks))
+      at = end - starts[i]
+    }
+    if (!at && texts[i] === node.text) return [node]
+    piece(at, texts[i].length)
+    return out
+  })
+}
+
+/** The inline `content` of a text block with its formulas (proseWithFormulas); the same one when it has none. */
+function inlineWithFormulas(content: Fragment, schema: Schema, delimited: boolean): Fragment {
+  const out: PMNode[] = []
+  let run: PMNode[] = []
+  let changed = false
+  const flush = () => {
+    const done = proseWithFormulas(run, schema, delimited)
+    if (done !== run) changed = true
+    out.push(...done)
+    run = []
+  }
+  content.forEach((node) => {
+    if (isProse(node)) {
+      run.push(node)
+      return
+    }
+    flush()
+    out.push(node)
+  })
+  flush()
+  return changed ? Fragment.fromArray(out) : content
+}
+
+/**
+ * A paragraph whose whole text is a `$$` block (matchMathBlock, the lines being its line
+ * breaks) as that block; null for any other.
+ */
+function asMathBlock(paragraph: PMNode, schema: Schema): PMNode | null {
+  let source = ''
+  let other = false
+  paragraph.forEach((node) => {
+    if (isProse(node)) source += node.text
+    else if (node.type.name === 'hardBreak') source += '\n'
+    else if (node.type.name === MATH_INLINE_NODE_NAME) source += mathSource(mathOfNode(node))
+    else other = true
+  })
+  const lines = source.trim().split('\n')
+  if (other || !lines[0].startsWith('$$')) return null
+  const block = matchMathBlock(lines, 0)
+  return block?.end === lines.length - 1 ? schema.nodes[MATH_BLOCK_NODE_NAME].create({ tex: block.tex }) : null
+}
+
+/** How far an edge of `content` stays open: not into a leaf, such as a paragraph that became a block. */
+function openTo(content: Fragment, open: number, side: 'firstChild' | 'lastChild'): number {
+  let node = content[side]
+  for (let depth = 0; depth < open; depth++) {
+    if (!node || node.isLeaf) return depth
+    node = node[side]
+  }
+  return open
+}
+
+/**
+ * `slice` with the formulas its text has (inlineWithFormulas): code blocks and code marks are
+ * left alone, and the formulas of HTML (KaTeX, MathML) are nodes already. `blocks`: a
+ * paragraph that is just a `$$` block (asMathBlock), outside lists and the like, becomes one.
+ */
+function sliceWithFormulas(slice: Slice, schema: Schema, blocks: boolean, delimited: boolean): Slice {
+  if (!schema.nodes[MATH_INLINE_NODE_NAME]) return slice
+  const walk = (content: Fragment, blockHere: boolean): Fragment => {
+    if (content.firstChild?.isInline) return inlineWithFormulas(content, schema, delimited)
     let changed = false
     const out: PMNode[] = []
     content.forEach((node) => {
-      if (node.isText && !node.marks.some((m) => m.type.spec.code)) {
-        const text = node.text!
-        // Nothing in a text with code in backticks: which is which is for the markdown reader.
-        const formulas = text.includes('`') ? [] : formulasIn(text)
-        if (formulas.length) changed = true
-        let at = 0
-        for (const { start, end, tex, delim } of formulas) {
-          if (start > at) out.push(node.cut(at, start))
-          out.push(mathInline.create({ tex, delim }, null, node.marks))
-          at = end
-        }
-        if (at < text.length) out.push(at ? node.cut(at) : node)
-        return
+      let next = node
+      if (node.isTextblock && !node.type.spec.code) {
+        const inline = inlineWithFormulas(node.content, schema, delimited)
+        next = inline === node.content ? node : node.copy(inline)
+        if (blockHere && node.type.name === 'paragraph') next = asMathBlock(next, schema) ?? next
+      } else if (!node.isLeaf && !node.type.spec.code) {
+        const inner = walk(node.content, blockHere && node.type.name === 'blockquote')
+        if (inner !== node.content) next = node.copy(inner)
       }
-      const inner = node.isLeaf || node.type.spec.code ? node.content : walk(node.content)
-      if (inner !== node.content) changed = true
-      out.push(inner === node.content ? node : node.copy(inner))
+      if (next !== node) changed = true
+      out.push(next)
     })
     return changed ? Fragment.fromArray(out) : content
   }
-  const content = walk(slice.content)
-  return content === slice.content ? slice : new Slice(content, slice.openStart, slice.openEnd)
+  const content = walk(slice.content, blocks && !!schema.nodes[MATH_BLOCK_NODE_NAME])
+  if (content === slice.content) return slice
+  return new Slice(content, openTo(content, slice.openStart, 'firstChild'), openTo(content, slice.openEnd, 'lastChild'))
+}
+
+/** `slice`, plain text already in the document, with its `$…$` as formulas; the same one when it has none. */
+export const withFormulas = (slice: Slice, schema: Schema): Slice => sliceWithFormulas(slice, schema, false, false)
+
+/**
+ * `slice`, about to be pasted at `$at`, as the markdown its text would be: its `$…$`, `$$…$$`,
+ * `\(…\)` and `\[…\]` as formulas (the last two only if its text has clearly TeX in them, as
+ * when pasting the text), and a paragraph that is just a `$$` block, a block where one fits.
+ * Whatever its marks: rich HTML (a chat, a page) has its formulas as text too.
+ */
+export function withPastedFormulas(slice: Slice, $at: ResolvedPos): Slice {
+  let text = ''
+  slice.content.descendants((node) => {
+    if (isProse(node)) text += `${node.text}\n`
+    return !node.type.spec.code
+  })
+  if (!mayHoldFormula(text, true)) return slice
+  return sliceWithFormulas(slice, $at.doc.type.schema, blockFits($at), texDelimiterEdits(text).length > 0)
 }
 
 /**

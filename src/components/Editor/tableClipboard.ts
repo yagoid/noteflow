@@ -28,7 +28,7 @@ import { dollarsFromTexDelimiters } from '../../lib/mathDelimiters'
 import { cellsToTsv, parseDelimited, type TableAlign } from '../../lib/tableData'
 import { isProseMirrorHtml, shouldPasteAsTsv } from '../../lib/tablePaste'
 import { colwidthOf, widthOfColwidth } from '../../lib/tableWidth'
-import { withFormulas } from './MathEditing'
+import { withPastedFormulas } from './MathEditing'
 import { cellText, getSelectedCellsData } from './tableOps'
 
 const roleOf = (n: PMNode) => (n.type.spec as { tableRole?: string }).tableRole
@@ -411,8 +411,9 @@ const RICH_HTML = /<(a|strong|em|b|i|table|img|h[1-6]|blockquote)[\s>]/i
  *    table with links or formatting (web, Word, Docs) goes on to step 5.
  * 4. Markdown source (looksLikeMarkdown, or TeX between `\(…\)` / `\[…\]`; no rich
  *    HTML): rendered as formatting.
- * 5. Anything else: native (slices normalized by TableClipboard), with the `$…$` of a
- *    plain text as formulas; in a table, cells pasted into cells and other tables flattened.
+ * 5. Anything else: native (slices normalized by TableClipboard), with the formulas its
+ *    text has as markdown (withPastedFormulas), rich HTML too; in a table, cells pasted into
+ *    cells and other tables flattened.
  * `plain`: a linked note's plain-Markdown schema (htmlFromMarkdown option).
  */
 export function handleEditorPaste(view: EditorView, event: ClipboardEvent, slice: Slice, { plain = false } = {}): boolean {
@@ -438,7 +439,7 @@ export function handleEditorPaste(view: EditorView, event: ClipboardEvent, slice
     view.dispatch(view.state.tr.replaceSelection(md).scrollIntoView())
     return true
   }
-  const typed = rich || !copied.includes('$') ? slice : withFormulas(slice, view.state.schema)
+  const typed = withPastedFormulas(slice, $from)
   if (pasteSliceInTable(view, typed)) return true
   if (typed === slice) return false
   // As ProseMirror's own paste, TipTap's paste rules included.

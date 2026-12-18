@@ -27,22 +27,41 @@ const isPlainMath = (s: string) => s.length <= 60 && !/[\\`$[\]|]/.test(s)
 // several lines but no blank one, and an inline pair, on its line.
 const PIECES_RE = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[ \t]*$|$(?![\s\S]))|(`+)(?!`)[^\n]*?[^`\n]\2(?!`)|(?<!\\)\\\[((?:(?!\n[ \t]*\n|\\\])[\s\S])+)\\\]|(?<!\\)\\\(((?:(?!\\\))[^\n])+)\\\)/gm
 
-/** `text` with its TeX in NoteFlow's delimiters; the very same string when it has none. */
-export function dollarsFromTexDelimiters(text: string): string {
-  if (!text.includes('\\(') && !text.includes('\\[')) return text
-  const bodies = [...text.matchAll(PIECES_RE)].map((m) => m[3] ?? m[4]).filter((b) => b !== undefined)
-  if (!bodies.some(isTex)) return text
-  return text.replace(PIECES_RE, (piece: string, _fence, _ticks, display: string | undefined, inline: string | undefined, at: number) => {
+/** A piece [from, to) of a text with TeX in other delimiters, and that TeX in NoteFlow's. */
+export interface TexDelimiterEdit { from: number; to: number; text: string }
+
+/**
+ * The pieces of `text` with TeX in other delimiters, in order. `texAround`: what came with
+ * it has a pair that is clearly TeX (a paste whose text is split in nodes, each read alone).
+ */
+export function texDelimiterEdits(text: string, texAround = false): TexDelimiterEdit[] {
+  if (!text.includes('\\(') && !text.includes('\\[')) return []
+  const pieces = [...text.matchAll(PIECES_RE)]
+  if (!texAround && !pieces.some((m) => isTex(m[3] ?? m[4] ?? ''))) return []
+  const edits: TexDelimiterEdit[] = []
+  for (const { 0: piece, 3: display, 4: inline, index: at } of pieces) {
     const body = display ?? inline
-    if (body === undefined || !body.trim() || !(isTex(body) || isPlainMath(body.trim()))) return piece
+    if (body === undefined || !body.trim() || !(isTex(body) || isPlainMath(body.trim()))) continue
     const before = text.slice(text.lastIndexOf('\n', at - 1) + 1, at)
     const end = text.indexOf('\n', at + piece.length)
     const after = text.slice(at + piece.length, end === -1 ? undefined : end)
-    if (inline !== undefined) return writeMathSpan({ tex: inline.trim(), delim: '$' }, before.slice(-1), after)
+    const edit = (dollars: string) => edits.push({ from: at, to: at + piece.length, text: dollars })
+    if (inline !== undefined) edit(writeMathSpan({ tex: inline.trim(), delim: '$' }, before.slice(-1), after))
     // Alone on its lines, a block: its indentation stays, as the fence form is read with it.
-    if (!before.trim() && !after.trim()) {
-      return body.includes('\n') ? `$$\n${body.replace(/^[ \t]*\n/, '').replace(/\s+$/, '')}\n${before}$$` : `$$${body}$$`
-    }
-    return writeMathSpan({ tex: body.trim(), delim: '$$' }, before.slice(-1), after)
-  })
+    else if (!before.trim() && !after.trim()) {
+      edit(body.includes('\n') ? `$$\n${body.replace(/^[ \t]*\n/, '').replace(/\s+$/, '')}\n${before}$$` : `$$${body}$$`)
+    } else edit(writeMathSpan({ tex: body.trim(), delim: '$$' }, before.slice(-1), after))
+  }
+  return edits
+}
+
+/** `text` with its TeX in NoteFlow's delimiters; the very same string when it has none. */
+export function dollarsFromTexDelimiters(text: string): string {
+  let out = ''
+  let at = 0
+  for (const edit of texDelimiterEdits(text)) {
+    out += text.slice(at, edit.from) + edit.text
+    at = edit.to
+  }
+  return at ? out + text.slice(at) : text
 }
