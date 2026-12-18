@@ -175,6 +175,13 @@ export class Pc {
     // record that lets each of them trust the other's bases — as on a real computer.
     this.notesDir = defaultNotesDir(home)
     for (const d of [this.notesDir, this.userData, home]) fs.mkdirSync(d, { recursive: true })
+    // This harness models the shared Windows settings directory. On Linux the
+    // CLI looks for desktop state under NoteFlow, but its own files under noteflow.
+    // Alias only this simulated PC's directory on case-sensitive filesystems.
+    const desktopDir = path.join(this.appData, 'NoteFlow')
+    if (process.platform === 'linux' && !fs.existsSync(desktopDir)) {
+      fs.symlinkSync(this.userData, desktopDir, 'dir')
+    }
     this.env = {
       APPDATA: this.appData, XDG_CONFIG_HOME: this.appData, HOME: home, USERPROFILE: home,
       NOTEFLOW_NOTES_DIR: this.notesDir, NOTEFLOW_NO_APP_CHECK: '1',

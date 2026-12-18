@@ -247,16 +247,19 @@ describe('the agent noteflow run launches', () => {
       fs.mkdirSync(path.join(dir, 'node_modules', 'pkg'), { recursive: true })
       fs.writeFileSync(path.join(dir, 'node_modules', 'pkg', 'cli.js'), '')
       fs.writeFileSync(path.join(dir, 'node_modules', 'pkg', 'tool.exe'), '')
+      // Keep the Windows %dp0%\ prefix. The captured suffix is resolved by
+      // the host's path.join against real files in this temporary directory.
+      const pkg = path.join('node_modules', 'pkg')
       const nodeShim = [
         '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0', '',
         'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ') ELSE (', '  SET "_prog=node"', '  SET PATHEXT=%PATHEXT:;.JS;=;%', ')', '',
-        'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\pkg\\cli.js" %*', '',
+        `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${pkg}${path.sep}cli.js" %*`, '',
       ].join('\r\n')
       const write = (name: string, text: string) => { fs.writeFileSync(path.join(dir, name), text); return path.join(dir, name) }
       const viaNode = unwrapNpmShim(write('a.cmd', nodeShim))!
       expect(viaNode).toMatchObject({ via: 'node-shim', args: [path.join(dir, 'node_modules', 'pkg', 'cli.js')] })
       expect(path.basename(viaNode.file).toLowerCase()).toMatch(/^node(\.exe)?$/)
-      const exeShim = ['@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0', '"%dp0%\\node_modules\\pkg\\tool.exe"   %*', ''].join('\r\n')
+      const exeShim = ['@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0', `"%dp0%\\${pkg}${path.sep}tool.exe"   %*`, ''].join('\r\n')
       expect(unwrapNpmShim(write('b.cmd', exeShim))).toEqual({ via: 'exe-shim', file: path.join(dir, 'node_modules', 'pkg', 'tool.exe'), args: [] })
       // Anything else is just a batch file: a target that is not there, extra node flags, a hand-written script.
       expect(unwrapNpmShim(write('c.cmd', nodeShim.replace('cli.js', 'gone.js')))).toBeNull()
