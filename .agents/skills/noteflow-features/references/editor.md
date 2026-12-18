@@ -73,6 +73,8 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
 | Lista de tareas | `- [ ] tarea` | Toolbar |
 | Tablero kanban | `<!-- kanban -->` … `<!-- /kanban -->` | `/kanban` · Toolbar |
 | Dibujo | `<!-- drawing -->` + fence `mermaid` o `excalidraw` + `<!-- /drawing -->` | `/draw` |
+| Fórmula en el texto | `$x^2$` (LaTeX) | escribirla · `/math` |
+| Fórmula en bloque | `$$` … `$$` | `$$` + Enter · `/math` |
 | Cita / Blockquote | `> texto` | Toolbar |
 | Tabla | Pipe-table GFM (`\| a \| b \|` + `\|---\|---\|`) | `/table` · Toolbar |
 | Link | `[texto](url)` | Toolbar |
@@ -95,6 +97,24 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
   seguidos con texto detrás) se guarda igual que dos bloques y al reabrir se parte en dos. Lista
   completa de ambigüedades del formato: `.agents/context/editor/markdown.md`.
 
+### Fórmulas (LaTeX)
+
+- Se escriben como en Obsidian y GitHub: al teclear el `$` que cierra `$x^2$` se ve la fórmula. `$$` y
+  **Enter** en una línea vacía abre un bloque centrado. `/math`, `/latex`, `/fórmula`… hace lo uno o lo
+  otro según la línea. Sin botón en la barra.
+- Los precios y el código no se convierten: `$5 y $10` o `$HOME/$USER` quedan como texto. **Backspace** justo
+  después de que se convierta la devuelve a texto.
+- **Clic** en una fórmula (o Enter con ella seleccionada) abre debajo un campo pequeño con su LaTeX; la de la
+  nota cambia mientras se escribe. Inline, Enter cierra y sigue detrás; en un bloque, Enter es un salto y
+  **Ctrl+Enter** baja a la línea siguiente. Esc, o un clic fuera, cierra y conserva; vacía, se borra.
+- Si el LaTeX tiene un error se ve la fuente con un subrayado punteado rojo, y el motivo al pasar el puntero o
+  bajo el campo. Incluye química (`\ce{H2O}`).
+- Pegar texto con `$…$`, o una fórmula de una web o de ChatGPT, la conserva; también `\(…\)` y `\[…\]` cuando
+  está claro que es LaTeX, y los `$…$` y `$$…$$` que una respuesta con negritas (la de Claude) trae como
+  texto. Copiar da la fuente.
+- Se ven igual en listas, tablas, citas, títulos, tarjetas de kanban, previews, informes y el chat de IA. La
+  búsqueda en la nota mira su LaTeX. Las notas publicadas en la web muestran la fuente.
+
 ### Autocierre de paréntesis (modo markdown)
 
 - Escribir `(` inserta `()` con el cursor en medio; con texto seleccionado (en un mismo párrafo) lo
@@ -104,12 +124,14 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
   Los `)` escritos a mano no se saltan ni se borran.
 - Funciona también en código. Un solo `Ctrl+Z` deshace el par.
 
-### Autocompletado con IA (modo markdown, Beta)
+### Autocompletado con IA (modo markdown, inactivo)
 
-- **Solo con plan NoteFlow AI** (sea cual sea el proveedor del chat) y **apagado por defecto**: Ajustes
-  → IA → "Your notes and AI" → **Autocomplete**; sin plan, el interruptor sale deshabilitado con
-  "Requires an active NoteFlow AI plan". Ajuste **de este dispositivo**, aplica al momento.
-- Privacidad: activado, se envía a NoteFlow AI el texto cercano al cursor y el **título de la nota y
+- **Hoy no está disponible:** funcionaba con el plan NoteFlow AI, que se retiró, y espera a
+  conectarse a los proveedores del usuario (su suscripción, su API key o un modelo local). Mientras
+  tanto el interruptor de Ajustes → IA → "Your notes and AI" está **oculto** y el editor no pide nada;
+  lo que sigue describe cómo funciona cuando tiene proveedor.
+- **Apagado por defecto**, ajuste **de este dispositivo**, aplica al momento.
+- Privacidad: activado, se envía al proveedor el texto cercano al cursor y el **título de la nota y
   los nombres de sus secciones** (para que la sugerencia sepa de qué va la nota); el nombre de una
   sección oculta a la IA no se envía.
 - Tras una pausa breve al teclear con el cursor al **final de un párrafo** (también en un ítem de
@@ -125,9 +147,7 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
 - **Nunca** se usa en notas cifradas, secciones ocultas a la IA, notas vinculadas, código, tablas, con
   texto seleccionado, con el menú `/` abierto, en Modo texto ni con menos de unos 20 caracteres
   escritos.
-- Gasta de la asignación mensual de NoteFlow AI con un **techo propio (30 %)**: la fila del ajuste
-  muestra el porcentaje usado de ese techo y el día en que se renueva. Al agotarlo, las sugerencias
-  dejan de aparecer **sin avisos en el editor**; la fila dice "Suggestions resume on <fecha>".
+- Si el proveedor falla, las sugerencias dejan de aparecer **sin avisos en el editor**.
 - Limitación conocida: si una sugerencia empezara de verdad por `+` o `_`, ese primer carácter puede
   perderse (se usa internamente como marcador de "pegado a la palabra" / "palabra nueva").
 
@@ -143,7 +163,8 @@ markdown y en un editor que se puede editar; no en la sticky ni en el panel de l
   o `Shift+F10`; `↑`/`↓`, `Enter` y `Esc`.
 - Sobre una palabra marcada, el menú empieza por **una sola sugerencia**, la más parecida a lo escrito
   (o «Sin sugerencias»), e **Ignorar corrección** (la palabra deja de marcarse en todas partes y se
-  recuerda). Elegir la sugerencia la sustituye conservando el formato; `Ctrl+Z` la deshace.
+  recuerda). Elegir la sugerencia la sustituye conservando el formato; `Ctrl+Z` la deshace. En una celda
+  de tabla van delante del menú de la celda, salvo con varias celdas seleccionadas.
 
 ### Corrector ortográfico
 

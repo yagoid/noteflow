@@ -21,6 +21,9 @@ export const linked = {
     insideNotesDir: 'está dentro de la carpeta de notas de NoteFlow',
     alreadyLinked: 'ya hay otra nota vinculada a él',
     notLinked: 'la nota ya no está vinculada',
+    unreadable: 'no se pudo leer el archivo',
+    invalidExport: 'no es un archivo .noteflow válido, o lo exportó una versión más nueva de NoteFlow',
+    importFailed: 'no se pudo guardar su nota',
   },
   ok: 'Aceptar',
 

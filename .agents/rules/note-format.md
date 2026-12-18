@@ -36,7 +36,7 @@ compara el lector y el escritor del CLI con los de la app.
 
 La sintaxis del cuerpo (marcas, bloques, tablas, kanban) no está en los tres espejos: solo la app la
 interpreta, en `src/lib/markdownHtml.ts` y `src/lib/markdownInline.ts`. La app móvil tiene una copia
-literal de esos ficheros (y de `kanban.ts` y `tableWidth.ts`): un cambio aquí se porta al móvil como
+literal de esos ficheros (y de `mathMarkdown.ts`, `kanban.ts` y `tableWidth.ts`): un cambio aquí se porta al móvil como
 diff, porque una asimetría reescribe las notas en silencio al guardar desde el móvil. Detalle en
 `.agents/context/editor/markdown.md`.
 

@@ -13,7 +13,7 @@ Este fichero cubre el índice y la vista cerebro en 3D; el resto vive en:
 - `.agents/context/ai/llm-chat.md`: proveedores LLM, chat agéntico y sus tools, segundo cerebro.
 - `.agents/context/ai/editor-chat.md`: chat en el editor (sidebar, contexto, dibujos, deshacer,
   ventana despegada).
-- `.agents/context/ai/autocomplete.md`: autocompletado con IA (texto fantasma).
+- `.agents/context/ai/autocomplete.md`: autocompletado con IA (texto fantasma), inactivo a la espera de proveedor.
 - `.agents/context/ai/brain-2d.md`: cerebro sin aceleración gráfica y el render 2D.
 
 ## Índice semántico local

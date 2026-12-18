@@ -1,12 +1,14 @@
 "use strict";
-// Inline AI autocomplete (ghost text in the editor) through the managed NoteFlow AI
-// proxy: one short streamed request per suggestion to POST <ai-proxy>/autocomplete.
-// The SERVER owns the prompt, the model and max_tokens; the client only sends the plain
-// text around the caret plus what the note is about (its title, the name of the section
-// being written and the names of its other sections) and cleans what comes back. No
-// electron imports — the pure pieces (cleanSuggestion, noteContextFields, the backoff
-// rules) are covered by tests/electron/autocomplete.test.ts. Wired to IPC in main.ts
-// (`ai:complete`).
+// Inline AI autocomplete (ghost text in the editor) — client side. INACTIVE: it ran on
+// the retired NoteFlow AI proxy (one short streamed request per suggestion to
+// POST <ai-proxy>/autocomplete, where the SERVER owned the prompt, the model and
+// max_tokens) and waits to be wired to the user's own providers; main's `ai:complete`
+// answers 'unavailable' meanwhile. What the server did and what this client expects
+// from a reply (the "+"/"_" marker): `.agents/context/ai/autocomplete.md`. The client
+// sends the plain text around the caret plus what the note is about (its title, the
+// name of the section being written and the names of its other sections) and cleans
+// what comes back. No electron imports — the pure pieces (cleanSuggestion,
+// noteContextFields, the backoff rules) are covered by tests/electron/autocomplete.test.ts.
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AutocompleteRequestError = exports.AUTOCOMPLETE_TRANSIENT_BACKOFF_MS = exports.AUTOCOMPLETE_NO_PLAN_BACKOFF_MS = exports.AUTOCOMPLETE_QUOTA_BACKOFF_MS = exports.AUTOCOMPLETE_MAX_WORDS = exports.AUTOCOMPLETE_SECTION_NAME_CHARS = exports.AUTOCOMPLETE_MAX_SECTIONS = exports.AUTOCOMPLETE_SECTION_CHARS = exports.AUTOCOMPLETE_TITLE_CHARS = exports.AUTOCOMPLETE_AFTER_CHARS = exports.AUTOCOMPLETE_BEFORE_CHARS = void 0;
 exports.sliceStart = sliceStart;
@@ -19,7 +21,6 @@ exports.naturalEnd = naturalEnd;
 exports.autocompleteBackoffMs = autocompleteBackoffMs;
 exports.blockedUntilAfterFailure = blockedUntilAfterFailure;
 exports.blockedUntilAfterAccountChange = blockedUntilAfterAccountChange;
-exports.parseAutocompleteUsage = parseAutocompleteUsage;
 exports.completeText = completeText;
 /** Context sent with each request (characters of plain text around the caret). */
 exports.AUTOCOMPLETE_BEFORE_CHARS = 1500;
@@ -302,20 +303,6 @@ function blockedUntilAfterFailure(blockedUntil, status, code, now) {
  */
 function blockedUntilAfterAccountChange(blockedUntil) {
     return blockedUntil === Infinity ? Infinity : 0;
-}
-/**
- * The `autocomplete` field of the proxy's GET /usage body ({used, limit}), or null when it
- * is absent (an older proxy) or malformed — "unknown", never an error.
- */
-function parseAutocompleteUsage(raw) {
-    if (!raw || typeof raw !== 'object')
-        return null;
-    const o = raw;
-    if (typeof o.used !== 'number' || typeof o.limit !== 'number')
-        return null;
-    if (!Number.isFinite(o.used) || !Number.isFinite(o.limit) || o.used < 0 || o.limit <= 0)
-        return null;
-    return { used: o.used, limit: o.limit };
 }
 // ── The request ────────────────────────────────────────────────────────────────
 /** A request the proxy rejected (or, with status 0, a failure mid-stream / on the network). */

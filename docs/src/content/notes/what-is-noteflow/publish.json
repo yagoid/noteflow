@@ -1,0 +1,13 @@
+{
+  "slug": "what-is-noteflow",
+  "group": "What is NoteFlow",
+  "lang": "en",
+  "description": "NoteFlow, the desktop notes app for developers: notes in sections one click away, synced with your GitHub, tasks you hand to your coding agents and a CLI with its skill.",
+  "date": "2026-12-17",
+  "translationOf": "que-es-noteflow",
+  "cta": {
+    "title": "Does it fit the way you work?",
+    "text": "The essentials are free and your notes stay as Markdown files on your disk.",
+    "webPrompt": "Read {url} and, from what you see of this project and how I work, tell me whether NoteFlow would fit me and what I'd use it for here."
+  }
+}

@@ -31,9 +31,12 @@ import { ClipboardText } from '../../lib/sectionClipboard'
 import { TaskProgress } from './TaskProgress'
 import { TaskRowHover } from './TaskRowHover'
 import { SectionLinkPicker } from './SectionLinkPicker'
+import { MathEditing, emptyFormulaOpen } from './MathEditing'
+import { MathPopover } from './MathPopover'
 import { EditorToc } from './EditorToc'
 import { useTocItems } from './useEditorToc'
 import { useNoteHead } from './useNoteHead'
+import { leaveScrollToGlide } from './SectionGlide'
 import { sidebarAnchorRef } from '../Sidebar/sidebarAnchor'
 import { TOC_MIN_EDITOR_WIDTH, TOC_RESERVE } from '../../lib/tocUtils'
 import { useEditorSettingsStore, proseFontStack } from '../../stores/editorSettingsStore'
@@ -126,7 +129,7 @@ interface EditorProps {
    *  syntax), relative images shown from the file's folder and pasted images copied to its
    *  assets/ folder. Read once, at mount. */
   linked?: boolean
-  /** Whether this content may be sent to NoteFlow AI for inline autocomplete (AiGhostText.ts)
+  /** Whether this content may be sent to an AI provider for inline autocomplete (AiGhostText.ts)
    *  — false for encrypted notes, sections hidden from the AI and linked notes. Read live;
    *  the feature's own switch (Settings → AI) is checked by the extension. */
   aiAutocomplete?: boolean
@@ -245,6 +248,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       // stay at ProseMirror's defaults.
       scrollThreshold: { top: caretTopGap, bottom: caretScrollGap.bottom, left: 0, right: 0 },
       scrollMargin: { top: caretTopGap, bottom: caretScrollGap.bottom, left: 5, right: 5 },
+      handleScrollToSelection: leaveScrollToGlide,
       // Pasting (tableClipboard.ts, in this order): code keeps the text verbatim;
       // a NoteFlow copy is pasted as-is (cells into cells); a spreadsheet range
       // (tab-separated text) becomes a table or fills the cells; raw markdown
@@ -283,6 +287,8 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       // ↑/↓/←/→ or a click past the block that starts / ends the section (a table,
       // board, list, text…) make the empty line missing there (lib/blockEdges.ts).
       BlockEdges,
+      // `$x$` typed becomes a formula; which one is being edited (MathPopover, below).
+      MathEditing,
       // Outlines the table cell holding the caret (lib/tableActiveCell.ts).
       ActiveTableCell,
       // Live width of a column while its resize strip is dragged (TableControls.tsx).
@@ -365,9 +371,10 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
   // committed with Enter, the field still open) must not be saved over it —
   // mid-composition the doc shouldn't be touched, so a timer save waits for it;
   // a flush (unmount, window closing) can't wait: it folds it in and saves now.
+  // Nor with a formula just inserted, its field still empty (emptyFormulaOpen).
   const saveContent = (ed: TiptapEditor, run: SaveRun) => {
     if (deferredSyncRef.current && !ed.isDestroyed) {
-      if (ed.view.composing && run === 'timer') {
+      if ((ed.view.composing || emptyFormulaOpen(ed.state)) && run === 'timer') {
         contentSave.schedule(noteId, 400, (next) => saveContent(ed, next))
         return
       }
@@ -386,7 +393,9 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
   // (open kanban card) has focus: replacing the board under it could lose its
   // draft — deferred until focus leaves it (or a save, above). Nor during an IME
   // composition (dead keys, accents): replacing the DOM under it breaks it —
-  // deferred until it ends.
+  // deferred until it ends. Nor while the field of a formula is open and empty: the
+  // markdown doesn't have that formula — deferred until it has some TeX or is removed
+  // (either one is an edit, whose save folds it in).
   const syncExternalContent = (ed: TiptapEditor, localEdit = false) => {
     if (ed.isDestroyed) return
     // A restored version (version history): replaces the text exactly — never merged
@@ -408,6 +417,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
       return
     }
     const blocked = ed.view.composing
+      || emptyFormulaOpen(ed.state)
       || widgetFieldHasFocus(document.hasFocus(), ed.view.dom, document.activeElement)
     if (!localEdit && blocked) {
       deferredSyncRef.current = true
@@ -641,6 +651,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({
         {!readOnly && <TableControls editor={editor} scrollRef={scrollRef} columnWidths={!plain} />}
       </div>
       {!readOnly && <TableContextMenu editor={editor} />}
+      {!readOnly && <MathPopover editor={editor} />}
       {agentSendOn && !readOnly && <AgentSelectionButton editor={editor} />}
       {linkPickerOpen && (
         <SectionLinkPicker

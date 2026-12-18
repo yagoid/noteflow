@@ -3,9 +3,11 @@ import { FileSymlink } from 'lucide-react'
 import { notesFirstLoaded, useNotesStore } from '../../stores/notesStore'
 import { hasPendingEdits } from '../../lib/pendingEdits'
 import { ConfirmModal } from '../ConfirmModal'
+import { ExportImportModal } from '../ExportImportModal'
 import { useT } from '../../i18n/useT'
 import { tf } from '../../i18n/format'
-import type { LinkError } from '../../types'
+import type { ImportWriteEntry, NoteflowExportFile, OpenFileError } from '../../types'
+import { loadedImport, noteIdOfDir, planSystemImport } from '../../lib/noteImport'
 import { isLinkedDirty, isTransientLinked, transientNotesToDiscard } from '../../lib/linkedNotes'
 import { LINK_FILE_EVENT, dragHasFiles, fileNameOf, linkablePathsOfDrop } from './linkedActions'
 
@@ -13,19 +15,55 @@ import { LINK_FILE_EVENT, dragHasFiles, fileNameOf, linkablePathsOfDrop } from '
 const NOTICE_SEEN_KEY = 'noteflow-linked-notice-seen'
 
 /**
+ * Writes a new note and resolves to its id once it's loaded, without waiting for the upload that
+ * writeImportedNotes also does (a note with many sections takes a while to reach GitHub). Never
+ * over a folder that is already there: undefined then, with the notes reloaded.
+ */
+async function importNote(entry: ImportWriteEntry): Promise<string | undefined> {
+  const find = () => loadedImport(useNotesStore.getState().notes, entry)
+  let unsubscribe = () => undefined as void
+  const loaded = new Promise<null>((resolve) => {
+    unsubscribe = useNotesStore.subscribe(() => { if (find()) resolve(null) })
+  })
+  try {
+    const result = await Promise.race([loaded, window.noteflow.writeImportedNotes([entry])])
+    if (!result) return find()
+    await useNotesStore.getState().loadNotes()
+    return result.written.length > 0 ? noteIdOfDir(useNotesStore.getState().notes, result.written[0]) : undefined
+  } finally {
+    unsubscribe()
+  }
+}
+
+/** A .noteflow export waiting for (or in) its import dialog. */
+interface ImportToAsk {
+  key: number
+  path: string
+  file: NoteflowExportFile
+  /** The note of the file that is already here: opened if nothing is imported. */
+  noteId?: string
+}
+
+/**
  * Main window only. Owns "Link file…": the file picker, the first-link notice, the
  * report of files that couldn't be linked (binary, not UTF-8…), and dropping files from
  * the OS anywhere on the window (captured before the editor / sidebar see the drop: a
  * dropped file is linked, never inserted as text). Images keep dropping into the editor.
  * Also re-checks the linked files when the window gets focus (read-only / missing / back),
- * opens the files main linked from the OS ("Open with NoteFlow" — no first-link notice) and
+ * opens the files main linked from the OS ("Open with NoteFlow" — no first-link notice; a
+ * .noteflow export is imported instead, see `.agents/context/notes/import.md`) and
  * discards the transient ones once they're closed (see transientNotesToDiscard).
  */
 export function LinkedNotesHost() {
   const t = useT()
   const linkFiles = useNotesStore((s) => s.linkFiles)
   const [pendingFirst, setPendingFirst] = useState<{ paths?: string[] } | null>(null)
-  const [errors, setErrors] = useState<{ title: string; list: Array<{ path: string; error: LinkError }> } | null>(null)
+  const [errors, setErrors] = useState<{ title: string; list: Array<{ path: string; error: OpenFileError }> } | null>(null)
+  // .noteflow exports opened from the OS that need a decision, one import dialog at a time.
+  const [importsToAsk, setImportsToAsk] = useState<ImportToAsk[]>([])
+  const lastImportKey = useRef(0)
+  // How each dialog went, by key: it can be closed while it is still writing.
+  const importOutcomes = useRef(new Map<number, { closed?: boolean; dir?: string }>())
   const tRef = useRef(t)
   useEffect(() => { tRef.current = t })
   const [dropActive, setDropActive] = useState(false)
@@ -103,13 +141,39 @@ export function LinkedNotesHost() {
     let alive = true
     const take = async () => {
       await notesFirstLoaded()
-      const { ids, errors: failed } = await window.noteflow.linkedTakeOpenRequests()
+      const { ids, imports, errors: failed } = await window.noteflow.linkedTakeOpenRequests()
       if (!alive) return
-      if (ids.length > 0) await useNotesStore.getState().openNotesFromSystem(ids)
+      const toOpen = [...ids]
+      const toAsk: ImportToAsk[] = []
+      for (const { path, file } of imports) {
+        // A file that can't be imported must not take the others with it: they are already taken.
+        try {
+          let plan = planSystemImport(file, useNotesStore.getState().notes)
+          if (plan.kind === 'import') {
+            const id = await importNote(plan.entry)
+            if (id) { toOpen.push(id); continue }
+            // Not written: a note that wasn't loaded yet may be in its place. Judged again with it.
+            plan = planSystemImport(file, useNotesStore.getState().notes)
+          }
+          if (plan.kind === 'ask') toAsk.push({ key: ++lastImportKey.current, path, file, noteId: plan.noteId })
+          else if (plan.kind === 'open') toOpen.push(plan.noteId)
+          else failed.push({ path, error: 'importFailed' })
+        } catch (err) {
+          console.error('[import] opening a .noteflow failed:', err)
+          failed.push({ path, error: 'importFailed' })
+        }
+      }
+      // All together: the first one replaces the note of the active pane.
+      if (toOpen.length > 0) await useNotesStore.getState().openNotesFromSystem([...new Set(toOpen)])
+      if (toAsk.length > 0) setImportsToAsk((queue) => [...queue, ...toAsk])
       if (failed.length > 0) setErrors({ title: tRef.current.linked.openErrorsTitle, list: failed })
     }
-    void take().catch(() => undefined)
-    const off = window.noteflow.onLinkedOpenRequested(() => { void take().catch(() => undefined) })
+    // One at a time: the same export opened twice in a row is imported once (the second time
+    // its note is already here).
+    let queue = Promise.resolve()
+    const takeNext = () => { queue = queue.then(take).catch(() => undefined) }
+    takeNext()
+    const off = window.noteflow.onLinkedOpenRequested(takeNext)
     return () => { alive = false; off() }
   }, [])
 
@@ -167,6 +231,29 @@ export function LinkedNotesHost() {
     return () => window.removeEventListener('focus', onFocus)
   }, [])
 
+  const openImported = (dir: string) => {
+    const store = useNotesStore.getState()
+    const id = noteIdOfDir(store.notes, dir)
+    if (id) void store.openNotesFromSystem([id])
+  }
+  const onImported = ({ key, path }: ImportToAsk, dirs: string[], incomplete: boolean) => {
+    const outcome = importOutcomes.current.get(key) ?? {}
+    outcome.dir ??= dirs[0]
+    if (!outcome.closed) { importOutcomes.current.set(key, outcome); return }
+    // Closed while it was writing: there is no dialog left to say how it went.
+    importOutcomes.current.delete(key)
+    if (outcome.dir) openImported(outcome.dir)
+    if (incomplete) setErrors({ title: t.linked.openErrorsTitle, list: [{ path, error: 'importFailed' }] })
+  }
+  // The note is opened once the dialog is gone: the editor would take the focus from it.
+  const closeImport = ({ key, noteId }: ImportToAsk) => {
+    const dir = importOutcomes.current.get(key)?.dir
+    importOutcomes.current.set(key, { closed: true, dir })
+    setImportsToAsk((queue) => queue.filter((i) => i.key !== key))
+    if (dir) openImported(dir)
+    else if (noteId) void useNotesStore.getState().openNotesFromSystem([noteId])
+  }
+
   return (
     <>
       {dropActive && (
@@ -189,6 +276,15 @@ export function LinkedNotesHost() {
             void run(paths)
           }}
           onCancel={() => setPendingFirst(null)}
+        />
+      )}
+      {importsToAsk.length > 0 && (
+        <ExportImportModal
+          key={importsToAsk[0].key}
+          mode="import"
+          initialImport={importsToAsk[0].file}
+          onImported={(dirs, incomplete) => onImported(importsToAsk[0], dirs, incomplete)}
+          onClose={() => closeImport(importsToAsk[0])}
         />
       )}
       {errors && (

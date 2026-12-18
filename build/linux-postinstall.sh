@@ -20,6 +20,11 @@ fi
 # "Open with NoteFlow": refresh the desktop-entry cache so the MimeType of noteflow.desktop
 # (text/markdown, text/x-markdown, text/plain - package.json linux.mimeTypes) is picked up.
 # This script replaces electron-builder's default after-install, which did it.
+# application/x-noteflow (*.noteflow, linux.fileAssociations) is a type of our own: its XML in
+# /usr/share/mime/packages needs the MIME database refreshed.
+if hash update-mime-database 2>/dev/null; then
+  update-mime-database /usr/share/mime || true
+fi
 if hash update-desktop-database 2>/dev/null; then
   update-desktop-database /usr/share/applications || true
 fi

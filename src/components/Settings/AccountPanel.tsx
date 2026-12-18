@@ -1,20 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import {
   AlertCircle,
   Check,
   CheckCircle2,
-  ChevronDown,
   Cloud,
   CreditCard,
-  ExternalLink,
   Info,
-  Layers,
   Loader,
   Lock,
   LogOut,
-  Plus,
   RefreshCw,
-  Sparkles,
   Trash2,
   UserCircle,
 } from 'lucide-react'
@@ -22,28 +17,23 @@ import type { AccountErrorCode, AccountOpResult, AccountStatus } from '../../typ
 import {
   SUBSCRIPTION_PRICES,
   activePlan,
-  bundleSavings,
   isPlanOffered,
   isPlanUnknown,
-  productOffer,
   type SubscriptionProduct,
 } from '../../lib/subscriptionPlans'
 import { tf } from '../../i18n/format'
 import { useT } from '../../i18n/useT'
 import { ConfirmModal } from '../ConfirmModal'
-import { BundleUpgradeOffer, PlanUnknownNotice } from './PlanOffers'
-import { PLAN_NAMES, PRIMARY_BUTTON, isCheckoutConfigured, usePrice } from './planOffersShared'
+import { PlanUnknownNotice } from './PlanOffers'
+import { PLAN_NAMES, usePrice } from './planOffersShared'
 import type { SettingsNavigate } from './SettingsModal'
 import { SignInInline } from './SignInInline'
 import { settingsButtonClass } from './ui'
 
-const PRODUCT_ICONS: Record<SubscriptionProduct, typeof Cloud> = { ai: Sparkles, cloud: Cloud, bundle: Layers }
-
 // Settings → Account: the NoteFlow account (Supabase email + OTP) and the plan.
-// Leads with "Your plan" — Free (with what it includes, no account needed) or the
-// paid one — and only then the optional upgrades, as compact rows that open each
-// plan's detail. Someone who already pays sees no price card: the other product is
-// a folded "Add … to your plan" row (a Bundle plan change). All session/token
+// Leads with "Your plan" — Free (with what it includes, no account needed) or
+// NoteFlow Cloud — and only then, on Free, the optional upgrade as a compact row that
+// opens its detail. Someone who already pays sees no price card. All session/token
 // handling lives in the main process — this panel only ever sees the public
 // AccountStatus.
 export function AccountPanel({ onNavigate }: { onNavigate?: SettingsNavigate }) {
@@ -152,7 +142,6 @@ export function AccountPanel({ onNavigate }: { onNavigate?: SettingsNavigate }) 
   // no offer at all (it may already be paid for).
   const unknown = isPlanUnknown(status)
   const plan = activePlan(status)
-  const single = plan === 'ai' || plan === 'cloud' ? plan : null
   const free = !unknown && plan === null
 
   // Manage subscription — only with a Lemon Squeezy subscription (any status:
@@ -266,26 +255,11 @@ export function AccountPanel({ onNavigate }: { onNavigate?: SettingsNavigate }) 
         )}
       </div>
 
-      {/* ── One plan already paid: the other product, folded ── */}
-      {single && <AddOnRow account={status} current={single} />}
-
-      {/* ── Free: the optional upgrades as compact rows — each opens its detail ── */}
-      {free && (
+      {/* ── Free: the optional upgrade as a compact row that opens its detail ── */}
+      {free && isPlanOffered(status, 'cloud') && (
         <div className="space-y-2">
           <p className="text-[11px] font-mono font-semibold text-text-muted">{t.settings.plans.optionalUpgrades}</p>
-          {(['cloud', 'ai', 'bundle'] as const)
-            .filter((product) => isPlanOffered(status, product))
-            .map((product) => (
-              <UpgradeRow
-                key={product}
-                product={product}
-                onView={
-                  onNavigate
-                    ? () => onNavigate(product === 'ai' ? 'ai' : 'sync', { offer: product })
-                    : undefined
-                }
-              />
-            ))}
+          <UpgradeRow product="cloud" onView={onNavigate ? () => onNavigate('sync', { offer: 'cloud' }) : undefined} />
         </div>
       )}
 
@@ -382,20 +356,14 @@ function PlanHeading({ title, badge, badgeClassName }: { title: string; badge: s
 function UpgradeRow({ product, onView }: { product: SubscriptionProduct; onView?: () => void }) {
   const t = useT()
   const price = usePrice()
-  const Icon = PRODUCT_ICONS[product]
   return (
     <div className="flex items-center gap-3 px-3 py-2 rounded-lg border border-solid border-border bg-surface-0">
-      <Icon size={12} className="shrink-0 text-text-muted" />
+      <Cloud size={12} className="shrink-0 text-text-muted" />
       <div className="flex-1 min-w-0">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="text-xs font-mono font-semibold text-text">{PLAN_NAMES[product]}</span>
           <span className="text-[11px] font-mono text-text-muted">{t.settings.plans.rowDesc[product]}</span>
         </div>
-        {product === 'bundle' && (
-          <p className="text-[11px] font-mono text-text-muted/70">
-            {tf(t.settings.plans.bundleSaves, { price: price(bundleSavings('monthly')) })}
-          </p>
-        )}
       </div>
       <span className="shrink-0 text-[11px] font-mono text-text-muted whitespace-nowrap">
         {tf(t.settings.plans.perMonth, { price: price(SUBSCRIPTION_PRICES[product].monthly) })}
@@ -409,122 +377,6 @@ function UpgradeRow({ product, onView }: { product: SubscriptionProduct; onView?
           {t.settings.plans.view}
         </button>
       )}
-    </div>
-  )
-}
-
-/**
- * One product already paid: the other one as a folded "Add … to your plan" row —
- * no price in sight until the user opens it. Opened, it is the Bundle plan change
- * (productOffer 'upgrade'; the only offer then, never the product on its own) or,
- * when that subscription can't be changed (a comp…), the product as its own
- * subscription — never a Bundle checkout, which would bill the owned one twice.
- */
-function AddOnRow({ account, current }: { account: AccountStatus; current: 'ai' | 'cloud' }) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  const added = current === 'ai' ? 'cloud' : 'ai'
-  const offer = productOffer(account, added)
-  if (offer !== 'upgrade' && offer !== 'checkout') return null
-
-  let body: ReactNode
-  if (offer === 'upgrade') {
-    body = <BundleUpgradeOffer account={account} current={current} onDismiss={() => setOpen(false)} />
-  } else {
-    body = <StandaloneAddOn account={account} product={added} onDismiss={() => setOpen(false)} />
-  }
-
-  return (
-    <div className="rounded-lg border border-solid border-border bg-surface-0">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left"
-      >
-        <span className="flex items-center gap-2 text-xs font-mono text-text">
-          <Plus size={12} className="shrink-0 text-text-muted" />
-          {tf(t.settings.plans.addProduct, { plan: PLAN_NAMES[added] })}
-        </span>
-        <ChevronDown
-          size={13}
-          className={`shrink-0 text-text-muted transition-transform ${open ? 'rotate-180' : ''}`}
-        />
-      </button>
-      {open && <div className="px-3 pb-3 pt-1">{body}</div>}
-    </div>
-  )
-}
-
-/** The product as its own subscription (single plan that can't be switched to the Bundle). */
-function StandaloneAddOn({
-  account,
-  product,
-  onDismiss,
-}: {
-  account: AccountStatus
-  product: 'ai' | 'cloud'
-  onDismiss: () => void
-}) {
-  const t = useT()
-  const price = usePrice()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [opened, setOpened] = useState(false)
-
-  async function openCheckout() {
-    setBusy(true)
-    setError(null)
-    try {
-      const result = await window.noteflow.accountOpenCheckout(product)
-      if (result.ok) setOpened(true)
-      else {
-        setError(
-          (result.errorCode && t.settings.account.errors[result.errorCode]) ||
-            result.error ||
-            t.settings.account.couldNotOpenCheckout,
-        )
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="space-y-2">
-      <p className="text-[11px] font-mono text-text leading-relaxed">{t.settings.plans.addValue[product]}</p>
-      <p className="text-[11px] font-mono text-text-muted leading-relaxed">
-        {tf(t.settings.plans.perMonth, { price: price(SUBSCRIPTION_PRICES[product].monthly) })} ·{' '}
-        {tf(t.settings.plans.perYear, { price: price(SUBSCRIPTION_PRICES[product].yearly) })} ·{' '}
-        {t.settings.plans.standaloneNote}
-      </p>
-      {error && (
-        <p role="alert" className="flex items-start gap-1.5 text-[11px] font-mono text-red leading-relaxed">
-          <AlertCircle size={12} className="shrink-0 mt-[1px]" />
-          <span>{error}</span>
-        </p>
-      )}
-      {opened && (
-        <p role="status" className="text-[11px] font-mono text-text-muted leading-relaxed">{t.settings.plans.checkoutOpened}</p>
-      )}
-      <div className="flex flex-wrap gap-2 pt-1">
-        {isCheckoutConfigured(account, product) ? (
-          <button type="button" onClick={openCheckout} disabled={busy} className={PRIMARY_BUTTON}>
-            {busy ? <Loader size={11} className="animate-spin" /> : <ExternalLink size={11} />}
-            {t.settings.plans.continueToPayment}
-          </button>
-        ) : (
-          <span className="text-[11px] font-mono text-text-muted/60">{t.settings.account.comingSoon}</span>
-        )}
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="px-3 py-1.5 rounded-lg text-xs font-mono text-text-muted hover:text-text hover:bg-surface-2 transition-colors"
-        >
-          {t.settings.plans.notNow}
-        </button>
-      </div>
-      <p className="text-[10px] font-mono text-text-muted/60 leading-relaxed">{t.settings.plans.paymentNote}</p>
     </div>
   )
 }

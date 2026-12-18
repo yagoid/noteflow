@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { Check, ChevronDown, ChevronRight, ListPlus, Monitor, Play } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Copy, ListPlus, Monitor, Play } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { plural, tf } from '../../i18n/format'
 import { OWN_KEYS_PROPS } from '../../lib/keyScope'
@@ -28,6 +28,7 @@ import {
   agentRemoteAllRequested,
   agentRunFeedback,
   agentRunHint,
+  copyAgentPrompt,
   newAgentTaskIdFor,
   agentRemoteFeedback,
   prepareAgentRun,
@@ -74,10 +75,13 @@ import './agentTasks.css'
 // with subagents. Run in a terminal with Claude Code, Codex or Gemini CLI adds
 // the model the agent starts with, and Claude Code its effort. Then the note's
 // PROJECT FOLDER (local to this computer), where Run works — changed or
-// removed there.
+// removed there. Last in the ▾ (next to Run in the pill's popover), "Copy prompt": the
+// same queued tasks, to paste in an agent. Only there: the bar itself has no button for it.
 
 /** How long the recount waits after a change of the document: typing never walks it per keystroke. */
 const RECOUNT_MS = 120
+/** How long "Copy prompt" says how it went (the agents view's copy icon, as long). */
+const COPY_FEEDBACK_MS = 1600
 /** A run's feedback stays longer: an error has to be read. */
 const RUN_FEEDBACK_MS = 5000
 
@@ -176,15 +180,22 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
   // …and, with Claude Code, its effort.
   const effortAgent = useAgentTasksStore((st) => agentEffortPreset(st.settings))
 
+  const [copyFeedback, setCopyFeedback] = useState<'copied' | 'failed' | null>(null)
   const [running, setRunning] = useState(false)
   const [runFeedback, setRunFeedback] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null)
   // What the popover hangs from and holds: the pill (counts, actions and Run's settings), the ▾ of Run (Run's
-  // settings), or the list of the tasks — from the bar's counts ('list') or the pill's ('pill-list').
+  // settings and Copy prompt), or the list of the tasks — from the bar's counts ('list') or the pill's ('pill-list').
   const [open, setOpen] = useState<'pill' | 'more' | 'list' | 'pill-list' | null>(null)
   const pillRef = useRef<HTMLButtonElement>(null)
   const countsRef = useRef<HTMLButtonElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const popRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!copyFeedback) return
+    const id = setTimeout(() => setCopyFeedback(null), COPY_FEEDBACK_MS)
+    return () => clearTimeout(id)
+  }, [copyFeedback])
 
   useEffect(() => {
     if (!remoteFeedback) return
@@ -272,6 +283,13 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
   // open behind a bar that is not there (its listeners would outlive it).
   if (open && total === 0) setOpen(null)
   if (total === 0) return null
+
+  /** "Copy prompt": the tasks Run would take, as a prompt for the clipboard. The note is not touched. */
+  async function copyPrompt() {
+    // Read from the document NOW (the recount may be a moment behind). Without tasks nothing is copied: it says it failed.
+    const ids = queuedAgentIds(agentTasksOfDoc(editor.state.doc), agentDisplayStateNow)
+    setCopyFeedback((await copyAgentPrompt(editor, ids)) ? 'copied' : 'failed')
+  }
 
   /**
    * "Queue all": every open task of the section (openAgentTasksOfDoc — no
@@ -398,6 +416,17 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
       <span aria-live="polite">{ranOk ? runFeedback.text : running ? s.run.starting : s.run.label}</span>
     </button>
   )
+  const copyButton = (
+    <button
+      type="button"
+      className={`agent-queue-btn agent-queue-copy${copyFeedback === 'copied' ? ' is-done' : ''}`}
+      title={s.queueBar.copyPromptHint}
+      onClick={() => { void copyPrompt() }}
+    >
+      {copyFeedback === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+      <span aria-live="polite">{copyFeedback === 'copied' ? s.promptCopied : copyFeedback === 'failed' ? s.copyFailed : s.copyPrompt}</span>
+    </button>
+  )
   // What went wrong with a run (or a prompt that had to be copied, or a request): said next to the actions.
   const warning = runFeedback?.tone === 'warn' ? runFeedback.text : remoteFeedback?.tone === 'warn' ? remoteFeedback.text : null
   const runNote = warning && (
@@ -514,8 +543,11 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
           {open === 'pill' && queued && canQueueAll && (
             <div className="agent-queue-actions agent-queue-all-row">{queueAllButton(true)}</div>
           )}
-          {open === 'pill' && queued && runVisible && (
-            <div className="agent-queue-actions">{runButton}</div>
+          {open === 'pill' && queued && (
+            <div className="agent-queue-actions">
+              {copyButton}
+              {runVisible && runButton}
+            </div>
           )}
           {open === 'pill' && queued && remoteButtons}
           {open === 'pill' && runNote}
@@ -525,6 +557,7 @@ export function AgentQueueBar({ editor }: { editor: Editor }) {
           {queued && runVisible && effortAgent && <AgentEffortRow key={`effort-${effortAgent}`} agent={effortAgent} />}
           {showFolder && noteId && <AgentFolderRow noteId={noteId} />}
           {open === 'more' && queued && remoteButtons}
+          {open === 'more' && queued && <div className="agent-queue-actions">{copyButton}</div>}
         </div>,
         document.body,
       )}

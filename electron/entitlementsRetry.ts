@@ -56,13 +56,10 @@ export function isRetryableEntitlementsFailure(errorCode: string | undefined): b
  */
 export interface EntitlementsCache {
   userId: string
-  ai: boolean
   cloud: boolean
   fetchedAt: string // ISO
   /** hasBillingSubscription of that fetch (optional: caches written before it existed lack it). */
   billing?: boolean
-  /** canUpgradeToBundle of that fetch (optional: caches written before it existed lack it). */
-  bundleUpgrade?: boolean
 }
 
 /**
@@ -76,9 +73,10 @@ export function parseEntitlementsCache(
   if (!userId || !raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
   if (o.userId !== userId) return null
-  if (typeof o.ai !== 'boolean' || typeof o.cloud !== 'boolean') return null
+  // Caches written while NoteFlow AI existed also carry `ai` (and `bundleUpgrade`): ignored.
+  if (typeof o.cloud !== 'boolean') return null
   if (typeof o.fetchedAt !== 'string' || Number.isNaN(Date.parse(o.fetchedAt))) return null
-  return { entitlements: { ai: o.ai, cloud: o.cloud }, fetchedAt: o.fetchedAt }
+  return { entitlements: { cloud: o.cloud }, fetchedAt: o.fetchedAt }
 }
 
 /**
@@ -89,31 +87,4 @@ export function parseEntitlementsCache(
 export function parseCachedBillingFlag(raw: unknown, userId: string | undefined | null): boolean {
   if (!parseEntitlementsCache(raw, userId)) return false
   return (raw as Record<string, unknown>).billing === true
-}
-
-/**
- * The cached "can upgrade to the Bundle by plan change" flag. Same rules as
- * parseCachedBillingFlag: only from a cache of `userId`; absent / malformed →
- * false (the upgrade card simply waits for the boot fetch).
- */
-export function parseCachedBundleUpgradeFlag(raw: unknown, userId: string | undefined | null): boolean {
-  if (!parseEntitlementsCache(raw, userId)) return false
-  return (raw as Record<string, unknown>).bundleUpgrade === true
-}
-
-/** The bits of the public AccountStatus the known/unknown rule looks at. */
-export interface EntitlementsView {
-  signedIn: boolean
-  entitlements: Entitlements
-  entitlementsKnown: boolean
-}
-
-/**
- * May the managed NoteFlow AI preset be used? Signed in AND (entitled, or not
- * known yet). Unknown is NOT "not entitled": the proxy is the real judge (it
- * answers 403 without an active plan), so refusing locally on an unknown would
- * lock a paying user out every time the boot fetch fails.
- */
-export function isManagedAiUsable(status: EntitlementsView): boolean {
-  return status.signedIn && (status.entitlements.ai || !status.entitlementsKnown)
 }

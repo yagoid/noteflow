@@ -34,7 +34,6 @@ type Busy = 'idle' | 'setup' | 'unlock' | 'pull' | 'toggle' | 'upgrade' | 'downg
 // states that block syncing (onboarding, unlock) show right under the card.
 // Not enabled, it is the detail: plan / sign-in, keys, Enable.
 interface CloudPanelProps {
-  initialBundle?: boolean
   /** GitHub Sync is connected (SyncPanel owns this state). */
   githubConnected: boolean
   /** A disconnect from the paused GitHub row. */
@@ -46,7 +45,6 @@ interface CloudPanelProps {
 }
 
 export function CloudPanel({
-  initialBundle = false,
   githubConnected,
   onGithubConnectedChange,
   onTurnOff,
@@ -60,9 +58,6 @@ export function CloudPanel({
   const [busy, setBusy] = useState<Busy>('idle')
   const [error, setError] = useState<string | null>(null)
   const [pullResult, setPullResult] = useState<{ pulled: number; errors: string[] } | null>(null)
-  // Bundle chosen in the plan detail. Lives here, not in PlanDetail, so the choice
-  // survives the remount when the user signs in from the detail itself.
-  const [offerBundle, setOfferBundle] = useState(initialBundle)
 
   // Onboarding (state: no-keys): which mode card is selected. Standard is the
   // default and the recommended one.
@@ -334,7 +329,7 @@ export function CloudPanel({
   // ── Signed out ── what Cloud includes, then one plan box whose call to action is
   // the inline sign-in (also the way in for someone who already pays).
   if (!status.signedIn) {
-    return <PlanDetail product="cloud" account={account} bundle={offerBundle} onBundleChange={setOfferBundle} />
+    return <PlanDetail product="cloud" account={account} />
   }
 
   const isLoading = busy !== 'idle'
@@ -350,14 +345,13 @@ export function CloudPanel({
   // Cloud: the onboarding (no keys yet: creating keys for a cloud you cannot use
   // is pointless) and the enable button (unlocked but not enabled). The same plan
   // detail in both so the offer reads identically wherever it shows up (value,
-  // one plan box, the Bundle as a line — or the Bundle plan change for an AI-only
-  // subscriber). Unlock, Sync now, Disable and Lock stay ungated: whoever already
+  // one plan box). Unlock, Sync now, Disable and Lock stay ungated: whoever already
   // has keys and data up there must keep being able to read and take it out after
   // lapsing. Display prices — the authoritative figure is the checkout's.
   const subscriptionGate = planUnknown ? (
     <PlanUnknownNotice />
   ) : (
-    <PlanDetail product="cloud" account={account} bundle={offerBundle} onBundleChange={setOfferBundle} />
+    <PlanDetail product="cloud" account={account} />
   )
 
   // ── Blocks shared by the overview (Cloud enabled) and the detail (not enabled) ──

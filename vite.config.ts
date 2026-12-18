@@ -89,8 +89,23 @@ function excalidrawFonts(): Plugin {
   }
 }
 
+// KaTeX (formulas) lists each of its fonts as woff2, woff and ttf. Chromium always takes the
+// first: the other two would only add ~1 MB to the app.
+function katexWoff2Only(): Plugin {
+  return {
+    name: 'noteflow:katex-woff2-only',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/katex(\.min)?\.css/.test(id)) return null
+      const out = code.replace(/,\s*url\([^)]+\.(?:woff|ttf)\)\s*format\("(?:woff|truetype)"\)/g, '')
+      if (out === code) this.error('katex.min.css: no woff/ttf sources found, update katexWoff2Only in vite.config.ts')
+      return { code: out, map: null }
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), excalidrawFonts()],
+  plugins: [react(), excalidrawFonts(), katexWoff2Only()],
   base: './',
   resolve: {
     alias: {

@@ -339,6 +339,7 @@ button {
 .editor-readable .prose-editor .ProseMirror > ul,
 .editor-readable .prose-editor .ProseMirror > ol,
 .editor-readable .prose-editor .ProseMirror > blockquote,
+.editor-readable .prose-editor .ProseMirror > nf-math,
 .editor-readable .prose-editor .ProseMirror > hr {
   max-width: var(--readable-col);
   margin-left: auto;
@@ -3306,6 +3307,7 @@ body.nf-table-resizing * { cursor: col-resize !important; user-select: none; }
 .nf-table-menu-item:not([aria-disabled]):hover,
 .nf-table-menu-item.is-focused { background: rgb(var(--text) / 0.08); }
 .nf-table-menu-item[aria-disabled] { opacity: 0.38; cursor: not-allowed; }
+.nf-table-menu-item.is-strong { font-weight: 600; }
 .nf-table-menu-item.is-danger,
 .nf-table-menu-item.is-danger .nf-table-menu-icon { color: rgb(var(--red)); }
 /* Shortcut hint (lib/tableShortcuts.ts via tableControls menuShortcutHints): muted, right-aligned. */

@@ -462,7 +462,11 @@ export type TableAction =
 /** Not a table command: the clipboard, on the editor's selection. */
 export interface ClipboardAction { type: 'clipboard'; command: 'cut' | 'copy' | 'paste' }
 
+/** Not a table command either: the misspelled word the menu was opened on (textContextMenu.ts). */
+export interface SpellingAction { type: 'spelling'; command: 'suggest' | 'ignoreWord' }
+
 export type TableMenuIcon =
+  | 'suggest' | 'ignoreWord'
   | 'cut' | 'copy' | 'paste'
   | 'insertLeft' | 'insertRight' | 'insertAbove' | 'insertBelow' | 'duplicate'
   | 'moveLeft' | 'moveRight' | 'moveUp' | 'moveDown'
@@ -475,11 +479,13 @@ export interface TableMenuItem {
   id: string
   icon: TableMenuIcon
   label: string
-  action: TableAction | ClipboardAction
+  action: TableAction | ClipboardAction | SpellingAction
   disabled: boolean
   /** Tooltip of a disabled entry: why it can't run. */
   reason?: string
   danger?: boolean
+  /** The fix of a misspelled word: drawn in bold, as in the text menu. */
+  strong?: boolean
   /** Keyboard shortcut hint (none yet: the table shortcuts come later). */
   kbd?: string
 }
@@ -684,6 +690,23 @@ export function clipboardItems(
   const entry = (command: ClipboardAction['command'], key: string): TableMenuItem =>
     ({ type: 'item', id: command, icon: command, label: labels[command], action: { type: 'clipboard', command }, disabled: false, kbd: kbd(key) })
   return [...(hasSelection ? [entry('cut', 'X'), entry('copy', 'C')] : []), entry('paste', 'V')]
+}
+
+/** The fix of the misspelled word right-clicked (null: none) and ignoring it, on top of everything else in a cell's menu. */
+export function spellingItems(
+  suggestion: string | null, labels: { ignoreWord: string; noSuggestions: string },
+): TableMenuEntry[] {
+  return [
+    {
+      type: 'item', id: 'suggest', icon: 'suggest', label: suggestion ?? labels.noSuggestions,
+      action: { type: 'spelling', command: 'suggest' }, disabled: suggestion === null, strong: suggestion !== null,
+    },
+    {
+      type: 'item', id: 'ignoreWord', icon: 'ignoreWord', label: labels.ignoreWord,
+      action: { type: 'spelling', command: 'ignoreWord' }, disabled: false,
+    },
+    sep(),
+  ]
 }
 
 /**

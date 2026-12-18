@@ -60,9 +60,7 @@ export const sidebar = {
   storageLocal: 'Local notes',
   storageGithub: 'GitHub · {repo}',
   storageCloud: 'NoteFlow Cloud',
-  planBundle: 'Bundle',
   planCloud: 'Cloud',
-  planAi: 'AI',
   // Plan name button ({plan} = one of the names above) and its small menu into Settings.
   planMenuButton: '{plan} plan',
   planMenuLabel: 'Plan settings',

@@ -5,6 +5,7 @@ import { useThemeStore } from '../stores/themeStore'
 import { useEditorSettingsStore } from '../stores/editorSettingsStore'
 import { colorChannels, resolveGroupColor } from '../lib/tagColors'
 import { Editor } from './Editor/Editor'
+import { SectionGlide } from './Editor/SectionGlide'
 import { ContextMenu } from './ContextMenu'
 import { MENU_ITEM_CLASS } from './contextMenuStyles'
 import { StickyPill } from './Sticky/StickyPill'
@@ -712,6 +713,7 @@ export function StickyApp() {
             />
           </div>
         )}
+        <SectionGlide noteId={note.id} sectionId={section.id} />
       </div>
     </StickyNote>
   )

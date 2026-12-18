@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   AUTOCOMPLETE_MIN_PREVIOUS_CHARS, AUTOCOMPLETE_PAUSE_MS,
-  autocompleteNoteContext, autocompleteUsagePercent, canRequestCompletion, endsSentence, hasEnoughContext, remainingSuggestion,
+  autocompleteNoteContext, canRequestCompletion, endsSentence, hasEnoughContext, remainingSuggestion,
 } from '../../src/lib/aiAutocomplete'
 
 describe('autocompleteNoteContext', () => {
@@ -117,16 +117,5 @@ describe('remainingSuggestion', () => {
     expect(remainingSuggestion(' al dentista', ' al dentista')).toBeNull()
     expect(remainingSuggestion(' al dentista', ' al dentista y')).toBeNull()
     expect(remainingSuggestion(' al dentista', '')).toBeNull()
-  })
-})
-
-describe('autocompleteUsagePercent', () => {
-  it('floors, and reaches 100 only when used up', () => {
-    expect(autocompleteUsagePercent({ used: 0, limit: 900 })).toBe(0)
-    expect(autocompleteUsagePercent({ used: 450, limit: 900 })).toBe(50)
-    expect(autocompleteUsagePercent({ used: 899, limit: 900 })).toBe(99)
-    expect(autocompleteUsagePercent({ used: 900, limit: 900 })).toBe(100)
-    expect(autocompleteUsagePercent({ used: 1200, limit: 900 })).toBe(100)
-    expect(autocompleteUsagePercent({ used: 5, limit: 0 })).toBe(0)
   })
 })

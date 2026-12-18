@@ -222,7 +222,7 @@ export class Pc {
     if (backend === 'cloud') {
       const dek = this.sim.cloud.dek
       vi.doMock(path.join(electronDir, 'account'), () => ({
-        getAccountStatus: () => ({ signedIn: true, entitlementsKnown: true, entitlements: { ai: false, cloud: true } }),
+        getAccountStatus: () => ({ signedIn: true, entitlementsKnown: true, entitlements: { cloud: true } }),
         getUserId: () => USER_ID,
         areEntitlementsFromCache: () => false,
         refreshEntitlements: async () => {},

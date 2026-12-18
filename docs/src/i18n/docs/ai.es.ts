@@ -29,10 +29,11 @@ export const aiEs: AiContent = {
   ],
 
   providers: {
-    title: 'Trae tu propio modelo',
+    title: 'Gratis, con el proveedor que ya tienes',
     intro: [
-      'Elige NoteFlow AI, tu clave API, un modelo local o tu suscripción en Ajustes → IA. Solo NoteFlow AI envía peticiones a través del proxy de NoteFlow.',
-      'Cada proveedor conserva su modelo y sus credenciales por separado. En Tu suscripción, conecta tu cuenta y pulsa Usar para activar el proveedor. Las peticiones de texto consumen cuota de esa cuenta.',
+      'NoteFlow no vende IA: el chat y el agente funcionan con un proveedor que eliges en Ajustes → IA, y cada petición va <strong>directa de tu dispositivo a ese proveedor</strong>, nunca por los servidores de NoteFlow.',
+      'La vía fácil es <strong>Tu suscripción</strong>: inicia sesión con tu plan de ChatGPT, Claude o GitHub Copilot — sin clave API que crear — y pulsa Usar para activar el proveedor. Las peticiones de texto consumen cuota de esa cuenta.',
+      'También puedes pegar una clave API de cualquiera de los proveedores de abajo y pagarle directamente, o ejecutar un modelo en local con Ollama. Cada proveedor conserva su modelo y sus credenciales por separado.',
     ],
     cards: [
       {

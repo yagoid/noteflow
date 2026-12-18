@@ -21,6 +21,7 @@ import { getHTMLFromFragment } from '@tiptap/core'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 import { createBoard, normalizeBoard } from '../../src/lib/kanbanOps'
 import { htmlToMarkdown } from '../../src/lib/markdownHtml'
+import { matchMathBlock, mathBlockTex } from '../../src/lib/mathMarkdown'
 import type { KanbanBoardData } from '../../src/lib/kanban'
 
 // ── PRNG ─────────────────────────────────────────────────────────────────────
@@ -120,7 +121,39 @@ function breakRun(rng: Rng, blankLine: number): JNode[] {
   return brs(rng.chance(blankLine) ? 2 + rng.int(2) : 1)
 }
 
+// TeX full of characters that are markdown (or HTML) anywhere else.
+const TEX = [
+  'x', 'a_1 * b_1', '\\frac{1}{2}', '|x|', '\\|x\\|', 'a & b \\\\ c', '\\$5 + \\$6', '++x++ ==y== **z**', '[a](b)',
+  'a<b>c"d\'', 'x  y', "\\text{`q'}", '\\text{\\`a}', '`c`', '\\{a\\}', '~~', 'a\\', '\\text{if $x$}', '%c', '&amp;', '](u',
+]
+
+export function mathInline(tex: string, delim: '$' | '$$' | '$`' = '$'): JNode {
+  return { type: 'mathInline', attrs: { tex, delim } }
+}
+
+function genMathInline(rng: Rng): JNode {
+  const tex = rng.pick(TEX)
+  const delim = rng.pick(['$', '$', '$$', '$`'] as const)
+  return mathInline(delim !== '$' && rng.chance(0.3) ? ` ${tex} ` : tex, delim)
+}
+
+/**
+ * The document with every `` $`…`$ `` formula as `$…$` (the writer takes the first
+ * where what is next to the formula wouldn't let the second be read) and a lone
+ * backtick of its TeX as `\lq`, the same for TeX, which that form and `$$…$$` may need
+ * (and a space after a last backslash, and in a `](`).
+ */
+export function sameDelims(doc: PMNode): unknown {
+  return JSON.parse(JSON.stringify(doc.toJSON()), (key, value: unknown) => {
+    if (key === 'delim') return value === '$`' ? '$' : value
+    return key === 'tex' && typeof value === 'string'
+      ? value.replace(/\\[\s\S]|\\$|`/g, (m) => (m === '`' ? '\\lq ' : m === '\\' ? '\\ ' : m)).replace(/\]\(/g, '] (')
+      : value
+  })
+}
+
 function inlineSegment(rng: Rng, o: InlineOptions): JNode {
+  if (rng.chance(0.06)) return genMathInline(rng)
   if (o.atoms && rng.chance(0.05)) {
     return { type: 'sectionRelation', attrs: { noteId: 'n1', sectionId: 's1', sectionName: 'Other section', view: rng.chance(0.4) ? 'card' : '' } }
   }
@@ -137,7 +170,10 @@ export function inline(rng: Rng, o: InlineOptions): JNode[] {
   if (o.breaks === 'any' && rng.chance(o.lead ?? 0.15)) out.push(...breakRun(rng, 0.2))
   const segments = 1 + rng.int(4)
   for (let i = 0; i < segments; i++) {
-    if (i > 0) {
+    const last = out[out.length - 1]
+    if (i > 0 && last.type === 'mathInline' && rng.chance(0.3)) {
+      // Glued to what comes next.
+    } else if (i > 0) {
       if (o.breaks !== 'none' && rng.chance(0.3)) out.push(...(o.breaks === 'inner' ? brs(1 + rng.int(3)) : breakRun(rng, 0.03)))
       else out.push(text(' '))
     }
@@ -262,8 +298,13 @@ function genKanban(rng: Rng): JNode {
   return { type: 'kanbanBoard', attrs: { board: normalizeBoard(board) } }
 }
 
+const TEX_BLOCKS = [
+  'x', ' x ', '\nx\n', ' a\nb ', '\n\n', '\n- a\n# b\n> c\n| d | e |\n| --- | --- |\n---\n1. f\n  g  h\n', '\na\n\n\nb\n\n',
+  '\\begin{align}\na_1 &= b \\\\\n  c &< "d"\n\\end{align}', '\n% note\n\\text{$x$} \\$\n', '\n\\\\\n', '\na\n  \nb\n',
+]
+
 export type BlockKind =
-  | 'paragraph' | 'emptyParagraph' | 'heading' | 'hr' | 'code' | 'quote' | 'table' | 'kanban' | ListType
+  | 'math' | 'paragraph' | 'emptyParagraph' | 'heading' | 'hr' | 'code' | 'quote' | 'table' | 'kanban' | ListType
 
 export function genBlock(rng: Rng, kind: BlockKind): JNode {
   switch (kind) {
@@ -273,9 +314,12 @@ export function genBlock(rng: Rng, kind: BlockKind): JNode {
       // Headings get hard breaks too (Shift+Enter works in them): ambiguity() names them.
       return { type: 'heading', attrs: { level: 1 + rng.int(3) }, content: inline(rng, { breaks: rng.chance(0.1) ? 'any' : 'none', atoms: false, empty: 0 }) }
     case 'hr': return { type: 'horizontalRule' }
+    case 'math': return { type: 'mathBlock', attrs: { tex: rng.pick(TEX_BLOCKS) } }
     case 'code': return genCode(rng)
     case 'quote':
-      return { type: 'blockquote', content: Array.from({ length: 1 + rng.int(3) }, () => paragraph(inline(rng, { breaks: 'any', atoms: true, empty: 0.2 }))) }
+      return { type: 'blockquote', content: Array.from({ length: 1 + rng.int(3) }, () => (rng.chance(0.1)
+        ? genBlock(rng, 'math')
+        : paragraph(inline(rng, { breaks: 'any', atoms: true, empty: 0.2 })))) }
     case 'table': return genTable(rng)
     case 'kanban': return genKanban(rng)
     default: return genList(rng, 0, kind)
@@ -283,7 +327,7 @@ export function genBlock(rng: Rng, kind: BlockKind): JNode {
 }
 
 const TOP_WEIGHTS: [BlockKind, number][] = [
-  ['paragraph', 22], ['emptyParagraph', 8], ['heading', 8], ['hr', 4], ['code', 7], ['quote', 6],
+  ['paragraph', 22], ['emptyParagraph', 8], ['heading', 8], ['hr', 4], ['code', 7], ['math', 5], ['quote', 6],
   ['table', 5], ['kanban', 3], ['bulletList', 13], ['orderedList', 10], ['taskList', 14],
 ]
 
@@ -363,6 +407,45 @@ function hasLiteralSyntax(textblock: PMNode): boolean {
     : BLOCK_SYNTAX_RE.test(line.plain) || (TABLE_SEPARATOR_RE.test(line.plain) && /\|/.test(lines[i - 1].text))))
 }
 
+const MARKER_RE = /^\s*(?:[-*+]|\d+\.) (?:\[[ x]\] )?/
+
+/**
+ * Whether text of the document reads as a `$$` formula block: in the markdown it is
+ * saved as, a region of several lines (matchMathBlock) that no block wrote, or a
+ * paragraph that is only a `$$…$$` formula, which is written exactly like the block.
+ * In a list, where it's the item's (foldListMath): only one that says TeX.
+ */
+function textReadsAsMathBlock(doc: PMNode): boolean {
+  const unquoted = (md: string) => md.replace(/^(?:> ?)+/gm, '')
+  const own: string[] = []
+  doc.descendants((n) => { if (n.type.name === 'mathBlock') own.push(unquoted(mathBlockTex(n.attrs.tex as string))) })
+  const lines = unquoted(htmlToMarkdown(getHTMLFromFragment(doc.content, doc.type.schema))).split('\n')
+  let start = 0
+  let code = false
+  for (let i = 0; i < lines.length; i++) {
+    if (/^```/.test(lines[i])) code = !code
+    if (code) continue
+    if (!lines[i].trim()) { start = i + 1; continue }
+    const inList = MARKER_RE.test(lines[start])
+    const first = inList ? lines[i].replace(MARKER_RE, '').trimStart() : lines[i]
+    const end = inList ? lines.findIndex((l, k) => k > i && !l.trim()) : -1
+    const region = inList ? [first, ...lines.slice(i + 1, end === -1 ? undefined : end).map((l) => l.trim())] : [...lines.slice(0, i), first, ...lines.slice(i + 1)]
+    const block = matchMathBlock(region, inList ? 0 : i)
+    if (!block) continue
+    const last = inList ? i + block.end : block.end
+    if (inList) {
+      const alone = first.trim() === '$$' && lines[last].trim() === '$$'
+      if (last > i && (alone || /\\[a-zA-Z]|\^|_\{/.test(block.tex))) return true
+      continue
+    }
+    const at = own.indexOf(block.tex)
+    if (at !== -1) own.splice(at, 1)
+    else if (last > i || (i === start && !lines[i + 1]?.trim())) return true
+    i = last
+  }
+  return false
+}
+
 /** The lines of a textblock (hard breaks split them): their text, and — for
  *  lines that start with unmarked text, written as is — that text as written
  *  (`plain`; null when a mark or an atom writes its own syntax first). */
@@ -423,6 +506,7 @@ function lastList(list: PMNode): PMNode {
 export function ambiguity(doc: PMNode): string | null {
   let found: string | null = null
   const flag = (reason: string) => { found ??= reason }
+  if (JSON.stringify(doc.toJSON()).includes('$$') && textReadsAsMathBlock(doc)) flag('text that reads as a formula block')
 
   const visit = (node: PMNode, parent: PMNode | null) => {
     // Markdown headings are one line (`# a\nb` is a heading followed by a
@@ -456,6 +540,10 @@ export function ambiguity(doc: PMNode): string | null {
       flag('list item with more than one paragraph')
     }
     if (inCell && node.type.name === 'paragraph' && parent!.childCount > 1) flag('table cell with more than one paragraph')
+    // A quote is read without the spaces of its blank lines, those of a formula too.
+    if (node.type.name === 'mathBlock' && parent?.type.name === 'blockquote' && /\n[ \t]+\n/.test(node.attrs.tex as string)) {
+      flag('formula block in a quote with spaces in a blank line')
+    }
     // A table with widths whose separator, as is, would line up with its header
     // row (gate 2 of the width format reads that as a formatter's table): the
     // writer adds a dash to its last column with a width (takes one at 80), so
@@ -580,6 +668,8 @@ const MD_LINES = [
   // pipe lines here: glued above `| 1 | 2 |` they'd make a one-column table
   // whose wider rows drop their extra cells, as in GFM — see MD_SNIPPETS.)
   'a | b', '- - -',
+  'cost $5 and $6', '$x_1 * y$ and *z*', 'set $`a`$b', 'C:\\$Recycle.Bin \\$x$', 'a $$b$$ c', 'echo $$ `$$`', '*a $x* b$',
+  '$$', '$$x$$', '$$ a', 'b $$', '  $$', '  $$ a', '  b $$', '- $$', '\\$$x$$', '$$x$$ y',
   '```', '```js', 'const x = 1', '```   ',
   '<!-- kanban -->', '<!-- kanban done="Done" -->', '- Todo', '  - [ ] card', '  - [x] card 📅2026-10-12', '  - [ ] card 🤖e6f7g:failed',
   '- Done', '<!-- /kanban -->',
@@ -606,6 +696,8 @@ const MD_SNIPPETS = [
   '```py\ndef f():\n\n    return 1\n```',
   '<!-- kanban done="Done" -->\n- Todo\n  - [ ] one 📅2026-10-12 🔺high\n    - sub\n- Done\n  - [x] two\n<!-- /kanban -->',
   '- [ ] **5.9.3 (tamper).**\n\n- **B42.** texto\n\n- [ ] **5.4.3**\n  - Esperar',
+  '$$\nx\n$$', '$$\na\n\n- b\n# c\n$$', '$$\\begin{a}\nb & c \\\\\n\\end{a}$$', '> $$\n> x\n> $$', '- a\n  $$\n  x\n  - y\n  $$\n- b',
+  '| $\\|x\\|$ | $$a$$ |\n| --- | --- |\n| $x$y | 5$ |',
   '> a\n>\n> - b\n> - [ ] c\n>\n> ```js\n> x\n> ```',
   '1. one\n2. two\n   - sub\n3. three',
 ]
@@ -615,6 +707,7 @@ const MD_TEXT = new Set([
   'alpha beta', '**bold** text', 'x ==hl== y', 'text with `code`', '[link](https://example.com)',
   '++under++ line', 'a * b', 'C++ and a == b', '![img](https://example.com/a.png)',
   '![img](https://example.com/a.png){width=50}', '[Sec](noteflow://n1/s1)', '[Sec](noteflow://n1/s1 "card")', 'café ñ', '#nospace',
+  'cost $5 and $6', '$x_1 * y$ and *z*', 'set $`a`$b', 'C:\\$Recycle.Bin \\$x$', 'a $$b$$ c', 'echo $$ `$$`', '*a $x* b$', '$$x$$ y',
   '1) paren', '  continued', 'lazy continuation', ' leading space', 'trailing space ',
 ])
 const isListLine = (line: string) => /^\s*(?:[-*+]|\d+\.)(?:[ \t]|$)/.test(line)

@@ -680,18 +680,13 @@ export const settings = {
     profile: 'Profile',
     redoQuestionnaire: 'Redo questionnaire',
     profileHint: 'Refreshes the profile note the assistant uses for context.',
-    // Inline autocomplete in the editor (ghost text; NoteFlow AI plan only, off by default).
+    // Inline autocomplete in the editor (ghost text; off by default). Hidden while no provider can serve it.
     autocomplete: 'Autocomplete',
     autocompleteBeta: 'Beta',
     autocompleteHint:
-      'Suggests how to continue as you write: Tab accepts, Esc dismisses. While it is on, the text near your cursor is sent to NoteFlow AI as you type, along with the note’s title and the names of its sections. Never used in encrypted notes or in sections hidden from the AI.',
-    autocompleteNeedsPlan: 'Requires an active NoteFlow AI plan.',
+      'Suggests how to continue as you write: Tab accepts, Esc dismisses. While it is on, the text near your cursor is sent to your AI provider as you type, along with the note’s title and the names of its sections. Never used in encrypted notes or in sections hidden from the AI.',
     enableAutocomplete: 'Enable AI autocomplete',
     disableAutocomplete: 'Disable AI autocomplete',
-    // Under the row while it is on. {percent}: 0-100, share of the autocomplete allowance spent.
-    autocompleteUsage: '{percent}% of this month’s autocomplete allowance used',
-    // {date}: the reset day (common.aiUsageResetDateFormat).
-    autocompleteUsedUp: 'This month’s autocomplete allowance is used up. Suggestions resume on {date}.',
     cliSkill: 'CLI skill',
     exposeSkillHint:
       'Installs the NoteFlow skill into ~/.claude/skills and ~/.agents/skills so Claude Code, Codex, Gemini CLI, Copilot, Cursor and other Agent Skills-compatible agents can drive your notes via the CLI.',
@@ -725,9 +720,6 @@ export const settings = {
       checkoutUnavailable: "This plan isn't available for purchase yet.",
       checkoutInvalidUrl: 'The checkout link is not valid in this build.',
       billingPortalUnavailable: "Couldn't open the billing portal. Use the link in your Lemon Squeezy receipt email instead.",
-      planChangeUnavailable: "Couldn't change your plan right now. Please try again in a moment.",
-      planChangeNotEligible: "Your current plan can't be switched to the Bundle from the app. Contact support and we'll do it for you.",
-      planChangeSubscriptionInactive: 'Your current subscription is cancelled or has a pending payment. Resume it or update your card in Manage subscription, then try again.',
       // Answers of the account-deletion endpoint (Edge Function delete-account).
       sessionExpired: 'Your session is no longer valid. Sign out, sign in again and retry.',
       deleteBillingFailed: "Your subscription couldn't be cancelled, so nothing was deleted. Please try again later.",
@@ -751,15 +743,6 @@ export const settings = {
     comingSoon: 'Coming soon',
     signIn: 'Sign in',
     couldNotOpenCheckout: 'Could not open the checkout.',
-    // Switching a single AI / Cloud subscription to the Bundle is a PLAN CHANGE of
-    // that subscription (prorated), never a second checkout. It asks for
-    // confirmation in the app because no checkout page is shown.
-    upgradeConfirmTitle: 'Upgrade to NoteFlow Bundle?',
-    upgradeConfirmBody: 'Your {plan} subscription is switched to the Bundle — it is not a second subscription, so you never pay for {plan} twice.',
-    upgradeProration: "The price is prorated: the unused part of your current billing period is credited and you're charged only the difference for the rest of it, right away, to the card on file. From your next renewal you pay the Bundle price ({monthly}/month or {yearly}/year, matching your current billing cycle). Your renewal date stays the same.",
-    upgradeConfirm: 'Confirm upgrade',
-    upgradeRequested: 'Plan changed — the Bundle activates in a few seconds.',
-    couldNotUpgrade: 'Could not change your plan.',
     // "Manage subscription" (signed in with a Lemon Squeezy subscription): opens
     // the customer portal in the browser.
     manageSubscription: 'Manage subscription',
@@ -802,17 +785,10 @@ export const settings = {
     legalSuffix: '.',
   },
 
-  // "What's included" column of the NoteFlow Cloud / NoteFlow AI detail (PlanDetail):
-  // what the managed plan adds over the free self-managed route (own provider /
-  // GitHub Sync).
+  // "What's included" column of the NoteFlow Cloud detail (PlanDetail): what the
+  // managed plan adds over the free self-managed route (GitHub Sync).
   planBenefits: {
     title: "What's included",
-    ai: [
-      'Works the moment you subscribe — no Ollama to install, no third-party accounts, no API keys to buy or rotate.',
-      'More affordable — we use the most efficient models (GPT Luna, Claude Haiku, DeepSeek…), all with agent tools and image support.',
-      'A monthly AI allowance included, with your usage shown right here.',
-      'The model catalog stays up to date — new models arrive without reconfiguring anything.',
-    ],
     cloud: [
       'Encrypted sync through NoteFlow servers — encrypted in transit and at rest.',
       'Automatic, hands-free sync across your devices — no manual pushes or pulls.',
@@ -822,7 +798,6 @@ export const settings = {
     ],
     // Last line of the list: what happens if the subscription ends.
     keepOnCancel: {
-      ai: 'If you cancel, you can go back to your own API key or a local model at any time.',
       cloud: 'If you cancel, your notes stay on your computer.',
     },
   },
@@ -832,34 +807,22 @@ export const settings = {
   // numbers and are formatted for the UI language ({price} = "€3.99" / "3,99 €").
   plans: {
     perMonth: '{price}/month',
-    perYear: '{price}/year',
     // Suffix after the big price of the plan box.
     monthSuffix: '/month',
     free: 'Free',
     // Price tag of a plan the account already has / could add to its current one.
     inYourPlan: 'In your plan',
-    addToYourPlan: 'Add to your plan',
     // Line under the big (monthly) price.
     yearlyAlternative: 'or {price}/year · save {percent}%',
     // The Lemon Squeezy checkout has its own Monthly / Yearly selector; the app can't
     // preselect it, so the plan box has no period switch of its own.
     periodAtCheckout: 'You pick monthly or yearly on the payment page.',
-    bundleSubtitle: 'Cloud + AI',
     continueToPayment: 'Continue to payment',
     signInToSubscribe: 'Sign in with your email to subscribe — or to use a plan you already have.',
     // Lemon Squeezy is set to tax-inclusive pricing, so the listed price is what the
     // customer pays (stating it is required by LSSI art. 10.1.f).
     paymentNote: 'VAT included · you pay on a secure page (Lemon Squeezy) · cancel anytime',
     checkoutOpened: 'Checkout opened in your browser. The plan activates on its own after payment.',
-    // Discreet line under the plan box: the Bundle is an option, not a hero card.
-    bundleLine: {
-      ai: 'Want your notes synced too? NoteFlow Bundle brings AI and Cloud together for {price}/month.',
-      cloud: 'Also interested in AI? NoteFlow Bundle brings Cloud and AI together for {price}/month.',
-    },
-    chooseBundle: 'Choose the Bundle',
-    // Same line once the Bundle is chosen, to go back to the single plan.
-    singleLine: 'Just {plan}: {price}/month.',
-    chooseSingle: 'Choose {plan} only',
     // Settings → Account.
     yourPlan: 'Your plan: {plan}',
     yourPlanTitle: 'Your plan',
@@ -868,34 +831,16 @@ export const settings = {
       'Unlimited notes on this computer',
       'Sync with GitHub',
       'The Brain and related notes with local AI',
-      'Chat with your own API key or Ollama',
+      'Chat with your AI subscription, your own API key or Ollama',
     ],
     noAccountNeeded: "You don't need an account for any of this.",
-    optionalUpgrades: 'Optional upgrades',
+    optionalUpgrades: 'Optional upgrade',
     rowDesc: {
-      ai: 'Chat with your notes — no API keys',
       cloud: 'Encrypted sync, nothing to set up',
-      bundle: 'Cloud + AI',
     },
-    bundleSaves: 'saves {price}/month vs. buying them separately',
     view: 'View',
     alreadySubscribed: 'Already have a subscription?',
     signInHint: 'Sign in with the email you subscribed with.',
-    // A single plan already paid: the other product as a folded row.
-    addProduct: 'Add {plan} to your plan',
-    addValue: {
-      ai: 'Chat with your notes without API keys or local models — a monthly allowance included.',
-      cloud: 'Encrypted, automatic sync across your devices, with 30 days of version history — nothing to set up.',
-    },
-    becomesBundle: 'Your subscription becomes the Bundle (Cloud + AI): you never pay for two subscriptions.',
-    upgradeDifference: '+{price}/month',
-    upgradeDifferenceYearly: '+{price}/year if you pay yearly',
-    upgradeTotal: '{monthly}/month in total ({yearly}/year on yearly billing) · you only pay the prorated part of the current period',
-    switchToBundle: 'Switch to Bundle',
-    notNow: 'Not now',
-    // Single plan whose subscription can't be switched to the Bundle (e.g. a
-    // complimentary one): the other product is its own subscription.
-    standaloneNote: 'Billed as a separate subscription.',
   },
 
   shortcuts: {

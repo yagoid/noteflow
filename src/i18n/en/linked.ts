@@ -24,6 +24,10 @@ export const linked = {
     insideNotesDir: 'it is inside the NoteFlow notes folder',
     alreadyLinked: 'another note is already linked to it',
     notLinked: 'the note is no longer linked',
+    // A .noteflow export opened from the system (imported, not linked).
+    unreadable: 'the file could not be read',
+    invalidExport: 'not a valid .noteflow file, or exported by a newer version of NoteFlow',
+    importFailed: 'its note could not be saved',
   },
   ok: 'OK',
 

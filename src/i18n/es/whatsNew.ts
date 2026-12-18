@@ -41,11 +41,11 @@ export const whatsNew: Messages['whatsNew'] = {
     },
     brain: {
       title: 'Conoce el Cerebro',
-      body: 'Cada nota es un nodo y cada enlace una conexión, calculado en tu equipo. En su panel de IA elige un proveedor (tu clave API, un modelo local o NoteFlow AI) y pregunta: se iluminan las notas que usa.',
+      body: 'Cada nota es un nodo y cada enlace una conexión, calculado en tu equipo. En su panel de IA elige un proveedor (tu suscripción de IA, tu clave API o un modelo local) y pregunta: se iluminan las notas que usa.',
     },
     ai: {
       title: 'IA que conoce tus notas',
-      body: 'Chatea con tus notas, deja que el agente las organice y haz crecer tu segundo cerebro. Conecta tu propia API o usa NoteFlow AI.',
+      body: 'Chatea con tus notas, deja que el agente las organice y haz crecer tu segundo cerebro. Inicia sesión con tu plan de ChatGPT, Claude o Copilot, o conecta tu propia clave API.',
     },
     agents: {
       title: 'Tus agentes de IA también toman notas',
@@ -99,7 +99,6 @@ export const whatsNew: Messages['whatsNew'] = {
     import: 'Importar de Notion, Keep y OneNote',
     tables: 'Tablas tipo hoja de cálculo',
     versionHistory: 'Historial de versiones',
-    autocomplete: 'Autocompletado con IA (beta)',
     navHistory: 'Atrás y adelante ({nav})',
     dragOut: 'Saca una nota a su ventana',
     taskDrag: 'Arrastra tareas para ordenarlas',
@@ -125,7 +124,6 @@ export const whatsNew: Messages['whatsNew'] = {
     import: 'Ve a Ajustes → Datos → Importar notas y elige Notion, Google Keep u OneNote: te explica cómo exportar tus notas desde allí.',
     tables: 'Inserta una con /table. Pasa el ratón por una celda para ver las asas de su fila y su columna (menús, arrastrar para mover), arrastra el borde derecho de una columna para cambiar su ancho, selecciona celdas para ver su suma y copia o pega desde y hacia Excel o Sheets.',
     versionHistory: 'Con NoteFlow Cloud, cada sección guarda sus versiones anteriores durante 30 días. Abre el menú ⋯ de la sección en el editor (o clic derecho en su pestaña) → Historial de versiones para compararlas, previsualizarlas y restaurar una.',
-    autocomplete: 'Con un plan NoteFlow AI, actívalo en Ajustes → IA → Autocompletado. Mientras escribes aparece en gris una continuación corta: Tab la acepta y Esc la descarta.',
     navHistory: 'Los botones laterales del ratón o {nav} te llevan atrás y adelante por las notas y vistas que has visitado, como en un navegador.',
     dragOut: 'Arrastra una nota desde el sidebar o la vista de contenido y suéltala fuera de la ventana de NoteFlow: se abre en su propia ventana, justo donde la sueltas.',
     taskDrag: 'Pasa el ratón por una tarea y arrastra el asa ⋮⋮ de su izquierda para moverla, con sus subtareas, a cualquier punto de la lista.',

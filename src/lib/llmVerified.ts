@@ -6,12 +6,9 @@ import type { LlmConfigPublic } from '../types'
 // own: a provider becomes verified when the user's "Test" passes or a chat reply arrives,
 // and stops being so when that Test fails or its key changes. Per preset, fingerprinted
 // with the model + URL it was verified with (editing either is a different config).
-// The managed NoteFlow AI plan is exempt: no key of the user's to get wrong, its
-// availability is the plan check (`configured`).
 // Renderer-local (localStorage, shared by every window): a label hint, never a gate.
 
 const STORAGE_KEY = 'noteflow.llmVerified'
-const MANAGED_PRESET_ID = 'noteflow'
 
 type VerifiedMap = Record<string, string>
 
@@ -33,13 +30,11 @@ function write(map: VerifiedMap) {
 /** Whether this preset config (its `active` = the preset id) is known to answer. */
 export function isLlmVerified(cfg: LlmConfigPublic): boolean {
   if (!cfg.configured) return false
-  if (cfg.active === MANAGED_PRESET_ID) return true
   return read()[cfg.active] === fingerprint(cfg)
 }
 
 /** Record the outcome of a Test (or a chat reply, always `true`) for that preset config. */
 export function markLlmVerified(cfg: LlmConfigPublic, ok: boolean) {
-  if (cfg.active === MANAGED_PRESET_ID) return
   const map = read()
   if (ok) map[cfg.active] = fingerprint(cfg)
   else delete map[cfg.active]

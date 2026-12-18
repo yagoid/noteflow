@@ -308,7 +308,8 @@ bloqueada. `Esc` cancela; el clic posterior se traga (`swallowNextClick`).
 - El menú de celda (clic derecho y toolbar) es corto a propósito, a petición del usuario: la lista
   completa vive en las asas.
 - Clic derecho sobre una celda de una CellSelection la conserva (su `mousedown` se para en captura
-  antes de que ProseMirror mueva el cursor); en otra celda, el cursor va al punto pulsado.
+  antes de que ProseMirror mueva el cursor); en otra celda, el cursor va al punto pulsado, pero solo tras
+  saber si la palabra está mal escrita (`.agents/context/editor/spellcheck.md`).
 
 ## Atajos de teclado
 
@@ -376,7 +377,8 @@ Es la prop de la vista, así corre antes que el `handlePaste` de prosemirror-tab
    filas y columnas, y la primera fila pegada son datos.
 4. Markdown (`looksLikeMarkdown`, sin HTML rico); dentro de una tabla, una tabla markdown entra como
    celdas.
-5. Resto (HTML rico) → nativo, con marcas. Dentro de una tabla, celdas en celdas; una tabla rodeada
+5. Resto (HTML rico) → nativo, con marcas y con sus fórmulas de texto convertidas
+   (`.agents/context/editor/math.md` § "Pegar y copiar"). Dentro de una tabla, celdas en celdas; una tabla rodeada
    solo de bloques vacíos (el `<br />` que pone Google Docs) también, porque `loneTableSlice` los
    descarta antes de `__pastedCells`. Con texto real alrededor, todo entra en la celda del cursor con
    las tablas aplanadas a texto: nada se pierde.

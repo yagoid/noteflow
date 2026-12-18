@@ -177,8 +177,8 @@ Por eso estos canales reciben ids, nunca rutas, comandos ni secretos:
   muestra el editor); si lo escribió otro proceso, sí lo pasa al catch-up en vivo que lo sube.
 - **`ai:flush-edits`:** antes de que un turno de chat o un deshacer lea notas, main pide a la ventana
   principal que escriba sus guardados pendientes y espera `ai:flush-edits-done`.
-- **`account:status-changed`** se emite después de reescribir `settings.aiLlm.active` si toca, para que
-  las ventanas recarguen la config del LLM ya actualizada.
+- **`account:status-changed`** se emite después de aplicar la activación o el apagado de Cloud que
+  toque, para que las ventanas recarguen ya con el estado final. La cuenta nunca toca `settings.aiLlm`.
 - **`notes-archived`** sale justo antes del `notes-updated` del archivo local, y las ventanas quitan esas
   notas **solo de memoria**: `loadNotes` ignora un resultado vacío si el store tiene notas, así que la
   recarga sola no las quitaría. Ver `.agents/context/sync/origin.md` § "Las notas archivadas salen de la
@@ -275,7 +275,7 @@ sobrevive a las escrituras de los demás. Claves de primer nivel (forma exacta e
 - `githubSync` (token cifrado, `owner`, `repo`, `repoId` numérico, que sobrevive a renombrados),
   `syncOrigin`, `account` (refresh token cifrado, `entitlementsCache`), `accountRestore`, `cloudSync`.
 - `ai`, `aiLlm` (config por proveedor; API keys cifradas en `byPreset[*].encryptedApiKey`, nunca
-  cruzan al renderer), `aiManagedCatalog`, `aiAutocomplete`, `aiProfile`.
+  cruzan al renderer), `aiAutocomplete`, `aiProfile`.
 - `agentTasks` y `remoteHosts` (tareas con agentes y "Run en otro equipo").
 - `spellcheck` (corrector ortográfico, por equipo: los diccionarios dependen del sistema;
   `.agents/context/editor/spellcheck.md` § "Ajustes y diccionarios").
@@ -284,16 +284,16 @@ sobrevive a las escrituras de los demás. Claves de primer nivel (forma exacta e
 
 - **`cloudSync.encryptedDek`** solo se guarda si `safeStorage` está disponible; nunca con el fallback
   base64.
-- **`aiManagedCatalog`** es una caché del catálogo del proxy, no configuración: nunca se pisa con una
-  descarga fallida o inválida (`.agents/context/ai/llm-chat.md` § "Catálogo de modelos de NoteFlow AI").
 - **`aiAutocomplete.enabled`** es local a propósito y apagado por defecto. Motivo: es una decisión de
-  privacidad por dispositivo (envía a NoteFlow AI el texto cercano al cursor, el título y los nombres de
-  las secciones).
+  privacidad por dispositivo (activado, envía al proveedor el texto cercano al cursor, el título y los
+  nombres de las secciones). Hoy el autocompletado está inactivo y el valor se conserva
+  (`.agents/context/ai/autocomplete.md`).
+- **`aiManagedCatalog`** (caché del catálogo de la IA retirada) la borra el arranque; no se vuelve a
+  escribir.
 - **`syncOrigin`** (por backend: GitHub `repoId` + `owner`/`repo`; Cloud `userId` + `email`; opcionales
   `stale` y `notesDir`, un registro solo cuenta para su dir) lo escriben la app y el CLI con
   read-modify-write; `disconnectGitHub` no lo borra. Ver `.agents/context/sync/origin.md` § "El dato `settings.syncOrigin`".
-- **`accountRestore`** es una activación pendiente de las features de pago, sin secretos (email y dos
-  booleanos): la escribe el sign-out o el sign-in con entitlements aún desconocidas; se consume al
+- **`accountRestore`** es una activación pendiente de Cloud, sin secretos (email y un booleano): la escribe el sign-out o el sign-in con entitlements aún desconocidas; se consume al
   llegar y un login nuevo la sustituye (`.agents/context/cloud/settings.md` § "Al iniciar sesión").
 - **`agentTasks`**: la saneada por `sanitizeAgentTaskSettings` (`electron/agentTasks.ts`); ausente =
   valores por defecto. Reglas que no se ven en el saneador:

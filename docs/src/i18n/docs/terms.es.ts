@@ -6,25 +6,24 @@ export const termsEs: LegalContent = {
   meta: {
     title: 'Términos del servicio — NoteFlow',
     description:
-      'Los términos que rigen los servicios online opcionales de NoteFlow: la cuenta de NoteFlow y los planes de pago NoteFlow AI y NoteFlow Cloud. La app en sí es software libre y de código abierto, regido por su propia licencia (GPL-3.0-or-later).',
+      'Los términos que rigen los servicios online opcionales de NoteFlow: la cuenta de NoteFlow y el plan de pago NoteFlow Cloud. La app en sí es software libre y de código abierto, regido por su propia licencia (GPL-3.0-or-later).',
   },
 
   hero: {
     kicker: 'NoteFlow · Legal',
     h1: 'Términos<br />del servicio',
-    tagline: 'Última actualización: 24 de octubre de 2026',
+    tagline: 'Última actualización: 18 de diciembre de 2026',
   },
 
   summary: {
     title: 'Resumen',
-    html: 'La app de NoteFlow es software libre y de código abierto — el software en sí se rige por su licencia (GNU General Public License v3.0 o posterior), no por estos términos. Estos términos regulan los <strong>servicios online opcionales</strong>: la cuenta de NoteFlow y los planes de pago NoteFlow AI y NoteFlow Cloud. Los planes se venden a través de Lemon Squeezy, se renuevan automáticamente y pueden cancelarse en cualquier momento. Hay una cosa que merece énfasis: <strong>NoteFlow Cloud siempre cifra tus notas, y ofrece un modo privado opcional con cifrado de extremo a extremo — si lo activas y pierdes la passphrase y también el código de recuperación, nadie (nosotros incluidos) puede recuperar tus notas.</strong>',
+    html: 'La app de NoteFlow es software libre y de código abierto — el software en sí se rige por su licencia (GNU General Public License v3.0 o posterior), no por estos términos. Estos términos regulan los <strong>servicios online opcionales</strong>: la cuenta de NoteFlow y el plan de pago NoteFlow Cloud. El plan se vende a través de Lemon Squeezy, se renueva automáticamente y puede cancelarse en cualquier momento. Hay una cosa que merece énfasis: <strong>NoteFlow Cloud siempre cifra tus notas, y ofrece un modo privado opcional con cifrado de extremo a extremo — si lo activas y pierdes la passphrase y también el código de recuperación, nadie (nosotros incluidos) puede recuperar tus notas.</strong>',
   },
 
   toc: [
     { id: 'scope', label: 'Qué cubren estos términos' },
     { id: 'account', label: 'Tu cuenta' },
     { id: 'billing', label: 'Facturación y cancelación' },
-    { id: 'ai', label: 'NoteFlow AI' },
     { id: 'cloud', label: 'NoteFlow Cloud' },
     { id: 'content', label: 'Tu contenido' },
     { id: 'free', label: 'Gratuito y terceros' },
@@ -43,7 +42,7 @@ export const termsEs: LegalContent = {
       blocks: [
         {
           t: 'p',
-          html: 'Estos términos son un acuerdo entre tú y NoteFlow, operado por un desarrollador independiente con base en España («nosotros»), y aplican a los <strong>servicios online de NoteFlow</strong>: la cuenta de NoteFlow, NoteFlow AI y NoteFlow Cloud.',
+          html: 'Estos términos son un acuerdo entre tú y NoteFlow, operado por un desarrollador independiente con base en España («nosotros»), y aplican a los <strong>servicios online de NoteFlow</strong>: la cuenta de NoteFlow y NoteFlow Cloud.',
         },
         {
           t: 'p',
@@ -53,7 +52,7 @@ export const termsEs: LegalContent = {
           t: 'ul',
           items: [
             '<strong>El código de la aplicación de escritorio</strong>, que es software libre y de código abierto licenciado por separado bajo la <a href="https://github.com/yagoid/noteflow/blob/main/LICENSE" target="_blank" rel="noopener">GNU General Public License v3.0 o posterior</a> (GPL-3.0-or-later).',
-            'Las <strong>integraciones gratuitas con terceros</strong> (GitHub Sync, IA con tu propia clave de API o modelos locales), que son acuerdos entre tú y esos terceros (ver sección 7).',
+            'Las <strong>integraciones gratuitas con terceros</strong> (GitHub Sync, y los proveedores de IA que conectes con tu propia suscripción, tu propia clave de API o un modelo local), que son acuerdos entre tú y esos terceros (ver sección 6).',
           ],
         },
         {
@@ -93,23 +92,8 @@ export const termsEs: LegalContent = {
       ],
     },
     {
-      id: 'ai',
-      title: '4. NoteFlow AI',
-      blocks: [
-        {
-          t: 'ul',
-          items: [
-            'El plan incluye una <strong>asignación mensual de uso medida por el coste de cómputo de cada petición</strong>, de modo que se agota antes con los modelos más avanzados y las conversaciones más largas. La asignación no usada no se acumula al mes siguiente. Podemos ajustar la asignación o la lista de modelos disponibles con el tiempo; las reducciones sustanciales se anunciarán con antelación.',
-            'Las peticiones se encaminan a modelos de IA de terceros. <strong>Lo que genera la IA lo generan esos modelos y puede ser inexacto, incompleto o inapropiado — verifícalo antes de confiar en ello.</strong> Eres responsable del uso que hagas de esos resultados.',
-            'Uso justo y aceptable: no puedes usar el servicio para contenido o actividades ilegales, para dañar a otros, para intentar eludir las cuotas, las restricciones de modelos o la autenticación, ni para acceder al proxy fuera de la app. También aplican las políticas de uso aceptable de los proveedores de modelos subyacentes.',
-            'Conservas los derechos que tengas sobre tus prompts y, en la medida en que lo permitan los proveedores subyacentes, sobre los resultados.',
-          ],
-        },
-      ],
-    },
-    {
       id: 'cloud',
-      title: '5. NoteFlow Cloud',
+      title: '4. NoteFlow Cloud',
       blocks: [
         {
           t: 'ul',
@@ -126,27 +110,27 @@ export const termsEs: LegalContent = {
     },
     {
       id: 'content',
-      title: '6. Tu contenido',
+      title: '5. Tu contenido',
       blocks: [
         {
           t: 'p',
-          html: 'Tus notas son tuyas. No reclamamos ninguna propiedad ni ninguna licencia sobre tu contenido más allá de las operaciones estrictamente técnicas necesarias para prestar los servicios (almacenar y transmitir datos cifrados y — en las peticiones de IA — reenviar al modelo los extractos que envías). Eres responsable de que tu contenido sea lícito.',
+          html: 'Tus notas son tuyas. No reclamamos ninguna propiedad ni ninguna licencia sobre tu contenido más allá de las operaciones estrictamente técnicas necesarias para prestar los servicios (almacenar y transmitir datos cifrados). Eres responsable de que tu contenido sea lícito.',
         },
       ],
     },
     {
       id: 'free',
-      title: '7. Funciones gratuitas y servicios de terceros',
+      title: '6. Funciones gratuitas y servicios de terceros',
       blocks: [
         {
           t: 'p',
-          html: 'GitHub Sync, los proveedores de IA usados con tu propia clave y los modelos locales son integraciones con servicios que tienen sus propios términos y políticas de privacidad, que aceptas directamente con esos proveedores. Estas integraciones se ofrecen tal cual, y no somos parte de tu relación con esos servicios.',
+          html: 'GitHub Sync, los proveedores de IA que conectas con tu propia suscripción o clave de API y los modelos locales son integraciones con servicios que tienen sus propios términos y políticas de privacidad, que aceptas directamente con esos proveedores. Estas integraciones se ofrecen tal cual, y no somos parte de tu relación con esos servicios. NoteFlow no ofrece ningún modelo de IA: las peticiones van de tu dispositivo al proveedor que elijas. <strong>Lo que genera la IA lo generan los modelos de ese proveedor y puede ser inexacto, incompleto o inapropiado — verifícalo antes de confiar en ello.</strong> Eres responsable del uso que hagas de esos resultados.',
         },
       ],
     },
     {
       id: 'availability',
-      title: '8. Disponibilidad y cambios en los servicios',
+      title: '7. Disponibilidad y cambios en los servicios',
       blocks: [
         {
           t: 'p',
@@ -156,7 +140,7 @@ export const termsEs: LegalContent = {
     },
     {
       id: 'liability',
-      title: '9. Exenciones y limitación de responsabilidad',
+      title: '8. Exenciones y limitación de responsabilidad',
       blocks: [
         {
           t: 'p',
@@ -166,17 +150,17 @@ export const termsEs: LegalContent = {
     },
     {
       id: 'termination',
-      title: '10. Terminación',
+      title: '9. Terminación',
       blocks: [
         {
           t: 'p',
-          html: 'Puedes dejar de usar los servicios y cancelar tu suscripción en cualquier momento. También puedes solicitar el borrado de tu cuenta y de sus datos en el servidor contactándonos. Podemos terminar o suspender los servicios para cuentas que incumplan estos términos, con aviso previo cuando sea razonablemente posible. Tras el cierre de la cuenta, a los datos que queden en la nube les aplican las reglas de acceso a datos de la sección 5.',
+          html: 'Puedes dejar de usar los servicios y cancelar tu suscripción en cualquier momento. También puedes solicitar el borrado de tu cuenta y de sus datos en el servidor contactándonos. Podemos terminar o suspender los servicios para cuentas que incumplan estos términos, con aviso previo cuando sea razonablemente posible. Tras el cierre de la cuenta, a los datos que queden en la nube les aplican las reglas de acceso a datos de la sección 4.',
         },
       ],
     },
     {
       id: 'law',
-      title: '11. Ley aplicable',
+      title: '10. Ley aplicable',
       blocks: [
         {
           t: 'p',
@@ -186,7 +170,7 @@ export const termsEs: LegalContent = {
     },
     {
       id: 'changes',
-      title: '12. Cambios en estos términos',
+      title: '11. Cambios en estos términos',
       blocks: [
         {
           t: 'p',
@@ -196,7 +180,7 @@ export const termsEs: LegalContent = {
     },
     {
       id: 'contact',
-      title: '13. Contacto',
+      title: '12. Contacto',
       blocks: [{ t: 'p', html: '<strong>yago.igle@gmail.com</strong>' }],
     },
   ],

@@ -43,9 +43,9 @@ export function SyncPanel({ intent }: { intent?: SettingsIntent }) {
   // state — and a detail whose backend gets connected meanwhile becomes the
   // overview (see `effective` below).
   const [view, setView] = useState<View | null>(null)
-  // Settings → Account's "View" on NoteFlow Cloud / the Bundle lands on the Cloud detail.
+  // Settings → Account's "View" on NoteFlow Cloud lands on the Cloud detail.
   const offer = intent?.offer
-  const [openCloudDetail] = useState(offer === 'cloud' || offer === 'bundle')
+  const [openCloudDetail] = useState(offer === 'cloud')
 
   useEffect(() => {
     Promise.all([window.noteflow.getCloudStatus(), window.noteflow.getSyncStatus()]).then(
@@ -111,7 +111,6 @@ export function SyncPanel({ intent }: { intent?: SettingsIntent }) {
       {backLink}
       {showCloud ? (
         <CloudPanel
-          initialBundle={offer === 'bundle'}
           githubConnected={githubConnected}
           onGithubConnectedChange={setGithubConnected}
           // Turning Cloud off keeps the user on its detail (to turn it back on),

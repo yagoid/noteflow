@@ -99,8 +99,8 @@ function safeParseArgs(args: string): Record<string, unknown> {
 
 /**
  * Render an SSE error payload as a single line. The machine code goes FIRST so it survives the
- * length cap: main's `friendlyChatError` matches on it (e.g. `monthly_quota_exceeded` for the
- * NoteFlow AI monthly quota), so losing it would turn a localized message into raw JSON.
+ * length cap: it is what tells the user (and main's `friendlyChatError`) what went wrong, while
+ * the rest of a long JSON body may be cut.
  */
 function describeStreamError(error: unknown): string {
   if (typeof error === 'string') return error.slice(0, 300)
@@ -193,7 +193,7 @@ export class OpenAiCompatibleProvider implements LlmProvider {
         // keepalive or partial frame — ignore
         return false
       }
-      // Gateways (OpenRouter, the NoteFlow AI proxy) can fail AFTER the stream started and report
+      // Gateways (OpenRouter and the like) can fail AFTER the stream started and report
       // it as a `data: {"error": …}` frame instead of an HTTP error. Swallowing it would truncate
       // the answer with no feedback at all, so raise it and let ai:chat surface it.
       if (json.error) throw new Error(`Stream error — ${describeStreamError(json.error)}`)

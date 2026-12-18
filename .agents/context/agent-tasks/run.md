@@ -229,8 +229,9 @@ y bash por la rama `"$SHELL" -l -i -c`).
   - Windows Terminal se salta si esa carpeta tiene `;` (su separador de comandos).
 - **macOS:** `open -a Terminal <script.command>`.
 - **Linux:** `x-terminal-emulator -e`, `gnome-terminal --`, `konsole -e`, `xfce4-terminal -x`, `xterm -e`, con
-  el script como un argumento. Ninguna → `no_terminal`, y el aviso remite a *Copy prompt* (en la barra de
-  cola, que no lo tiene, a la vista de agentes: `run.errorsInBar`, con `agentRunFeedback(…, { inBar: true })`).
+  el script como un argumento. Ninguna → `no_terminal`, y el aviso remite a *Copy prompt*. En la barra
+  de cola ese botón cuelga de *Run*: los errores que dejan el equipo sin *Run* (Store, sin Node.js) remiten a
+  la vista de agentes (`run.errorsInBar`, con `agentRunFeedback(…, { inBar: true })`).
 - `/k` y el `exec $SHELL` final dejan la ventana abierta para leer el resumen del run.
 
 ## Modo app de escritorio
@@ -272,7 +273,7 @@ instalado fuera.
 
 ## Run en cada sitio de la interfaz
 
-Es la acción principal, detrás de *Copy prompt* donde lo hay (la barra de cola no lo tiene).
+Es la acción principal, detrás de *Copy prompt* (en la barra de cola, dentro del ▾).
 
 - **Barra de cola:** las `queued` sin marcar de la sección, en orden; no toca la nota.
 - **Gota de selección** (`send('copy' | 'run')`): lo mismo que copiar, pero la carpeta se pide **antes** de

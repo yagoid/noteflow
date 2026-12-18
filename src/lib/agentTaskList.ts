@@ -36,7 +36,7 @@ export interface AgentListTask {
  */
 export function taskLineText(line: PMNode | null | undefined): string {
   if (!line || !line.isTextblock) return ''
-  return line.textBetween(0, line.content.size, ' ', (leaf) => (leaf.type.name === 'hardBreak' ? ' ' : ''))
+  return line.textBetween(0, line.content.size, ' ', (leaf) => (leaf.type.name === 'hardBreak' ? ' ' : leaf.type.spec.leafText?.(leaf) ?? ''))
     .replace(/\s+/g, ' ')
     .trim()
 }

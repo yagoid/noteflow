@@ -31,7 +31,9 @@ deduce de ella:
 ## Asociaciones de archivo ("Abrir con NoteFlow")
 
 NoteFlow se registra para abrir **`.md`, `.markdown` y `.txt`** y **nunca se pone como predeterminada por
-sí sola**: solo aparece en "Abrir con…" y en la lista de apps predeterminadas; el usuario decide. Lo que
+sí sola**: solo aparece en "Abrir con…" y en la lista de apps predeterminadas; el usuario decide. La
+excepción es **`.noteflow`**, su propio formato de exportación: ahí sí es la app predeterminada, para que el
+doble clic lo importe (`.agents/context/notes/import.md` § "Abrir un .noteflow desde el sistema"). Lo que
 recibe la app (argv / `second-instance` / `open-file`) y las notas temporales:
 `.agents/context/notes/linked.md` § "Abrir desde el sistema (notas temporales)". Comportamiento por target (comprobado en
 `node_modules/app-builder-lib` 26.8.1):
@@ -40,7 +42,8 @@ recibe la app (argv / `second-instance` / `open-file`) y las notas temporales:
   `noteflowRegisterFileTypes` (en `customInstall`, HKCU en la instalación por usuario) crea los ProgIDs
   `NoteFlow.md`/`NoteFlow.txt`, añade `OpenWithProgids` en cada extensión, `Applications\NoteFlow.exe` y
   `Capabilities` + `RegisteredApplications` (Configuración → Aplicaciones predeterminadas), y avisa con
-  `SHChangeNotify(SHCNE_ASSOCCHANGED)`. **Nunca** escribe el valor por defecto de `Software\Classes\.<ext>`.
+  `SHChangeNotify(SHCNE_ASSOCCHANGED)`. **Nunca** escribe el valor por defecto de `Software\Classes\.<ext>`,
+  salvo el de `.noteflow` (que al desinstalar solo borra si sigue siendo suyo).
   `noteflowUnregisterFileTypes` (en `customUnInstall`) borra exactamente eso y nada de otras apps, **salvo
   en una actualización** (`${isUpdated}`). Motivo: que un `UserChoice` hacia `NoteFlow.md` no se quede un
   instante sin ProgID. Las claves `.<ext>\OpenWithProgids` vacías se quedan (como hace VS Code).
@@ -49,13 +52,14 @@ recibe la app (argv / `second-instance` / `open-file`) y las notas temporales:
   `uap:FileTypeAssociation` (`noteflow-text`). Un paquete MSIX nunca puede hacerse predeterminado; el
   archivo llega como argumento de línea de comandos.
 - **macOS: `mac.fileAssociations`** → `CFBundleDocumentTypes`, rol **Editor** y `LSHandlerRank`
-  **Alternate** (el `Default` de electron-builder podría reclamar el tipo). Icono = el de la app. Los
+  **Alternate** (el `Default` de electron-builder podría reclamar el tipo); `.noteflow`, **Owner**. Icono = el de la app. Los
   archivos llegan por `open-file`.
 - **Linux (deb; también el `.desktop` de la AppImage): `linux.mimeTypes`** → `MimeType=` del `.desktop`
   (`Exec=… %U`: puede pasar URIs `file://`, que `electron/openWithArgs.ts` convierte). No se usa
   `fileAssociations` con `mimeType` porque generaría un XML de shared-mime-info que redefiniría esos tipos
-  estándar. `build/linux-postinstall.sh` / `linux-postremove.sh` (sustituyen al after-install de
-  electron-builder) ejecutan `update-desktop-database` si existe. En Linux no hay "solo en Abrir con"
+  estándar; `.noteflow` (`application/x-noteflow`) sí va por ahí, porque es un tipo nuevo que necesita ese
+  XML. `build/linux-postinstall.sh` / `linux-postremove.sh` (sustituyen al after-install de
+  electron-builder) ejecutan `update-mime-database` y `update-desktop-database` si existen. En Linux no hay "solo en Abrir con"
   garantizado: si la distro no fija un predeterminado para `text/plain` o `text/markdown`
   (`mimeapps.list` / `defaults.list`), GNOME o KDE pueden elegir cualquier `.desktop` que declare el tipo,
   NoteFlow incluido. En las distros habituales ya hay uno.
@@ -64,7 +68,7 @@ recibe la app (argv / `second-instance` / `open-file`) y las notas temporales:
   argumentos.
 
 **Sin probar en una instalación real:** "Abrir con" del Explorador y Configuración → Aplicaciones
-predeterminadas tras instalar el NSIS; abrir un archivo con el appx instalado; macOS (`open-file`,
+predeterminadas tras instalar el NSIS, y el doble clic en un `.noteflow` en cada plataforma; abrir un archivo con el appx instalado; macOS (`open-file`,
 Info.plist) y deb (`MimeType`, `update-desktop-database`). Lo comprobado: el instalador y el appx se
 generan y validan, el script del instalador escribe lo descrito y el flujo de la app (argv, `second-instance`
 con ruta absoluta y relativa) funciona con Playwright. Probarlo en el siguiente release de cada plataforma.

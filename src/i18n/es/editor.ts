@@ -199,9 +199,16 @@ export const editor = {
     sortCheckedDescription: 'Lleva al final las tareas marcadas de esta lista',
     table: 'Tabla',
     tableDescription: 'Una tabla de 3 × 3 con fila de encabezado',
+    formula: 'Fórmula',
+    formulaDescription: 'LaTeX, en su línea o dentro del texto',
     noCommands: 'Sin comandos',
     snippetsHeading: 'Fragmentos',
     snippet: 'Fragmento',
+  },
+
+  math: {
+    field: 'Fórmula en LaTeX',
+    tooLong: 'Esta fórmula es demasiado larga para mostrarla',
   },
 
   sectionLink: {
@@ -448,10 +455,8 @@ export const editor = {
         failed: 'No se pudo ejecutar el agente',
       },
       errorsInBar: {
-        noTerminal: 'No se pudo abrir una terminal. Copia el prompt desde la vista de agentes',
         notAvailable: 'No disponible en la versión de Microsoft Store. Copia el prompt desde la vista de agentes',
         nodeNotFound: 'Ejecutar en una terminal necesita Node.js 18 o posterior instalado en este equipo. Elige una app de escritorio en Ajustes → Tareas con agentes, o copia el prompt desde la vista de agentes',
-        unsafePath: 'Una ruta tiene caracteres que un script de terminal no puede llevar. Copia el prompt desde la vista de agentes',
       },
     },
 

@@ -2,7 +2,6 @@
 
 - [Interruptores y dónde corre el LLM](#interruptores-y-dónde-corre-el-llm)
 - [Proveedores](#proveedores)
-- [Catálogo de modelos de NoteFlow AI](#catálogo-de-modelos-de-noteflow-ai)
 - [Ajustes del asistente (`LlmConfigView`)](#ajustes-del-asistente-llmconfigview)
 - [Asistente desactivado](#asistente-desactivado)
 - [RAG y privacidad](#rag-y-privacidad)
@@ -29,18 +28,23 @@ Código en `electron/ai/llm/` (main) y `src/components/AiPanel/` (renderer).
 ### Presets y modelo efectivo
 
 - Presets en `electron/ai/llm/presets.ts`; dos transportes de API: `anthropic` (SDK oficial,
-  `messages.stream`) y `openai` (fetch SSE a `/chat/completions`). NoteFlow AI (gestionado) va primero.
+  `messages.stream`) y `openai` (fetch SSE a `/chat/completions`), más las suscripciones externas.
+  Todos son del usuario: NoteFlow no vende IA (`.agents/decisions/monetization-ai-retired.md`).
 - Cada preset guarda su propia key, modelo y `baseUrl` (`aiLlm.byPreset`): cambiar de proveedor no
-  mezcla credenciales. `baseUrl` no es editable en Anthropic ni en NoteFlow AI.
-- El preset `noteflow` no usa API key: su credencial es un access token fresco de la cuenta por
-  petición (`resolveConfigAsync`; ver `.agents/context/monetization/managed-ai.md` § "Credencial").
+  mezcla credenciales. `baseUrl` no es editable en Anthropic ni en las suscripciones.
 - Trampa: `presetOf()` con un id desconocido cae en `anthropic`, no en `PRESETS[0]`.
 - **Modelo efectivo** (`effectiveModel`, `electron/ai/llm/index.ts`): el guardado o, si no hay,
-  `suggestedModels[0]`. En los presets de catálogo curado (los que llevan `modelMeta`, hoy solo
-  `noteflow`, cuyo proxy rechaza lo que no esté en el catálogo) un modelo guardado que ya no está en
-  el catálogo también cae al primero. Ese respaldo es **solo en memoria**: `settings.aiLlm` conserva
-  el id, y si un catálogo posterior lo vuelve a traer, vuelve a ser el efectivo. En los presets de
-  clave propia el modelo es libre y se respeta tal cual.
+  `suggestedModels[0]`. El modelo es libre y se respeta tal cual.
+
+### Preset retirado `noteflow`
+
+Un `settings.aiLlm` de cuando existía NoteFlow AI puede decir `active: 'noteflow'`.
+`llm.withoutRetiredPresets` lo lleva al proveedor que el usuario usaba antes (`lastByoProvider`, un
+campo legado que solo lee esta migración) o al de por defecto (`anthropic`), y quita
+`byPreset.noteflow` y `lastByoProvider`; las keys y modelos de los demás presets no se tocan. Se
+aplica en cada lectura (`readLlmSettings`) y se persiste una vez al arrancar (`migrateLlmSettings`
+en `electron/main.ts`, que borra también la caché `settings.aiManagedCatalog`). Tests en
+`tests/electron/llmProviderFallback.test.ts`.
 
 ### Suscripciones externas (ChatGPT, Claude, Copilot)
 
@@ -65,42 +69,14 @@ estado de conexión y los modelos.
   vuelven como una solicitud delimitada por un identificador aleatorio por turno al despachador de
   NoteFlow, que aplica sus confirmaciones.
 - **Copilot:** autorización por dispositivo en GitHub; las operaciones sobre notas pasan por NoteFlow.
-- El autocompletado no usa estos proveedores: va siempre por el proxy de NoteFlow AI.
-
-## Catálogo de modelos de NoteFlow AI
-
-`electron/ai/llm/managedCatalog.ts` (tests: `tests/electron/managedCatalog.test.ts`). La fuente de
-verdad es la tabla Supabase `public.ai_models`, que el proxy sirve en `GET <ai-proxy>/models` con
-metadatos por entrada (`cost_index`, `images`, `recommended`; nunca precios). Así un modelo nuevo
-aparece en el selector sin release.
-
-- **Cuándo se descarga:** en segundo plano en cada cambio de estado de la cuenta con plan usable
-  (cubre arranque, inicio de sesión y llegada de entitlements) y en cada lectura de `ai:llm-presets`,
-  con throttle de 10 min tras un éxito y single-flight. Forzado al recibir el chat un 400
-  `model_not_allowed` (el modelo se retiró en el servidor: así solo falla ese mensaje). Un 401
-  invalida el access token.
-- **Validación todo o nada** (`sanitizeManagedCatalog`): una entrada mal formada, una lista vacía o de
-  más de 200, o un proxy muy antiguo que solo manda ids → se ignora la respuesta entera. Un proxy
-  anterior a la migración 0013 (manda `quota_multiplier` en vez de `cost_index`) sí se adopta, con el
-  multiplicador como pista de coste, para usar los modelos que ese proxy permite.
-- **Caché** en `settings.aiManagedCatalog` (local, `userData`); si cambió se emite
-  `ai:llm-presets-changed`. Una caché con la forma antigua se ignora sin romper
-  (`parseStoredManagedCatalog` → null) y rige el respaldo hasta el primer refresco. Catálogo efectivo:
-  el cacheado o, si no hay, las constantes `NOTEFLOW_AI_MODELS` + `NOTEFLOW_AI_MODEL_META` de
-  `presets.ts`. Main lo siembra al arrancar (`loadManagedCatalogCache`, antes de `initAccount`).
-- `effectiveModel`, `acceptsModel`, las capacidades y `ai:llm-presets` usan **el mismo** catálogo
-  (`livePreset` = `withManagedCatalog(presetOf(id))`).
-- Invariantes: refrescar **nunca** toca el modelo guardado, y un fallo de red o una respuesta inválida
-  **nunca** vacía ni pisa la caché buena.
-- El `replaced_by` de `ai_models` no llega al cliente: lo aplica el proxy, reescribiendo al sucesor
-  las peticiones a un id retirado (para builds antiguos con el catálogo fijo en código).
+- El autocompletado del editor aún no usa estos proveedores: está inactivo hasta conectarlo
+  (`.agents/context/ai/autocomplete.md` § "Estado: inactivo, a la espera de proveedor").
 
 ## Ajustes del asistente (`LlmConfigView`)
 
-Embebido en Ajustes → IA y en la pestaña de ajustes del panel del cerebro. Una lista con cinco filas
-de radio: NoteFlow AI, Your API key, Your subscription, Local model (presets sin clave: Ollama,
-Custom) y Off. NoteFlow AI no aparece en ningún `<select>`; sin el plan, su fila ofrece el detalle
-del plan (`PlanDetail product="ai"`, que `initialOffer` abre directamente desde Ajustes → Cuenta).
+Embebido en Ajustes → IA y en la pestaña de ajustes del panel del cerebro. Una lista con cuatro filas
+de radio: Your subscription (la vía fácil, con la etiqueta «Recommended»), Your API key, Local model
+(presets sin clave: Ollama, Custom) y Off. Sin nada configurado, la vista abre en Your subscription.
 Los nombres de proveedor salen del `label` de main, salvo los que son palabras y no marcas, que se
 traducen por id en `aiPanel.provider.presetNames`. Helpers puros en `src/lib/llmSources.ts`
 (tests: `tests/lib/llmSources.test.ts`; los de main en `tests/electron/llmPresetEdit.test.ts`).
@@ -108,21 +84,20 @@ traducen por id en `aiPanel.provider.presetNames`. Helpers puros en `src/lib/llm
 ### Fila elegida frente a fuente en uso
 
 - La fila elegida (`view`, tipo `AssistantRow`) es **estado de vista**, no el proveedor activo: se
-  resuelve una vez (`initialSource`) al tener la config y no se mueve sola. Motivo: que main active
-  NoteFlow AI tras suscribirse no debe sacar al usuario de la fila en la que está (igual que `view`
-  en `SyncPanel`).
+  resuelve una vez (`initialSource`) al tener la config y no se mueve sola. Motivo: un cambio de la
+  config desde otra ventana no debe sacar al usuario de la fila en la que está (igual que `view` en
+  `SyncPanel`).
 - La fuente en uso (`llmConfig.active`, solo si `configured`) lleva la pastilla «In use» si está
   verificada o «Not tested» si no.
 - **Solo «Use <proveedor>»** (`setLlmConfig({ active })`) cambia de proveedor; cambiar el `<select>`
   de proveedor no lo activa. Con el preset elegido sin configurar, el botón sale deshabilitado y el
-  pie dice qué falta; con NoteFlow AI sin plan no se ofrece.
+  pie dice qué falta.
 
 ### Editar un preset sin activarlo
 
 Los campos se ven siempre, también antes de activar la fuente. Cada edición va al preset mostrado con
 el parámetro `preset` de `ai:llm-set-config`: main edita `byPreset[preset]` (`llm.withPresetFields`,
-con los guards `acceptsModel`/`acceptsBaseUrl` de ese id) y **nunca** cambia `active`,
-`lastByoProvider` ni la restauración pendiente. Las vistas de presets no activos se leen con
+con el guard `acceptsBaseUrl` de ese id) y **nunca** cambia `active` ni `disabled`. Las vistas de presets no activos se leen con
 `ai:llm-get-config(preset)` (`llm.toPublicFor`); «Load list», «Detect» y «Test» también reciben el
 `preset` y resuelven la config en una copia en memoria (`llm.asActivePreset`).
 
@@ -131,29 +106,25 @@ con los guards `acceptsModel`/`acceptsBaseUrl` de ese id) y **nunca** cambia `ac
 `src/lib/llmVerified.ts` (localStorage `noteflow.llmVerified`, compartido por las ventanas) guarda por
 preset la huella `modelo + URL` con la que pasó un «Test» o llegó una respuesta del chat sin error.
 Un Test fallido o guardar/quitar la clave lo borra; cambiar modelo o URL lo invalida por huella.
-`noteflow` cuenta como verificado si está `configured`. Es solo una pista de la etiqueta: no bloquea
+Es solo una pista de la etiqueta: no bloquea
 el chat, y la app **no hace llamadas propias con la clave** para comprobarla.
 
 ### Selector de modelo
 
-En un preset de catálogo curado (`preset.modelMeta`) las opciones son exactamente el catálogo, sin
-texto libre ni botón de carga (main lo refresca solo); en el resto, sugeridos + listados + el
-guardado, con texto libre. Main aplica la misma regla como defensa en profundidad:
-`ai:llm-set-config` descarta un `model` que `llm.acceptsModel()` rechace. El chip de coste usa
-`quotaChipTone` (desde ≈2× de cuota).
+Sugeridos + listados («Load list») + el guardado, deduplicados (`modelOptions`), con texto libre.
 
 Debajo, en Ajustes → IA, la sección «Your notes and AI» (`src/components/Settings/AiPanel.tsx`) reúne
-la IA local, el perfil, el autocompletado (`.agents/context/ai/autocomplete.md`) y la skill del CLI.
+la IA local, el perfil y la skill del CLI; la fila del autocompletado está oculta mientras no tenga
+proveedor (`.agents/context/ai/autocomplete.md`).
 
 ## Asistente desactivado
 
 `settings.aiLlm.disabled`, local por dispositivo; fila «Off» de la lista de fuentes.
 
-- **No se olvida nada:** `active`, `byPreset` y `lastByoProvider` se quedan como estaban
+- **No se olvida nada:** `active` y `byPreset` se quedan como estaban
   (`llm.withAssistantDisabled`, que al encender borra el campo).
 - En `ai:llm-set-config`, `disabled` lo pone o lo quita, y **cualquier** `active` lo quita (también
-  el del preset ya activo). Los cambios automáticos de proveedor por transiciones de cuenta
-  (`withActiveProvider` en `electron/main.ts`) **no** lo tocan: el asistente sigue apagado.
+  el del preset ya activo). La migración del preset retirado lo conserva.
 - `toPublic` expone `disabled` **independiente de `configured`**, para que los «Use …» sigan sabiendo
   si cada fuente puede responder.
 - Al cambiar, main (`onAssistantToggled`) emite `ai:llm-presets-changed` a todas las ventanas y, al
@@ -168,8 +139,8 @@ la IA local, el perfil, el autocompletado (`.agents/context/ai/autocomplete.md`)
   respuesta en curso y vacía `activeSources`. Se ocultan el botón y el sidebar del chat del editor, las
   pestañas Chat y Profile del panel del cerebro (`openAiPanel('chat'|'profile')` enruta a `related`),
   los comandos de paleta `ai-chat`, `ai-ask` y `ai-profile` y la fila Profile de Ajustes.
-- **No dependen** de este ajuste: la IA local, el autocompletado (va por el plan NoteFlow AI con su
-  propio interruptor), las tareas con agentes y `ai-chats.json`.
+- **No dependen** de este ajuste: la IA local, el autocompletado (su propio interruptor), las tareas
+  con agentes y `ai-chats.json`.
 
 ## RAG y privacidad
 
@@ -223,8 +194,7 @@ El chat **no usa el CLI**: actúa con function calling nativo ejecutado en main.
   `delta.reasoning_details` (`accumulateReasoningDetails`) y lo devuelve solo si llegó alguno; el
   bucle lo cuelga del mensaje `assistant` con `toolCalls` de ese mismo turno y `toOpenAiMessages` lo
   serializa **solo** ahí: una API OpenAI-compatible estricta no debe ver el campo nunca. No se guarda
-  en el historial. Vale para cualquier proveedor OpenAI-compatible que lo mande (el plan gestionado y
-  un BYO como OpenRouter). Test: `tests/electron/openaiReasoningDetails.test.ts`.
+  en el historial. Vale para cualquier proveedor OpenAI-compatible que lo mande (p. ej. OpenRouter). Test: `tests/electron/openaiReasoningDetails.test.ts`.
 
 ## Errores y progreso del chat
 
@@ -233,8 +203,7 @@ El chat **no usa el CLI**: actúa con function calling nativo ejecutado en main.
 Cada paso del bucle agéntico es una petición propia, así que un fallo suele llegar **después** de que
 el modelo ya escribiera texto. Invariante: ese texto no se pierde.
 
-- El 429 de cuota del plan gestionado lo rechaza el proxy antes de reenviar: llega como error HTTP al
-  arrancar el paso. Los frames SSE de error cubren fallos de OpenRouter a media stream.
+- Los frames SSE de error cubren fallos del proveedor a media stream (p. ej. OpenRouter).
 - `openaiCompatible.streamTurn` no se traga los frames `data: {"error":…}`: lanza con el código
   máquina delante (`friendlyChatError` hace `raw.includes(...)`) y cancela el reader; keepalives y
   frames partidos se siguen ignorando.
@@ -288,10 +257,9 @@ o Ajustes → IA). Esquema data-driven en `profileQuestions.ts` (i18n vía `getP
 La app **nunca procesa documentos**: los manda nativos al proveedor (`Attachment` en
 `ChatOptions.attachments`) o, si ya son texto, los incrusta tal cual.
 
-- Qué se ofrece lo decide `providerCapabilities(preset, activeModel)` (`electron/ai/llm/index.ts`):
-  PDF solo con Anthropic; imágenes por preset (`images` en `presets.ts`: false en los de solo texto,
-  que rechazan `image_url` con un 400). En los presets con `modelMeta` (`noteflow`) manda el `images`
-  del modelo activo en el catálogo efectivo: no dar por hecho que todos los modelos aceptan imágenes.
+- Qué se ofrece lo decide `providerCapabilities(preset)` (`electron/ai/llm/index.ts`): PDF solo con
+  Anthropic; imágenes por preset (`images` en `presets.ts`: false en los de solo texto, que rechazan
+  `image_url` con un 400).
 - `ai:chat` filtra los adjuntos por capacidades (defensa en profundidad al cambiar a un proveedor sin
   imágenes). `friendlyChatError` traduce el 400 `unknown variant image_url` a un mensaje claro.
 - Texto y código (`TEXT_EXTS` en `electron/main.ts`) se incrustan verbatim, máx. 20k caracteres por

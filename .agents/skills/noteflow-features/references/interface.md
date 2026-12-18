@@ -153,7 +153,7 @@ de la navegación (el orden vive en `src/components/Settings/SettingsModal.tsx`)
 - **Services:** **Sync** (NoteFlow Cloud + GitHub); **AI** (*Assistant*: proveedor del LLM; *Your notes
   and AI*: **Local AI** —embeddings y "Reindex"—, **Profile** —"Redo questionnaire" abre el cerebro en
   la pestaña Profile—, **CLI skill** —copia la skill del CLI a `~/.claude/skills`, `~/.agents/skills` y
-  a Windsurf si está—, y Autocomplete); **Account** (cuenta NoteFlow).
+  a Windsurf si está—, y Autocomplete, oculto mientras no tenga proveedor); **Account** (cuenta NoteFlow).
 - **Your notes:** **Agent tasks** (interruptor apagado por defecto y sus opciones; ver
   `.agents/context/agent-tasks/product.md`), **Data** (export/import y carpeta de notas), **Startup**
   (autostart y stickies), **Templates**.
@@ -286,7 +286,7 @@ por bloques de fecha (Today, Yesterday, This week, Last 30 days, Earlier).
   - **Sin plan:** círculo con la inicial · `<usuario> · <almacenamiento>` (usuario = carpeta home del
     sistema; almacenamiento = *Local notes*, *GitHub · <repo>* o *NoteFlow Cloud*, sin estado de sync).
     Con sesión, la inicial es la del correo.
-  - **Con plan activo:** `<usuario> · <Plan> ⌄` (*Bundle*, *Cloud* o *AI*): el plan es un mini
+  - **Con plan activo:** `<usuario> · Cloud ⌄` (el único plan de pago): el plan es un mini
     desplegable con **Sync** y **AI** (abren su sección de Ajustes).
 - A la derecha, **⋯** abre un menú hacia arriba: **Sync** arriba (solo sin plan activo; con plan ya está
   en su desplegable), y los bloques **Theme** (*Light* / *Dark*: cada uno vuelve al **último tema de

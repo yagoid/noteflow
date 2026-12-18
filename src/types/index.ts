@@ -191,6 +191,9 @@ export type LinkedErrorCode = 'tooLarge' | 'invalidUtf8' | 'binary' | 'loneCr' |
 // binary / invalidUtf8 = not a (UTF-8) text file.
 export type LinkError = 'invalidPath' | 'notGranted' | 'binary' | 'invalidUtf8' | 'notFound' | 'notAFile' | 'insideNotesDir' | 'alreadyLinked'
 
+/** Why a file opened from the OS couldn't be: linked, or (a .noteflow export) read / imported. */
+export type OpenFileError = LinkError | 'unreadable' | 'invalidExport' | 'importFailed'
+
 export interface LinkedNoteWire {
   id: string
   path: string
@@ -274,6 +277,11 @@ export interface NoteflowExportEntry {
   files: Record<string, string>
 }
 
+/** A note to write on import. `overwrite`: the user chose to replace the one that is here. */
+export interface ImportWriteEntry extends NoteflowExportEntry {
+  overwrite?: boolean
+}
+
 export interface NoteflowExportFile {
   version: 2
   exported: string   // ISO 8601
@@ -323,7 +331,8 @@ export interface AiSettings {
   chunking: 'section'
 }
 
-/** Inline AI autocomplete: the local switch + whether the account's NoteFlow AI plan is usable. */
+/** Inline AI autocomplete: the local switch + whether a provider can serve it (always false
+ *  while it waits to be wired to the user's own providers — electron/main.ts). */
 export interface AiAutocompleteStatus {
   enabled: boolean
   available: boolean
@@ -354,19 +363,11 @@ export interface SpellcheckContext {
 /**
  * Answer to one autocomplete request. Failures are silent by design (no suggestion shows):
  * `retryAt` (epoch ms, Infinity = not in this session) tells the editor to stop asking until
- * then — quota spent, no plan, a proxy without the route, or transient trouble.
+ * then — quota spent, no plan, a server without the route, or transient trouble.
  */
 export type AiCompleteResult =
   | { ok: true; text: string }
   | { ok: false; reason: 'disabled' | 'unavailable' | 'aborted' | 'error'; retryAt?: number }
-
-/** Monthly consumption of the NoteFlow AI plan (abstract units: only used/limit matters). */
-export interface AiUsage {
-  used: number
-  limit: number
-  /** The part inline autocomplete may spend. Absent = the proxy doesn't report it. */
-  autocomplete?: { used: number; limit: number }
-}
 
 // A note surfaced as semantically related to the active section (powers the panel)
 export interface RelatedNote {
@@ -420,16 +421,6 @@ export interface LlmPreset {
   editableBaseUrl: boolean
   suggestedModels: string[]
   images?: boolean // per-preset default for native image (vision) support; see providerCapabilities
-  // Per-model metadata, only on the managed `noteflow` preset: costIndex (how many
-  // times faster than the recommended model a typical message spends the monthly
-  // allowance — integer >= 1), native vision support and the recommended flag.
-  // MIRROR: ManagedModelMeta in electron/ai/llm/presets.ts.
-  // Its mere presence also marks the preset as serving a CURATED catalog: the model
-  // is picked from suggestedModels (read-only field, no free text) and main refuses
-  // to store anything else — see electron/ai/llm/presets.ts and acceptsModel().
-  // For `noteflow`, suggestedModels/modelMeta are the catalog main downloaded from the
-  // proxy (or its backup constants) — see electron/ai/llm/managedCatalog.ts.
-  modelMeta?: Record<string, { costIndex: number; images: boolean; recommended?: boolean }>
 }
 
 // What attachments the active provider can ingest natively (no local processing)
@@ -448,9 +439,6 @@ export interface LlmConfigPublic {
   hasKey: boolean
   configured: boolean
   capabilities: ProviderCapabilities
-  // Last BYO provider active before NoteFlow AI (known presets only) — what the
-  // "Your provider" card preselects while the managed plan is active.
-  lastByoProvider?: string
   // The user turned the assistant off (Settings → AI → "Off"): chat, profile and their buttons
   // are hidden; `active` and every preset's config are kept. Independent of `configured`.
   disabled?: boolean
@@ -569,9 +557,9 @@ export interface GeneratedProfile {
 // ── NoteFlow account (Supabase Auth + entitlements) ─────────────────────────────
 
 // Which paid products the signed-in user has active (derived in main from the
-// subscriptions rows; a 'bundle' subscription grants both).
+// subscriptions rows). NoteFlow Cloud is the only one; a historical 'bundle'
+// subscription grants it too.
 export interface AccountEntitlements {
-  ai: boolean
   cloud: boolean
 }
 
@@ -595,9 +583,6 @@ export type AccountErrorCode =
   | 'checkoutUnavailable'
   | 'checkoutInvalidUrl'
   | 'billingPortalUnavailable'
-  | 'planChangeUnavailable'
-  | 'planChangeNotEligible'
-  | 'planChangeSubscriptionInactive'
   | 'sessionExpired'
   | 'deleteBillingFailed'
   | 'deleteFailed'
@@ -667,16 +652,10 @@ export interface AccountStatus {
   // Session on disk but its refresh token can't be decrypted right now (system
   // keychain locked). Still signedIn; main retries on its own.
   sessionLocked: boolean
-  aiCheckoutConfigured: boolean   // true when the build ships a NoteFlow AI checkout URL
-  cloudCheckoutConfigured: boolean  // same, for the NoteFlow Cloud product
-  bundleCheckoutConfigured: boolean  // same, for the NoteFlow Bundle (AI + Cloud) product
+  cloudCheckoutConfigured: boolean  // true when the build ships a NoteFlow Cloud checkout URL
   // Has (or had) a Lemon Squeezy subscription — gates "Manage subscription".
   // False while entitlements are unknown and for comps (provider 'manual').
   hasBillingSubscription: boolean
-  // Exactly one of AI / Cloud, from exactly one active Lemon Squeezy subscription:
-  // the Bundle is then offered as a PLAN CHANGE (accountUpgradeToBundle), not as a
-  // second checkout. False while entitlements are unknown.
-  bundleUpgradeAvailable: boolean
 }
 
 // ── NoteFlow Cloud (E2EE sync) ───────────────────────────────────────────────
@@ -934,8 +913,8 @@ declare global {
       linkedRecheck: () => Promise<void>
       linkedAssetDataUri: (id: string, src: string) => Promise<string | null>
       linkedSetDraft: (id: string, draft: { body: string; baseHash: string | null } | null) => Promise<void>
-      /** "Open with NoteFlow": note ids main linked from the OS for the main window to open (taken once) + link errors. */
-      linkedTakeOpenRequests: () => Promise<{ ids: string[]; errors: Array<{ path: string; error: LinkError }> }>
+      /** "Open with NoteFlow": note ids main linked from the OS for the main window to open (taken once), .noteflow exports to import + errors. */
+      linkedTakeOpenRequests: () => Promise<{ ids: string[]; imports: Array<{ path: string; file: NoteflowExportFile }>; errors: Array<{ path: string; error: OpenFileError }> }>
       /** "Keep in NoteFlow": a transient linked note becomes permanent. */
       linkedKeep: (id: string) => Promise<LinkedNoteWire | null>
       /** The main window closed a transient linked note: main unlinks it unless it has unwritten edits or another window shows it. */
@@ -1124,7 +1103,8 @@ declare global {
       parseImportFile: () => Promise<{ ok: boolean; file?: NoteflowExportFile; error?: string; canceled?: boolean }>
       /** OneNote: `opts.folder` picks a folder (searched recursively) instead of .mht files. */
       parseExternalImport: (source: ImportSource, opts?: { folder?: boolean }) => Promise<{ ok: boolean; source?: ImportSource; notes?: ExternalNote[]; error?: string; canceled?: boolean }>
-      writeImportedNotes: (entries: NoteflowExportEntry[]) => Promise<{ written: string[]; errors: string[] }>
+      /** `existing`: entries not written because their folder is already there and `overwrite` was not set. */
+      writeImportedNotes: (entries: ImportWriteEntry[]) => Promise<{ written: string[]; existing: string[]; errors: string[] }>
       // GitHub Sync
       getSyncStatus: () => Promise<{ enabled: boolean; connected: boolean; owner?: string; repo?: string; lastSync?: string; error?: string; initialPullStatus: 'pending' | 'ok' | 'failed'; conflictCopies?: ConflictCopiesNotice; unencryptedCopies?: ConflictCopiesNotice; conflictMerges?: ConflictCopiesNotice; originChoice?: { previous: { owner: string; repo: string }; next: { owner: string; repo: string }; stale?: true; staleFrom?: { email?: string } } }>
       // Backend-tagged status of the live sync provider — drives the titlebar sync button.
@@ -1197,13 +1177,10 @@ declare global {
       // main signs out locally and switches NoteFlow Cloud off — local notes stay.
       accountDelete: () => Promise<DeleteAccountResult>
       accountRefreshEntitlements: () => Promise<AccountOpResult & { entitlements: AccountEntitlements }>
-      accountOpenCheckout: (product: 'ai' | 'cloud' | 'bundle') => Promise<AccountOpResult>
+      accountOpenCheckout: (product: 'cloud') => Promise<AccountOpResult>
       // Lemon Squeezy customer portal; `via` = which portal was opened
       // ('storePortal' = generic store page, the user signs in there by email).
       accountOpenBillingPortal: () => Promise<AccountOpResult & { via?: 'customerPortal' | 'storePortal' }>
-      // Upgrades the current AI / Cloud subscription to the Bundle (plan change of
-      // the same Lemon Squeezy subscription, prorated) — never a second checkout.
-      accountUpgradeToBundle: () => Promise<AccountOpResult>
       onAccountStatusChanged: (cb: (status: AccountStatus) => void) => () => void
       // NoteFlow Cloud (encrypted sync) — keys never cross this bridge
       getCloudStatus: () => Promise<CloudSyncStatus>
@@ -1250,7 +1227,7 @@ declare global {
       onAiIndexStale: (cb: (info: IndexStaleInfo) => void) => () => void
       // AI / LLM provider (chat + second brain)
       // `preset` (optional on get/set/list/test): that preset's OWN config instead of the active
-      // one (its `active` field is then that preset's id, without lastByoProvider). With `preset`,
+      // one (its `active` field is then that preset's id, without `disabled`). With `preset`,
       // set-config only edits fields — it never switches the active provider.
       aiLlmGetConfig: (preset?: string) => Promise<LlmConfigPublic>
       aiLlmPresets: () => Promise<LlmPreset[]>
@@ -1258,16 +1235,12 @@ declare global {
       aiLlmLinkSubscription: (id: string, connect: boolean, registration?: string | null) => Promise<{ ok: boolean; error?: string; models?: string[]; cancelled?: boolean }>
       /** True when it aborted the sign-in in flight; false once it finished (too late to cancel). */
       aiLlmCancelSubscriptionLink: (id: string) => Promise<boolean>
-      // Fired when NoteFlow AI's model catalog (the managed preset's suggestedModels/modelMeta)
-      // changes after main downloads it from the proxy — re-pull aiLlmPresets/aiLlmGetConfig
+      // Fired when main changed the assistant config (turned off/on, a subscription linked) —
+      // re-pull aiLlmPresets/aiLlmGetConfig
       onAiLlmPresetsChanged: (cb: () => void) => () => void
       aiLlmSetConfig: (patch: { active?: string; model?: string; baseUrl?: string; apiKey?: string; clearKey?: boolean; preset?: string; disabled?: boolean }) => Promise<LlmConfigPublic>
       aiLlmListModels: (preset?: string) => Promise<{ ok: boolean; models: string[]; error?: string }>
       aiLlmTest: (preset?: string) => Promise<{ ok: boolean; error?: string }>
-      // NoteFlow AI managed plan: monthly consumption (null on any failure). Abstract units —
-      // only used/limit (the share of the monthly allowance spent) is meaningful.
-      // `autocomplete`: the share inline autocomplete may spend (absent = the proxy doesn't say).
-      aiLlmUsage: () => Promise<AiUsage | null>
       aiChatsLoad: () => Promise<ChatSession[]>
       aiChatsSave: (sessions: ChatSession[]) => Promise<{ ok: boolean; error?: string }>
       // Per-device activity log (userData/activity-log.json, local, not synced): local day

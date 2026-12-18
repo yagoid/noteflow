@@ -128,9 +128,9 @@ const api = {
   linkedSetDraft: (id: string, draft: { body: string; baseHash: string | null } | null): Promise<void> =>
     ipcRenderer.invoke('linked:set-draft', id, draft),
   // "Open with NoteFlow": files main linked from the OS (as transient notes) for the main window
-  // to open — taken once —, keeping a transient note, and discarding one the window closed (main
+  // to open, and .noteflow exports it read for the window to import — taken once —, keeping a transient note, and discarding one the window closed (main
   // refuses if it has unwritten edits or a sticky / section window shows it).
-  linkedTakeOpenRequests: (): Promise<{ ids: string[]; errors: Array<{ path: string; error: LinkError }> }> =>
+  linkedTakeOpenRequests: (): Promise<{ ids: string[]; imports: Array<{ path: string; file: { version: 2; exported: string; app: 'noteflow'; notes: Array<{ dir: string; files: Record<string, string> }> } }>; errors: Array<{ path: string; error: LinkError | 'unreadable' | 'invalidExport' }> }> =>
     ipcRenderer.invoke('linked:take-open-requests'),
   linkedKeep: (id: string): Promise<LinkedNoteWire | null> => ipcRenderer.invoke('linked:keep', id),
   linkedDiscardTransient: (id: string): Promise<{ discarded: boolean }> => ipcRenderer.invoke('linked:discard-transient', id),
@@ -319,7 +319,7 @@ const api = {
     canceled?: boolean
   }> =>
     ipcRenderer.invoke('notes:parse-external-import', source, opts),
-  writeImportedNotes: (entries: Array<{ dir: string; files: Record<string, string> }>): Promise<{ written: string[]; errors: string[] }> =>
+  writeImportedNotes: (entries: Array<{ dir: string; files: Record<string, string>; overwrite?: boolean }>): Promise<{ written: string[]; existing: string[]; errors: string[] }> =>
     ipcRenderer.invoke('notes:write-imported', entries),
 
   // GitHub Sync
@@ -458,15 +458,12 @@ const api = {
     configured: boolean
     signedIn: boolean
     email?: string
-    entitlements: { ai: boolean; cloud: boolean }
+    entitlements: { cloud: boolean }
     entitlementsKnown: boolean  // false = never fetched: UNKNOWN, not "not entitled"
     entitlementsFetchedAt?: string
     sessionLocked: boolean  // session on disk but undecryptable right now (keychain locked)
-    aiCheckoutConfigured: boolean
     cloudCheckoutConfigured: boolean
-    bundleCheckoutConfigured: boolean
     hasBillingSubscription: boolean  // has (or had) a Lemon Squeezy subscription — gates "Manage subscription"
-    bundleUpgradeAvailable: boolean  // one of AI / Cloud on one LS subscription — Bundle offered as a plan change
   }> => ipcRenderer.invoke('account:get-status'),
   // Failures carry a machine-readable `errorCode` (see AccountErrorCode in
   // electron/account.ts) so the renderer can localize them; `error` is the
@@ -487,11 +484,11 @@ const api = {
     accountGone?: boolean
     staleSession?: boolean
   }> => ipcRenderer.invoke('account:delete'),
-  accountRefreshEntitlements: (): Promise<{ ok: boolean; error?: string; errorCode?: AccountErrorCode; entitlements: { ai: boolean; cloud: boolean } }> =>
+  accountRefreshEntitlements: (): Promise<{ ok: boolean; error?: string; errorCode?: AccountErrorCode; entitlements: { cloud: boolean } }> =>
     ipcRenderer.invoke('account:refresh-entitlements'),
   // Opens the subscription checkout in the browser; the URL (with the user id)
   // is built in main so the id never crosses the bridge.
-  accountOpenCheckout: (product: 'ai' | 'cloud' | 'bundle'): Promise<{ ok: boolean; error?: string; errorCode?: AccountErrorCode }> =>
+  accountOpenCheckout: (product: 'cloud'): Promise<{ ok: boolean; error?: string; errorCode?: AccountErrorCode }> =>
     ipcRenderer.invoke('account:open-checkout', product),
   // Opens the Lemon Squeezy customer portal: the user's pre-signed link, or the
   // store's generic portal as fallback (`via` says which).
@@ -501,24 +498,17 @@ const api = {
     errorCode?: AccountErrorCode
     via?: 'customerPortal' | 'storePortal'
   }> => ipcRenderer.invoke('account:open-billing-portal'),
-  // Upgrades the current AI / Cloud subscription to the Bundle (plan change of
-  // the same Lemon Squeezy subscription, prorated — never a second one).
-  accountUpgradeToBundle: (): Promise<{ ok: boolean; error?: string; errorCode?: AccountErrorCode }> =>
-    ipcRenderer.invoke('account:upgrade-to-bundle'),
   onAccountStatusChanged: (
     cb: (status: {
       configured: boolean
       signedIn: boolean
       email?: string
-      entitlements: { ai: boolean; cloud: boolean }
+      entitlements: { cloud: boolean }
       entitlementsKnown: boolean
       entitlementsFetchedAt?: string
       sessionLocked: boolean
-      aiCheckoutConfigured: boolean
       cloudCheckoutConfigured: boolean
-      bundleCheckoutConfigured: boolean
       hasBillingSubscription: boolean
-      bundleUpgradeAvailable: boolean
     }) => void
   ) => {
     const wrapper = (_event: unknown, status: Parameters<typeof cb>[0]) => cb(status)
@@ -648,7 +638,7 @@ const api = {
   aiLlmLinkSubscription: (id: string, connect: boolean, registration?: string | null) =>
     ipcRenderer.invoke('ai:llm-link-subscription', id, connect, registration),
   aiLlmCancelSubscriptionLink: (id: string) => ipcRenderer.invoke('ai:llm-cancel-subscription-link', id),
-  // NoteFlow AI's model catalog changed (downloaded from the proxy) → re-pull the presets.
+  // The assistant config changed in main (turned off/on, a subscription linked) → re-pull.
   onAiLlmPresetsChanged: (cb: () => void) => {
     const wrapper = () => cb()
     ipcRenderer.on('ai:llm-presets-changed', wrapper)
@@ -658,11 +648,6 @@ const api = {
     ipcRenderer.invoke('ai:llm-set-config', patch),
   aiLlmListModels: (preset?: string) => ipcRenderer.invoke('ai:llm-list-models', preset),
   aiLlmTest: (preset?: string) => ipcRenderer.invoke('ai:llm-test', preset),
-  // NoteFlow AI managed plan: monthly consumption (abstract units: only used/limit matters).
-  // Null on any failure — the UI just hides the usage bar. `autocomplete` = the share inline
-  // autocomplete may spend (absent with a proxy that doesn't report it yet).
-  aiLlmUsage: (): Promise<{ used: number; limit: number; autocomplete?: { used: number; limit: number } } | null> =>
-    ipcRenderer.invoke('ai:llm-usage'),
   aiChatsLoad: () => ipcRenderer.invoke('ai:chats-load'),
   aiChatsSave: (sessions: unknown) => ipcRenderer.invoke('ai:chats-save', sessions),
 
@@ -720,7 +705,7 @@ const api = {
   aiChatRemoveFile: (id: string) => ipcRenderer.invoke('ai:chat-remove-file', id),
   aiChatCancel: (requestId: string) => ipcRenderer.send('ai:chat-cancel', requestId),
   // Inline AI autocomplete (ghost text, src/components/Editor/AiGhostText.ts). The switch is a
-  // local setting; `available` = the account has a usable NoteFlow AI plan.
+  // local setting; `available` is always false while it waits for a provider (main.ts).
   aiAutocompleteGet: (): Promise<{ enabled: boolean; available: boolean }> => ipcRenderer.invoke('ai:autocomplete-get'),
   aiAutocompleteSet: (enabled: boolean): Promise<{ enabled: boolean; available: boolean }> =>
     ipcRenderer.invoke('ai:autocomplete-set', enabled),

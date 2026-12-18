@@ -44,9 +44,8 @@ import {
   type EntitlementBaseline,
   type AccountRestoreRecord,
   type AccountTransitionPlan,
-  type RestoreSurface,
 } from './accountTransition'
-import { LEMONSQUEEZY_CHECKOUT_URLS, AI_PROXY_URL } from './cloudConfig'
+import { LEMONSQUEEZY_CHECKOUT_URLS } from './cloudConfig'
 import * as aiIndex from './ai/aiIndex'
 import * as llm from './ai/llm'
 import { cancelChatGptSignIn, listChatGptAccounts, signInChatGpt, signOutChatGpt } from './ai/llm/chatgpt'
@@ -56,9 +55,6 @@ import { ClaudePlanProvider } from './ai/llm/claudePlan'
 import * as agentTools from './ai/llm/tools'
 import * as chatUndo from './ai/chatUndo'
 import * as chatContext from './ai/chatContext'
-import * as aiAutocomplete from './ai/autocomplete'
-import { managedProxyErrorKind } from './ai/llm/managedErrors'
-import { isManagedAiUsable } from './entitlementsRetry'
 import * as noteFormat from './noteFormat'
 import * as agentTasks from './agentTasks'
 import * as agentTasksFile from './agentTasksFile'
@@ -98,6 +94,8 @@ import {
   type UpdateCheckResult,
 } from './updateAsset'
 import { restartArgv, secondInstanceRelaunchArgs, UPDATED_FLAG } from './relaunchArgs'
+import { isNoteflowExportPath, parseNoteflowExport, type ImportFile } from './importFile'
+import { writeImportedFolder } from './importWrite'
 import { createGpuTracker, sameGpuStatus, type GpuFeatureStatus, type GpuStatus } from './gpuStatus'
 import { absolutizeFileArgs, launchFilePaths, openTargets, uniqueOpenPaths, type OpenTargetOptions } from './openWithArgs'
 import { rendererJsFlags } from './v8Flags'
@@ -443,15 +441,14 @@ function emitAccountStatusChanged(): void {
   })
 }
 
-// Baseline for the 'ai' and 'cloud' entitlements, established on the FIRST FRESH status
-// observation of the CURRENT signed-in identity (the first successful fetch after app boot with a
-// persisted session, or right after sign-in) and never used to trigger anything by itself — a
-// naive false→true edge on that first read would force-switch the provider / turn Cloud on at
-// every single launch for an already-subscribed user, even one who deliberately kept a BYO-key
-// provider or Cloud off. Only a REAL transition seen LATER for the SAME identity in the same run
-// (e.g. the user subscribes, comes back and hits Refresh in Settings → Account) auto-activates
-// that surface: 'ai' → managed provider, 'cloud' → NoteFlow Cloud (bundle = both). Activation on
-// a real sign-in is planAccountTransition's job, not this one's.
+// Baseline for the 'cloud' entitlement, established on the FIRST FRESH status observation of the
+// CURRENT signed-in identity (the first successful fetch after app boot with a persisted session,
+// or right after sign-in) and never used to trigger anything by itself — a naive false→true edge
+// on that first read would turn Cloud on at every single launch for an already-subscribed user,
+// even one who deliberately kept it off. Only a REAL transition seen LATER for the SAME identity in
+// the same run (e.g. the user subscribes, comes back and hits Refresh in Settings → Account)
+// auto-activates NoteFlow Cloud. Activation on a real sign-in is planAccountTransition's job, not
+// this one's.
 // account.ts now PERSISTS the last known entitlements (account.entitlementsCache) so the UI is
 // known from t=0, but that cached value — like still-unknown entitlements — is NOT a fresh
 // observation: it neither sets nor moves the baseline (account.areEntitlementsFromCache), so
@@ -476,9 +473,9 @@ function accountIdentityOf(status: account.AccountStatus): string | null {
   return status.signedIn ? (status.email ?? null) : null
 }
 
-// Small non-secret record of a pending activation of the paid surfaces: what the
-// signing-out session had enabled, or — on a sign-in whose entitlements are not
-// known yet — "switch on whatever is paid" (see accountTransition.ts).
+// Small non-secret record of a pending activation of Cloud: whether the
+// signing-out session had it on, or — on a sign-in whose entitlements are not
+// known yet — "switch it on if it is paid" (see accountTransition.ts).
 function readAccountRestore(): AccountRestoreRecord | null {
   return parseAccountRestore(readSettings().accountRestore)
 }
@@ -491,19 +488,17 @@ function writeAccountRestore(record: AccountRestoreRecord | null): void {
 }
 
 /**
- * An explicit user action on a paid surface (Cloud enable/disable, switching the
- * LLM provider) overrules the pending restore record for that surface — the app
- * must never flip a live decision back behind the user's back when the deferred
- * entitlements finally land. See clearRestoreSurface.
+ * An explicit user action on Cloud (enable/disable) overrules the pending restore
+ * record — the app must never flip a live decision back behind the user's back
+ * when the deferred entitlements finally land. See clearRestoreSurface.
  */
-function dropRestoreSurface(surface: RestoreSurface): void {
-  const next = clearRestoreSurface(readAccountRestore(), account.getAccountStatus().signedIn, surface)
+function dropCloudRestore(): void {
+  const next = clearRestoreSurface(readAccountRestore(), account.getAccountStatus().signedIn)
   if (next !== undefined) writeAccountRestore(next)
 }
 
-// Applies the plan of accountTransition.ts: tear the paid subsystems down on
-// sign-out (Cloud off, DEK dropped, assistant back to a BYO/local provider) and
-// switch on what is paid on sign-in (or on a subscribe while signed in — see
+// Applies the plan of accountTransition.ts: tear Cloud down on sign-out (Cloud
+// off, DEK dropped) and switch it on when paid on sign-in (or on a subscribe while signed in — see
 // handleAccountStatusChanged). Every branch is a no-op unless the plan asked for
 // it, so this runs on every account status change.
 function applyAccountTransition(plan: AccountTransitionPlan): void {
@@ -536,12 +531,6 @@ function applyAccountTransition(plan: AccountTransitionPlan): void {
     }
     cloudChanged = true
   }
-  if (plan.setAiProvider) {
-    const cfg = readLlmSettings()
-    if (cfg.active !== plan.setAiProvider) {
-      writeLlmSettings(llm.withActiveProvider(cfg, plan.setAiProvider))
-    }
-  }
   if (plan.restore !== undefined) writeAccountRestore(plan.restore)
 
   // lockCloudKeys()/enable+disable don't all emit by themselves — one broadcast
@@ -554,11 +543,10 @@ function handleAccountStatusChanged(): void {
   const identity = status.signedIn ? (status.email ?? '') : null
 
   // Entitlement changes while signed in: a real fresh false→true for the same
-  // identity switches the surface on (subscribed while running), and a FRESH
-  // answer that an entitlement is gone switches its surface off, like a
-  // sign-out (lapsed — also on the first fetch after a boot). Unknown/cached
-  // entitlements never switch anything off. See planEntitlementSurfaces.
-  const llmBefore = readLlmSettings()
+  // identity switches Cloud on (subscribed while running), and a FRESH answer
+  // that the entitlement is gone switches it off, like a sign-out (lapsed —
+  // also on the first fetch after a boot). Unknown/cached entitlements never
+  // switch anything off. See planEntitlementSurfaces.
   const surfaces = planEntitlementSurfaces(
     entitlementBaseline,
     {
@@ -566,31 +554,20 @@ function handleAccountStatusChanged(): void {
       entitlements: status.entitlements,
       fresh: status.entitlementsKnown && !account.areEntitlementsFromCache(),
     },
-    {
-      cloudEnabled: cloudSync.isCloudSyncEnabled(),
-      aiManaged: llmBefore.active === 'noteflow',
-      aiFallbackProvider: llm.byoFallbackProvider(llmBefore),
-    }
+    { cloudEnabled: cloudSync.isCloudSyncEnabled() }
   )
   entitlementBaseline = surfaces.next
-  if (surfaces.setAiProvider && llmBefore.active !== surfaces.setAiProvider) {
-    // Written BEFORE the broadcast below so the renderer's config reload (aiChatStore /
-    // LlmConfigView react to onAccountStatusChanged) already sees the new active provider.
-    writeLlmSettings(llm.withActiveProvider(llmBefore, surfaces.setAiProvider))
-  }
 
   cloudSync.bindCloudSyncToAccount(account.getUserId()) // another account's Cloud sync state is reset
 
-  // Sign-out teardown / sign-in activation of the paid subsystems. Read AFTER the
-  // provider switch above so the plan sees the current provider; both paths write
-  // BEFORE the broadcast below, so the renderer reloads with the final state.
+  // Sign-out teardown / sign-in activation of Cloud. Written BEFORE the broadcast
+  // below, so the renderer reloads with the final state.
   // (The two never collide: the entitlement plan only acts for the SAME identity
   // on a stable session or on a confirmed loss, the transition plan's activation
   // on a fresh sign-in or a pending record — needing the entitlement true, which
   // excludes a loss in the same observation — and each skips what is already on.)
   const previous = lastAccountSnapshot
   lastAccountSnapshot = { signedIn: status.signedIn, identity: accountIdentityOf(status) }
-  const llmCfg = readLlmSettings()
   const cloudEnabled = cloudSync.isCloudSyncEnabled()
   const plan = planAccountTransition(
     previous,
@@ -602,8 +579,6 @@ function handleAccountStatusChanged(): void {
     },
     {
       cloudEnabled,
-      aiManaged: llmCfg.active === 'noteflow',
-      aiFallbackProvider: llm.byoFallbackProvider(llmCfg),
       restore: readAccountRestore(),
     }
   )
@@ -636,13 +611,6 @@ function handleAccountStatusChanged(): void {
   // session for its JWT): most notably sign-out must tear the socket down —
   // no cloud:status event fires in that path.
   syncCloudRealtimeState()
-
-  // A usable managed plan (fresh sign-in, boot with a restored session, entitlements
-  // arriving) → refresh NoteFlow AI's model catalog in the background (throttled).
-  if (status.signedIn && isManagedAiUsable(status)) void refreshManagedCatalog()
-
-  // Inline autocomplete follows the plan too (its Settings row and the editor's ghost text).
-  handleAutocompleteAccountChange()
 
   emitAccountStatusChanged()
 }
@@ -2420,6 +2388,9 @@ function relaunchAfterQuit(argv: readonly string[], workingDirectory = process.c
 // with `linked:take-open-requests` (on load, and when nudged by `linked:open-requested`), so
 // nothing is lost if they arrive before it's ready. See
 // `.agents/context/notes/linked.md` § "Abrir desde el sistema (notas temporales)".
+// A .noteflow export isn't linked but IMPORTED: main only reads and parses it, and the window
+// takes the parsed file the same way (`.agents/context/notes/import.md` § "Abrir un .noteflow
+// desde el sistema").
 
 function isExistingFile(p: string): boolean {
   try { return fs.statSync(p).isFile() } catch { return false }
@@ -2437,7 +2408,12 @@ function launchFiles(argv: readonly string[], cwd: string): string[] {
 // linkedNotes.init has loaded the registry: files can be linked.
 let linkedNotesReady = false
 const pendingOpenFiles: string[] = []
-let openRequests: { ids: string[]; errors: Array<{ path: string; error: linkedNotes.LinkError }> } = { ids: [], errors: [] }
+interface OpenRequests {
+  ids: string[]
+  imports: Array<{ path: string; file: ImportFile }>
+  errors: Array<{ path: string; error: linkedNotes.LinkError | 'unreadable' | 'invalidExport' }>
+}
+let openRequests: OpenRequests = { ids: [], imports: [], errors: [] }
 let openFilesQueue: Promise<void> = Promise.resolve()
 
 function queueOpenFiles(paths: readonly string[]): void {
@@ -2446,21 +2422,28 @@ function queueOpenFiles(paths: readonly string[]): void {
   if (linkedNotesReady) processOpenFiles()
 }
 
-/** Links the pending files (transient, one at a time) and tells the main window to open them. */
+/** Links the pending files (transient, one at a time), reads the .noteflow exports, and tells the main window to open them. */
 function processOpenFiles(): void {
   openFilesQueue = openFilesQueue.then(async () => {
     // Each file once: a second copy would find its single-use grant consumed (`notGranted`).
     const paths = uniqueOpenPaths(pendingOpenFiles.splice(0))
     if (paths.length === 0) return
-    linkedNotes.grantLinkPaths(paths)
-    const res = await linkedNotes.link(paths, undefined, { transient: true })
+    const toLink = paths.filter((p) => !isNoteflowExportPath(p))
+    linkedNotes.grantLinkPaths(toLink)
+    const res = await linkedNotes.link(toLink, undefined, { transient: true })
     // In the order they were opened (an already linked file opens its note, kept or not).
     const idByKey = new Map([...res.linked, ...res.existing].map((w) => [linkedPathKey(w.path), w.id]))
-    for (const p of paths) {
+    for (const p of toLink) {
       const id = idByKey.get(linkedPathKey(p))
       if (id && !openRequests.ids.includes(id)) openRequests.ids.push(id)
     }
     openRequests.errors.push(...res.errors)
+    for (const p of paths.filter(isNoteflowExportPath)) {
+      const raw = await fs.promises.readFile(p, 'utf-8').catch(() => null)
+      const parsed = raw === null ? null : parseNoteflowExport(raw)
+      if (parsed?.ok) openRequests.imports.push({ path: p, file: parsed.file })
+      else openRequests.errors.push({ path: p, error: parsed ? 'invalidExport' : 'unreadable' })
+    }
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('linked:open-requested')
   }).catch((err) => console.error('[linked] open with NoteFlow failed:', String(err)))
 }
@@ -3816,9 +3799,9 @@ ipcMain.handle('linked:update-meta', (event, id: unknown, patch: unknown) => lin
 // once), and the transient ones it closed — discarded only if main agrees (no unwritten draft,
 // not shown in a sticky / section window). Neither takes a path: nothing can be linked here.
 ipcMain.handle('linked:take-open-requests', (event) => {
-  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return { ids: [], errors: [] }
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return { ids: [], imports: [], errors: [] }
   const taken = openRequests
-  openRequests = { ids: [], errors: [] }
+  openRequests = { ids: [], imports: [], errors: [] }
   return taken
 })
 ipcMain.handle('linked:keep', (event, id: unknown) => linkedNotes.keep(id, event.sender.id))
@@ -4272,28 +4255,7 @@ ipcMain.handle('notes:parse-import-file', async () => {
       }
     }
 
-    const raw = fs.readFileSync(filePath, 'utf-8')
-    const parsed = JSON.parse(raw)
-    if (parsed.app !== 'noteflow' || !Array.isArray(parsed.notes)) {
-      return { ok: false, error: 'Invalid .noteflow file format' }
-    }
-    if (parsed.version === 2) {
-      return { ok: true, file: parsed }
-    }
-    if (parsed.version === 1) {
-      // Old export: each entry is one flat .md with inline sections — convert
-      // to a v2 folder bundle so the rest of the pipeline only sees v2.
-      const notes: Array<{ dir: string; files: Record<string, string> }> = []
-      for (const entry of parsed.notes as Array<{ filename?: string; content?: string }>) {
-        if (typeof entry?.filename !== 'string' || typeof entry?.content !== 'string') continue
-        const note = noteFormat.parseLegacyNoteRaw(entry.content)
-        const dir = entry.filename.replace(/\.md$/i, '')
-        const { files } = noteFormat.serializeNoteFolder(note, { preserveUpdated: true })
-        notes.push({ dir, files })
-      }
-      return { ok: true, file: { version: 2, exported: String(parsed.exported ?? ''), app: 'noteflow', notes } }
-    }
-    return { ok: false, error: 'Unsupported .noteflow version' }
+    return parseNoteflowExport(fs.readFileSync(filePath, 'utf-8'))
   } catch (err: unknown) {
     return { ok: false, error: String(err) }
   }
@@ -4343,8 +4305,11 @@ ipcMain.handle('notes:parse-external-import', async (_event, source: importers.I
   }
 })
 
-ipcMain.handle('notes:write-imported', async (_event, entries: Array<{ dir: string; files: Record<string, string> }>) => {
+// `overwrite` = the user chose to replace the note in the import dialog. Any other entry whose
+// folder exists comes back in `existing` (its `dir` as sent), untouched.
+ipcMain.handle('notes:write-imported', async (_event, entries: Array<{ dir: string; files: Record<string, string>; overwrite?: boolean }>) => {
   const written: string[] = []
+  const existing: string[] = []
   const errors: string[] = []
   const writtenPaths: string[] = []
   const sync = getActiveSyncProvider()
@@ -4357,14 +4322,11 @@ ipcMain.handle('notes:write-imported', async (_event, entries: Array<{ dir: stri
         return [ensurePageNoteFile(f), content] as const
       })
       if (!writes.some(([f]) => f === noteFormat.NOTE_MD)) throw new Error('Imported note is missing note.md')
-      const dirPath = path.join(NOTES_DIR, dir)
-      fs.mkdirSync(dirPath, { recursive: true })
-      markInternalWrite(dir)
-      for (const [f, content] of writes) {
-        markInternalWrite(`${dir}/${f}`)
-        fs.writeFileSync(path.join(dirPath, f), content, 'utf-8')
-        writtenPaths.push(`${dir}/${f}`)
+      if (!writeImportedFolder(NOTES_DIR, dir, writes, { overwrite: entry.overwrite === true, onWrite: markInternalWrite })) {
+        existing.push(entry.dir)
+        continue
       }
+      writtenPaths.push(...writes.map(([f]) => `${dir}/${f}`))
       written.push(dir)
     } catch (err) {
       errors.push(`${entry.dir}: ${String(err)}`)
@@ -4386,7 +4348,7 @@ ipcMain.handle('notes:write-imported', async (_event, entries: Array<{ dir: stri
       errors.push(`push failed: ${String(err)}`)
     }
   }
-  return { written, errors }
+  return { written, existing, errors }
 })
 
 // ── GitHub Sync ───────────────────────────────────────────────────────────────
@@ -4569,7 +4531,7 @@ async function resolveCloudOrigin(choice: 'merge' | 'replace' | 'cancel', key: u
   if (choice === 'cancel') {
     cloudSync.disableCloudSync()
     stopCloudAutoSync()
-    dropRestoreSurface('cloud')
+    dropCloudRestore()
     emitCloudStatusChanged()
     emitSyncStatusChanged() // GitHub's gate depends on Cloud being on
     return { ok: true }
@@ -4830,9 +4792,7 @@ ipcMain.handle('account:refresh-entitlements', () => {
 // attribute the purchase. Built here in main so the user id never crosses to
 // the renderer.
 ipcMain.handle('account:open-checkout', (_event, product: string): account.AccountOpResult => {
-  const base = product === 'ai' || product === 'cloud' || product === 'bundle'
-    ? LEMONSQUEEZY_CHECKOUT_URLS[product]
-    : ''
+  const base = product === 'cloud' ? LEMONSQUEEZY_CHECKOUT_URLS.cloud : ''
   if (!base) return { ok: false, error: 'Checkout is not available yet.', errorCode: 'checkoutUnavailable' }
   const userId = account.getUserId()
   if (!userId) return { ok: false, error: 'Sign in to your NoteFlow account first.', errorCode: 'notSignedIn' }
@@ -4861,14 +4821,6 @@ ipcMain.handle('account:open-billing-portal', async (): Promise<account.BillingP
     return { ok: false, error: 'Could not open the billing portal.', errorCode: 'billingPortalUnavailable' }
   }
   return { ok: true, via: target.via }
-})
-
-// "Upgrade to Bundle" (one of AI / Cloud already on a Lemon Squeezy
-// subscription): changes the plan of THAT subscription server-side (Edge
-// Function billing-change-plan, prorated) — never a second checkout. The
-// Bundle entitlement arrives via the webhook; account.ts re-fetches until then.
-ipcMain.handle('account:upgrade-to-bundle', (): Promise<account.AccountOpResult> => {
-  return account.upgradeToBundle()
 })
 
 // ── NoteFlow Cloud (encrypted sync — phase 4.2) ───────────────────────────────
@@ -4985,7 +4937,7 @@ function enableCloudSyncWithInitialPull(): { ok: boolean; error?: string } {
 
 ipcMain.handle('cloud:enable', () => {
   const res = enableCloudSyncWithInitialPull()
-  dropRestoreSurface('cloud')
+  dropCloudRestore()
   emitCloudStatusChanged()
   return res
 })
@@ -4993,7 +4945,7 @@ ipcMain.handle('cloud:enable', () => {
 ipcMain.handle('cloud:disable', () => {
   const res = cloudSync.disableCloudSync()
   stopCloudAutoSync()
-  dropRestoreSurface('cloud')
+  dropCloudRestore()
   emitCloudStatusChanged()
   return res
 })
@@ -5196,9 +5148,24 @@ ipcMain.handle('ai:get-stale', () => aiIndex.getStale())
 // The provider runs here in main; the API key lives encrypted in settings.aiLlm and never
 // reaches the renderer. RAG retrieval reuses the local index (aiIndex.search/graph).
 
+// Migrated on every read (withoutRetiredPresets — a former NoteFlow AI subscriber's `noteflow`
+// goes back to their own provider), so no caller ever sees a preset that no longer exists;
+// migrateLlmSettings persists it once at boot.
 function readLlmSettings(): llm.LlmConfigStored {
   const raw = (readSettings().aiLlm ?? {}) as Partial<llm.LlmConfigStored>
-  return { ...llm.DEFAULT_LLM_CONFIG, ...raw }
+  return llm.withoutRetiredPresets({ ...llm.DEFAULT_LLM_CONFIG, ...raw })
+}
+
+/** Boot: writes the migrated settings.aiLlm (see readLlmSettings) and drops the retired
+ *  NoteFlow AI plan's model catalog cache. Touches the file only when there is something to drop. */
+function migrateLlmSettings(): void {
+  const settings = readSettings()
+  const raw = settings.aiLlm as llm.LlmConfigStored | undefined
+  const migrated = raw && typeof raw === 'object' ? llm.withoutRetiredPresets(raw) : raw
+  if (migrated === raw && !('aiManagedCatalog' in settings)) return
+  settings.aiLlm = migrated
+  delete settings.aiManagedCatalog
+  writeSettings(settings)
 }
 
 function writeLlmSettings(next: llm.LlmConfigStored): void {
@@ -5215,83 +5182,15 @@ ipcMain.handle('ai:llm-get-config', (_event, preset?: string) => {
   return llm.isKnownPreset(preset) ? llm.toPublicFor(cfg, preset) : llm.toPublic(cfg)
 })
 
-// The managed preset carries the EFFECTIVE model catalog (cached from the proxy, else
-// the backup constants) — see refreshManagedCatalog below. The renderer asks for the
-// presets whenever the assistant or Settings → AI loads, so that is also when a stale
-// catalog gets refreshed (throttled, in the background: a change arrives by event).
-ipcMain.handle('ai:llm-presets', () => {
-  if (isManagedAiUsable(account.getAccountStatus())) void refreshManagedCatalog()
-  return llm.listPresets()
-})
-
-// ── NoteFlow AI model catalog ──────────────────────────────────────────────────
-// The managed plan's catalog is served by the proxy (GET /models, from the Supabase
-// table ai_models) and cached in settings.aiManagedCatalog, so models added server-side
-// appear without an app release and the picker works offline / across restarts.
-// Refreshed in the background whenever the managed plan is usable — account status
-// changes (sign-in, boot, entitlements) and every ai:llm-presets read (assistant /
-// Settings → AI opening), throttled to MANAGED_CATALOG_MIN_INTERVAL_MS after a success —
-// and forced by the panel's "Load" button and by a chat 400 `model_not_allowed` (a model
-// retired server-side, see friendlyChatError). Contract (electron/ai/llm/managedCatalog.ts):
-// never touches the user's stored model, and a failed download or an unusable body never
-// replaces the good cache.
-const MANAGED_CATALOG_MIN_INTERVAL_MS = 10 * 60_000
-let managedCatalogRefresh: Promise<{ ok: boolean; error?: string }> | null = null
-let managedCatalogFetchedAt = 0
-
-/** Seeds the in-memory catalog from settings.json (boot). An unusable stored value is
- *  ignored (the backup constants apply until the next successful download). */
-function loadManagedCatalogCache(): void {
-  llm.setCachedManagedCatalog(llm.parseStoredManagedCatalog(readSettings().aiManagedCatalog))
-}
-
-function refreshManagedCatalog(force = false): Promise<{ ok: boolean; error?: string }> {
-  if (managedCatalogRefresh) return managedCatalogRefresh
-  if (!force && Date.now() - managedCatalogFetchedAt < MANAGED_CATALOG_MIN_INTERVAL_MS) {
-    return Promise.resolve({ ok: true })
-  }
-  managedCatalogRefresh = runManagedCatalogRefresh().finally(() => {
-    managedCatalogRefresh = null
-  })
-  return managedCatalogRefresh
-}
-
-async function runManagedCatalogRefresh(): Promise<{ ok: boolean; error?: string }> {
-  try {
-    const fetched = await llm.fetchManagedCatalog(mainMessages().chatErrors)
-    managedCatalogFetchedAt = Date.now()
-    if (!fetched) {
-      // The proxy answered, but not with a usable catalog (corrupt, empty, or a proxy
-      // too old to send the metadata): keep whatever is in force.
-      console.warn('[LLM] NoteFlow AI sent no usable model catalog — keeping the current one')
-      return { ok: true }
-    }
-    const before = llm.effectiveManagedCatalog()
-    if (!llm.sameManagedCatalog(fetched, llm.getCachedManagedCatalog())) {
-      const settings = readSettings()
-      settings.aiManagedCatalog = llm.toStoredManagedCatalog(fetched)
-      writeSettings(settings)
-      llm.setCachedManagedCatalog(fetched)
-    }
-    // Only the presets change (settings.aiLlm is never touched): the renderer re-pulls
-    // presets + config, so the picker, the quota suffixes and the vision flag follow.
-    if (!llm.sameManagedCatalog(before, fetched)) {
-      BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('ai:llm-presets-changed'))
-    }
-    return { ok: true }
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
-  }
-}
+ipcMain.handle('ai:llm-presets', () => llm.PRESETS)
 
 ipcMain.handle('ai:llm-set-config', (_event, patch: {
   active?: string; model?: string; baseUrl?: string; apiKey?: string; clearKey?: boolean; preset?: string; disabled?: boolean
 }) => {
   let cfg = readLlmSettings()
   // `preset` given: the field edits go to THAT preset (Settings → AI edits a source before
-  // activating it). It never switches the active provider — `active` is ignored on this path,
-  // and neither the BYO memory (withActiveProvider) nor a pending restore (dropRestoreSurface)
-  // is touched. An unknown id is refused outright rather than mapped through presetOf's fallback.
+  // activating it). It never switches the active provider — `active` is ignored on this path.
+  // An unknown id is refused outright rather than mapped through presetOf's fallback.
   if (patch.preset !== undefined) {
     if (!llm.isKnownPreset(patch.preset)) {
       console.warn(`[LLM] ignored an edit for unknown preset "${String(patch.preset)}"`)
@@ -5301,23 +5200,15 @@ ipcMain.handle('ai:llm-set-config', (_event, patch: {
     writeLlmSettings(cfg)
     return llm.toPublicFor(cfg, patch.preset)
   }
-  // withActiveProvider remembers the BYO provider being left behind when the
-  // managed plan takes over — a later sign-out reverts to it. Picking a provider
-  // by hand is also an explicit decision that overrules a pending restore.
   const wasDisabled = !!cfg.disabled
-  if (patch.active !== undefined) {
-    cfg = llm.withActiveProvider(cfg, patch.active)
-    dropRestoreSurface('ai')
-  }
+  if (patch.active !== undefined) cfg = { ...cfg, active: patch.active }
   // "Off" in Settings → AI turns the assistant off without forgetting anything; choosing a
-  // provider ("Use …") is what turns it back on. The automatic switches of account
-  // transitions don't go through here, so they never turn it back on by themselves.
+  // provider ("Use …") is what turns it back on.
   if (patch.disabled !== undefined || patch.active !== undefined) {
     cfg = llm.withAssistantDisabled(cfg, patch.active !== undefined ? false : patch.disabled === true)
   }
   // Without `preset`, field edits apply to the ACTIVE preset (each provider keeps its own
-  // key/model/baseUrl). withPresetFields drops a model outside a curated catalog and a base
-  // URL on a pinned preset (see llm.acceptsModel / llm.acceptsBaseUrl).
+  // key/model/baseUrl). withPresetFields drops a base URL on a pinned preset (llm.acceptsBaseUrl).
   cfg = llm.withPresetFields(cfg, cfg.active, patch)
   writeLlmSettings(cfg)
   if (wasDisabled !== !!cfg.disabled) onAssistantToggled(!!cfg.disabled)
@@ -5404,16 +5295,8 @@ ipcMain.handle('ai:llm-cancel-subscription-link', (_event, preset: unknown) => {
 
 ipcMain.handle('ai:llm-list-models', async (_event, preset?: string) => {
   const cfg = llmConfigFor(preset)
-  // NoteFlow AI: "Load" re-downloads the catalog (forced) and answers with the effective
-  // one — on a failure the cached catalog stays in force and only the error is reported.
-  if (cfg.active === 'noteflow') {
-    const res = await refreshManagedCatalog(true)
-    return res.ok
-      ? { ok: true, models: [...llm.effectiveManagedCatalog().models] }
-      : { ok: false, models: [], error: res.error }
-  }
   try {
-    const models = await llm.getProvider(await llm.resolveConfigAsync(cfg, mainMessages().chatErrors), currentTrayLang()).listModels()
+    const models = await llm.getProvider(llm.resolveConfig(cfg), currentTrayLang()).listModels()
     return { ok: true, models }
   } catch (err) {
     return { ok: false, models: [], error: llmConnectionError(cfg, err instanceof Error ? err.message : String(err)) }
@@ -5423,46 +5306,16 @@ ipcMain.handle('ai:llm-list-models', async (_event, preset?: string) => {
 /** A provider error in the app language when its server couldn't be reached (else unchanged). */
 function llmConnectionError(cfg: llm.LlmConfigStored, raw: string): string {
   const m = mainMessages()
-  return llm.connectionErrorMessage(cfg, raw, { llmConnection: m.llmConnection, managedOffline: m.chatErrors.managedOffline })
+  return llm.connectionErrorMessage(cfg, raw, { llmConnection: m.llmConnection })
 }
 
 ipcMain.handle('ai:llm-test', async (_event, preset?: string) => {
   const cfg = llmConfigFor(preset)
   try {
-    // resolveConfigAsync throws for the NoteFlow AI preset without a signed-in
-    // session — surface that through the same {ok, error} contract as test().
-    const res = await llm.getProvider(await llm.resolveConfigAsync(cfg, mainMessages().chatErrors), currentTrayLang()).test()
+    const res = await llm.getProvider(llm.resolveConfig(cfg), currentTrayLang()).test()
     return res.ok || !res.error ? res : { ...res, error: llmConnectionError(cfg, res.error) }
   } catch (err) {
     return { ok: false, error: llmConnectionError(cfg, err instanceof Error ? err.message : String(err)) }
-  }
-})
-
-// Monthly consumption of the managed NoteFlow AI plan, read from the proxy's GET /usage
-// endpoint with a fresh access token. The proxy meters a USD budget but reports it in
-// abstract units (limit 3,000,000 — the old token-quota scale, kept for pre-b74fad0 builds), so only
-// used/limit (the share of the allowance spent) is meaningful. `autocomplete` is the part
-// of that allowance inline autocomplete may spend (its own used/limit); a proxy that
-// doesn't send it yet leaves the field out (unknown). Returns
-// null on ANY failure (no session, offline, non-200) — the UI simply hides the
-// usage bar, it never surfaces an error for this.
-ipcMain.handle('ai:llm-usage', async (): Promise<{
-  used: number; limit: number; autocomplete?: { used: number; limit: number }
-} | null> => {
-  try {
-    const token = await account.getAccessToken()
-    if (!token) return null
-    const res = await fetch(`${AI_PROXY_URL}/usage`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(15000),
-    })
-    if (!res.ok) return null
-    const body = (await res.json().catch(() => null)) as { used?: unknown; limit?: unknown; autocomplete?: unknown } | null
-    if (!body || typeof body.used !== 'number' || typeof body.limit !== 'number') return null
-    const autocomplete = aiAutocomplete.parseAutocompleteUsage(body.autocomplete)
-    return { used: body.used, limit: body.limit, ...(autocomplete ? { autocomplete } : {}) }
-  } catch {
-    return null
   }
 })
 
@@ -5757,7 +5610,7 @@ ipcMain.handle('ai:chat', async (event, req: { requestId: string; messages: Chat
     signal.throwIfAborted()
     if (sources.length > 0) send('ai:chat-sources', { requestId, sources })
 
-    const provider = llm.getProvider(await llm.resolveConfigAsync(stored, mainMessages().chatErrors), currentTrayLang())
+    const provider = llm.getProvider(llm.resolveConfig(stored), currentTrayLang())
     const ctx = buildToolContext()
 
     // Seed the agentic conversation from the renderer's messages, resolving each user message's
@@ -5846,7 +5699,7 @@ ipcMain.handle('ai:chat', async (event, req: { requestId: string; messages: Chat
     send('ai:chat-done', { requestId })
   } catch (err) {
     if (signal.aborted) send('ai:chat-done', { requestId, aborted: true })
-    else send('ai:chat-error', { requestId, error: friendlyChatError(llmConnectionError(stored, err instanceof Error ? err.message : String(err)), sentImages, stored.active === 'noteflow') })
+    else send('ai:chat-error', { requestId, error: friendlyChatError(llmConnectionError(stored, err instanceof Error ? err.message : String(err)), sentImages) })
   } finally {
     for (const id of myConfirmIds) chatConfirms.delete(id)
     chatAborts.delete(requestId)
@@ -5888,36 +5741,7 @@ ipcMain.handle('ai:chat-undo', async (_event, toolCallId: unknown, force: unknow
 // Turn a raw provider error into something actionable. The common BYO failure is attaching an image
 // to a text-only model (e.g. DeepSeek answers HTTP 400 with `unknown variant image_url`); detect that
 // and explain it instead of dumping the raw JSON. Everything else passes through unchanged.
-function friendlyChatError(raw: string, sentImages: boolean, managed: boolean): string {
-  // NoteFlow AI monthly quota: the proxy answers 429 with the stable machine code
-  // `monthly_quota_exceeded` in its OpenAI-shaped body — match on that (not the HTTP
-  // status or the English message) and surface a clean, localized message instead of
-  // the raw `HTTP 429 — {json}` string.
-  if (raw.includes('monthly_quota_exceeded')) {
-    return mainMessages().chatErrors.quotaExceeded
-  }
-  // NoteFlow AI (managed preset only — for a BYO provider a 401/403 means a bad API key and
-  // keeps its raw wording): the proxy's 401 = the session token was rejected, 403 = no active
-  // 'ai' plan. See managedProxyErrorKind for how the status is read from the raw message.
-  if (managed) {
-    const kind = managedProxyErrorKind(raw)
-    if (kind === 'signInAgain') {
-      // The proxy rejected the session token: drop it so the next request mints a fresh one
-      // (or, if the refresh token was revoked too, the refresh's 400 signs out cleanly).
-      account.invalidateAccessToken()
-      return mainMessages().chatErrors.managedSignInAgain
-    }
-    if (kind === 'subscriptionInactive') {
-      // Our local view of the plan may be stale (or still unknown) — re-check it so the
-      // Settings/AI surfaces catch up. Fire-and-forget: refreshEntitlements never throws.
-      void account.refreshEntitlements()
-      return mainMessages().chatErrors.managedSubscriptionInactive
-    }
-    // The model was retired server-side (ai_models.enabled = false) but our cached catalog
-    // still lists it: force a catalog refresh (single-flight, one per failed message — no
-    // loop) so effectiveModel falls back in memory and the NEXT message already works.
-    if (raw.includes('"model_not_allowed"')) void refreshManagedCatalog(true)
-  }
+function friendlyChatError(raw: string, sentImages: boolean): string {
   if (sentImages) {
     const low = raw.toLowerCase()
     if (
@@ -5934,23 +5758,15 @@ ipcMain.on('ai:chat-cancel', (_event, requestId: string) => {
   chatAborts.get(requestId)?.abort()
 })
 
-// ── Inline AI autocomplete (ghost text in the editor) ──────────────────────────
-// Only with a usable NoteFlow AI plan, whatever provider the chat uses: the request goes
-// straight to the proxy's POST /autocomplete with the account's access token, and the
-// SERVER picks prompt + model (electron/ai/autocomplete.ts; context in
-// `.agents/context/ai/autocomplete.md`). The switch
-// is settings.aiAutocomplete.enabled — LOCAL (a per-device privacy choice), off by default.
-// The renderer extension (src/components/Editor/AiGhostText.ts) applies the content
-// exclusions; this handler re-checks the switch and the plan before anything leaves.
-// Keyed by `<webContents id>:<requestId>`: request ids are only unique per window.
-const completeAborts = new Map<string, AbortController>()
-/** Windows whose 'destroyed' already aborts their requests in flight. */
-const completeSenders = new Set<number>()
-/** No requests before this (epoch ms; Infinity = not again this session). See autocompleteBackoffMs. */
-let autocompleteBlockedUntil = 0
-/** Identity + plan the block above belongs to: a change drops a timed block. */
-let autocompleteAccountKey = ''
-const AUTOCOMPLETE_TIMEOUT_MS = 20_000
+// ── Inline AI autocomplete (ghost text in the editor) — INACTIVE ──────────────
+// It ran on the retired NoteFlow AI plan (the proxy's POST /autocomplete) and waits to be
+// wired to the user's own providers (key, subscription, local model): see
+// `.agents/context/ai/autocomplete.md`. Until then `available` is always false, so the
+// editor never asks and the Settings switch is hidden; `ai:complete` answers 'unavailable'
+// without any network. Kept as the hook for that work: the channels, the LOCAL per-device
+// switch (settings.aiAutocomplete.enabled, kept on disk as it is), the renderer extension
+// (src/components/Editor/AiGhostText.ts) and the pure client in electron/ai/autocomplete.ts
+// (request, cleanSuggestion, backoff).
 
 type AutocompleteResult =
   | { ok: true; text: string }
@@ -5961,23 +5777,7 @@ function readAutocompleteEnabled(): boolean {
 }
 
 function autocompleteStatus(): { enabled: boolean; available: boolean } {
-  return { enabled: readAutocompleteEnabled(), available: isManagedAiUsable(account.getAccountStatus()) }
-}
-
-function emitAutocompleteStatus(): void {
-  const status = autocompleteStatus()
-  BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('ai:autocomplete-changed', status))
-}
-
-/** Account status changed: forget a timed block of the previous identity/plan and tell the windows. */
-function handleAutocompleteAccountChange(): void {
-  const status = account.getAccountStatus()
-  const key = status.signedIn ? `${status.email ?? ''}|${status.entitlementsKnown ? String(status.entitlements.ai) : '?'}` : ''
-  if (key !== autocompleteAccountKey) {
-    autocompleteAccountKey = key
-    autocompleteBlockedUntil = aiAutocomplete.blockedUntilAfterAccountChange(autocompleteBlockedUntil)
-  }
-  emitAutocompleteStatus()
+  return { enabled: readAutocompleteEnabled(), available: false }
 }
 
 ipcMain.handle('ai:autocomplete-get', () => autocompleteStatus())
@@ -5986,90 +5786,23 @@ ipcMain.handle('ai:autocomplete-set', (_event, enabled: unknown) => {
   const settings = readSettings()
   settings.aiAutocomplete = { enabled: enabled === true }
   writeSettings(settings)
-  if (enabled !== true) completeAborts.forEach((controller) => controller.abort())
-  emitAutocompleteStatus()
-  return autocompleteStatus()
+  const status = autocompleteStatus()
+  BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('ai:autocomplete-changed', status))
+  return status
 })
 
-ipcMain.handle('ai:complete', async (event, req: unknown): Promise<AutocompleteResult> => {
-  const r = (req ?? {}) as {
-    requestId?: unknown; before?: unknown; after?: unknown
-    title?: unknown; section?: unknown; sections?: unknown
-  }
+ipcMain.handle('ai:complete', async (_event, req: unknown): Promise<AutocompleteResult> => {
+  const r = (req ?? {}) as { requestId?: unknown; before?: unknown }
   if (typeof r.requestId !== 'string' || typeof r.before !== 'string' || !r.before.trim()) {
     return { ok: false, reason: 'error' }
   }
-  const requestId = r.requestId
   if (!readAutocompleteEnabled()) return { ok: false, reason: 'disabled' }
-  if (!isManagedAiUsable(account.getAccountStatus())) return { ok: false, reason: 'unavailable' }
-  if (Date.now() < autocompleteBlockedUntil) return { ok: false, reason: 'unavailable', retryAt: autocompleteBlockedUntil }
-
-  const sender = event.sender
-  const senderId = sender.id
-  const abortKey = `${senderId}:${requestId}`
-  const controller = new AbortController()
-  completeAborts.set(abortKey, controller)
-  // A window that goes away takes its requests in flight with it.
-  if (!completeSenders.has(senderId)) {
-    completeSenders.add(senderId)
-    sender.once('destroyed', () => {
-      completeSenders.delete(senderId)
-      for (const [key, pending] of completeAborts) {
-        if (key.startsWith(`${senderId}:`)) pending.abort()
-      }
-    })
-  }
-  // A timeout is a failure (transient backoff), not a cancellation by the user.
-  let timedOut = false
-  const timeout = setTimeout(() => { timedOut = true; controller.abort() }, AUTOCOMPLETE_TIMEOUT_MS)
-  let token = ''
-  try {
-    const tokenResult = await account.getAccessTokenResult()
-    if (!tokenResult.ok) throw new aiAutocomplete.AutocompleteRequestError(0, `no_token_${tokenResult.reason}`)
-    if (controller.signal.aborted && !timedOut) return { ok: false, reason: 'aborted' }
-    token = tokenResult.token
-    const text = await aiAutocomplete.completeText({
-      baseUrl: AI_PROXY_URL,
-      token,
-      before: r.before,
-      after: typeof r.after === 'string' ? r.after : '',
-      // What the note is about (names only; completeText validates and caps them).
-      title: r.title,
-      section: r.section,
-      sections: r.sections,
-      signal: controller.signal,
-      onPartial: (partial) => {
-        if (!controller.signal.aborted && !sender.isDestroyed()) {
-          sender.send('ai:complete-partial', { requestId, text: partial })
-        }
-      },
-    })
-    return { ok: true, text }
-  } catch (err) {
-    if (controller.signal.aborted && !timedOut) return { ok: false, reason: 'aborted' }
-    const failed = err instanceof aiAutocomplete.AutocompleteRequestError
-    const status = failed ? err.status : 0
-    const code = failed ? err.code : ''
-    if (status === 401 && token) account.invalidateAccessToken(token)
-    // Our local view of the plan may be stale — re-check it (never throws), like the chat does.
-    if (status === 403) void account.refreshEntitlements()
-    autocompleteBlockedUntil = aiAutocomplete.blockedUntilAfterFailure(autocompleteBlockedUntil, status, code, Date.now())
-    // A proxy without the route yet (404/405) is expected: stay silent about it.
-    if (status !== 404 && status !== 405) {
-      console.warn(`[Autocomplete] request failed: ${timedOut ? 'timed out' : err instanceof Error ? err.message : String(err)}`)
-    }
-    return Date.now() < autocompleteBlockedUntil
-      ? { ok: false, reason: 'unavailable', retryAt: autocompleteBlockedUntil }
-      : { ok: false, reason: 'error' }
-  } finally {
-    clearTimeout(timeout)
-    completeAborts.delete(abortKey)
-  }
+  // No provider to ask yet (see the header of this block). No retryAt: nothing to wait for.
+  return { ok: false, reason: 'unavailable' }
 })
 
-ipcMain.on('ai:complete-cancel', (event, requestId: string) => {
-  completeAborts.get(`${event.sender.id}:${requestId}`)?.abort()
-})
+// Nothing is ever in flight while inactive; the channel stays for the renderer's cancel.
+ipcMain.on('ai:complete-cancel', () => {})
 
 ipcMain.on('ai:chat-confirm', (_event, payload: { toolCallId: string; approved: boolean }) => {
   const resolve = chatConfirms.get(payload?.toolCallId)
@@ -6395,7 +6128,7 @@ ipcMain.handle('ai:profile-generate', async (_event, req: { fields?: Array<{ lab
   if (!llm.toPublic(stored).configured) return { ok: false, error: llm.notConfiguredMessage(stored, currentTrayLang()) }
   let provider: llm.LlmProvider
   try {
-    provider = llm.getProvider(await llm.resolveConfigAsync(stored, mainMessages().chatErrors), currentTrayLang())
+    provider = llm.getProvider(llm.resolveConfig(stored), currentTrayLang())
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
@@ -7388,11 +7121,11 @@ app.whenReady().then(async () => {
   cloudSync.setConflictMarkerLabels(() => sectionConflictLabels(mainMessages().sync.conflictMarkers, os.hostname(), new Date()))
   const cloudEnabled = cloudSync.isCloudSyncEnabled()
 
+  // A former NoteFlow AI subscriber's assistant settings back on their own provider (and the
+  // plan's leftovers dropped) before any window reads them.
+  migrateLlmSettings()
   // NoteFlow account: load the persisted session and refresh entitlements in
   // the background (deferred inside initAccount — never blocks boot).
-  // NoteFlow AI's model catalog as cached by a previous run — before anything can read
-  // the presets (windows, IPC) or a status change can trigger a refresh.
-  loadManagedCatalogCache()
   account.onStatusChanged(() => handleAccountStatusChanged())
   account.initAccount()
   // Seed the sign-in/sign-out edge detector with the session as restored from

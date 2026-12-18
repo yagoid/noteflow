@@ -7,7 +7,7 @@ import { getMessages } from '../../electron/i18n'
 
 const messages = (lang: 'en' | 'es') => {
   const m = getMessages(lang)
-  return { llmConnection: m.llmConnection, managedOffline: m.chatErrors.managedOffline }
+  return { llmConnection: m.llmConnection }
 }
 const ollama = { presetId: 'ollama', impl: 'openai' as const, baseUrl: 'http://localhost:11434/v1' }
 
@@ -29,7 +29,6 @@ describe('LLM connection errors', () => {
     ]) {
       expect(isUnreachableError(raw), raw).toBe(false)
       expect(friendlyConnectionError(raw, { presetId: 'custom', impl: 'openai', baseUrl: 'http://localhost:4000/v1' }, messages('es'))).toBe(raw)
-      expect(friendlyConnectionError(raw, { presetId: 'noteflow', impl: 'openai', baseUrl: 'https://x' }, messages('es'))).toBe(raw)
     }
   })
 
@@ -56,9 +55,7 @@ describe('LLM connection errors', () => {
       .toContain('https://api.anthropic.com')
   })
 
-  it('NoteFlow AI gets its own offline message; subscriptions and other errors stay as they are', () => {
-    expect(friendlyConnectionError('fetch failed', { presetId: 'noteflow', impl: 'openai', baseUrl: 'https://x' }, messages('es')))
-      .toBe(getMessages('es').chatErrors.managedOffline)
+  it('subscriptions and other errors stay as they are', () => {
     expect(friendlyConnectionError('fetch failed', { presetId: 'chatgpt', impl: 'chatgpt', baseUrl: '' }, messages('es'))).toBe('fetch failed')
     expect(friendlyConnectionError('HTTP 401 Unauthorized', ollama, messages('es'))).toBe('HTTP 401 Unauthorized')
   })

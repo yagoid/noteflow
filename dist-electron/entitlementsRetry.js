@@ -18,8 +18,6 @@ exports.entitlementsRetryDelayMs = entitlementsRetryDelayMs;
 exports.isRetryableEntitlementsFailure = isRetryableEntitlementsFailure;
 exports.parseEntitlementsCache = parseEntitlementsCache;
 exports.parseCachedBillingFlag = parseCachedBillingFlag;
-exports.parseCachedBundleUpgradeFlag = parseCachedBundleUpgradeFlag;
-exports.isManagedAiUsable = isManagedAiUsable;
 /**
  * Backoff between entitlement fetch attempts: quick at first (the usual cause
  * is a boot racing the network), then settling at a 10-minute cap so a machine
@@ -61,11 +59,12 @@ function parseEntitlementsCache(raw, userId) {
     const o = raw;
     if (o.userId !== userId)
         return null;
-    if (typeof o.ai !== 'boolean' || typeof o.cloud !== 'boolean')
+    // Caches written while NoteFlow AI existed also carry `ai` (and `bundleUpgrade`): ignored.
+    if (typeof o.cloud !== 'boolean')
         return null;
     if (typeof o.fetchedAt !== 'string' || Number.isNaN(Date.parse(o.fetchedAt)))
         return null;
-    return { entitlements: { ai: o.ai, cloud: o.cloud }, fetchedAt: o.fetchedAt };
+    return { entitlements: { cloud: o.cloud }, fetchedAt: o.fetchedAt };
 }
 /**
  * The cached "has a Lemon Squeezy subscription" flag (gates "Manage
@@ -76,23 +75,4 @@ function parseCachedBillingFlag(raw, userId) {
     if (!parseEntitlementsCache(raw, userId))
         return false;
     return raw.billing === true;
-}
-/**
- * The cached "can upgrade to the Bundle by plan change" flag. Same rules as
- * parseCachedBillingFlag: only from a cache of `userId`; absent / malformed →
- * false (the upgrade card simply waits for the boot fetch).
- */
-function parseCachedBundleUpgradeFlag(raw, userId) {
-    if (!parseEntitlementsCache(raw, userId))
-        return false;
-    return raw.bundleUpgrade === true;
-}
-/**
- * May the managed NoteFlow AI preset be used? Signed in AND (entitled, or not
- * known yet). Unknown is NOT "not entitled": the proxy is the real judge (it
- * answers 403 without an active plan), so refusing locally on an unknown would
- * lock a paying user out every time the boot fetch fails.
- */
-function isManagedAiUsable(status) {
-    return status.signedIn && (status.entitlements.ai || !status.entitlementsKnown);
 }

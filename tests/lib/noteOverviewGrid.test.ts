@@ -264,6 +264,12 @@ describe('markdownTextStats', () => {
 })
 
 describe('clipPreviewMarkdown', () => {
+  it('leaves out a formula block the cut would halve, and keeps a whole one', () => {
+    const block = `$$\n${'x + '.repeat(10)}\n\n${'y + '.repeat(10)}\n$$`
+    expect(clipPreviewMarkdown(`intro\n\n${block}`, 80)).toBe('intro')
+    expect(clipPreviewMarkdown(`${block}\n\n${'z'.repeat(100)}`, 100)).toBe(block)
+  })
+
   it('returns short markdown untouched', () => {
     expect(clipPreviewMarkdown('hello\n\nworld', 100)).toBe('hello\n\nworld')
   })

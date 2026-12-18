@@ -98,6 +98,7 @@
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
     "happy-dom": "^21.0.4",
+    "katex": "^0.16.47",
     "playwright": "^1.61.1",
     "png-to-ico": "^3.0.1",
     "postcss": "^8.5.8",
@@ -168,6 +169,12 @@
           "name": "Plain text document",
           "role": "Editor",
           "rank": "Alternate"
+        },
+        {
+          "ext": "noteflow",
+          "name": "NoteFlow export",
+          "role": "Editor",
+          "rank": "Owner"
         }
       ]
     },
@@ -182,6 +189,13 @@
         "text/markdown",
         "text/x-markdown",
         "text/plain"
+      ],
+      "fileAssociations": [
+        {
+          "ext": "noteflow",
+          "mimeType": "application/x-noteflow",
+          "description": "NoteFlow export"
+        }
       ],
       "desktop": {
         "entry": {

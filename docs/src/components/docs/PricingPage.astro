@@ -4,7 +4,8 @@
 // come from DocsShell; all prose lives in src/i18n/docs/pricing.{en,es}.ts.
 // Content facts come from `.agents/context/monetization.md` — including the price
 // figures in the #plans section (the Lemon Squeezy checkout still shows the
-// final, authoritative price). Accent = pink.
+// final, authoritative price). NoteFlow Cloud is the only paid plan; #ai says the AI
+// is free with the user's own provider. Accent = pink.
 import DocsShell from '../../layouts/DocsShell.astro';
 import { getRelativeLocaleUrl } from 'astro:i18n';
 import { getPricingContent } from '../../i18n/docs/pricing';
@@ -33,8 +34,8 @@ const jsonLd = {
     '@type': 'SoftwareApplication',
     name: 'NoteFlow',
     applicationCategory: 'ProductivityApplication',
-    // Monthly price of each subscription plan (figures from the plans cards; VAT included —
-    // tax-inclusive pricing in Lemon Squeezy).
+    // Monthly price of each plan card — Free (€0) and NoteFlow Cloud; VAT included —
+    // tax-inclusive pricing in Lemon Squeezy.
     offers: t.plans.cards.map((c) => ({
       '@type': 'Offer',
       name: c.name,
@@ -96,7 +97,6 @@ const kickerFor = (id: string) => {
     <div class="nf-plan-grid">
       {t.plans.cards.map((c) => (
         <article class="nf-plan-price-card nf-edge">
-          {c.badge && <span class="nf-plan-best">{c.badge}</span>}
           <h3>{c.name}</h3>
           <p class="nf-plan-sub">{c.subtitle}</p>
           <div class="nf-plan-monthly">
@@ -109,27 +109,14 @@ const kickerFor = (id: string) => {
     <p class="nf-docs-p nf-plan-note">{t.plans.note}</p>
   </section>
 
-  <!-- ── NoteFlow AI ── -->
+  <!-- ── AI: free with the user's own provider (there is no AI plan) ── -->
   <section id="ai" data-reveal>
     <div class="nf-sec-head">{kickerFor('ai')}</div>
     <h2>{t.ai.title} <span class="nf-plan-badge">{t.ai.badge}</span></h2>
     {t.ai.intro.map((p) => <p class="nf-docs-p" set:html={p} />)}
     <ul class="nf-docs-ul">
-      {t.ai.bullets.map((b) => <li set:html={b} />)}
+      {t.ai.bullets.map((b) => <li set:html={fillLinks(b)} />)}
     </ul>
-    <h3>{t.ai.modelsTitle}</h3>
-    <div class="nf-model-chips">
-      {t.ai.models.map((m) => <span class="nf-model-chip">{m}</span>)}
-    </div>
-    <h3>{t.ai.modelsAdvancedTitle}</h3>
-    <div class="nf-model-chips">
-      {t.ai.modelsAdvanced.map((m) => <span class="nf-model-chip">{m}</span>)}
-    </div>
-    <p class="nf-docs-p" set:html={t.ai.modelsNote} />
-    <aside class="nf-pr-callout">
-      <h3>{t.ai.alt.title}</h3>
-      <p set:html={t.ai.alt.html} />
-    </aside>
   </section>
 
   <!-- ── NoteFlow Cloud ── -->
@@ -146,7 +133,7 @@ const kickerFor = (id: string) => {
     </aside>
   </section>
 
-  <!-- ── Managed vs self-managed ── -->
+  <!-- ── Free vs NoteFlow Cloud ── -->
   <section id="compare" data-reveal>
     <div class="nf-sec-head">{kickerFor('compare')}</div>
     <h2>{t.compare.title}</h2>
@@ -155,35 +142,20 @@ const kickerFor = (id: string) => {
       <thead>
         <tr>
           <th>{t.compare.cols.capability}</th>
-          <th>{t.compare.cols.managed}</th>
-          <th>{t.compare.cols.self}</th>
+          <th>{t.compare.cols.free}</th>
+          <th>{t.compare.cols.cloud}</th>
         </tr>
       </thead>
       <tbody>
         {t.compare.rows.map((r) => (
           <tr>
             <td class="nf-compare-cap">{r.capability}</td>
-            <td set:html={r.managed} />
-            <td set:html={r.self} />
+            <td set:html={r.free} />
+            <td set:html={r.cloud} />
           </tr>
         ))}
       </tbody>
     </table>
-  </section>
-
-  <!-- ── Privacy ── -->
-  <section id="privacy" data-reveal>
-    <div class="nf-sec-head">{kickerFor('privacy')}</div>
-    <h2>{t.privacy.title}</h2>
-    {t.privacy.intro.map((p) => <p class="nf-docs-p" set:html={fillLinks(p)} />)}
-    <div class="nf-pr-priv-list">
-      {t.privacy.items.map((item) => (
-        <article class="nf-pr-priv-card nf-edge">
-          <h3>{item.title}</h3>
-          <p set:html={item.html} />
-        </article>
-      ))}
-    </div>
   </section>
 </DocsShell>
 
@@ -240,22 +212,6 @@ const kickerFor = (id: string) => {
     font-size: 12.5px;
     color: var(--ink-dim);
   }
-  /* "Best value" badge on the Bundle card — pink, sibling of .nf-plan-badge */
-  .nf-plan-best {
-    align-self: flex-start;
-    margin-bottom: 8px;
-    padding: 3px 10px;
-    border: 1px solid rgb(var(--pink) / .55);
-    border-radius: 999px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: .14em;
-    text-transform: uppercase;
-    color: rgb(var(--pink));
-    box-shadow: 0 0 10px rgb(var(--pink) / .18);
-    white-space: nowrap;
-  }
   .nf-plan-note { font-size: 13.5px; color: var(--ink-dim); }
 
   /* Plan status badge next to the section h2 */
@@ -273,20 +229,6 @@ const kickerFor = (id: string) => {
     text-transform: uppercase;
     color: rgb(var(--pink));
     box-shadow: 0 0 10px rgb(var(--pink) / .18);
-    white-space: nowrap;
-  }
-  /* Curated model chips */
-  .nf-model-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 14px; }
-  .nf-model-chip {
-    display: inline-block;
-    padding: 5px 12px;
-    border: 1px solid var(--line-2);
-    border-radius: 999px;
-    background: var(--card);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
-    letter-spacing: .04em;
-    color: rgb(var(--pink));
     white-space: nowrap;
   }
 
@@ -320,20 +262,8 @@ const kickerFor = (id: string) => {
     .nf-compare-cap { width: auto; min-width: 0; }
   }
 
-  /* Privacy cards */
-  .nf-pr-priv-list { display: flex; flex-direction: column; gap: 14px; margin: 18px 0 18px; }
-  .nf-pr-priv-card {
-    border: 1px solid var(--line-2);
-    border-left: 2px solid rgb(var(--pink));
-    border-radius: 10px;
-    background: var(--card);
-    padding: 18px 20px;
-  }
-  .nf-pr-priv-card h3 { margin: 0 0 8px; font-size: 16px; }
-  .nf-pr-priv-card p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink-dim); }
-
   /* Prose links on this page underline with the pink accent (mirrors AiPage) */
-  .nf-pr-priv-card a, .nf-price-card a, .nf-docs-p a {
+  .nf-price-card a, .nf-docs-p a, .nf-docs-ul a {
     color: var(--ink);
     text-decoration: underline;
     text-decoration-color: var(--page-accent);

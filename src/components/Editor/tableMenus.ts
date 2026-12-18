@@ -5,8 +5,10 @@ import type { Editor } from '@tiptap/core'
 import type { Command } from '@tiptap/pm/state'
 import type { Messages } from '../../i18n'
 import { clipboardKey, isMac } from '../../lib/platform'
+import type { TextMenuContext } from '../../lib/textCommands'
+import { suggestionOf, type TextMenuSpelling } from '../../lib/textContextMenu'
 import {
-  cellMenu, clipboardItems, columnMenu, menuShortcutHints, rowMenu, type Box, type MenuPlacement, type TableAction, type TableMenuEntry,
+  cellMenu, clipboardItems, columnMenu, menuShortcutHints, rowMenu, spellingItems, type Box, type MenuPlacement, type TableAction, type TableMenuEntry,
 } from '../../lib/tableControls'
 import {
   canRunTableCommand, dispatchOwnUndoStep, getCellSelectionRect, getColumnWidths, getTableData, tableActionCommand,
@@ -32,6 +34,8 @@ export interface TableMenuState {
   owner?: HTMLElement | null
   /** Column widths are offered (not in a linked note's plain Markdown): the column menu has "Reset width". */
   columnWidths?: boolean
+  /** The click was on a misspelled word (`target.spelling`): its fix goes first. */
+  misspelled?: TextMenuContext
 }
 
 /** The table chords as the menus show them (same source as the keymap and Settings → Shortcuts). */
@@ -40,10 +44,12 @@ const HINTS = menuShortcutHints(isMac)
 /**
  * The entries of `spec`'s menu on the table at `tablePos`; empty when there's no
  * such table any more. `columnWidths`: the column menu offers "Reset width".
- * `clipboard`: a cell's menu starts with cut / copy / paste.
+ * `clipboard`: a cell's menu starts with cut / copy / paste. `spelling`: before them, the fix
+ * of the misspelled word clicked.
  */
 export function tableMenuEntries(
-  editor: Editor, tablePos: number, spec: TableMenuSpec, t: Messages, { columnWidths = false, clipboard = false } = {},
+  editor: Editor, tablePos: number, spec: TableMenuSpec, t: Messages,
+  { columnWidths = false, clipboard = false, spelling }: { columnWidths?: boolean; clipboard?: boolean; spelling?: TextMenuSpelling } = {},
 ): TableMenuEntry[] {
   const target = { tablePos }
   const can = (action: TableAction) => canRunTableCommand(editor, tableActionCommand(action, target))
@@ -55,7 +61,8 @@ export function tableMenuEntries(
     const entries = cellMenu(data, spec, getCellSelectionRect(editor.state, target), can, m, HINTS)
     // A table without line headings (merged cells) needs the line itself.
     if (top.length && entries[0]?.type !== 'heading') top.push({ type: 'separator' })
-    return [...top, ...entries]
+    const fix = spelling ? spellingItems(suggestionOf('suggest', spelling), t.textMenu) : []
+    return [...fix, ...top, ...entries]
   }
   if (!data) return []
   if (spec.kind === 'row') return rowMenu(spec.index, can, m, HINTS)

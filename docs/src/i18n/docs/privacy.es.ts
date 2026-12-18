@@ -14,13 +14,13 @@ export const privacyEs: LegalContent = {
   meta: {
     title: 'Política de privacidad — NoteFlow',
     description:
-      'Cómo trata NoteFlow los datos en sus apps de escritorio y de Android: local-first y sin telemetría, y los servicios opcionales (cuenta de NoteFlow, NoteFlow AI, NoteFlow Cloud) solo tratan el mínimo descrito aquí — con sincronización en la nube cifrada, cifrado de extremo a extremo opcional y borrado de la cuenta desde la app.',
+      'Cómo trata NoteFlow los datos en sus apps de escritorio y de Android: local-first y sin telemetría, y los servicios opcionales (cuenta de NoteFlow, NoteFlow Cloud) solo tratan el mínimo descrito aquí — con sincronización en la nube cifrada, cifrado de extremo a extremo opcional y borrado de la cuenta desde la app.',
   },
 
   hero: {
     kicker: 'NoteFlow · Legal',
     h1: 'Política de<br />privacidad',
-    tagline: 'Última actualización: 15 de noviembre de 2026',
+    tagline: 'Última actualización: 18 de diciembre de 2026',
   },
 
   summary: {
@@ -35,7 +35,6 @@ export const privacyEs: LegalContent = {
     { id: 'optional', label: 'Integraciones opcionales' },
     { id: 'account', label: 'Cuenta de NoteFlow' },
     { id: 'payments', label: 'Pagos' },
-    { id: 'ai', label: 'NoteFlow AI' },
     { id: 'cloud', label: 'NoteFlow Cloud' },
     { id: 'feedback', label: 'Comentarios y denuncias de IA' },
     { id: 'website', label: 'Sitio web' },
@@ -56,7 +55,7 @@ export const privacyEs: LegalContent = {
       blocks: [
         {
           t: 'p',
-          html: 'NoteFlow es una aplicación para tomar notas para escritorio (Windows, macOS y Linux) y Android, un sitio web público y un conjunto de servicios online opcionales (la cuenta de NoteFlow, NoteFlow AI y NoteFlow Cloud) desarrollados y operados por un desarrollador independiente con base en España («NoteFlow», «nosotros»).',
+          html: 'NoteFlow es una aplicación para tomar notas para escritorio (Windows, macOS y Linux) y Android, un sitio web público y un conjunto de servicios online opcionales (la cuenta de NoteFlow y NoteFlow Cloud) desarrollados y operados por un desarrollador independiente con base en España («NoteFlow», «nosotros»).',
         },
         { t: 'p', html: controllerHtml },
         {
@@ -83,7 +82,7 @@ export const privacyEs: LegalContent = {
             'Las notas, los grupos, los ajustes, las plantillas, el historial del chat de IA y el índice de búsqueda de la IA se guardan <strong>localmente en tu dispositivo</strong> como archivos y una base de datos local.',
             'En ninguna de las dos apps <strong>hay telemetría, ni analítica, ni informes de errores, ni publicidad</strong>.',
             'El cifrado por nota ocurre íntegramente en tu dispositivo; las notas cifradas solo pueden abrirse con tu contraseña.',
-            'No se transmite nada a ningún sitio salvo que actives explícitamente alguna de las funciones opcionales descritas abajo, o decidas enviarnos comentarios o denunciar una respuesta de la IA desde la app (sección 9).',
+            'No se transmite nada a ningún sitio salvo que actives explícitamente alguna de las funciones opcionales descritas abajo, o decidas enviarnos comentarios o denunciar una respuesta de la IA desde la app (sección 8).',
           ],
         },
       ],
@@ -114,7 +113,7 @@ export const privacyEs: LegalContent = {
             ['Cámara', 'Hacer una foto para insertarla en una nota (solo cuando tú lo decides).'],
             ['Notificaciones', 'Mostrar los recordatorios de tareas que pongas.'],
             ['Ejecutar al iniciar', 'Volver a programar tus recordatorios después de reiniciar el dispositivo.'],
-            ['Internet', 'Solo para las funciones opcionales: cuenta de NoteFlow, NoteFlow AI, NoteFlow Cloud, GitHub Sync, los proveedores de IA que configures y el envío de comentarios o denuncias de IA.'],
+            ['Internet', 'Solo para las funciones opcionales: cuenta de NoteFlow, NoteFlow Cloud, GitHub Sync, los proveedores de IA que configures y el envío de comentarios o denuncias de IA.'],
             ['Almacenamiento (Android 12 y anteriores)', 'Importar y exportar los archivos de notas que elijas.'],
             ['Vibración', 'Respuesta háptica en algunas interacciones.'],
           ],
@@ -137,7 +136,7 @@ export const privacyEs: LegalContent = {
           t: 'ul',
           items: [
             '<strong>GitHub Sync (gratis).</strong> Tus notas se suben a un repositorio privado de GitHub que te pertenece, y se descargan de él. Tu token de GitHub se guarda cifrado en tu dispositivo y solo se envía a la API de GitHub. A los datos de tu repositorio les aplica la <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">declaración de privacidad</a> de GitHub.',
-            '<strong>IA con tu propia clave o modelos locales (gratis).</strong> Si configuras un proveedor de IA con tu propia clave de API, tus mensajes de chat, junto con el contenido relevante de tus notas (recuperado localmente, o leído por las herramientas del asistente cuando necesita abrir una nota), se envían directamente desde tu dispositivo a ese proveedor, bajo la política de privacidad de ese proveedor. Con un proveedor local (como Ollama), nada sale de tu máquina.',
+            '<strong>IA con tu propio proveedor (gratis).</strong> NoteFlow no ofrece ni encamina la IA: si conectas un proveedor de IA — iniciando sesión con tu propia suscripción (como ChatGPT, Claude o GitHub Copilot) o con tu propia clave de API —, tus mensajes de chat, junto con el contenido relevante de tus notas (recuperado localmente, o leído por las herramientas del asistente cuando necesita abrir una nota), se envían directamente desde tu dispositivo a ese proveedor, bajo la política de privacidad de ese proveedor. Con un proveedor local (como Ollama), nada sale de tu máquina.',
             'En todas las funciones de IA: las secciones que marques como <strong>«Hide from AI»</strong> y las <strong>notas cifradas</strong> quedan excluidas del índice de búsqueda de la IA y de las herramientas del asistente y, por tanto, nunca se incluyen en nada que se envíe a ningún proveedor de IA. El propio índice de búsqueda se calcula y se guarda localmente (embeddings semánticos en escritorio, un índice de texto completo en Android).',
           ],
         },
@@ -165,7 +164,7 @@ export const privacyEs: LegalContent = {
         },
         {
           t: 'p',
-          html: 'Estos datos se almacenan en <strong>Supabase</strong>, nuestro proveedor de backend (ver sección 11). Puedes eliminar tu cuenta en cualquier momento (ver sección 14).',
+          html: 'Estos datos se almacenan en <strong>Supabase</strong>, nuestro proveedor de backend (ver sección 10). Puedes eliminar tu cuenta en cualquier momento (ver sección 13).',
         },
       ],
     },
@@ -184,28 +183,8 @@ export const privacyEs: LegalContent = {
       ],
     },
     {
-      id: 'ai',
-      title: '7. NoteFlow AI (plan de IA gestionada)',
-      blocks: [
-        {
-          t: 'p',
-          html: 'Cuando usas el plan de IA gestionada, desde cualquiera de las dos apps, cada petición funciona así:',
-        },
-        {
-          t: 'ul',
-          items: [
-            'Tu mensaje de chat, junto con el contenido relevante de tus notas recuperado <strong>localmente en tu dispositivo</strong>, se envían por TLS a nuestro proxy de IA, que los reenvía a <strong>OpenRouter</strong>, que los encamina al proveedor del modelo de IA que hayas elegido. Son <strong>exactamente los mismos datos</strong> que viajarían si usaras ese proveedor con tu propia clave de API.',
-            '<strong>No registramos ni almacenamos en nuestros servidores el contenido de tus prompts ni las respuestas del modelo.</strong> Lo único que anotamos por petición son datos de medición: tu ID de usuario, el modelo usado, el número de tokens, el coste de la petición según OpenRouter, el ID de generación de OpenRouter y una marca de tiempo — necesarios para aplicar la asignación mensual de uso, que se mide por ese coste. (Una respuesta que decidas denunciar solo nos llega como se describe en la sección 9.)',
-            'OpenRouter y el proveedor del modelo subyacente tratan la petición bajo sus propias políticas de privacidad (<a href="https://openrouter.ai/privacy" target="_blank" rel="noopener">política de privacidad de OpenRouter</a>). Nuestra configuración de OpenRouter no se acoge a programas de registro de prompts ni de entrenamiento.',
-            'Como siempre, las secciones «Hide from AI» y las notas cifradas nunca salen de tu dispositivo.',
-            'NoteFlow AI es <strong>independiente de NoteFlow Cloud</strong>: usar el plan de IA no sube tus notas a nuestros servidores ni las almacena en ellos.',
-          ],
-        },
-      ],
-    },
-    {
       id: 'cloud',
-      title: '8. NoteFlow Cloud (sincronización cifrada)',
+      title: '7. NoteFlow Cloud (sincronización cifrada)',
       blocks: [
         {
           t: 'p',
@@ -222,13 +201,13 @@ export const privacyEs: LegalContent = {
         },
         {
           t: 'p',
-          html: 'Los datos de la nube se almacenan en <strong>Supabase</strong> (ver sección 11).',
+          html: 'Los datos de la nube se almacenan en <strong>Supabase</strong> (ver sección 10).',
         },
       ],
     },
     {
       id: 'feedback',
-      title: '9. Comentarios y denuncias de respuestas de IA desde las apps',
+      title: '8. Comentarios y denuncias de respuestas de IA desde las apps',
       blocks: [
         {
           t: 'p',
@@ -259,13 +238,13 @@ export const privacyEs: LegalContent = {
         },
         {
           t: 'p',
-          html: 'Finalidades y bases legales (RGPD): leer y responder a tus comentarios y revisar las respuestas de IA denunciadas — tu consentimiento, que das al decidir enviarlos y qué incluir (art. 6.1.a) — y usarlos para corregir errores, mejorar NoteFlow y mantener seguras sus funciones de IA (interés legítimo, art. 6.1.f). Los comentarios y las denuncias se almacenan en <strong>Supabase</strong> (ver sección 11) y solo nosotros tenemos acceso a ellos.',
+          html: 'Finalidades y bases legales (RGPD): leer y responder a tus comentarios y revisar las respuestas de IA denunciadas — tu consentimiento, que das al decidir enviarlos y qué incluir (art. 6.1.a) — y usarlos para corregir errores, mejorar NoteFlow y mantener seguras sus funciones de IA (interés legítimo, art. 6.1.f). Los comentarios y las denuncias se almacenan en <strong>Supabase</strong> (ver sección 10) y solo nosotros tenemos acceso a ellos.',
         },
       ],
     },
     {
       id: 'website',
-      title: '10. Sitio web',
+      title: '9. Sitio web',
       blocks: [
         {
           t: 'p',
@@ -286,7 +265,7 @@ export const privacyEs: LegalContent = {
     },
     {
       id: 'processors',
-      title: '11. Proveedores de servicio (encargados y destinatarios)',
+      title: '10. Proveedores de servicio (encargados y destinatarios)',
       blocks: [
         {
           t: 'table',
@@ -295,22 +274,12 @@ export const privacyEs: LegalContent = {
             [
               'Supabase',
               'Infraestructura de backend (autenticación, base de datos, funciones)',
-              'Correo de la cuenta, estado de suscripción, medición de IA, datos cifrados de la nube, comentarios y denuncias de respuestas de IA enviados desde las apps, registros del servicio',
+              'Correo de la cuenta, estado de suscripción, datos cifrados de la nube, comentarios y denuncias de respuestas de IA enviados desde las apps, registros del servicio',
             ],
             [
               'Lemon Squeezy',
               'Merchant of Record (responsable independiente de la venta)',
               'Datos de pago y facturación en el checkout',
-            ],
-            [
-              'OpenRouter',
-              'Encaminado de peticiones de IA (solo con el plan de IA gestionada)',
-              'Contenido de los prompts en tránsito, uso de modelos',
-            ],
-            [
-              'Proveedores de modelos de IA (vía OpenRouter)',
-              'Inferencia del modelo (solo con el plan de IA gestionada)',
-              'Contenido de los prompts en tránsito',
             ],
             [
               'GitHub',
@@ -332,7 +301,7 @@ export const privacyEs: LegalContent = {
     },
     {
       id: 'transfers',
-      title: '12. Transferencias internacionales',
+      title: '11. Transferencias internacionales',
       blocks: [
         {
           t: 'p',
@@ -342,13 +311,12 @@ export const privacyEs: LegalContent = {
     },
     {
       id: 'retention',
-      title: '13. Conservación de los datos',
+      title: '12. Conservación de los datos',
       blocks: [
         {
           t: 'ul',
           items: [
             'Los <strong>datos de la cuenta</strong> se conservan mientras tu cuenta exista.',
-            'Los <strong>registros de medición de IA</strong> se conservan mientras tu cuenta exista, para aplicar la cuota y prevenir abusos.',
             'Los <strong>datos de la nube (texto cifrado)</strong> se conservan hasta que los borres o elimines tu cuenta. Las <strong>versiones anteriores</strong> de tus notas (contenido que has cambiado o borrado después) se conservan cifradas hasta 30 días para que puedas recuperarlas, y luego se eliminan; al eliminar tu cuenta se borran de inmediato. Si tu suscripción caduca, sigues pudiendo descargar y borrar tus datos de la nube.',
             'Los <strong>comentarios y las denuncias de respuestas de IA</strong> se conservan hasta que se han atendido y mientras sigan siendo útiles para mejorar NoteFlow, y se borran cuando lo pidas. Si eliminas tu cuenta, dejan de estar vinculados a ella; pídenoslo si también quieres que se borren.',
             'Los <strong>registros de seguridad y del servicio</strong> que conserva nuestro proveedor de infraestructura (eventos de inicio de sesión, direcciones IP, marcas de tiempo) se borran automáticamente tras un periodo limitado, de 90 días como máximo.',
@@ -362,7 +330,7 @@ export const privacyEs: LegalContent = {
     },
     {
       id: 'deletion',
-      title: '14. Eliminar tu cuenta',
+      title: '13. Eliminar tu cuenta',
       blocks: [
         {
           t: 'p',
@@ -384,17 +352,17 @@ export const privacyEs: LegalContent = {
           t: 'ul',
           items: [
             '<strong>Cancela cualquier suscripción activa</strong>, para que no se te vuelva a cobrar. Si en ese momento no se puede cancelar una suscripción, no se borra nada y la app te pide que lo intentes de nuevo.',
-            '<strong>Borra para siempre</strong> de nuestros servidores tu cuenta (dirección de correo e ID de usuario), tus datos y claves de NoteFlow Cloud, tus registros de medición de IA y tus registros de suscripción. No se puede deshacer.',
+            '<strong>Borra para siempre</strong> de nuestros servidores tu cuenta (dirección de correo e ID de usuario), tus datos y claves de NoteFlow Cloud y tus registros de suscripción. No se puede deshacer.',
             '<strong>No borra las notas de tus dispositivos</strong>: son archivos locales que nunca hemos tenido, y se quedan donde están (igual que cualquier repositorio de GitHub con el que sincronices).',
             'Conserva tus comentarios y denuncias de respuestas de IA, <strong>desvinculados de tu cuenta</strong>; pídenoslo si quieres que también se borren.',
-            'Lemon Squeezy, como Merchant of Record, conserva sus propios registros de las transacciones pasadas durante el tiempo que exija la ley, bajo su política de privacidad. Los registros de seguridad y del servicio caducan como se describe en la sección 13.',
+            'Lemon Squeezy, como Merchant of Record, conserva sus propios registros de las transacciones pasadas durante el tiempo que exija la ley, bajo su política de privacidad. Los registros de seguridad y del servicio caducan como se describe en la sección 12.',
           ],
         },
       ],
     },
     {
       id: 'rights',
-      title: '15. Tus derechos',
+      title: '14. Tus derechos',
       blocks: [
         {
           t: 'p',
@@ -408,7 +376,7 @@ export const privacyEs: LegalContent = {
     },
     {
       id: 'children',
-      title: '16. Menores',
+      title: '15. Menores',
       blocks: [
         {
           t: 'p',
@@ -418,7 +386,7 @@ export const privacyEs: LegalContent = {
     },
     {
       id: 'changes',
-      title: '17. Cambios en esta política',
+      title: '16. Cambios en esta política',
       blocks: [
         {
           t: 'p',
@@ -428,7 +396,7 @@ export const privacyEs: LegalContent = {
     },
     {
       id: 'contact',
-      title: '18. Contacto',
+      title: '17. Contacto',
       blocks: [{ t: 'p', html: '<strong>yago.igle@gmail.com</strong>' }],
     },
   ],

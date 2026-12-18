@@ -24,9 +24,11 @@ import {
 import { Transform } from '@tiptap/pm/transform'
 import type { EditorView } from '@tiptap/pm/view'
 import { htmlFromMarkdown, looksLikeMarkdown } from '../../lib/markdownHtml'
+import { dollarsFromTexDelimiters } from '../../lib/mathDelimiters'
 import { cellsToTsv, parseDelimited, type TableAlign } from '../../lib/tableData'
 import { isProseMirrorHtml, shouldPasteAsTsv } from '../../lib/tablePaste'
 import { colwidthOf, widthOfColwidth } from '../../lib/tableWidth'
+import { withPastedFormulas } from './MathEditing'
 import { cellText, getSelectedCellsData } from './tableOps'
 
 const roleOf = (n: PMNode) => (n.type.spec as { tableRole?: string }).tableRole
@@ -407,9 +409,11 @@ const RICH_HTML = /<(a|strong|em|b|i|table|img|h[1-6]|blockquote)[\s>]/i
  *    or a lone table without links / inline formatting): its text becomes a
  *    table (row 0 = header), or fills the cells from the cursor's cell. A
  *    table with links or formatting (web, Word, Docs) goes on to step 5.
- * 4. Markdown source (looksLikeMarkdown, no rich HTML): rendered as formatting.
- * 5. Anything else: native (slices normalized by TableClipboard); in a table,
- *    cells pasted into cells and other tables flattened.
+ * 4. Markdown source (looksLikeMarkdown, or TeX between `\(…\)` / `\[…\]`; no rich
+ *    HTML): rendered as formatting.
+ * 5. Anything else: native (slices normalized by TableClipboard), with the formulas its
+ *    text has as markdown (withPastedFormulas), rich HTML too; in a table, cells pasted into
+ *    cells and other tables flattened.
  * `plain`: a linked note's plain-Markdown schema (htmlFromMarkdown option).
  */
 export function handleEditorPaste(view: EditorView, event: ClipboardEvent, slice: Slice, { plain = false } = {}): boolean {
@@ -417,14 +421,16 @@ export function handleEditorPaste(view: EditorView, event: ClipboardEvent, slice
   for (let depth = $from.depth; depth >= 0; depth--) {
     if ($from.node(depth).type.spec.code) return false
   }
-  const text = event.clipboardData?.getData('text/plain') ?? ''
+  const copied = event.clipboardData?.getData('text/plain') ?? ''
   const html = event.clipboardData?.getData('text/html') ?? ''
   if (isProseMirrorHtml(html)) return pasteSliceInTable(view, slice)
-  if (shouldPasteAsTsv(text, html)) {
-    pasteRows(view, parseDelimited(text, '\t'))
+  if (shouldPasteAsTsv(copied, html)) {
+    pasteRows(view, parseDelimited(copied, '\t'))
     return true
   }
-  if (text.trim() && !RICH_HTML.test(html) && looksLikeMarkdown(text)) {
+  const rich = RICH_HTML.test(html)
+  const text = rich ? copied : dollarsFromTexDelimiters(copied)
+  if (text.trim() && !rich && (text !== copied || looksLikeMarkdown(text))) {
     event.preventDefault()
     // Markdown pasted as text didn't come from a NoteFlow note: its separators' dashes aren't widths.
     const dom = new window.DOMParser().parseFromString(htmlFromMarkdown(text, { plain, columnWidths: false }), 'text/html')
@@ -433,7 +439,12 @@ export function handleEditorPaste(view: EditorView, event: ClipboardEvent, slice
     view.dispatch(view.state.tr.replaceSelection(md).scrollIntoView())
     return true
   }
-  return pasteSliceInTable(view, slice)
+  const typed = withPastedFormulas(slice, $from)
+  if (pasteSliceInTable(view, typed)) return true
+  if (typed === slice) return false
+  // As ProseMirror's own paste, TipTap's paste rules included.
+  view.dispatch(view.state.tr.replaceSelection(typed).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))
+  return true
 }
 
 // ── Extension ────────────────────────────────────────────────────────────────

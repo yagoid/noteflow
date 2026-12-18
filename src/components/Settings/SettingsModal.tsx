@@ -50,9 +50,8 @@ export type SettingsSection =
 
 /**
  * Optional "what to open" that travels with an in-panel navigation: Settings →
- * Account's "View" on a paid plan opens that plan's detail (`offer`: 'cloud' /
- * 'bundle' → Sync → NoteFlow Cloud, with the Bundle chosen for 'bundle'; 'ai' →
- * AI → NoteFlow AI). Read once by the target panel when it mounts.
+ * Account's "View" on NoteFlow Cloud opens its detail (`offer: 'cloud'` → Sync →
+ * NoteFlow Cloud). Read once by the target panel when it mounts.
  */
 export interface SettingsIntent {
   offer?: SubscriptionProduct
@@ -244,7 +243,7 @@ export function SettingsModal({ initialSection = 'general', initialIntent, onClo
                 compositor on standard-DPI screens instead of repainting it on every scroll frame. */}
             <div ref={contentRef} className="settings-content flex-1 overflow-y-auto px-5 py-5 bg-surface-1">
               {section === 'general' && <GeneralPanel />}
-              {section === 'ai' && <AiPanel intent={intent} onClose={onClose} />}
+              {section === 'ai' && <AiPanel onClose={onClose} />}
               {section === 'sync' && <SyncPanel intent={intent} />}
               {section === 'account' && <AccountPanel onNavigate={navigate} />}
               {section === 'appearance' && <AppearancePanel />}

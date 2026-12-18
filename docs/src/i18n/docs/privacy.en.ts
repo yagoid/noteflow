@@ -18,13 +18,13 @@ export const privacyEn: LegalContent = {
   meta: {
     title: 'Privacy Policy — NoteFlow',
     description:
-      'How NoteFlow handles data in its desktop and Android apps: local-first with no telemetry, and the optional services (NoteFlow Account, NoteFlow AI, NoteFlow Cloud) process only the minimum described here — with encrypted cloud sync, optional end-to-end encryption and in-app account deletion.',
+      'How NoteFlow handles data in its desktop and Android apps: local-first with no telemetry, and the optional services (NoteFlow Account, NoteFlow Cloud) process only the minimum described here — with encrypted cloud sync, optional end-to-end encryption and in-app account deletion.',
   },
 
   hero: {
     kicker: 'NoteFlow · Legal',
     h1: 'Privacy<br />Policy',
-    tagline: 'Last updated: November 15, 2026',
+    tagline: 'Last updated: December 18, 2026',
   },
 
   summary: {
@@ -39,7 +39,6 @@ export const privacyEn: LegalContent = {
     { id: 'optional', label: 'Optional integrations' },
     { id: 'account', label: 'NoteFlow Account' },
     { id: 'payments', label: 'Payments' },
-    { id: 'ai', label: 'NoteFlow AI' },
     { id: 'cloud', label: 'NoteFlow Cloud' },
     { id: 'feedback', label: 'Feedback and AI reports' },
     { id: 'website', label: 'Website' },
@@ -60,7 +59,7 @@ export const privacyEn: LegalContent = {
       blocks: [
         {
           t: 'p',
-          html: 'NoteFlow is a note-taking application for desktop (Windows, macOS and Linux) and Android, a public website and a set of optional online services (NoteFlow Account, NoteFlow AI and NoteFlow Cloud) developed and operated by an independent developer based in Spain (“NoteFlow”, “we”).',
+          html: 'NoteFlow is a note-taking application for desktop (Windows, macOS and Linux) and Android, a public website and a set of optional online services (NoteFlow Account and NoteFlow Cloud) developed and operated by an independent developer based in Spain (“NoteFlow”, “we”).',
         },
         { t: 'p', html: controllerHtml },
         {
@@ -87,7 +86,7 @@ export const privacyEn: LegalContent = {
             'Notes, groups, settings, templates, the AI chat history and the AI search index are stored <strong>locally on your device</strong> as files and a local database.',
             'There is <strong>no telemetry, no analytics, no crash reporting and no advertising</strong> in either app.',
             'Note-level encryption happens entirely on your device; encrypted notes can only be opened with your password.',
-            'Nothing is transmitted anywhere unless you explicitly enable one of the optional features described below, or choose to send us feedback or report an AI answer from the app (section 9).',
+            'Nothing is transmitted anywhere unless you explicitly enable one of the optional features described below, or choose to send us feedback or report an AI answer from the app (section 8).',
           ],
         },
       ],
@@ -118,7 +117,7 @@ export const privacyEn: LegalContent = {
             ['Camera', 'Taking a photo to insert into a note (only when you choose to).'],
             ['Notifications', 'Showing the task reminders you set.'],
             ['Run at startup', 'Re-scheduling your reminders after the device restarts.'],
-            ['Internet', 'Only for the optional features: NoteFlow Account, NoteFlow AI, NoteFlow Cloud, GitHub Sync, AI providers you configure, and sending feedback or AI reports.'],
+            ['Internet', 'Only for the optional features: NoteFlow Account, NoteFlow Cloud, GitHub Sync, AI providers you configure, and sending feedback or AI reports.'],
             ['Storage (Android 12 and below)', 'Importing and exporting note files you choose.'],
             ['Vibration', 'Haptic feedback on some interactions.'],
           ],
@@ -141,7 +140,7 @@ export const privacyEn: LegalContent = {
           t: 'ul',
           items: [
             '<strong>GitHub Sync (free).</strong> Your notes are pushed to and pulled from a private GitHub repository that you own. Your GitHub token is stored encrypted on your device and is only sent to GitHub’s API. GitHub’s <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">privacy statement</a> applies to the data in your repository.',
-            '<strong>AI with your own key or local models (free).</strong> If you configure an AI provider with your own API key, your chat messages plus the relevant content of your notes (retrieved locally, or read by the assistant’s tools when it needs to open a note) are sent directly from your device to that provider, under that provider’s privacy policy. With a local provider (such as Ollama), nothing leaves your machine.',
+            '<strong>AI with your own provider (free).</strong> NoteFlow does not provide or route AI: if you connect an AI provider — by signing in with your own subscription (such as ChatGPT, Claude or GitHub Copilot) or with your own API key — your chat messages plus the relevant content of your notes (retrieved locally, or read by the assistant’s tools when it needs to open a note) are sent directly from your device to that provider, under that provider’s privacy policy. With a local provider (such as Ollama), nothing leaves your machine.',
             'In all AI features: sections you mark as <strong>“Hide from AI”</strong> and <strong>encrypted notes</strong> are excluded from the AI search index and from the assistant’s tools, and are therefore never included in anything sent to any AI provider. The search index itself is computed and stored locally (semantic embeddings on desktop, a full-text index on Android).',
           ],
         },
@@ -169,7 +168,7 @@ export const privacyEn: LegalContent = {
         },
         {
           t: 'p',
-          html: 'This data is stored with <strong>Supabase</strong>, our backend provider (see section 11). You can delete your account at any time (see section 14).',
+          html: 'This data is stored with <strong>Supabase</strong>, our backend provider (see section 10). You can delete your account at any time (see section 13).',
         },
       ],
     },
@@ -188,28 +187,8 @@ export const privacyEn: LegalContent = {
       ],
     },
     {
-      id: 'ai',
-      title: '7. NoteFlow AI (managed AI plan)',
-      blocks: [
-        {
-          t: 'p',
-          html: 'When you use the managed AI plan, from either app, each request works like this:',
-        },
-        {
-          t: 'ul',
-          items: [
-            'Your chat message, plus the relevant content of your notes retrieved <strong>locally on your device</strong>, are sent over TLS to our AI proxy, which forwards them to <strong>OpenRouter</strong>, which routes them to the AI model provider you selected. This is <strong>exactly the same data</strong> that would travel if you used that provider with your own API key.',
-            '<strong>We do not log or store the content of your prompts or the model’s responses on our servers.</strong> The only thing we record per request is metering data: your user ID, the model used, token counts, the request’s cost as reported by OpenRouter, OpenRouter’s generation ID and a timestamp — needed to enforce the monthly usage allowance, which is measured by that cost. (An answer you choose to report reaches us only as described in section 9.)',
-            'OpenRouter and the underlying model provider process the request under their own privacy policies (<a href="https://openrouter.ai/privacy" target="_blank" rel="noopener">OpenRouter privacy policy</a>). Our OpenRouter configuration does not opt in to prompt logging or training programs.',
-            'As always, “Hide from AI” sections and encrypted notes never leave your device.',
-            'NoteFlow AI is <strong>independent from NoteFlow Cloud</strong>: using the AI plan does not upload or store your notes on our servers.',
-          ],
-        },
-      ],
-    },
-    {
       id: 'cloud',
-      title: '8. NoteFlow Cloud (encrypted sync)',
+      title: '7. NoteFlow Cloud (encrypted sync)',
       blocks: [
         {
           t: 'p',
@@ -226,13 +205,13 @@ export const privacyEn: LegalContent = {
         },
         {
           t: 'p',
-          html: 'Cloud data is stored with <strong>Supabase</strong> (see section 11).',
+          html: 'Cloud data is stored with <strong>Supabase</strong> (see section 10).',
         },
       ],
     },
     {
       id: 'feedback',
-      title: '9. Feedback and AI-answer reports from the apps',
+      title: '8. Feedback and AI-answer reports from the apps',
       blocks: [
         {
           t: 'p',
@@ -263,13 +242,13 @@ export const privacyEn: LegalContent = {
         },
         {
           t: 'p',
-          html: 'Purposes and legal bases (GDPR): reading and answering your feedback and reviewing reported AI answers — your consent, given by choosing to send them and what to include (art. 6(1)(a)) — and using them to fix bugs, improve NoteFlow and keep its AI features safe (legitimate interest, art. 6(1)(f)). Feedback and reports are stored with <strong>Supabase</strong> (see section 11) and only we can access them.',
+          html: 'Purposes and legal bases (GDPR): reading and answering your feedback and reviewing reported AI answers — your consent, given by choosing to send them and what to include (art. 6(1)(a)) — and using them to fix bugs, improve NoteFlow and keep its AI features safe (legitimate interest, art. 6(1)(f)). Feedback and reports are stored with <strong>Supabase</strong> (see section 10) and only we can access them.',
         },
       ],
     },
     {
       id: 'website',
-      title: '10. Website',
+      title: '9. Website',
       blocks: [
         {
           t: 'p',
@@ -290,7 +269,7 @@ export const privacyEn: LegalContent = {
     },
     {
       id: 'processors',
-      title: '11. Service providers (processors and recipients)',
+      title: '10. Service providers (processors and recipients)',
       blocks: [
         {
           t: 'table',
@@ -299,22 +278,12 @@ export const privacyEn: LegalContent = {
             [
               'Supabase',
               'Backend infrastructure (authentication, database, functions)',
-              'Account email, subscription status, AI metering, encrypted cloud data, feedback and AI-answer reports sent from the apps, service logs',
+              'Account email, subscription status, encrypted cloud data, feedback and AI-answer reports sent from the apps, service logs',
             ],
             [
               'Lemon Squeezy',
               'Merchant of Record (independent controller for the sale)',
               'Payment and billing data at checkout',
-            ],
-            [
-              'OpenRouter',
-              'AI request routing (managed AI plan only)',
-              'Prompt content in transit, model usage',
-            ],
-            [
-              'AI model providers (via OpenRouter)',
-              'Model inference (managed AI plan only)',
-              'Prompt content in transit',
             ],
             [
               'GitHub',
@@ -336,7 +305,7 @@ export const privacyEn: LegalContent = {
     },
     {
       id: 'transfers',
-      title: '12. International transfers',
+      title: '11. International transfers',
       blocks: [
         {
           t: 'p',
@@ -346,13 +315,12 @@ export const privacyEn: LegalContent = {
     },
     {
       id: 'retention',
-      title: '13. Data retention',
+      title: '12. Data retention',
       blocks: [
         {
           t: 'ul',
           items: [
             '<strong>Account data</strong> is kept while your account exists.',
-            '<strong>AI metering records</strong> are kept while your account exists, for quota enforcement and abuse prevention.',
             '<strong>Cloud data (ciphertext)</strong> is kept until you delete it or delete your account. <strong>Earlier versions</strong> of your notes (content you have since changed or deleted) are kept encrypted for up to 30 days so you can restore them, and are then removed; deleting your account removes them immediately. If your subscription lapses, you can still download and delete your cloud data.',
             '<strong>Feedback and AI-answer reports</strong> are kept until they have been handled and while they remain useful to improve NoteFlow, and are deleted on request at any time. If you delete your account, they are unlinked from it; ask us if you also want them deleted.',
             '<strong>Security and service logs</strong> kept by our infrastructure provider (sign-in events, IP addresses, timestamps) are deleted automatically after a limited period, at most 90 days.',
@@ -366,7 +334,7 @@ export const privacyEn: LegalContent = {
     },
     {
       id: 'deletion',
-      title: '14. Deleting your account',
+      title: '13. Deleting your account',
       blocks: [
         {
           t: 'p',
@@ -388,17 +356,17 @@ export const privacyEn: LegalContent = {
           t: 'ul',
           items: [
             '<strong>Cancels any active subscription</strong>, so you are not charged again. If a subscription cannot be cancelled at that moment, nothing is deleted and the app asks you to try again.',
-            '<strong>Permanently deletes</strong> your account (email address and user ID), your NoteFlow Cloud data and keys, your AI metering records and your subscription records from our servers. This cannot be undone.',
+            '<strong>Permanently deletes</strong> your account (email address and user ID), your NoteFlow Cloud data and keys and your subscription records from our servers. This cannot be undone.',
             '<strong>Does not delete the notes on your devices</strong>: they are local files that we never had, and they stay where they are (as does any GitHub repository you sync with).',
             'Keeps your feedback and AI-answer reports, <strong>unlinked from your account</strong>; ask us if you want them deleted too.',
-            'Lemon Squeezy, as Merchant of Record, keeps its own records of past transactions for as long as the law requires, under its privacy policy. Security and service logs expire as described in section 13.',
+            'Lemon Squeezy, as Merchant of Record, keeps its own records of past transactions for as long as the law requires, under its privacy policy. Security and service logs expire as described in section 12.',
           ],
         },
       ],
     },
     {
       id: 'rights',
-      title: '15. Your rights',
+      title: '14. Your rights',
       blocks: [
         {
           t: 'p',
@@ -412,7 +380,7 @@ export const privacyEn: LegalContent = {
     },
     {
       id: 'children',
-      title: '16. Children',
+      title: '15. Children',
       blocks: [
         {
           t: 'p',
@@ -422,7 +390,7 @@ export const privacyEn: LegalContent = {
     },
     {
       id: 'changes',
-      title: '17. Changes to this policy',
+      title: '16. Changes to this policy',
       blocks: [
         {
           t: 'p',
@@ -432,7 +400,7 @@ export const privacyEn: LegalContent = {
     },
     {
       id: 'contact',
-      title: '18. Contact',
+      title: '17. Contact',
       blocks: [{ t: 'p', html: '<strong>yago.igle@gmail.com</strong>' }],
     },
   ],

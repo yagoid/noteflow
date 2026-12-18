@@ -99,7 +99,7 @@ export const en = {
     cards: [
       { tag: '01 / GRAPH', title: 'Two layers of connections', p: 'Solid lines are the hierarchy you built. Faint synapses are what the AI noticed — even across different groups.' },
       { tag: '02 / CHAT', title: 'Chat with your notes', p: 'RAG answers stream with clickable citations — and the agent can create, move and organize notes for you.' },
-      { tag: '03 / PRIVATE', title: '100% local & yours', p: 'The semantic index never leaves your machine. Bring your own model key — Anthropic, OpenAI, Ollama, anything.' },
+      { tag: '03 / PRIVATE', title: '100% local & yours', p: 'The semantic index never leaves your machine. The AI is free: sign in with ChatGPT, Claude or Copilot, bring your own key, or run Ollama.' },
     ],
     // Contextual CTA → the /ai docs page (the technical deep dive).
     aiCta: 'How the AI works →',
@@ -192,7 +192,7 @@ export const en = {
       },
       {
         q: 'Is it free?',
-        a: 'Yes, and open source (GPL-3.0). Everything essential is free: notes, the brain, the CLI, agent tasks and sync with your own GitHub. There are two <a href="{pricing}">optional paid plans</a>, NoteFlow AI and NoteFlow Cloud, for convenience only: you can get the same for free with your own AI key or your own repo.',
+        a: 'Yes, and open source (GPL-3.0). Everything essential is free: notes, the brain, the CLI, agent tasks and sync with your own GitHub. The AI is free too: sign in with your ChatGPT, Claude or GitHub Copilot subscription, use your own API key or run Ollama. The only <a href="{pricing}">paid plan</a>, NoteFlow Cloud, is for convenience: you can sync for free with your own GitHub repo.',
       },
       {
         q: 'Does it run on Linux? And on macOS?',

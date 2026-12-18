@@ -1122,7 +1122,7 @@ body.av-is-dragging * { cursor: grabbing !important; user-select: none; }
   font: 13px/1.6 var(--app-font-family, 'Inter', system-ui, sans-serif);
   field-sizing: content;
 }
-/* The timeline: the hour (when the block has one) and what happened. */
+/* The timeline: the date and time (when the block has one) and what happened. */
 .av-d-tl {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

@@ -37,10 +37,15 @@ import {
   type DrawingBlock,
 } from './drawingBlock'
 import {
+  asInlineMath, deadEnds, matchMathBlock, mathFromElement, mathToHtml, readMathSpan, texCommentAt, writeMathBlock, writeMathSpan,
+  type DeadEnds, type InlineMath,
+} from './mathMarkdown'
+import {
   INLINE_ESCAPABLE,
   escapeHtml,
   extractDeadlineAnnotations,
   flankedMarkPairs,
+  inlineLiteralSpans,
   inlineToHtml,
   readInline,
   taskAnnotationsToMd,
@@ -50,8 +55,8 @@ import {
   AUTO_COLUMN_DASHES, COLUMN_WIDTH_ATTR, COLUMN_WIDTH_MAX, COLUMN_WIDTH_VAR, widthFromAttr, widthFromDashes,
 } from './tableWidth'
 
-// Sentinel character used to protect blank lines inside code fences and kanban
-// boards from the \n\n block-splitter. Must not appear in real user content.
+// Sentinel character used to protect blank lines inside code fences, kanban
+// boards and formula blocks from the \n\n block-splitter. Must not appear in real user content.
 const FENCE_BLANK = '\x00'
 // A drawing block (lib/drawing/drawingBlock.ts) while the text goes through the
 // block splitter: one line `<token><index>\x00`, its index in `drawingSlots`
@@ -143,7 +148,8 @@ function markdownBlocksToHtml(md: string): string {
     // go last: their pass needs to know which lines are code (a marker inside a
     // code block is code), and that is only settled once fences are isolated.
     const fenced = isolateCodeFences(drawn)
-    const protectedSrc = ownBlocks ? isolateKanbanBlocks(fenced) : fenced
+    // Then formula blocks, which hold neither code nor a board.
+    const protectedSrc = isolateMathBlocks(ownBlocks ? isolateKanbanBlocks(fenced) : fenced)
 
     // Split into "blocks" on blank lines — use exactly \n\n so that multiple
     // consecutive blank lines produce empty blocks, preserving them as <p></p>.
@@ -167,10 +173,10 @@ const drawingSlotLine = (index: number) => `${drawingSlotToken}${index}\x00`
 // of it); its markers stay quoted text, as they always were.
 let quoteDepth = 0
 
-type BlockKind = 'code' | 'drawing' | 'heading' | 'hr' | 'kanban' | 'list' | 'quote' | 'table' | 'paragraph'
+type BlockKind = 'code' | 'drawing' | 'math' | 'heading' | 'hr' | 'kanban' | 'list' | 'quote' | 'table' | 'paragraph'
 
 /**
- * What a \n\n block renders as. Order matters: drawing slot → code fence →
+ * What a \n\n block renders as. Order matters: drawing slot → code fence → formula →
  * heading → HR → kanban → list → blockquote → table → paragraph (a `>` prefix
  * can't be confused with list markers; a block that starts with the kanban marker
  * but isn't a valid board falls through to the other kinds, as it always has).
@@ -179,6 +185,7 @@ function blockKind(lines: string[]): BlockKind {
   // (A text ending in a newline leaves an empty line after the last block's slot.)
   if (drawingSlotOf(lines[0]) && lines.every((l, i) => i === 0 || l === '')) return 'drawing'
   if (/^```/.test(lines[0])) return 'code'
+  if (mathTexOf(lines) !== null) return 'math'
   if (lines.length === 1 && HEADING_RE.test(lines[0])) return 'heading'
   if (lines.length === 1 && lines[0].trim() === '---') return 'hr'
   if (quoteDepth === 0 && !plainMode() && KANBAN_OPEN_RE.test(lines[0]) && parseKanbanMarkdown(unprotectKanban(lines))) return 'kanban'
@@ -190,6 +197,14 @@ function blockKind(lines: string[]): BlockKind {
   // literal | characters.
   if (lines.length >= 2 && isTableStart(lines[0], lines[1])) return 'table'
   return 'paragraph'
+}
+
+/** The TeX of a \n\n block that is one whole formula block (isolateMathBlocks), or null. */
+function mathTexOf(lines: string[]): string | null {
+  if (!lines[0].startsWith('$$')) return null
+  const block = matchMathBlock(lines.map(l => (l === FENCE_BLANK ? '' : l)), 0)
+  // (A quote ending in an empty line leaves one after its last block.)
+  return block && lines.slice(block.end + 1).every(l => l === '') ? block.tex : null
 }
 
 function unprotectKanban(lines: string[]): string {
@@ -229,6 +244,8 @@ function blockToHtml(block: string): string {
       // The info string is the author's text: escaped, it can't leave the attribute.
       return `<pre><code class="language-${escapeAttr(lang)}">${escapeHtml(code)}</code></pre>`
     }
+    case 'math':
+      return mathToHtml({ tex: mathTexOf(lines)!, block: true })
     case 'hr':
       return '<hr>'
     // Kanban board (isolated by isolateKanbanBlocks; see kanban.ts).
@@ -320,7 +337,10 @@ function groupBlocks(rawBlocks: string[]): string[] {
   for (const raw of rawBlocks) {
     let lines = raw.split('\n')
     let kind = blockKind(lines)
-    if (kind === 'list' && continueList(blocks, raw, lines)) continue
+    if (kind === 'list') {
+      lines = foldListMath(lines)
+      if (continueList(blocks, lines.join('\n'), lines)) continue
+    }
     if (lines.length > 1 && lines[0] === '') {
       const rest = lines.slice(1)
       const restKind = blockKind(rest)
@@ -638,6 +658,79 @@ function isolateKanbanBlocks(src: string): string {
   return out.join('\n')
 }
 
+const isFence = (line: string) => line.trim() === '$$'
+
+/** For each line, how many `$$` alone on theirs are left without a pair from it on, the blocks read from there. */
+function unpairedFences(lines: string[], inCode: boolean[]): number[] {
+  const left: number[] = new Array(lines.length + 1).fill(0)
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const block = inCode[i] ? null : matchMathBlock(lines, i)
+    left[i] = block ? left[block.end + 1] : left[i + 1] + (!inCode[i] && isFence(lines[i]) ? 1 : 0)
+  }
+  return left
+}
+
+/**
+ * The last line of a formula with blank lines in its TeX that an item of a list opens
+ * on line `at` (a `$$` alone, after its marker or not), or -1. It can't be on one line
+ * (foldListMath), so it stays text; but its closing `$$`, out of the list for the block
+ * splitter, must not open a block with whatever comes after. Unless the `$$` of the item is
+ * a lone one, and that one does open a block: the reading that leaves fewer unpaired wins
+ * (`unpaired`: unpairedFences, only worked out if it's needed).
+ */
+function listMathEnd(lines: string[], at: number, inCode: boolean[], unpaired: () => number[]): number {
+  const item = parseListLine(lines[at])
+  const text = item?.type === 'task' && !plainMode() ? extractDeadlineAnnotations(item.text).text : item?.text ?? lines[at]
+  if (!isFence(text)) return -1
+  let end = at + 1
+  while (end < lines.length && !inCode[end] && !isFence(lines[end])) end++
+  if (end >= lines.length || inCode[end] || !lines.slice(at + 1, end).some(l => !l.trim())) return -1
+  return unpaired()[end + 1] < unpaired()[at + 1] + 1 ? end : -1
+}
+
+/**
+ * Last pre-pass for htmlFromMarkdown's \n\n block splitter: each `$$` block of
+ * several lines (matchMathBlock) becomes exactly one block — a boundary where one
+ * is missing, its blank lines protected — so `- `, `#`, `>` or `|` at the start
+ * of a line of TeX are never read as markdown. One that fits on its line needs
+ * nothing: alone it's a block already, and glued to text it's inline. Glued to a
+ * list item, it's the item's (foldListMath): the second line of an item can be at
+ * column 0 (and text if it has blank lines: listMathEnd). As with boards, a ``` glued right after it would turn into code: that
+ * one stays text.
+ */
+function isolateMathBlocks(src: string): string {
+  if (!/^ *\$\$/m.test(src)) return src
+  const lines = src.split('\n')
+  const inCode = codeBlockLines(lines)
+  const out: string[] = []
+  let inList = false
+  let left: number[] | null = null
+  const unpaired = () => (left ??= unpairedFences(lines, inCode))
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i] === '') inList = false
+    else if (!i || lines[i - 1] === '' || out[out.length - 1] === '') inList = LIST_MARKER_RE.test(lines[i])
+    const end = inList && !inCode[i] ? listMathEnd(lines, i, inCode, unpaired) : -1
+    if (end !== -1) {
+      out.push(...lines.slice(i, end + 1))
+      i = end
+      inList = false
+      continue
+    }
+    const block = inCode[i] || inList ? null : matchMathBlock(lines, i)
+    const after = block ? lines[block.end + 1] ?? '' : ''
+    if (!block || block.end === i || FENCE_OPEN_RE.test(after)) {
+      out.push(lines[i])
+      continue
+    }
+    ensureBlockStart(out)
+    // Rebuilt from its TeX: an indented one goes to column 0.
+    out.push(...`$$${block.tex}$$`.split('\n').map(l => (l === '' ? FENCE_BLANK : l)))
+    if (after !== '') out.push('')
+    i = block.end
+  }
+  return out.join('\n')
+}
+
 // ── htmlToMarkdown: DOM-based walker to preserve nested list structure ────────
 
 // True while htmlToMarkdown writes plain Markdown (module state like quoteDepth:
@@ -669,6 +762,8 @@ export function htmlToMarkdown(html: string, opts?: { plain?: boolean }): string
 
 function blockElToMd(el: Element): string {
   const tag = el.tagName.toLowerCase()
+  const math = mathFromElement(el)
+  if (math) return ('block' in math ? writeMathBlock(math.tex) : writeMathSpan(math)) + '\n\n'
   if (tag === 'p') return inlineElToMd(el) + '\n\n'
   if (tag === 'h1' || tag === 'h2' || tag === 'h3') {
     // An empty heading (Enter at its start) has no markdown: `### ` alone would
@@ -738,13 +833,15 @@ function headingElToMd(el: Element): string {
 //     `link` marks the `[` and the `](…)` around a link's text;
 //   - delim: an emphasis delimiter (`**`, `*`, `~~`);
 //   - mark: an underline (`++`) / highlight (`==`) delimiter, dropped when it
-//     can't read back (resolveMarks).
+//     can't read back (resolveMarks);
+//   - math: a formula, whose delimiter depends on what is next to it.
 interface FlankedMark { char: '+' | '='; keep: boolean }
 type InlineToken =
   | string
   | { held: string; code?: boolean; link?: 'open' | 'close' }
   | { delim: string }
   | { mark: FlankedMark; open: boolean }
+  | { math: InlineMath }
 
 function inlineElToMd(el: Element, oneLine = false): string {
   return writeInline(inlineElTokens(el, []), oneLine)
@@ -769,7 +866,9 @@ function inlineElTokens(el: Element, out: InlineToken[]): InlineToken[] {
     } else if (child.nodeType === Node.ELEMENT_NODE) {
       const c = child as Element
       const tag = c.tagName.toLowerCase()
-      if (tag === 'strong' || tag === 'b') wrapped(c, '**')
+      const math = mathFromElement(c)
+      if (math) out.push({ math: asInlineMath(math) })
+      else if (tag === 'strong' || tag === 'b') wrapped(c, '**')
       else if (tag === 'em' || tag === 'i') wrapped(c, '*')
       else if (tag === 's') wrapped(c, '~~')
       else if (tag === 'u') flanked(c, '+')
@@ -809,10 +908,11 @@ const tokenText = (t: InlineToken): string =>
   typeof t === 'string' ? t
     : 'held' in t ? t.held
       : 'delim' in t ? t.delim
-        : t.mark.keep ? t.mark.char + t.mark.char : ''
+        : 'math' in t ? writeMathSpan(t.math)
+          : t.mark.keep ? t.mark.char + t.mark.char : ''
 
 // A character of the user's text that may need a backslash (or be one).
-const INLINE_SPECIAL_RE = /[\\`*_~[\]!+=]/
+const INLINE_SPECIAL_RE = /[\\`*_~[\]!+=$]/
 
 /**
  * Write a textblock's inline tokens so that inlineToHtml reads the same content
@@ -910,7 +1010,7 @@ function spreadMarks(input: InlineToken[]): InlineToken[] {
 }
 
 /** A unit of a line in writeLine: one character of the user's text, or any other token. */
-type LineUnit = { text: string; escaped: boolean } | { token: Exclude<InlineToken, string> }
+type LineUnit = { text: string; escaped: boolean; name?: boolean } | { token: Exclude<InlineToken, string> }
 
 /**
  * Write one line (no hard breaks) so that inlineToHtml reads it back as meant:
@@ -926,6 +1026,7 @@ type LineUnit = { text: string; escaped: boolean } | { token: Exclude<InlineToke
  *   - a `]` in a link's text, always (it would end the text early);
  *   - a `\` of the text is doubled before an escapable character (`\\*`, see
  *     INLINE_ESCAPABLE) and written as is anywhere else (`C:\Users`);
+ *   - a `$` of the text that would open a formula, and only that one (renderLine);
  *   - a mark that still doesn't read back — inside a word (`foo<u>bar</u>`,
  *     which has no markdown), or paired with another mark's delimiter — is
  *     written without its delimiters: the underline/highlight is lost, the
@@ -933,20 +1034,24 @@ type LineUnit = { text: string; escaped: boolean } | { token: Exclude<InlineToke
  */
 function writeLine(tokens: InlineToken[]): string {
   const marks = tokens.filter(isMarkToken).filter((t) => t.open).map((t) => t.mark)
-  if (!marks.length && !tokens.some((t) => typeof t === 'string' && INLINE_SPECIAL_RE.test(t))) {
+  const special = (t: InlineToken) =>
+    (typeof t === 'string' ? INLINE_SPECIAL_RE.test(t) : 'math' in t || ('held' in t && !t.code && t.held.includes('$')))
+  if (!marks.length && !tokens.some(special)) {
     return tokens.map(tokenText).join('')
   }
 
   const units: LineUnit[] = []
   let inLink = 0
-  for (const t of tokens) {
+  tokens.forEach((t, at) => {
     if (typeof t === 'string') {
-      for (const ch of t) units.push({ text: ch, escaped: inLink > 0 && ch === ']' })
-      continue
+      const next = tokens[at + 1]
+      const name = typeof next === 'object' && 'held' in next && next.link === 'close' && next.held.startsWith('](noteflow://')
+      for (const ch of t) units.push({ text: ch, escaped: inLink > 0 && ch === ']', name })
+      return
     }
     if ('held' in t && t.link) inLink += t.link === 'open' ? 1 : -1
     units.push({ token: t })
-  }
+  })
 
   const markKey = (char: string, open: number, close: number) => `${char}${open}:${close}`
   for (;;) {
@@ -1020,6 +1125,10 @@ function escapeRun(units: LineUnit[], i: number, fix: Set<number>): void {
  * The markdown of a line's units, with: `owner[p]` = the unit of an unescaped
  * escapable character of the text at `p` (-1 anywhere else), where each code
  * span the line writes is, and where each kept mark's delimiters are.
+ *
+ * Dollars are settled here, right to left: whether one opens a formula depends on
+ * the character before it and on everything after it as written, so each is
+ * decided once what follows is final.
  */
 function renderLine(units: LineUnit[]): {
   md: string
@@ -1031,20 +1140,61 @@ function renderLine(units: LineUnit[]): {
   // it is escapable, or an escape (whose own `\` would join the run).
   const parts: string[] = new Array(units.length)
   let next = ''
+  let nextIsMath = false
   let runDoubled: boolean | null = null
-  for (let i = units.length - 1; i >= 0; i--) {
+  // The line, final from unit `i` on; before it, without the backslashes still to be
+  // decided (what reading a formula looks at there doesn't change with them). Only
+  // rebuilt where one goes: a line can have thousands of dollars.
+  const starts = [0]
+  let line = ''
+  for (const u of units) {
+    line += 'text' in u ? u.text : tokenText(u.token)
+    starts.push(line.length)
+  }
+  let ends = deadEnds(line)
+  // What is before a unit, as reading sees it when it gets there: the formulas as two dollars.
+  const mathAt = units.flatMap((u, i) => ('token' in u && 'math' in u.token ? [i] : []))
+  const before = (i: number) => () => {
+    let left = ''
+    let from = 0
+    for (const k of mathAt) {
+      if (k >= i) break
+      left += `${line.slice(from, starts[k])}$$`
+      from = starts[k + 1]
+    }
+    return left + line.slice(from, starts[i])
+  }
+  const settle = (i: number, text: string, end: number) => {
+    parts[i] = text
+    if (text === line.slice(starts[i], end)) return
+    line = line.slice(0, starts[i]) + text + line.slice(end)
+    if (ends && text.includes('`')) ends = undefined
+  }
+  for (let i = units.length - 1, end = line.length; i >= 0; i--, end = starts[i + 1]) {
     const u = units[i]
     if ('text' in u && u.text === '\\') {
-      const doubled: boolean = runDoubled ?? (next !== '' && (next === '\\' || INLINE_ESCAPABLE.includes(next)))
-      parts[i] = doubled ? '\\\\' : '\\'
+      const doubled: boolean = runDoubled ?? (next !== '' && (next === '\\' || nextIsMath || INLINE_ESCAPABLE.includes(next)))
+      settle(i, doubled ? '\\\\' : '\\', end)
       runDoubled = doubled
       next = '\\'
       continue
     }
-    const text = 'text' in u ? (u.escaped ? `\\${u.text}` : u.text) : tokenText(u.token)
-    parts[i] = text
+    const isMath = 'token' in u && 'math' in u.token
+    let text: string
+    if ('text' in u) {
+      const escaped = u.text === '$' ? !!opensFormula(u, line, starts[i], before(i), ends) : u.escaped
+      text = escaped ? `\\${u.text}` : u.text
+    } else if ('math' in u.token) {
+      text = writeMathSpan(writingCell ? { ...u.token.math, tex: u.token.math.tex.replace(/<(?=br\s*\/?>)/gi, '< ') } : u.token.math,
+        before(i)(), line.slice(end))
+    } else {
+      text = tokenText(u.token)
+      if ('held' in u.token && !u.token.code && text.includes('$')) text = guardUrlDollars(text, line.slice(end))
+    }
+    settle(i, text, end)
     if (text) {
       next = text[0]
+      nextIsMath = isMath
       runDoubled = null
     }
   }
@@ -1069,6 +1219,26 @@ function renderLine(units: LineUnit[]): {
     md += text
   })
   return { md, owner, codeSpans, markAt }
+}
+
+/** Whether the `$` of the text `u`, at `at` of the line, would open a formula unescaped. */
+function opensFormula(u: { name?: boolean }, line: string, at: number, before: () => string, ends?: DeadEnds): boolean {
+  const span = readMathSpan(line, at, before, ends)
+  // The name of a section link is read as plain text, so a formula there is its source: no
+  // backslash needed, unless it ran past the link (only `` $`…`$ `` can).
+  return !!span && !(u.name && span.delim !== '$`')
+}
+
+/**
+ * A link's or image's syntax with a `$` in its URL that would open a formula
+ * running past it (into `rest`, the line after it): `%24` there, the same URL.
+ */
+function guardUrlDollars(syntax: string, rest: string): string {
+  for (let i = syntax.lastIndexOf('$'); i > 0; i = syntax.lastIndexOf('$', i - 1)) {
+    const span = readMathSpan(syntax + rest, i)
+    if (span && span.end > syntax.length) syntax = `${syntax.slice(0, i)}%24${syntax.slice(i + 1)}`
+  }
+  return syntax
 }
 
 function listElToMd(listEl: Element, depth: number): string {
@@ -1187,6 +1357,49 @@ function parseListLine(line: string): MdListLine | null {
 function emptyMarkerIsItem(stack: { depth: number; node: { type: MdListItem['type'] } }[], depth: number): boolean {
   const sibling = stack.find(e => e.depth >= depth)
   return !sibling || sibling.node.type !== 'ul'
+}
+
+/**
+ * The lines of a list block with every `$$` formula an item writes over several
+ * lines (how LLMs put one under a step) on a single line, as display math of the
+ * item's text: an item only holds text and lists. The TeX lines are joined with
+ * spaces. Left as text: one with a blank line or a TeX comment (`%` runs to the
+ * end of its line); and, unless both `$$` are alone on their lines, one with a
+ * line that reads as a list item (`- $$ is a pid` / `- kill $$`) or with nothing
+ * that says TeX (the same over a soft break).
+ */
+function foldListMath(lines: string[]): string[] {
+  if (!lines.some(l => l.includes('$$'))) return lines
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const item = parseListLine(lines[i])
+    const text = item ? item.text : lines[i].trimStart()
+    const head = lines[i].slice(0, lines[i].length - text.length)
+    if (!text.startsWith('$$')) { out.push(lines[i]); continue }
+    // The annotations of a task (📅 ⏰ 🔺 🤖) are on its first line, behind the `$$`.
+    const ann = item?.type === 'task' && !plainMode() ? extractDeadlineAnnotations(text) : null
+    const folded = foldMathLines([ann ? ann.text : text, ...lines.slice(i + 1)], head.length)
+    out.push(folded ? head + folded.text + (ann ? taskAnnotationsToMd(ann.due, ann.alarm, ann.importance, ann.agentId, ann.agentState) : '') : lines[i])
+    if (folded) i += folded.end
+  }
+  return out
+}
+
+/** The formula that starts on `lines[0]` (its text only, at `column` of its line) on one line; `end`, its last one. */
+function foldMathLines(lines: string[], column: number): { text: string; end: number } | null {
+  const blank = lines.findIndex(l => !l.trim())
+  const block = matchMathBlock((blank === -1 ? lines : lines.slice(0, blank)).map(l => l.trim()), 0)
+  if (!block || block.end === 0) return null
+  const alone = lines[0].trim() === '$$' && lines[block.end].trim() === '$$'
+  for (const l of lines.slice(1, block.end + 1)) {
+    if (parseListLine(l) && !(alone && l.length - l.trimStart().length >= column)) return null
+  }
+  if (!alone && !/\\[a-zA-Z]|\^|_\{/.test(block.tex)) return null
+  const tex = block.tex.split('\n')
+  if (tex.some(l => texCommentAt(l) !== -1)) return null
+  const text = `$$${tex.map(l => l.trim()).join(' ')}$$`
+  const [span] = inlineLiteralSpans(text)
+  return span?.math && span.end === text.length ? { text, end: block.end } : null
 }
 
 /**
@@ -1315,7 +1528,7 @@ function renderMdListItem(item: MdListItem): string {
 }
 
 function mdListBlockToHtml(lines: string[]): string {
-  const { items, lead } = parseMdListItems(lines)
+  const { items, lead } = parseMdListItems(foldListMath(lines))
   const leadHtml = lead.length ? `<p>${lead.map(inline).join('<br>')}</p>` : ''
   return leadHtml + renderMdListItems(items)
 }
@@ -1381,13 +1594,14 @@ export function containsMarkdownTable(md: string): boolean {
  *
  * Used by the editor's paste handler to decide whether to parse pasted plain
  * text as markdown. Detects any block-level marker (heading, bullet/task list,
- * ordered list, blockquote, code fence, table) on its own line. Rendered
+ * ordered list, blockquote, code fence, table, formula block) on its own line. Rendered
  * content (copied from a web page) doesn't carry these markers in text/plain,
  * so this stays false there and the native, richer HTML handling is used.
  */
 export function looksLikeMarkdown(md: string): boolean {
   const src = md.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
-  for (const line of src.split('\n')) {
+  const lines = src.split('\n')
+  for (const [i, line] of lines.entries()) {
     if (/^\s{0,3}#{1,6}\s+\S/.test(line)) return true   // ATX heading
     if (/^\s*[-*+]\s+\S/.test(line)) return true        // bullet / task list
     if (/^\s*\d+[.)]\s+\S/.test(line)) return true      // ordered list
@@ -1395,6 +1609,7 @@ export function looksLikeMarkdown(md: string): boolean {
     if (/^\s*(```|~~~)/.test(line)) return true         // code fence
     if (KANBAN_OPEN_RE.test(line)) return true           // kanban board
     if (DRAWING_OPEN_RE.test(line)) return true          // drawing block
+    if (matchMathBlock(lines, i)) return true            // formula block
   }
   return containsMarkdownTable(src)
 }
@@ -1533,10 +1748,15 @@ function escapeCell(md: string): string {
 // (HTML from an import) is written as before.
 const CELL_BLOCK_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'pre', 'blockquote', 'div'])
 
+const isMathBlock = (el: Element) => {
+  const math = mathFromElement(el)
+  return !!math && 'block' in math
+}
+
 function isBlockCell(cell: Element): boolean {
   return Array.from(cell.childNodes).every(n =>
     n.nodeType === Node.ELEMENT_NODE
-      ? CELL_BLOCK_TAGS.has((n as Element).tagName.toLowerCase())
+      ? CELL_BLOCK_TAGS.has((n as Element).tagName.toLowerCase()) || isMathBlock(n as Element)
       : !(n.textContent ?? '').trim())
 }
 
@@ -1544,13 +1764,18 @@ function cellLines(el: Element): string[] {
   const lines: string[] = []
   for (const c of el.children) {
     const tag = c.tagName.toLowerCase()
-    if (tag === 'pre') lines.push(...(c.textContent ?? '').split('\n').map(l => (l.trim() ? `\`${l}\`` : '')))
+    const math = mathFromElement(c)
+    if (math) lines.push(writeInline([{ math: asInlineMath(math) }], false))
+    else if (tag === 'pre') lines.push(...(c.textContent ?? '').split('\n').map(l => (l.trim() ? `\`${l}\`` : '')))
     else if (tag === 'p' || /^h\d$/.test(tag)) lines.push(inlineElToMd(c))
     // A task item's checkbox (<label><input>) has no text: skipped.
     else if (CELL_BLOCK_TAGS.has(tag)) lines.push(...cellLines(c))
   }
   return lines
 }
+
+// True while a table cell is being written: a `<br>` there is a line break, TeX included.
+let writingCell = false
 
 function tableElToMd(tbl: Element): string {
   const rows = Array.from(tbl.querySelectorAll('tr'))
@@ -1560,8 +1785,14 @@ function tableElToMd(tbl: Element): string {
   const firstHasTh = Array.from(headerRow.children).some(
     c => c.tagName.toLowerCase() === 'th'
   )
-  const cellMd = (c: Element) =>
-    escapeCell((isBlockCell(c) ? cellLines(c).join('\n') : inlineElToMd(c)).trim()) || ' '
+  const cellMd = (c: Element) => {
+    writingCell = true
+    try {
+      return escapeCell((isBlockCell(c) ? cellLines(c).join('\n') : inlineElToMd(c)).trim()) || ' '
+    } finally {
+      writingCell = false
+    }
+  }
 
   const headerCells = Array.from(headerRow.children)
   const aligns = headerCells.map(c => {

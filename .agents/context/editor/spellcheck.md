@@ -10,7 +10,7 @@ propio. Main lo enciende y elige los diccionarios (`electron/spellcheck.ts` y su
 `electron/main.ts`); el editor decide dónde no mira (`components/Editor/SpellcheckScope.ts`,
 `lib/spellcheckScope.ts`, `lib/spellcheckLanguage.ts`); el menú de botón derecho ofrece las sugerencias
 (`components/TextContextMenu.tsx`, ver `.agents/context/editor/editing.md` § "Menú de texto (botón
-derecho)").
+derecho)") y, en una tabla, el menú de la celda. Los dos preguntan a main con `lib/spellingClick.ts`.
 
 ## Por qué la palabra y las sugerencias vienen de main
 
@@ -35,6 +35,7 @@ no aparece nada extra. El botón derecho sobre una palabra marcada ya la selecci
   la espera del siguiente, y aplicar su sugerencia cambiaría otra palabra. El menú solo acepta la
   respuesta cuyo punto (`params.x/y`, que el preload pasa a píxeles CSS) es el de su clic, salvo con la
   tecla de menú, y solo si la palabra es la seleccionada o la que hay bajo el punto (`spellingFits`).
+  Otra pulsación, un scroll de lo pulsado, un resize o perder el foco anulan la espera (`askSpelling`).
 
 - **Aplicar una sugerencia:** en el editor, una transacción de ProseMirror sobre el rango de la palabra
   (`misspellingRange`: la selección si la contiene; si no, la aparición más cercana al punto del clic),
@@ -42,8 +43,13 @@ no aparece nada extra. El botón derecho sobre una palabra marcada ya la selecci
   selección siga siendo la palabra (con el caret dentro no hace nada).
 - **Ignorar corrección** quita la marca de esa palabra en todas las ventanas y para siempre: por debajo
   la añade al diccionario personal del corrector (`spellcheck:add-word`).
-- **Tablas:** el menú de la celda cancela el `contextmenu`, así que dentro de una celda no hay
-  sugerencias (la palabra se subraya igual).
+- **Tablas:** un solo menú, el de la celda (`TableContextMenu.tsx`), con la sugerencia e «Ignorar
+  corrección» delante. Se queda el clic con `claimContextMenu` en vez de `preventDefault`, para que main
+  conteste sin que se abra además el de texto, y no mueve el cursor hasta tener la respuesta: Chromium
+  solo da la palabra mientras la selección que ha hecho sobre ella siga ahí. Dentro de una selección de
+  celdas sí cancela el clic: el menú actúa sobre las celdas y no ofrece correcciones.
+- **La cabecera de una tabla no se subraya:** se pinta en mayúsculas (`text-transform`), Chromium
+  corrige el texto ya transformado y salta las palabras en mayúsculas. Sin marca no hay sugerencia.
 
 ## Dónde no se subraya
 
@@ -109,5 +115,6 @@ encabezados e ítems de lista toman el punteado de la raíz, sin la onda nativa 
 
 Tests: `tests/electron/spellcheck.test.ts`, `tests/lib/spellcheckLanguage.test.ts`,
 `tests/lib/spellcheckScope.test.ts`,
-`tests/lib/textContextMenu.test.ts`, `tests/components/textContextMenu.test.ts`. El subrayado y el
+`tests/lib/textContextMenu.test.ts`, `tests/components/textContextMenu.test.ts`,
+`tests/components/tableContextMenu.test.ts`. El subrayado y el
 evento `context-menu` real no tienen test automático: se prueban con la app.

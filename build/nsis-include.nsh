@@ -1,5 +1,5 @@
 ; NoteFlow NSIS customization — adds/removes the CLI from the user PATH, registers NoteFlow as an
-; app that can open .md / .markdown / .txt ("Open with NoteFlow"), on an update rewrites the
+; app that can open .md / .markdown / .txt ("Open with NoteFlow") and as the owner of .noteflow, on an update rewrites the
 ; existing shortcuts (noteflowRefreshShortcut), and starts the installed app itself after any
 ; install that should run it — in-app update, manual install or first install (noteflowStartAfterInstall).
 !include "WordFunc.nsh"
@@ -14,6 +14,8 @@
 ;   - Applications\NoteFlow.exe (+ SupportedTypes) → in "Choose another app";
 ;   - Capabilities + RegisteredApplications → in Settings > Apps > Default apps.
 ; The .<ext> default value is never written: Windows (UserChoice) and the user decide.
+; The exception is .noteflow, NoteFlow's own export format: there it IS the default handler, so a
+; double click imports the file (a UserChoice still wins).
 ; SHELL_CONTEXT = HKCU for the per-user install (HKLM if per-machine). See release.md.
 !macro noteflowRegisterFileTypes
   WriteRegStr SHELL_CONTEXT "Software\Classes\NoteFlow.md" "" "Markdown document"
@@ -22,6 +24,12 @@
   WriteRegStr SHELL_CONTEXT "Software\Classes\NoteFlow.txt" "" "Text document"
   WriteRegStr SHELL_CONTEXT "Software\Classes\NoteFlow.txt\DefaultIcon" "" "$appExe,0"
   WriteRegStr SHELL_CONTEXT "Software\Classes\NoteFlow.txt\shell\open\command" "" '"$appExe" "%1"'
+
+  WriteRegStr SHELL_CONTEXT "Software\Classes\NoteFlow.noteflow" "" "NoteFlow export"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\NoteFlow.noteflow\DefaultIcon" "" "$appExe,0"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\NoteFlow.noteflow\shell\open\command" "" '"$appExe" "%1"'
+  WriteRegStr SHELL_CONTEXT "Software\Classes\.noteflow" "" "NoteFlow.noteflow"
+  WriteRegNone SHELL_CONTEXT "Software\Classes\.noteflow\OpenWithProgids" "NoteFlow.noteflow"
 
   WriteRegNone SHELL_CONTEXT "Software\Classes\.md\OpenWithProgids" "NoteFlow.md"
   WriteRegNone SHELL_CONTEXT "Software\Classes\.markdown\OpenWithProgids" "NoteFlow.md"
@@ -33,12 +41,14 @@
   WriteRegStr SHELL_CONTEXT "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}\SupportedTypes" ".md" ""
   WriteRegStr SHELL_CONTEXT "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}\SupportedTypes" ".markdown" ""
   WriteRegStr SHELL_CONTEXT "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}\SupportedTypes" ".txt" ""
+  WriteRegStr SHELL_CONTEXT "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}\SupportedTypes" ".noteflow" ""
 
   WriteRegStr SHELL_CONTEXT "Software\NoteFlow\Capabilities" "ApplicationName" "${PRODUCT_NAME}"
   WriteRegStr SHELL_CONTEXT "Software\NoteFlow\Capabilities" "ApplicationDescription" "Fast notes for software engineers"
   WriteRegStr SHELL_CONTEXT "Software\NoteFlow\Capabilities\FileAssociations" ".md" "NoteFlow.md"
   WriteRegStr SHELL_CONTEXT "Software\NoteFlow\Capabilities\FileAssociations" ".markdown" "NoteFlow.md"
   WriteRegStr SHELL_CONTEXT "Software\NoteFlow\Capabilities\FileAssociations" ".txt" "NoteFlow.txt"
+  WriteRegStr SHELL_CONTEXT "Software\NoteFlow\Capabilities\FileAssociations" ".noteflow" "NoteFlow.noteflow"
   WriteRegStr SHELL_CONTEXT "Software\RegisteredApplications" "${PRODUCT_NAME}" "Software\NoteFlow\Capabilities"
 
   ; Tell Explorer the associations changed (SHCNE_ASSOCCHANGED).
@@ -46,12 +56,18 @@
 !macroend
 
 ; Removes exactly what noteflowRegisterFileTypes wrote (never another app's ProgID nor the
-; .<ext> default value). Skipped on an update: the new version writes it again, and a user who
+; .<ext> default value, except .noteflow's while it is still ours). Skipped on an update: the new version writes it again, and a user who
 ; made NoteFlow the default keeps a UserChoice pointing at a ProgID that never disappears.
 !macro noteflowUnregisterFileTypes
   DeleteRegValue SHELL_CONTEXT "Software\Classes\.md\OpenWithProgids" "NoteFlow.md"
   DeleteRegValue SHELL_CONTEXT "Software\Classes\.markdown\OpenWithProgids" "NoteFlow.md"
   DeleteRegValue SHELL_CONTEXT "Software\Classes\.txt\OpenWithProgids" "NoteFlow.txt"
+  DeleteRegValue SHELL_CONTEXT "Software\Classes\.noteflow\OpenWithProgids" "NoteFlow.noteflow"
+  ReadRegStr $0 SHELL_CONTEXT "Software\Classes\.noteflow" ""
+  ${if} $0 == "NoteFlow.noteflow"
+    DeleteRegValue SHELL_CONTEXT "Software\Classes\.noteflow" ""
+  ${endIf}
+  DeleteRegKey SHELL_CONTEXT "Software\Classes\NoteFlow.noteflow"
   DeleteRegKey SHELL_CONTEXT "Software\Classes\NoteFlow.md"
   DeleteRegKey SHELL_CONTEXT "Software\Classes\NoteFlow.txt"
   DeleteRegKey SHELL_CONTEXT "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}"

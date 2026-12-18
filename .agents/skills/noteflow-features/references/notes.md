@@ -109,7 +109,9 @@ aparece en la nota. Diseño e invariantes técnicos: `.agents/context/notes/link
 
 - NoteFlow aparece en **"Abrir con…"** del explorador de archivos para `.md`, `.markdown` y `.txt`
   (nunca se pone como predeterminada por su cuenta). También vale `NoteFlow archivo.md` desde una
-  terminal, o "Elegir otra aplicación" con cualquier archivo de texto.
+  terminal, o "Elegir otra aplicación" con cualquier archivo de texto. Un **`.noteflow`** se **importa** en
+  vez de vincularse (`.agents/skills/noteflow-features/references/sync-account.md`
+  § "Exportar / Importar notas").
 - La ventana pasa al frente y el archivo se abre en el **panel activo** (con varios: el primero ahí, un
   par más al lado y el resto en el sidebar), **sin** el aviso del primer vínculo.
 - Se abre como **nota temporal**, como la pestaña de vista previa de VS Code (título en cursiva +
@@ -304,7 +306,8 @@ archivador (sin scroll horizontal):
   estaba plegado, se despliega al empezar a arrastrar y se queda así tras soltar (se vuelve a plegar si
   cancelas).
 - **Eliminar:** `Ctrl+W` o `Delete section` en su menú (con **Undo**); no se puede si es la única.
-- **Navegar:** `Ctrl+Tab` / `Ctrl+Shift+Tab`.
+- **Navegar:** `Ctrl+Tab` / `Ctrl+Shift+Tab`. Al cambiar de sección con la anterior desplazada, la nueva aparece a
+  esa altura y sube sola al principio en 0,1-0,2 s (en la web, más despacio; también en stickies).
 - **Sticky:** `Open as sticky note` (menú `⋯` o de la sección) abre la sección en ventana flotante.
 
 ### Menú contextual de una pestaña

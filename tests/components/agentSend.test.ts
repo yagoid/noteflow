@@ -92,6 +92,7 @@ beforeEach(() => {
     agentRemoteGet: async () => ({ enabled: false, hostId: '', name: 'pc', permissions: 'edits', pairs: [], hosts: {} }),
     agentRemoteHosts: async () => [],
     onAgentRemoteChanged: () => () => {},
+    agentRunGetFolder: async () => ({ folder: null, exists: false }), // the ▾ of Run
   }
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
@@ -178,7 +179,7 @@ describe('AgentQueueBar', () => {
     expect(actionButton()).toBeNull() // nothing queued: no actions
   })
 
-  it('the bar has no "Copy prompt"; the prompt of its QUEUED tasks keeps document order, cards included', async () => {
+  it('"Copy prompt" is in the ▾ of Run, not in the bar: its QUEUED tasks in document order, cards included, and it says it copied', async () => {
     makeEditor([
       `- [ ] One ${ROBOT}aaaa1:running`,
       `- [ ] Two ${ROBOT}bbbb2:queued`,
@@ -191,14 +192,49 @@ describe('AgentQueueBar', () => {
       `- [ ] Last ${ROBOT}dddd4:queued`,
     ].join('\n'))
     const before = saved()
+    useAgentTasksStore.setState({ runTerminal: true })
     render(createElement(AgentQueueBar, { editor }))
     expect(host!.querySelector('.agent-queue-copy')).toBeNull()
-    await act(async () => { await copyAgentPrompt(editor, ['bbbb2', 'cccc3', 'dddd4']) })
+    act(() => host!.querySelector<HTMLButtonElement>('.agent-queue-more')!.click())
+    const copy = () => document.querySelector<HTMLButtonElement>('.agent-queue-pop .agent-queue-copy')!
+    expect(copy().textContent).toBe('Copy prompt')
+    act(() => copy().click())
+    await flush()
+    expect(copy().textContent).toBe('Prompt copied') // the menu stays open to say it
+    act(() => { vi.advanceTimersByTime(1700) })
+    expect(copy().textContent).toBe('Copy prompt')
     expect(copied).toHaveLength(1)
     expect(copied[0]).toContain('Do these 3 NoteFlow tasks, in order: bbbb2 cccc3 dddd4')
     expect(copied[0]).toContain('Note: "Website relaunch" · Section: "Backlog"')
     expect(copied[0]).toContain('noteflow task start bbbb2 cccc3 dddd4 --on-finish review')
     expect(saved()).toBe(before) // copying the queued tasks' prompt changes nothing
+  })
+
+  it('"Copy prompt" of the bar says so when the clipboard refuses, or when nothing is queued any more', async () => {
+    useAgentTasksStore.setState({ runTerminal: true })
+    makeEditor(`- [ ] Two ${ROBOT}bbbb2:queued`)
+    render(createElement(AgentQueueBar, { editor }))
+    act(() => host!.querySelector<HTMLButtonElement>('.agent-queue-more')!.click())
+    const copy = () => document.querySelector<HTMLButtonElement>('.agent-queue-pop .agent-queue-copy')
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    act(() => copy()!.click())
+    await flush()
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(copy()!.textContent).toBe('Could not copy')
+    act(() => { vi.advanceTimersByTime(1700) })
+    expect(copy()!.textContent).toBe('Copy prompt')
+    vi.restoreAllMocks()
+    // Taken out of the queue, and pressed before the recount: nothing is copied. Then the menu goes.
+    act(() => {
+      editor.view.dispatch(editor.state.tr.setNodeMarkup(1, undefined, { ...editor.state.doc.nodeAt(1)!.attrs, agentState: 'running' }))
+      copy()!.click()
+    })
+    await flush()
+    expect(copied).toEqual([])
+    expect(copy()!.textContent).toBe('Could not copy')
+    act(() => { vi.advanceTimersByTime(200) })
+    expect(copy()).toBeNull()
   })
 
   it('follows the document, a moment after it changes', () => {
@@ -213,7 +249,8 @@ describe('AgentQueueBar', () => {
     expect(counts()).toEqual(['1 queued'])
   })
 
-  it('the pill opens the same counts in a popover, without "Copy prompt" nor the agents-view link; Escape closes it', async () => {
+  it('the pill opens the same counts in a popover, with "Copy prompt" next to Run and no agents-view link; Escape closes it', async () => {
+    useAgentTasksStore.setState({ runTerminal: true })
     makeEditor(`- [ ] Two ${ROBOT}bbbb2:queued`)
     render(createElement(AgentQueueBar, { editor }))
     const pill = host!.querySelector<HTMLButtonElement>('.agent-queue-pill')!
@@ -222,7 +259,8 @@ describe('AgentQueueBar', () => {
     const pop = document.querySelector<HTMLElement>('.agent-queue-pop')!
     expect(pop.getAttribute('role')).toBe('dialog')
     expect(pop.querySelector('.agent-queue-count')?.textContent).toBe('1 queued')
-    expect(pop.querySelector('.agent-queue-copy, .agent-queue-view')).toBeNull()
+    expect(Array.from(pop.querySelectorAll('.agent-queue-btn')).map((b) => b.textContent)).toEqual(['Copy prompt', 'Run'])
+    expect(pop.querySelector('.agent-queue-view')).toBeNull()
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
     expect(document.querySelector('.agent-queue-pop')).toBeNull()
   })

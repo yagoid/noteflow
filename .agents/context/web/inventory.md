@@ -152,7 +152,7 @@ desactualiza la web. Los prompts viven en `ai.en.ts` como constantes exportadas,
 
 | Sección | Documenta | Sincronizar si cambia |
 |---|---|---|
-| `#providers` | las cuatro fuentes de IA, transportes, conexiones, adjuntos | `electron/ai/llm/presets.ts` |
+| `#providers` | las fuentes de IA (tu suscripción, clave API, modelo local; ninguna de pago en NoteFlow), transportes, conexiones, adjuntos | `electron/ai/llm/presets.ts` |
 | `#embeddings` | modelo, motor, almacenamiento, troceado, debounce, cifradas fuera | `electron/ai/aiWorker.ts`, `electron/ai/aiIndex.ts` |
 | `#relations` | normalización, umbrales de relacionadas y del grafo | `aiWorker.ts` (`relatedBySection`, `contentEdges`) |
 | `#rag` | búsqueda híbrida, top-k, tamaño de bloque, **system prompt del chat literal** | `electron/main.ts` (`CHAT_SYSTEM_BASE`, `buildChatContext`) |
@@ -233,18 +233,18 @@ páginas de hueco van **una cada vez y solo si la anterior funciona**.
 ## `/pricing`
 
 Fuente de verdad: **`.agents/context/monetization.md`** (§ "Visión de producto" y § "Precios"). Mensaje central: todo lo
-esencial es gratis y lo seguirá siendo; los planes compran comodidad, no capacidad. La página publica las
-cifras de precio (con IVA incluido: lo dicen la nota bajo las tarjetas, `#ai`/`#cloud` y la sección 3 de
-`/terms`) y van también al JSON-LD (`offers`); el checkout de Lemon Squeezy muestra el precio final.
+esencial es gratis y lo seguirá siendo, la IA incluida; el único plan de pago, NoteFlow Cloud, compra
+comodidad, no capacidad. La página publica las cifras de precio (con IVA incluido: lo dicen la nota bajo
+las tarjetas, `#cloud` y la sección 3 de `/terms`) y van también al JSON-LD (`offers`, una por tarjeta:
+Gratis a 0 y Cloud); el checkout de Lemon Squeezy muestra el precio final.
 
 | Sección | Sincronizar si cambia |
 |---|---|
 | `#free` | `.agents/context/monetization.md` § "Visión de producto" |
 | `#plans` | `.agents/context/monetization.md` § "Precios" y `src/lib/subscriptionPlans.ts` de la app |
-| `#ai` | catálogo de modelos curados **literal**: tabla `ai_models` de Supabase (última migración de catálogo en `supabase/migrations/`); añadir o retirar una fila **no** actualiza la web. El "≈14×" sale del `cost_index` de GET /models. No publicar el presupuesto en USD. Ver `.agents/context/monetization/managed-ai.md` |
+| `#ai` | no hay plan de IA: dice que el chat va con el proveedor del usuario (suscripción de ChatGPT, Claude o Copilot, clave API u Ollama), directo del dispositivo. Igual que `/ai#providers` y la etiqueta «Your subscription» de `src/i18n/{en,es}/aiPanel.ts` de la app |
 | `#cloud` | `.agents/context/cloud/versions.md` § "Límites, acceso y purga" (historial de 30 días) y `.agents/context/cloud/overview.md` § "Modos de cifrado" (cifrado dual) |
-| `#compare` | `.agents/context/monetization.md` § "Visión de producto" (planes gestionados frente a lo gratuito) |
-| `#privacy` | `.agents/context/monetization/managed-ai.md` § "Privacidad" + `/ai#privacy` |
+| `#compare` | Gratis frente a Cloud: `#cloud` y `.agents/context/monetization.md` § "Visión de producto" |
 
 La ruta de alta en la app que cita la página está desfasada: ver `.agents/context/web.md` § "Páginas
 legales" (ruta de borrado de cuenta).
@@ -309,12 +309,12 @@ fiel. **Los cambios de redacción legal son deliberados: no "mejorar" el texto d
 citan deben seguir siendo ciertos; **si cambia un proveedor, la cuota, el flujo de pagos o la
 arquitectura E2EE, revisar ambos textos y actualizar la fecha "Last updated"**:
 
-- proveedores (Supabase, Lemon Squeezy como MoR, OpenRouter);
+- proveedores (Supabase, Lemon Squeezy como MoR);
+- la IA no pasa por servidores de NoteFlow: va del dispositivo al proveedor que conecta el usuario
+  (sección 4 de `/privacy` y sección 6 de `/terms`, que también lleva el aviso sobre lo que genera la IA);
 - permisos y funciones de la app de Android (`noteflow-mobile/app.json`);
 - qué borra el borrado de cuenta y los plazos (inmediato en las apps, 30 días por email, logs ≤ 90 días;
   `supabase/functions/delete-account`);
-- asignación mensual de IA medida por el coste de cada petición, sin cifra publicada;
-- datos de medición por petición de la IA gestionada (espejo de las columnas de `usage_events`);
 - E2EE de Cloud sin reset de passphrase; edad mínima 14; licencia; email de contacto.
 
 **Licencia:** el `LICENSE` del repo es **GPL-3.0-or-later**. README, `package.json`, `/legal-notice` y

@@ -83,7 +83,7 @@ class MiniElement extends MiniNode {
 function parseHtml(html: string): MiniElement {
   const body = new MiniElement('body', new Map())
   const stack: MiniElement[] = [body]
-  const re = /<\/([a-z0-9]+)\s*>|<([a-z0-9]+)((?:\s+[a-z0-9-]+(?:="[^"]*")?)*)\s*\/?>|([^<]+)/gi
+  const re = /<\/([a-z0-9-]+)\s*>|<([a-z0-9-]+)((?:\s+[a-z0-9-]+(?:="[^"]*")?)*)\s*\/?>|([^<]+)/gi
   let m: RegExpExecArray | null
   while ((m = re.exec(html)) !== null) {
     const top = stack[stack.length - 1]

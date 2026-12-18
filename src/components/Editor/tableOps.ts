@@ -131,9 +131,9 @@ function selectionRect(state: EditorState): { info: TableInfo; rect: Rect } | nu
 
 // ── Reading ──────────────────────────────────────────────────────────────────
 
-/** A cell's text: its blocks (and hard breaks) joined with '\n'. */
+/** A cell's text: its blocks (and hard breaks) joined with '\n', a formula as its source. */
 export function cellText(cell: PMNode): string {
-  return cell.textBetween(0, cell.content.size, '\n', (leaf) => (leaf.type.name === 'hardBreak' ? '\n' : ''))
+  return cell.textBetween(0, cell.content.size, '\n', (leaf) => (leaf.type.name === 'hardBreak' ? '\n' : leaf.type.spec.leafText?.(leaf) ?? ''))
 }
 
 function cellGrid(info: TableInfo): PMNode[][] {

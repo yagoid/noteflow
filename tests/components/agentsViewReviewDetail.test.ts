@@ -83,6 +83,13 @@ describe('the detail of a task to review', () => {
     expect(requeued).toEqual(['rrrr1'])
   })
 
+  it('every event of its timeline has its date and its time', () => {
+    const block = { id: 'rrrr1', meta: { state: 'review', startedAt: new Date(2026, 10, 15, 9, 58).toISOString(), finishedAt: new Date(2026, 10, 15, 11, 5).toISOString() }, body: '' }
+    useAgentTasksStore.setState({ byId: { rrrr1: block } })
+    open('rrrr1')
+    expect(Array.from(host!.querySelectorAll('.av-d-tl time')).map((e) => e.textContent)).toEqual(['Nov 15, 09:58', 'Nov 15, 11:05'])
+  })
+
   it('a failed task keeps "Back to the queue" as its main button, not as an icon too', () => {
     open('ffff2')
     expect(host!.querySelector('.av-d-prim')?.textContent).toBe('Back to the queue')

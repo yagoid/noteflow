@@ -14,7 +14,7 @@
 // the store's generic portal (sign-in by email) on any failure.
 //
 // Auth: `Authorization: Bearer <Supabase access token>` — resolved to a user id
-// via /auth/v1/user (cloud-keys / ai-proxy pattern); the subscriptions query
+// via /auth/v1/user (cloud-keys pattern); the subscriptions query
 // then runs with the service role and an explicit user_id filter. Deploy WITH
 // JWT verification (the default; no --no-verify-jwt).
 //

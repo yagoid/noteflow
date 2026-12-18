@@ -261,7 +261,7 @@ interface CloudKeysFnResponse {
   json: unknown
 }
 
-/** POST to the cloud-keys Edge Function with a fresh access token (ai-proxy caller pattern). */
+/** POST to the cloud-keys Edge Function with a fresh access token. */
 async function callCloudKeysFn(route: 'setup' | 'unlock' | 'downgrade', body?: unknown): Promise<CloudKeysFnResponse> {
   const tokenResult = await account.getAccessTokenResult()
   if (!tokenResult.ok) throw accessTokenError(tokenResult.reason)

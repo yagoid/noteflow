@@ -14,3 +14,12 @@
           </uap:SupportedFileTypes>
         </uap:FileTypeAssociation>
       </uap:Extension>
+      <!-- NoteFlow's own export format: opening one imports it. -->
+      <uap:Extension Category="windows.fileTypeAssociation">
+        <uap:FileTypeAssociation Name="noteflow-export">
+          <uap:DisplayName>NoteFlow export</uap:DisplayName>
+          <uap:SupportedFileTypes>
+            <uap:FileType>.noteflow</uap:FileType>
+          </uap:SupportedFileTypes>
+        </uap:FileTypeAssociation>
+      </uap:Extension>

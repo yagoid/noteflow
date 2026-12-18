@@ -39,7 +39,8 @@
   o Shift+F10 actúa sobre lo que tiene el foco.
 - **Un solo menú:** respeta a quien ya hizo `preventDefault`, salvo en un campo de texto (captura +
   `stopPropagation`: gana al menú de la fila donde está). Al abrirse cierra los menús de la barra lateral con
-  un `click` sintético en `body`. Un menú nuevo en otra pieza solo tiene que hacer `preventDefault`: el
+  un `click` sintético en `body`. Un menú nuevo en otra pieza solo tiene que hacer `preventDefault` (o
+  `claimContextMenu`, de `lib/spellingClick.ts`, si quiere la palabra mal escrita de main): el
   escuchador de este va en `window` en burbuja, el último, así que nadie mira después si lo canceló.
 - **Corrector ortográfico:** sobre una superficie editable (salvo contraseñas) el menú **no** cancela el
   `contextmenu`, para que main reciba la palabra mal escrita, y espera su respuesta antes de abrirse; si
@@ -52,7 +53,8 @@
   Los submenús de `NoteContextMenu` y la tarjeta de `SyncStatusButton` no tienen vigilante de `mouseover`:
   pueden quedar abiertos hasta un click.
 - Un scroll lo cierra solo si mueve lo pulsado.
-- **Tablas:** el menú de la celda empieza por Cortar/Copiar/Pegar (`clipboardItems`) en vez de abrir este.
+- **Tablas:** el menú de la celda empieza por la corrección de la palabra marcada (`spellingItems`) y
+  Cortar/Copiar/Pegar (`clipboardItems`) en vez de abrir este.
 - Contraseñas: solo pegar y seleccionar todo. Solo lectura: solo copiar.
 
 Tests: `tests/lib/textContextMenu.test.ts`, `tests/components/textContextMenu.test.ts`,

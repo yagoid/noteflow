@@ -1,0 +1,12 @@
+{
+  "slug": "que-es-noteflow",
+  "group": "Qué es NoteFlow",
+  "lang": "es",
+  "description": "NoteFlow, la app de notas de escritorio para desarrolladores: notas en secciones a un clic, sincronizadas con tu GitHub, tareas que delegas a tus agentes de código y un CLI con su skill.",
+  "date": "2026-12-17",
+  "cta": {
+    "title": "¿Encaja con cómo trabajas?",
+    "text": "Lo esencial es gratis y tus notas se quedan en ficheros Markdown en tu disco.",
+    "webPrompt": "Lee {url} y, con lo que ves de este proyecto y de cómo trabajo, dime si NoteFlow me encajaría y para qué lo usaría aquí."
+  }
+}

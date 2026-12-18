@@ -71,7 +71,7 @@ export function agentTaskTextsOfDoc(doc: PMNode, ids: readonly string[]): Record
     if (node.isTextblock) return false
     if (node.type.name === TASK_ITEM_NODE) {
       const first = node.firstChild
-      if (first?.isTextblock) take(node.attrs.agentId, first.textBetween(0, first.content.size, ' ', ' '))
+      if (first?.isTextblock) take(node.attrs.agentId, first.textBetween(0, first.content.size, ' ', (leaf) => leaf.type.spec.leafText?.(leaf) ?? ' '))
     } else if (node.attrs.board !== undefined) {
       for (const column of normalizeBoard(node.attrs.board).columns) {
         for (const card of column.cards) take(card.agentId, card.md)

@@ -27,13 +27,14 @@ import { schemaExtensions } from '../../src/components/Editor/editorExtensions'
 import { htmlFromMarkdown, htmlToMarkdown } from '../../src/lib/markdownHtml'
 import { load, save, schema } from '../helpers/editorPipeline'
 import {
-  LIST_TYPES, ambiguity, genDoc, genMarkdown, list, listItem, makeRng, paragraph,
+  LIST_TYPES, ambiguity, genDoc, genMarkdown, list, listItem, makeRng, paragraph, sameDelims,
   type JNode, type ListType,
 } from '../helpers/docFuzz'
 import * as FIXTURES from '../helpers/roundTripFixtures'
 
 const SEEDS = Number(process.env.FUZZ_SEEDS ?? 4000)
 const MD_SEEDS = Math.ceil(SEEDS / 2)
+const FUZZ_TIMEOUT = Math.max(120_000, SEEDS * 10)
 
 // happy-dom keeps every parsed document alive until its pending tasks run: a
 // long synchronous loop runs out of memory unless it yields now and then.
@@ -54,7 +55,7 @@ function docOf(content: JNode[]): PMNode {
 function expectLossless(doc: PMNode, label: string): void {
   const md = save(doc)
   const back = load(md)
-  expect(back.toJSON(), `${label}\nmarkdown: ${JSON.stringify(md)}`).toEqual(doc.toJSON())
+  expect(sameDelims(back), `${label}\nmarkdown: ${JSON.stringify(md)}`).toEqual(sameDelims(doc))
   expect(save(back), label).toBe(md)
 }
 
@@ -87,7 +88,7 @@ function hasBreak(node: PMNode): boolean {
 
 describe('editor schema', () => {
   it('is built from the extensions Editor.tsx registers', () => {
-    for (const name of ['kanbanBoard', 'sectionRelation', 'taskItem', 'codeBlock', 'table', 'image']) {
+    for (const name of ['kanbanBoard', 'sectionRelation', 'taskItem', 'codeBlock', 'table', 'image', 'mathInline', 'mathBlock']) {
       expect(schema.nodes[name], name).toBeDefined()
     }
     expect(schema.topNodeType.spec.content).toBe('(block | topBlock)+')
@@ -203,8 +204,8 @@ describe('canonical sections are byte-identical', () => {
 })
 
 // Small fixed blocks for the exhaustive adjacency checks.
-type Kind = 'paragraph' | 'emptyParagraph' | 'heading' | 'hr' | 'code' | 'quote' | 'table' | 'table1' | 'tableW' | 'kanban' | ListType
-const KINDS: Kind[] = ['paragraph', 'emptyParagraph', 'heading', 'hr', 'code', 'quote', 'table', 'table1', 'tableW', 'kanban', ...LIST_TYPES]
+type Kind = 'paragraph' | 'emptyParagraph' | 'heading' | 'hr' | 'code' | 'math' | 'math1' | 'quote' | 'table' | 'table1' | 'tableW' | 'kanban' | ListType
+const KINDS: Kind[] = ['paragraph', 'emptyParagraph', 'heading', 'hr', 'code', 'math', 'math1', 'quote', 'table', 'table1', 'tableW', 'kanban', ...LIST_TYPES]
 
 const tableCell = (type: string, text: string, textAlign: string | null = null): JNode =>
   ({ type, attrs: { colspan: 1, rowspan: 1, colwidth: null, textAlign }, content: text ? [p(t(text))] : [p()] })
@@ -216,6 +217,8 @@ function block(kind: Kind, nestedLast = false): JNode {
     case 'heading': return { type: 'heading', attrs: { level: 2 }, content: [t('Title')] }
     case 'hr': return { type: 'horizontalRule' }
     case 'code': return { type: 'codeBlock', attrs: { language: 'js' }, content: [t('x = 1\n\ny = 2')] }
+    case 'math': return { type: 'mathBlock', attrs: { tex: '\nx = 1\n\n- y\n' } }
+    case 'math1': return { type: 'mathBlock', attrs: { tex: 'x' } }
     case 'quote': return { type: 'blockquote', content: [p(t('quote'))] }
     case 'table': {
       const cell = (type: string, text: string) => ({ type, attrs: { colspan: 1, rowspan: 1, colwidth: null, textAlign: null }, content: [p(t(text))] })
@@ -260,10 +263,11 @@ function withTrailingBreaks(node: JNode, n: number): JNode {
 }
 
 describe('lossless: documents the editor can hold', () => {
-  it('every pair of top-level block kinds, in both orders, with 0-2 breaks between them', () => {
+  it('every pair of top-level block kinds, in both orders, with 0-2 breaks between them', async () => {
     let checked = 0
     for (const a of KINDS) {
       for (const b of KINDS) {
+        await breathe()
         for (const nested of [false, true]) {
           for (const trailing of [0, 1, 2]) {
             const doc = docOf([p(t('start')), withTrailingBreaks(block(a, nested), trailing), block(b, nested), p(t('end'))])
@@ -275,7 +279,7 @@ describe('lossless: documents the editor can hold', () => {
       }
     }
     expect(checked).toBeGreaterThan(300)
-  })
+  }, 60_000)
 
   it('nested lists of every pair of kinds, with 0-3 breaks after the first one', () => {
     let checked = 0
@@ -327,7 +331,7 @@ describe('lossless: documents the editor can hold', () => {
     expect(mixedNeighbours).toBeGreaterThan(SEEDS * 0.03)
     // …and tables with column widths among them.
     expect(widthTables).toBeGreaterThan(SEEDS * 0.02)
-  }, 120_000)
+  }, FUZZ_TIMEOUT)
 })
 
 // A table left with one column (Delete column down to one) used to come back as
@@ -411,7 +415,7 @@ describe('stable: any markdown', () => {
       strict++
     }
     expect(strict).toBeGreaterThan(MD_SEEDS * 0.2)
-  }, 120_000)
+  }, FUZZ_TIMEOUT)
 })
 
 // Editing commands on a real editor instance: they mustn't build documents the

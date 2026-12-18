@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n/useT'
 import { clipboardKey } from '../lib/platform'
+import { askSpelling, canAskSpelling, isContextMenuTaken, isFromKeyboard } from '../lib/spellingClick'
 import { menuKeyAction, stepFocus } from '../lib/tableControls'
 import { runTextCommand, spellingFits, textFieldOf, textMenuContext, type TextMenuContext } from '../lib/textCommands'
 import { suggestionOf, textMenuGroups, type TextMenuCommand, type TextMenuSpelling } from '../lib/textContextMenu'
@@ -12,19 +13,12 @@ const POINTER_EVENTS = [
   'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout', 'click', 'dblclick', 'auxclick', 'contextmenu',
 ] as const
 const OVERLAY = '[role="menu"], [data-overlay]'
-/** How long a right click on editable text waits for main's spelling answer, at most. */
-const SPELLING_WAIT_MS = 150
-/** How far (CSS px) main's point of the click may be from the page's: rounding and zoom. */
-const SPELLING_POINT_SLACK = 3
-
-/** Opened with the menu key / Shift+F10 (Chromium gives that event no pointer). */
-const isFromKeyboard = (e: MouseEvent) => (e as PointerEvent).pointerType === ''
 
 /**
  * The right-click menu over text, in every window (main.tsx): the note editor, any text
- * field and selected or chat text. A click another menu took (preventDefault) isn't its
- * own — except in a text field, whose menu wins over the one of the row it sits in. The
- * focus and the selection stay where they were; the keys are read in the capture phase,
+ * field and selected or chat text. A click another menu took (preventDefault, or
+ * claimContextMenu) isn't its own — except in a text field, whose menu wins over the one
+ * of the row it sits in. The focus and the selection stay where they were; the keys are read in the capture phase,
  * by a listener registered before the app's own (it must render before <App />). So are
  * the pointer events on the menu: nobody else sees them, so a popover that closes on a
  * press outside or when the pointer leaves it stays up under its own text's menu.
@@ -53,17 +47,10 @@ export function TextContextMenu() {
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    // The right click waiting for main's spelling answer (spellcheck:context). A late answer of an
-    // earlier click (main was busy) must not be taken for it: they are paired by the point clicked
-    // (not for the menu key, whose point is Chromium's), and the word must be the one there (show).
-    let spellingWait: { x: number; y: number; byKeyboard: boolean; done: (spelling: TextMenuSpelling | null) => void } | null = null
-    const close = () => { clearTimeout(timer); spellingWait = null; setMenu(null) }
-    const offSpelling = window.noteflow.onSpellcheckContext?.(({ word, suggestions, x, y }) => {
-      const wait = spellingWait
-      if (!wait) return
-      if (!wait.byKeyboard && (Math.abs(x - wait.x) > SPELLING_POINT_SLACK || Math.abs(y - wait.y) > SPELLING_POINT_SLACK)) return
-      wait.done(word ? { word, suggestions } : null)
-    })
+    // The right click waiting for main's spelling answer.
+    let stopWaiting: (() => void) | undefined
+    const cancelPending = () => { clearTimeout(timer); stopWaiting?.() }
+    const close = () => { cancelPending(); setMenu(null) }
 
     const open = (e: MouseEvent) => {
       const byKeyboard = isFromKeyboard(e)
@@ -77,17 +64,14 @@ export function TextContextMenu() {
       const first = textMenuContext(el, e.clientX, e.clientY, byKeyboard)
       if (!first) return
       // Editable text: main is told about the click only if nobody cancels it.
-      const spellable = !!offSpelling && first.target.editable && !first.target.secret
+      const spellable = canAskSpelling() && first.target.editable && !first.target.secret
       if (!spellable) e.preventDefault()
       // The sidebar's context menus close on a window click, which a right click isn't.
       const others = Array.from(document.querySelectorAll('[data-overlay]'))
       if (others.some((o) => !o.contains(el))) document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-      clearTimeout(timer)
-      spellingWait = null
+      cancelPending()
       // Once the selection the press has just made has reached the editor.
       const show = (spelling: TextMenuSpelling | null) => {
-        spellingWait = null
-        clearTimeout(timer)
         timer = setTimeout(() => {
           const ctx = textMenuContext(el, e.clientX, e.clientY, byKeyboard)
           if (!ctx) return
@@ -99,8 +83,7 @@ export function TextContextMenu() {
         }, 0)
       }
       if (!spellable) return show(null)
-      spellingWait = { x: e.clientX, y: e.clientY, byKeyboard, done: show }
-      timer = setTimeout(() => spellingWait?.done(null), SPELLING_WAIT_MS)
+      stopWaiting = askSpelling(e, show)
     }
     const onFieldContextMenu = (e: MouseEvent) => {
       const el = isFromKeyboard(e) ? document.activeElement : e.target
@@ -110,7 +93,8 @@ export function TextContextMenu() {
       open(e)
     }
     const onContextMenu = (e: MouseEvent) => {
-      if (!e.defaultPrevented) open(e)
+      if (isContextMenuTaken(e)) cancelPending()
+      else open(e)
     }
     const onKeyDown = (e: KeyboardEvent) => {
       const { open: isOpen, items, focus, run } = live.current
@@ -161,8 +145,7 @@ export function TextContextMenu() {
     window.addEventListener('resize', close)
     window.addEventListener('blur', close)
     return () => {
-      clearTimeout(timer)
-      offSpelling?.()
+      cancelPending()
       for (const type of POINTER_EVENTS) window.removeEventListener(type, onPointer, true)
       window.removeEventListener('contextmenu', onFieldContextMenu, true)
       window.removeEventListener('contextmenu', onContextMenu)

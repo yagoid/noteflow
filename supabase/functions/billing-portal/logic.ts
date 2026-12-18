@@ -46,7 +46,7 @@ export interface PortalSubscriptionRow {
 export const LEMONSQUEEZY_API_BASE = 'https://api.lemonsqueezy.com/v1'
 const LEMONSQUEEZY_TIMEOUT_MS = 10_000
 
-/** Error body shape shared with the desktop client (same as cloud-keys / ai-proxy). */
+/** Error body shape shared with the desktop client (same as cloud-keys). */
 export function portalErrorBody(message: string, code: string): { error: { message: string; code: string } } {
   return { error: { message, code } }
 }

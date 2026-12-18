@@ -4,12 +4,12 @@
 /**
  * Editor UI that is NOT ProseMirror text: NodeView widgets with their own fields
  * (the kanban board) and the popups they portal to <body> (kanban menu, kanban
- * card deadline/importance pickers, the task item menu). Events born there must
+ * card deadline/importance pickers, the task item menu, a formula's field). Events born there must
  * not drive the editor's own wrapper handlers (image paste/drop, Enter…), which act on the
  * ProseMirror selection — possibly a NodeSelection on the very board.
  */
 export const EDITOR_WIDGET_SELECTOR =
-  '[data-kanban-interactive], .kanban-menu, .task-deadline-popover, .task-importance-popover, .task-menu'
+  '[data-kanban-interactive], .kanban-menu, .task-deadline-popover, .task-importance-popover, .task-menu, .math-popover'
 
 interface ClosestTarget {
   closest(selector: string): unknown

@@ -4,18 +4,20 @@ import type { Editor } from '@tiptap/react'
 import {
   AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDown01, ArrowDown10, ArrowDownAZ, ArrowDownZA,
   ArrowLeft, ArrowRight, ArrowUp, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd,
-  BetweenVerticalStart, ClipboardCopy, ClipboardPaste, Copy, Eraser, FoldHorizontal, Lock, Scissors, Table as TableIcon, Trash2, type LucideIcon,
+  BetweenVerticalStart, ClipboardCopy, ClipboardPaste, Copy, Eraser, EyeOff, FoldHorizontal, Lock, Scissors, SpellCheck, Table as TableIcon, Trash2, type LucideIcon,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import {
-  focusableItems, menuKeyAction, placeMenu, stepFocus, type ClipboardAction, type TableAction, type TableMenuIcon,
+  focusableItems, menuKeyAction, placeMenu, stepFocus, type ClipboardAction, type SpellingAction, type TableAction, type TableMenuIcon,
 } from '../../lib/tableControls'
-import { runEditorClipboard } from '../../lib/textCommands'
+import { runEditorClipboard, runTextCommand } from '../../lib/textCommands'
 import type { TableAlign } from '../../lib/tableData'
 import { tablePosOfDom } from './tableDom'
 import { runTableAction, tableMenuEntries, type TableMenuState } from './tableMenus'
 
 const ICONS: Record<TableMenuIcon, LucideIcon> = {
+  suggest: SpellCheck,
+  ignoreWord: EyeOff,
   cut: Scissors,
   copy: ClipboardCopy,
   paste: ClipboardPaste,
@@ -80,6 +82,7 @@ export function TableMenu({ editor, menu, onClose }: { editor: Editor; menu: Tab
   const tablePos = tablePosOfDom(editor.view, menu.table)
   const entries = tablePos === null ? [] : tableMenuEntries(editor, tablePos, menu.spec, t, {
     columnWidths: !!menu.columnWidths, clipboard: menu.placement === 'point' && editor.isEditable,
+    spelling: menu.misspelled?.target.spelling,
   })
   const items = focusableItems(entries)
   const empty = entries.length === 0
@@ -95,9 +98,10 @@ export function TableMenu({ editor, menu, onClose }: { editor: Editor; menu: Tab
     setPos((p) => (p && p.left === next.left && p.top === next.top ? p : next))
   }, [menu.anchor, menu.placement, entries.length])
 
-  const run = (action: TableAction | ClipboardAction) => {
+  const run = (action: TableAction | ClipboardAction | SpellingAction) => {
     if (action.type !== 'align') onClose()
     if (action.type === 'clipboard') { runEditorClipboard(editor, action.command); return }
+    if (action.type === 'spelling') { if (menu.misspelled) runTextCommand(menu.misspelled, action.command); return }
     ownChangeRef.current = true
     try {
       runTableAction(editor, menu.table, action)
@@ -225,7 +229,7 @@ export function TableMenu({ editor, menu, onClose }: { editor: Editor; menu: Tab
                 // aria-disabled, not disabled: a disabled button shows no tooltip (`title` = why).
                 aria-disabled={entry.disabled || undefined}
                 title={entry.reason}
-                className={`nf-table-menu-item${entry.danger ? ' is-danger' : ''}${entry === focused ? ' is-focused' : ''}`}
+                className={`nf-table-menu-item${entry.danger ? ' is-danger' : ''}${entry.strong ? ' is-strong' : ''}${entry === focused ? ' is-focused' : ''}`}
                 onMouseEnter={() => setFocus(entry.disabled ? -1 : items.indexOf(entry))}
                 onClick={() => { if (!entry.disabled) run(entry.action) }}
               >
