@@ -45,7 +45,7 @@ export const aiPanel = {
     stop: '停止',
     send: '发送',
 
-    notConfigured: '登录你的 AI 订阅，或使用 API 密钥或本地模型，与笔记对话。',
+    notConfigured: '登录你的 AI 订阅，或使用 API 密钥、本地模型，与笔记对话。',
     configureProvider: '配置服务商',
 
     historyTooltip: '聊天记录',
