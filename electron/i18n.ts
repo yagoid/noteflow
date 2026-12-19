@@ -8,7 +8,7 @@
 // text), so there is nothing to translate there. The sync engine also takes the
 // label of the conflict copies it creates from here (injected by main.ts).
 
-export type Lang = 'en' | 'es'
+export type Lang = 'en' | 'es' | 'zh-CN'
 export type LanguageSetting = Lang | 'system'
 
 export interface TrayMessages {
@@ -517,18 +517,182 @@ const es: Messages = {
   },
 }
 
+const zhCN: Messages = {
+  subscription: { pending: '正在更改连接，请稍候。', invalid: '订阅连接无效。', noModels: '你的 ChatGPT 账号没有可用模型。', connect: '请在「设置 → AI」中连接订阅并选择模型。', changed: '已连接的账号发生变化，请检查所选账号后重试。' },
+  claudePlan: {
+    install: '安装最新版原生 Claude Code CLI，然后运行 claude auth login 登录。',
+    changed: '已登录的 Claude 账号发生变化。请在 NoteFlow 中断开并重新连接 Claude，以使用此账号。',
+    session: '请运行 claude auth login 登录 Claude 订阅账号。若已登录，请更新 Claude Code。',
+    cancelled: '已取消 Claude 请求。', timeout: 'Claude Code 响应超时。',
+    reply: 'Claude Code 返回的响应不完整或无效，请重试。',
+    failure: 'Claude Code 无法完成请求，请检查网络连接、订阅用量和所选模型。',
+    textOnly: 'Claude 订阅连接仅接受文本，请移除图片和 PDF 附件。',
+  },
+  tray: {
+    tooltip: 'NoteFlow — 快速笔记',
+    tooltipShortcutUnavailable: 'NoteFlow — 快捷键不可用 (Ctrl+Shift+Space)',
+    open: '打开 NoteFlow',
+    newNote: '新建笔记',
+    openNotesFolder: '打开笔记文件夹',
+    quit: '退出',
+  },
+  notifications: {
+    updateDownloadedTitle: '更新已下载',
+    updateDownloadedBody: '将 NoteFlow 拖入「应用程序」文件夹完成更新，然后重新打开。',
+  },
+  dialogs: {
+    chooseNotesFolder: '选择笔记文件夹',
+    exportNote: '导出笔记',
+    chooseDestinationFolder: '选择目标文件夹',
+    exportNotes: '导出笔记',
+    importNotes: '导入笔记',
+    chooseMarkdownFolder: '选择 Markdown 笔记文件夹',
+    importNotion: '导入 Notion 导出文件',
+    importGoogleKeep: '导入 Google Keep 导出文件',
+    importOneNote: '导入 OneNote 页面 (.mht)',
+    importOneNoteFolder: '选择包含 OneNote .mht 文件的文件夹',
+    addFilesToProfile: '为个人资料添加文件',
+    attachFilesToChat: '为聊天添加附件',
+    linkFiles: '链接文件',
+    relocateLinkedFile: '定位链接文件',
+    linkFilterAllFiles: '所有文件',
+    linkFilterMarkdown: 'Markdown',
+    chooseAgentFolder: '为此笔记选择项目文件夹',
+    agentApproveCommand: '使用此命令运行你的任务？',
+    agentApproveCommandDetail:
+      'NoteFlow 将在笔记的项目文件夹中打开终端，运行此命令并将任务交给它。仅在你本人于「设置 → 智能体任务」中填写了此命令时才继续。命令更改后会再次询问。',
+    agentApproveCommandConfirm: '使用此命令运行任务',
+    agentApproveUrl: '使用此链接打开你的任务？',
+    agentApproveUrlDetail:
+      'NoteFlow 会填入提示词（任务和你选中的文本）及笔记的项目文件夹并打开此链接。仅在你本人于「设置 → 智能体任务」中填写了此链接时才继续。链接更改后会再次询问。',
+    agentApproveUrlWeb: '这是网页链接，含有笔记内容的提示词会随网址发送到目标服务器。',
+    agentApproveUrlConfirm: '使用此链接打开任务',
+    agentApproveCancel: '取消',
+    agentRemoteEnable: '允许其他设备在本机运行智能体？',
+    agentRemoteEnableDetail:
+      '与本机配对的设备将能在无人值守的情况下启动本机终端中的 AI 智能体，运行它们请求的任务。仅限在本机设有项目文件夹的笔记。请确认是你本人开启了此功能后再继续。',
+    agentRemoteEnableAllNote:
+      '当前为全部权限，智能体无需询问即可在项目文件夹中运行命令。稍后可立即改为「仅编辑」。',
+    agentRemoteEnableConfirm: '允许来自其他设备的请求',
+    agentRemoteAll: '允许智能体无需询问即可运行命令？',
+    agentRemoteAllDetail:
+      '其他设备请求本机运行任务时，智能体无需询问即可在项目文件夹中运行命令。请确认是你本人选择了此选项后再继续。',
+    agentRemoteAllConfirm: '无需询问即可运行命令',
+    agentRemotePair: '将新设备与本机配对？',
+    agentRemotePairDetail:
+      'NoteFlow 将生成配对码。任何持有码的人都能请求本机运行智能体处理你的任务。仅在配对自己的设备时才继续。',
+    agentRemotePairConfirm: '生成配对码',
+  },
+  chatErrors: {
+    assistantOff: 'AI 助手已关闭。可在「设置 → AI」中重新开启。',
+  },
+  llmConnection: {
+    local: '无法连接 {url}。请检查服务器是否运行（使用 Ollama 时，请打开应用或运行 ollama serve），并确认地址正确。',
+    remote: '无法连接 {url}。请检查网络连接和服务器地址。',
+  },
+  chatTools: {
+    untitled: '未命名',
+    someNote: '笔记',
+    someGroup: '分组',
+    someFolder: '文件夹',
+    running: {
+      listNotes: '正在获取笔记列表…',
+      readNote: '正在读取「{title}」…',
+      listGroups: '正在获取分组列表…',
+      searchFor: '正在搜索「{query}」…',
+      searchNotes: '正在搜索笔记…',
+      createNoteNamed: '正在创建笔记「{title}」…',
+      createNote: '正在创建笔记…',
+      updateNote: '正在更新「{title}」…',
+      addSectionNamed: '正在添加分区「{name}」…',
+      addSection: '正在添加分区…',
+      editSection: '正在编辑「{title}」的分区…',
+      renameSection: '正在重命名「{title}」的分区…',
+      createGroupNamed: '正在创建分组「{name}」…',
+      createGroup: '正在创建分组…',
+      createFolderNamed: '正在创建文件夹「{name}」…',
+      createFolder: '正在创建文件夹…',
+      renameGroup: '正在重命名分组「{name}」…',
+      renameFolder: '正在重命名文件夹「{name}」…',
+      deleteNote: '正在删除「{title}」…',
+      deleteSection: '正在删除「{title}」的分区…',
+      deleteGroup: '正在删除分组「{name}」…',
+      deleteFolder: '正在删除文件夹「{name}」…',
+    },
+    done: {
+      listedNotes: { one: '已列出 1 篇笔记', other: '已列出 {count} 篇笔记' },
+      listedGroups: { one: '已列出 1 个分组', other: '已列出 {count} 个分组' },
+      readNote: '已读取「{title}」',
+      searchUnavailable: '搜索不可用',
+      noMatches: '无匹配项',
+      foundMatches: { one: '找到 1 个匹配项', other: '找到 {count} 个匹配项' },
+      createdNote: '已创建笔记「{title}」',
+      updatedNote: '已更新「{title}」',
+      addedSection: '已添加分区「{name}」',
+      updatedSection: '已更新分区',
+      renamedSection: '已重命名分区',
+      createdGroup: '已创建分组「{name}」',
+      createdFolder: '已创建文件夹「{name}」',
+      renamedGroup: '已重命名分组',
+      renamedFolder: '已重命名文件夹',
+      unlinkedNote: '已解除「{title}」的链接',
+      deletedNote: '已删除笔记「{title}」',
+      deletedSection: '已删除分区',
+      deletedGroup: '已删除分组',
+      deletedFolder: '已删除文件夹',
+      cancelled: '已取消',
+    },
+    failed: {
+      noteNotFound: '找不到笔记',
+      sectionNotFound: '在「{title}」中找不到分区',
+      groupNotFound: '找不到分组',
+      folderNotFound: '找不到文件夹',
+      encrypted: '无法编辑加密笔记',
+      linkedStructure: '链接笔记仅允许编辑正文',
+      hiddenFromAi: '此笔记对 AI 隐藏',
+      linkedWrite: '无法写入链接文件：{error}',
+      unknownTool: '未知工具：{name}',
+      toolFailed: '失败：{error}',
+    },
+    target: {
+      linkedNote: '链接笔记「{title}」（仅从 NoteFlow 解除链接，不删除文件）',
+      note: '笔记「{title}」',
+      unknownNote: '未知笔记（未找到 ID {id}，可能已删除）',
+      section: '笔记「{title}」中的分区「{name}」',
+      sectionGone: '已不存在的分区',
+      group: '分组「{name}」（保留其中的笔记并移至未分组）',
+      groupGone: '已不存在的分组',
+      folder: '文件夹「{name}」（其中的笔记仍属于原分组）',
+      folderGone: '已不存在的文件夹',
+    },
+  },
+  sync: {
+    conflictCopy: '冲突副本',
+    unencryptedCopy: '未加密副本',
+    conflictMarkers: {
+      local: '⚠️ 同步冲突（{time}），来自 {device} 的版本：',
+      remote: '⚠️ 同步冲突，已同步的版本：',
+      end: '⚠️ 同步冲突结束',
+    },
+  },
+}
+
 /**
  * Resolves a persisted setting to a concrete language. For 'system' we read the
  * OS locale lazily via `getLocale` (Electron's `app.getLocale()` is only
  * reliable after `whenReady`, so the caller passes it as a thunk).
  */
 export function resolveLang(setting: LanguageSetting | undefined, getLocale: () => string): Lang {
-  if (setting === 'en' || setting === 'es') return setting
-  return getLocale().toLowerCase().startsWith('es') ? 'es' : 'en'
+  if (setting === 'en' || setting === 'es' || setting === 'zh-CN') return setting
+  const locale = getLocale()
+  // An explicit script takes precedence over the region (e.g. zh-Hant-CN).
+  const [language, variant] = (locale || '').toLowerCase().split(/[-_]/)
+  if (language === 'zh' && ['cn', 'sg', 'hans'].includes(variant)) return 'zh-CN'
+  return language === 'es' ? 'es' : 'en'
 }
 
 export function getMessages(lang: Lang): Messages {
-  return lang === 'es' ? es : en
+  return lang === 'zh-CN' ? zhCN : lang === 'es' ? es : en
 }
 
 /** Fills `{key}` placeholders (same contract as the renderer's `tf` in src/i18n/format.ts). */

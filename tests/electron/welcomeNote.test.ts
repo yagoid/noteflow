@@ -75,6 +75,10 @@ describe('buildWelcomeNote', () => {
   it('follows the UI language, with the same structure in English and Spanish', () => {
     const en = buildWelcomeNote('en', 'win32', NOW, counterIds())
     const es = buildWelcomeNote('es', 'win32', NOW, counterIds())
+    const zh = buildWelcomeNote('zh-CN', 'linux', NOW, counterIds())
+    expect(zh.title).toBe('欢迎使用 NoteFlow')
+    expect(zh.sections.length).toBe(en.sections.length)
+    expect(zh.sections[0].content).toContain('不会同步')
     expect(es.title).toBe('Bienvenida a NoteFlow')
     expect(es.sections.map((s) => s.name)).not.toEqual(en.sections.map((s) => s.name))
     expect(es.sections.length).toBe(en.sections.length)

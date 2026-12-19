@@ -242,7 +242,8 @@ Cloud **no** los borra (apagar Cloud conserva el estado para la misma cuenta); l
   diferencias en el centro de un diff: no se alinea).
 - **Un bloque ⚠️ existente es opaco**: ni se parte ni se anida; si un lado lo resolvió y el otro no lo
   tocó, gana la resolución. Se reconocen las marcas EN/ES y las de clientes viejos, y se toleran bloques
-  anidados o sueltos heredados sin perder texto.
+  anidados o sueltos heredados sin perder texto. Las marcas en chino (`zh-CN`) no se reconocen: el bloque
+  se fusiona como texto corriente (no se pierde nada, puede quedar un bloque dentro de otro).
 - **Etiquetas de las marcas:** las de main (`sync.conflictMarkers` de `electron/i18n.ts`, con el equipo que
   fusiona y la hora; el CLI nombra `hostname (CLI)`) o, en el renderer, las de `editor.conflictMarkers`
   («version that was being edited» / «version already saved», sin hora). La línea de cierre es la misma en

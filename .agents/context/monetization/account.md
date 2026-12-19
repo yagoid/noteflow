@@ -114,7 +114,7 @@ de reutilizar uno muerto hasta su caducidad local.
 `AccountOpResult` lleva, además del `error` en inglés (para logs), un `errorCode` de la unión cerrada
 `AccountErrorCode`, para que el renderer pinte el mensaje en el idioma de la app. La unión está
 triplicada (`electron/account.ts` → `src/types/index.ts` → una clave por código en
-`settings.account.errors` de EN/ES) y el test `tests/electron/accountErrorCodes.test.ts` fija el
+`settings.account.errors` de cada idioma) y el test `tests/electron/accountErrorCodes.test.ts` fija el
 espejo: un código nuevo va a los tres sitios.
 
 No hay `expiredCode`: GoTrue responde igual a un código equivocado y a uno caducado (`otp_expired`),

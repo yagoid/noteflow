@@ -1,4 +1,5 @@
 import { en, type Messages } from './en'
+import { zhCN } from './zh-CN'
 import { es } from './es'
 import type { Lang, LanguageSetting } from './types'
 
@@ -11,16 +12,19 @@ export { tf, plural } from './format'
 
 /** Returns the message tree for a resolved language. */
 export function getMessages(lang: Lang): Messages {
-  return lang === 'es' ? es : en
+  return lang === 'zh-CN' ? zhCN : lang === 'es' ? es : en
 }
 
 /**
  * Resolves a user setting to a concrete language. For 'system' we read the
  * browser locale (Electron mirrors the OS locale into `navigator.language`) and
- * fall back to English for anything that is not Spanish.
+ * fall back to English for unsupported locales.
  */
 export function resolveLang(setting: LanguageSetting): Lang {
-  if (setting === 'en' || setting === 'es') return setting
+  if (setting === 'en' || setting === 'es' || setting === 'zh-CN') return setting
   const locale = typeof navigator !== 'undefined' ? navigator.language : ''
-  return locale?.toLowerCase().startsWith('es') ? 'es' : 'en'
+  // An explicit script takes precedence over the region (e.g. zh-Hant-CN).
+  const [language, variant] = (locale || '').toLowerCase().split(/[-_]/)
+  if (language === 'zh' && ['cn', 'sg', 'hans'].includes(variant)) return 'zh-CN'
+  return language === 'es' ? 'es' : 'en'
 }

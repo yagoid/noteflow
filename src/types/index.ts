@@ -1056,9 +1056,9 @@ declare global {
       getUiZoom: () => number
       getUiSettings: () => UiSettings
       setUiSettings: (patch: UiSettings) => Promise<void>
-      getLanguage: () => 'en' | 'es' | 'system'
-      setLanguage: (setting: 'en' | 'es' | 'system') => void
-      onLanguageChanged: (cb: (setting: 'en' | 'es' | 'system') => void) => () => void
+      getLanguage: () => import('../i18n/types').LanguageSetting
+      setLanguage: (setting: import('../i18n/types').LanguageSetting) => void
+      onLanguageChanged: (cb: (setting: import('../i18n/types').LanguageSetting) => void) => () => void
       getLoginItem: () => Promise<{ openAtLogin: boolean }>
       setLoginItem: (enabled: boolean) => Promise<void>
       getSkillSync: () => Promise<{ enabled: boolean }>

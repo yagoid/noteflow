@@ -38,11 +38,15 @@ export const settings = {
     system: 'System',
     english: 'English',
     spanish: 'Español',
+    chinese: '简体中文',
     // Secondary line under the "System" option showing the detected language.
     detected: 'Detected: {lang}',
     // Activity section (ActivitySummary): totals cards on top, then the notes
     // touched on the most days of the last 4 weeks, one strip of days per note.
     activity: {
+      cellFormat: 'EEE d MMM',
+      sinceFormat: 'MMM yyyy',
+      axisFormat: 'd MMM',
       title: 'Activity',
       // Right of the title: month + year of the oldest note ("since Oct 2025").
       since: 'since {date}',

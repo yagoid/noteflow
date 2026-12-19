@@ -39,7 +39,25 @@ const es = {
     textOnly: 'Esta conexión solo admite adjuntos de texto.',
     models: 'Esta cuenta no tiene modelos de ChatGPT disponibles.',
 };
-function chatGptMessages(lang) { return lang === 'es' ? es : en; }
+const zhCN = {
+    keyring: '请解锁系统钥匙串以连接 ChatGPT。',
+    store: '无法打开已保存的 ChatGPT 账号。',
+    busy: '正在执行其他 ChatGPT 账号操作。',
+    signIn: '请在 AI 设置中选择「使用 ChatGPT 继续」以连接账号。',
+    identity: 'OpenAI 无法验证所选 ChatGPT 账号，请重新登录。',
+    denied: '尚未授予 ChatGPT 订阅访问权限，可在 AI 设置中启用。',
+    timeout: 'ChatGPT 登录已过期，请在 AI 设置中重新开始。',
+    cancelled: '已取消 ChatGPT 登录。',
+    browser: '返回 NoteFlow 完成登录。',
+    remoteLogout: '已在本机退出登录。请打开 ChatGPT「设置 → 用量」确认连接已断开。',
+    service: 'ChatGPT 无法完成请求。',
+    quota: '已达到 ChatGPT 使用上限。请在 ChatGPT「设置 → 用量」中查看应用限额。',
+    stream: 'ChatGPT 在完成回复前停止了响应。',
+    tools: 'ChatGPT 返回了无效的笔记操作。',
+    textOnly: '此连接仅接受文本附件。',
+    models: '此账号没有可用的 ChatGPT 模型。',
+};
+function chatGptMessages(lang) { return lang === 'zh-CN' ? zhCN : lang === 'es' ? es : en; }
 // Only known-format service codes are shown. Never echo token payloads or request bodies.
 class ChatGptHttpError extends Error {
     constructor(lang, status, code) {

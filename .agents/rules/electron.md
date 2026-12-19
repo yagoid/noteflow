@@ -24,7 +24,7 @@ desde la tabla de zonas de `AGENTS.md`.
   vez: `electron/main.ts` (`ipcMain.handle`/`on`), `electron/preload.ts` y su tipo en
   `src/types/index.ts`. Convenciones en `.agents/context/architecture.md` § "Arquitectura IPC (Electron)".
 - Los textos que muestra el main (bandeja, diálogos nativos, menús) salen de `electron/i18n.ts`, espejo
-  del renderer: una clave nueva va en inglés y en español.
+  del renderer: una clave nueva va en inglés, en español y en chino simplificado.
 - El formato de nota en disco tiene tres espejos (`electron/noteFormat.ts`, `src/lib/noteUtils.ts`,
   `cli/noteflow.js`): ver `.agents/rules/note-format.md`.
 - La sincronización (`githubSync.ts`, `cloudSync*.ts`, `syncProvider.ts`, `sectionMerge.ts`) puede perder

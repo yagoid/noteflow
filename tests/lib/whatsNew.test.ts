@@ -16,6 +16,7 @@ import * as mainSide from '../../electron/whatsNewSeen'
 import { EXTRAS_KEYS, WHATS_NEW_SLIDES } from '../../src/components/WhatsNew/whatsNewSlides'
 import { en } from '../../src/i18n/en'
 import { es } from '../../src/i18n/es'
+import { zhCN } from '../../src/i18n/zh-CN'
 
 const DECK: TourSlideRef[] = [
   { id: 'sections', since: '2.2.0' },
@@ -225,12 +226,12 @@ describe('the deck (whatsNewSlides.ts)', () => {
     expect(WHATS_NEW_SLIDES[WHATS_NEW_SLIDES.length - 1].release).toBeFalsy()
   })
 
-  it('links out: https, with a label in EN and ES', () => {
+  it('links out: https, with a label in every language', () => {
     const links = WHATS_NEW_SLIDES.flatMap((s) => (s.link ? [s.link] : []))
     expect(links.length).toBeGreaterThan(0)
     for (const link of links) {
       expect(new URL(link.url).protocol, link.url).toBe('https:')
-      for (const dict of [en, es]) expect(dict.whatsNew.links[link.id].trim(), link.id).not.toBe('')
+      for (const dict of [en, es, zhCN]) expect(dict.whatsNew.links[link.id].trim(), link.id).not.toBe('')
     }
   })
 
@@ -244,7 +245,7 @@ describe('the deck (whatsNewSlides.ts)', () => {
     expect(extras.length).toBeGreaterThan(0)
     const allowed = Object.keys(EXTRAS_KEYS)
     for (const extra of extras) {
-      for (const dict of [en, es]) {
+      for (const dict of [en, es, zhCN]) {
         const label = dict.whatsNew.extras[extra.id]
         const info = dict.whatsNew.extrasInfo[extra.id]
         expect(label.trim(), extra.id).not.toBe('')
@@ -259,7 +260,7 @@ describe('the deck (whatsNewSlides.ts)', () => {
   it('every {placeholder} of a slide body is one of its shortcut ids', () => {
     for (const slide of WHATS_NEW_SLIDES) {
       const keyIds = new Set(slide.keys.map((k) => k.id))
-      for (const dict of [en, es]) {
+      for (const dict of [en, es, zhCN]) {
         const body = dict.whatsNew.slides[slide.i18nKey].body
         for (const m of body.matchAll(/\{(\w+)\}/g)) expect(keyIds, `${slide.id}: {${m[1]}}`).toContain(m[1])
       }

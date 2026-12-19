@@ -158,7 +158,7 @@ const numberFormats = new Map<string, Intl.NumberFormat>()
  * own cell is written (`minDecimals` / `maxDecimals`), the average with up to 2.
  */
 export function formatCellNumber(n: number, lang: string, maxDecimals: number, minDecimals = maxDecimals): string {
-  const locale = lang === 'es' ? 'es-ES' : 'en-US'
+  const locale = lang === 'zh-CN' ? lang : lang === 'es' ? 'es-ES' : 'en-US'
   const max = Math.min(Math.max(maxDecimals, 0), 20)
   const min = Math.min(Math.max(minDecimals, 0), max)
   const key = `${locale}:${min}:${max}`

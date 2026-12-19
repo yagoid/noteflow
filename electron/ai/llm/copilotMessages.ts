@@ -40,4 +40,24 @@ const es: typeof en = {
   attachment: 'Esta conexión de Copilot admite texto. Quita la imagen o el PDF para continuar.',
 }
 
-export const copilotMessages = (lang: Lang) => lang === 'es' ? es : en
+const zhCN: typeof en = {
+  title: '连接 GitHub Copilot',
+  code: '在 GitHub 输入此代码以授权 NoteFlow',
+  open: '复制代码并打开 GitHub',
+  cancel: '取消',
+  cancelled: '已取消 Copilot 登录。',
+  expired: 'GitHub 代码已过期，请重新连接。',
+  auth: 'GitHub 无法授权此连接，请重新登录。',
+  scope: 'GitHub 授予的权限超出所请求的个人资料访问范围。NoteFlow 已丢弃该令牌。',
+  keyring: '请解锁系统钥匙串以使用 Copilot 订阅。',
+  signIn: '请在「设置 → AI」中连接 GitHub Copilot 账号。',
+  models: 'GitHub 没有返回已启用的 Copilot 模型。请检查订阅和组织策略。',
+  runtime: '无法启动 Copilot 运行时，请重新安装 NoteFlow 后重试。',
+  request: 'Copilot 无法完成请求，请检查网络连接、订阅和可用额度。',
+  unauthorized: 'GitHub 拒绝了此 Copilot 授权，请在「设置 → AI」中重新连接。',
+  quota: '已达到 Copilot 额度或速率上限。请在 GitHub 查看用量并稍后重试。',
+  timeout: 'GitHub Copilot 响应超时，请重试。',
+  attachment: '此 Copilot 连接仅支持文本，请移除图片或 PDF 后继续。',
+}
+
+export const copilotMessages = (lang: Lang) => lang === 'zh-CN' ? zhCN : lang === 'es' ? es : en

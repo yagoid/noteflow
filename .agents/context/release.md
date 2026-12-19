@@ -79,7 +79,7 @@ release publicado antes de tiempo rompe la actualización de todos los usuarios 
 4. **PKGBUILD:** bumpear `pkgver` **a mano** (no se sincroniza solo). El PKGBUILD está roto y sin
    soporte (§ "Artefactos"); el bump se mantiene para no desincronizarlo.
    **Tour "What's new":** si la versión trae features visibles, añadir sus diapositivas al tour
-   (`src/components/WhatsNew/whatsNewSlides.ts`, antes de `more`, con `since` = X.Y.Z) + su copy EN/ES
+   (`src/components/WhatsNew/whatsNewSlides.ts`, antes de `more`, con `since` = X.Y.Z) + su copy en los tres idiomas
    + sus clips `src/assets/whats-new/<id>.<lang>.webm`; quien actualice verá solo esas. Lo que no tenga
    diapositiva propia va en la **diapositiva de versión** `release-X-Y-Z` (`release: true`, chips con qué
    hace y dónde está, comprobado en el código), detrás de las de esa versión; añadir su id a

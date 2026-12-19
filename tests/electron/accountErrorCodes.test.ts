@@ -12,6 +12,7 @@ import path from 'path'
 import { describe, it, expect } from 'vitest'
 import { en } from '../../src/i18n/en'
 import { es } from '../../src/i18n/es'
+import { zhCN } from '../../src/i18n/zh-CN'
 
 const ROOT = path.resolve(__dirname, '../..')
 
@@ -40,7 +41,8 @@ describe('AccountErrorCode — main ↔ renderer ↔ i18n mirror', () => {
     expect(Object.keys(en.settings.account.errors).sort()).toEqual([...mainCodes].sort())
   })
 
-  it('has the Spanish mirror of those messages', () => {
+  it('has the Spanish and Chinese mirrors of those messages', () => {
     expect(Object.keys(es.settings.account.errors).sort()).toEqual([...mainCodes].sort())
+    expect(Object.keys(zhCN.settings.account.errors).sort()).toEqual([...mainCodes].sort())
   })
 })

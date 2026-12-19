@@ -248,7 +248,7 @@ export default function DrawingOverlay({ session }: { session: DrawingEditSessio
         <Excalidraw
           excalidrawAPI={(a) => { apiRef.current = a; setApi(a) }}
           initialData={initialData}
-          langCode={lang === 'es' ? 'es-ES' : 'en'}
+          langCode={lang === 'es' ? 'es-ES' : lang}
           theme={dark ? 'dark' : 'light'}
           UIOptions={UI_OPTIONS}
           aiEnabled={false}

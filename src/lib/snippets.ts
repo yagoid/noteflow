@@ -4,9 +4,10 @@
 // tests/lib/snippets.test.ts. The main process re-sanitizes the file with its
 // own module (electron/snippetsFile.ts); see `.agents/context/editor/editing.md` § "Editor: fragmentos".
 
+import type { Lang } from '../i18n/types'
 import type { Snippet } from '../types'
 
-export type SnippetLocale = 'en' | 'es'
+export type SnippetLocale = Lang
 
 /** Format used by `{date}` without an explicit format. */
 export const DEFAULT_DATE_FORMAT = 'DD-MM-YYYY'
@@ -19,12 +20,24 @@ export const DEFAULT_DATETIME_FORMAT = 'DD-MM-YYYY HH:mm'
 // be identical on every OS/ICU build — Intl's short Spanish months vary
 // ("sept" vs "sep", trailing dots) — and stay testable. Spanish names are
 // lowercase, as Spanish writes them ("sábado, 7 de noviembre").
+const LONG_DATE: Record<SnippetLocale, string> = {
+  en: 'dddd, MMMM D, YYYY',
+  es: 'dddd, D [de] MMMM [de] YYYY',
+  'zh-CN': 'YYYY年M月D日 dddd',
+}
+
 const NAMES: Record<SnippetLocale, { days: string[]; daysShort: string[]; months: string[]; monthsShort: string[] }> = {
   en: {
     days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
     daysShort: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
     monthsShort: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+  },
+  'zh-CN': {
+    days: ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'],
+    daysShort: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
+    months: '一 二 三 四 五 六 七 八 九 十 十一 十二'.split(' ').map(m => m + '月'),
+    monthsShort: Array.from({ length: 12 }, (_, i) => (i + 1) + '月'),
   },
   es: {
     days: ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'],
@@ -129,7 +142,7 @@ export function dateFormatPresets(locale: SnippetLocale): string[] {
     'DD-MM-YYYY',
     'DD/MM/YY',
     'YYYY-MM-DD',
-    locale === 'es' ? 'dddd, D [de] MMMM [de] YYYY' : 'dddd, MMMM D, YYYY',
+    LONG_DATE[locale],
     'ddd DD-MM-YY',
     'D MMM YYYY',
     'HH:mm',
@@ -221,7 +234,7 @@ export const SUGGESTION_IDS: SuggestionId[] = ['today', 'dateTime', 'journal', '
 
 /** Content of a suggested snippet, in the UI language (copied as-is when added). */
 export function suggestionContent(id: SuggestionId, labels: SuggestionLabels, locale: SnippetLocale): string {
-  const longDate = locale === 'es' ? 'dddd, D [de] MMMM [de] YYYY' : 'dddd, MMMM D, YYYY'
+  const longDate = LONG_DATE[locale]
   switch (id) {
     case 'today':
       return '{date:DD-MM-YYYY}'

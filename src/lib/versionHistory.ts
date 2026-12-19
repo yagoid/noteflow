@@ -7,6 +7,7 @@
 // version, which state the panel is in, and which message explains a failed
 // snapshot of the current text. No React, no DOM, no IPC. Tests: tests/lib/versionHistory.test.ts.
 
+import type { Lang } from '../i18n/types'
 import { format, isSameDay, startOfDay, subDays, type Locale } from 'date-fns'
 import type {
   CloudVersionMeta,
@@ -105,12 +106,12 @@ export function versionReasonTag(reason: CloudVersionReason | string): Exclude<C
 const byteFormatters = new Map<string, Intl.NumberFormat>()
 
 /** Bytes for the UI: "820 B", "1.2 KB" / "1,2 KB", "3.4 MB". */
-export function formatByteSize(bytes: number, lang: 'en' | 'es'): string {
+export function formatByteSize(bytes: number, lang: Lang): string {
   const n = Number.isFinite(bytes) && bytes > 0 ? bytes : 0
   if (n < 1024) return `${Math.round(n)} B`
   let fmt = byteFormatters.get(lang)
   if (!fmt) {
-    fmt = new Intl.NumberFormat(lang === 'es' ? 'es-ES' : 'en-US', { maximumFractionDigits: 1 })
+    fmt = new Intl.NumberFormat(lang === 'zh-CN' ? lang : lang === 'es' ? 'es-ES' : 'en-US', { maximumFractionDigits: 1 })
     byteFormatters.set(lang, fmt)
   }
   const kb = n / 1024
