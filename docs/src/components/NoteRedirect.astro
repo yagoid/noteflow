@@ -17,7 +17,7 @@ const twin = otherVersion(post);
 const localePaths = { [post.lang]: `/notes/${post.slug}`, ...(twin ? { [twin.lang]: `/notes/${twin.slug}` } : {}) };
 ---
 
-<Base lang={post.lang} path={`/notes/${post.slug}`} localePaths={localePaths} canonical={target} title={`${post.title} — ${t.meta.titleSuffix}`} description={post.description} noindex>
+<Base lang={post.lang} defaultTheme="light" path={`/notes/${post.slug}`} localePaths={localePaths} canonical={target} title={`${post.title} — ${t.meta.titleSuffix}`} description={post.description} noindex>
   <meta http-equiv="refresh" content={`0; url=${target}`} />
   <script is:inline define:vars={{ target }}>location.replace(target + location.hash);</script>
   <p style="padding:40px;font-family:'JetBrains Mono',monospace;font-size:14px;"><a href={target}>{t.meta.redirectingNote}</a></p>

@@ -137,7 +137,7 @@ const ICON = {
 const sideKey = { key: 'Ctrl' };
 ---
 
-<Base lang={lang} path={`/notes/${post.slug}`} localePaths={localePaths} title={`${post.title} — ${t.meta.titleSuffix}`} description={post.description} jsonLd={jsonLd} alternates={[{ type: 'text/markdown', href: mdUrl }]}>
+<Base lang={lang} defaultTheme="light" path={`/notes/${post.slug}`} localePaths={localePaths} title={`${post.title} — ${t.meta.titleSuffix}`} description={post.description} jsonLd={jsonLd} alternates={[{ type: 'text/markdown', href: mdUrl }]}>
   <style is:inline set:html={themeCss()}></style>
   <!-- JS on (html.nfn-js) and, on desktop, the sidebar the reader hid (src/notes/shell.ts), before the first paint. -->
   <script is:inline>
@@ -152,7 +152,7 @@ const sideKey = { key: 'Ctrl' };
       <a class="nfn-brand" href={homeHref} aria-label={t.top.home}>NOTEFLOW<span aria-hidden="true">_</span></a>
       <span class="nfn-sp"></span>
       <a class="nfn-icon-btn nfn-lang" href={langSwitch.href} aria-label={t.top.langSwitch.aria} hreflang={otherLang}>{t.top.langSwitch.label}</a>
-      <button type="button" class="nfn-icon-btn" data-theme-toggle aria-label={t.top.theme}><span class="nf-theme-icon">☀</span></button>
+      <button type="button" class="nfn-icon-btn" data-theme-toggle aria-label={t.top.theme}><span class="nf-theme-icon">☾</span></button>
       <a class="nfn-btn nfn-btn-primary nfn-get" href={getHref}><Fragment set:html={ICON.download} />{t.top.download}</a>
     </header>
 

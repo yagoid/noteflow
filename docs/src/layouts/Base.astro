@@ -20,6 +20,8 @@ interface Props {
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
   /** Other formats of this page (`<link rel="alternate" type=…>`), e.g. a published note's .md. */
   alternates?: { type: string; href: string }[];
+  /** Theme of a visitor with no stored choice: dark on the site, light on the published notes. */
+  defaultTheme?: 'dark' | 'light';
 }
 
 const {
@@ -33,6 +35,7 @@ const {
   noindex = false,
   jsonLd,
   alternates = [],
+  defaultTheme = 'dark',
 } = Astro.props;
 
 // Canonical always ends in '/': GitHub Pages serves every page as a directory and
@@ -54,7 +57,7 @@ const privacyHref = getRelativeLocaleUrl(lang, '/privacy');
 ---
 
 <!doctype html>
-<html lang={lang} data-theme="dark">
+<html lang={lang} data-theme={defaultTheme}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -88,15 +91,16 @@ const privacyHref = getRelativeLocaleUrl(lang, '/privacy');
       rel="stylesheet"
     />
 
-    <!-- Apply theme before paint to avoid a flash -->
-    <script is:inline>
+    <!-- Apply theme before paint to avoid a flash: the visitor's stored choice (one key for the
+         whole site), else this page's default. -->
+    <script is:inline define:vars={{ defaultTheme }}>
       (function () {
         try {
           var t = localStorage.getItem('noteflow:web-theme');
-          if (t !== 'light' && t !== 'dark') t = 'dark';
+          if (t !== 'light' && t !== 'dark') t = defaultTheme;
           document.documentElement.setAttribute('data-theme', t);
         } catch (e) {
-          document.documentElement.setAttribute('data-theme', 'dark');
+          document.documentElement.setAttribute('data-theme', defaultTheme);
         }
       })();
     </script>

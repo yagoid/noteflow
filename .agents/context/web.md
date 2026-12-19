@@ -97,7 +97,9 @@ desarrollador independiente que opera NoteFlow" + email, sin enlace (nunca hay e
 - **`src/layouts/Base.astro`:** head único (SEO con props `title/description/image/jsonLd/noindex` y
   `path` para los hreflang; `jsonLd` acepta un objeto o un array), fuentes, anti-flash de tema
   (`localStorage['noteflow:web-theme']` + `data-theme` en `<html>`), carga del cerebro, GA gateado por
-  consentimiento (gotcha 8). **Cambio de tema:** un listener de clic en fase de captura repite el clic de
+  consentimiento (gotcha 8). **Tema sin preferencia guardada** (prop `defaultTheme`): oscuro en el sitio y
+  claro en las notas publicadas y sus redirecciones, para que quien recibe el enlace de un post lo lea en
+  claro; la preferencia guardada es una sola y manda en todo el sitio. **Cambio de tema:** un listener de clic en fase de captura repite el clic de
   cualquier `[data-theme-toggle]` dentro de `document.startViewTransition` (fundido de toda la página,
   canvases incluidos, sin parpadeo del cerebro); sin la API, transición CSS de colores; nada con
   `prefers-reduced-motion`. Un toggle nuevo solo tiene que llevar `data-theme-toggle`.

@@ -14,7 +14,7 @@ const latest = getPosts(lang)[0];
 const target = latest ? postUrl(lang, latest.slug) : getRelativeLocaleUrl(lang, '/');
 ---
 
-<Base lang={lang} path="/notes" title={t.meta.indexTitle} description={t.meta.indexDescription} noindex>
+<Base lang={lang} defaultTheme={latest ? 'light' : 'dark'} path="/notes" title={t.meta.indexTitle} description={t.meta.indexDescription} noindex>
   <meta http-equiv="refresh" content={`0; url=${target}`} />
   <script is:inline define:vars={{ target }}>location.replace(target + location.hash);</script>
   <p style="padding:40px;font-family:'JetBrains Mono',monospace;font-size:14px;"><a href={target}>{t.meta.redirecting}</a></p>
