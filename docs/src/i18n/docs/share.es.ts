@@ -28,7 +28,7 @@ export const shareEs: ShareContent = {
       'Pega el enlace. Antes de unirte verás quién te invita y a qué nota.',
     ],
     facts: [
-      '<strong>Unirte es gratis.</strong> Solo necesitas una cuenta de NoteFlow, que se crea con tu correo. No te hace falta NoteFlow Cloud ni ningún otro plan.',
+      '<strong>Unirte es gratis.</strong> Solo necesitas una cuenta de NoteFlow, que se crea con tu correo, y que te invite alguien con NoteFlow Cloud. El plan solo le hace falta a quien invita: tú no pagas nada.',
       '¿No ves <strong>Abrir nota compartida…</strong>? Actualiza NoteFlow.',
       '¿Estás en el móvil? En la app de Android, <strong>Abrir nota compartida…</strong> está en el menú <kbd>⋯</kbd> de debajo de la lista de notas.',
       'El enlace caduca 7 días después de crearse. Quien lo tenga puede unirse, así que no lo reenvíes.',
@@ -47,7 +47,7 @@ export const shareEs: ShareContent = {
       'Elige <strong>Abrir nota compartida…</strong> y pega el enlace.',
     ],
     facts: [
-      '<strong>Unirte es gratis.</strong> Solo necesitas una cuenta de NoteFlow, que se crea con tu correo. No te hace falta NoteFlow Cloud ni ningún otro plan.',
+      '<strong>Unirte es gratis.</strong> Solo necesitas una cuenta de NoteFlow, que se crea con tu correo, y que te invite alguien con NoteFlow Cloud. El plan solo le hace falta a quien invita: tú no pagas nada.',
       'En la app de Android, <strong>Abrir nota compartida…</strong> está en el menú <kbd>⋯</kbd> de debajo de la lista de notas.',
       'Si esa opción no está, tu NoteFlow no puede abrir el enlace, y actualizarlo de momento no sirve.',
       'Los enlaces caducan a los 7 días: cuando salgan las notas compartidas te hará falta uno nuevo.',
