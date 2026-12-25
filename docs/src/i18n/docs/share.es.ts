@@ -11,6 +11,10 @@ export const shareEs: ShareContent = {
     done: 'Copiado. Pégalo en NoteFlow.',
     failed: 'El navegador no nos ha dejado copiarlo. Copia la dirección de esta página, entera.',
   },
+  openApp: {
+    label: 'Abrir en NoteFlow',
+    unopened: '¿No se ha abierto? Copia el enlace y pégalo en NoteFlow. Tienes los pasos justo debajo.',
+  },
   noScript: 'Copia la dirección de esta página de la barra del navegador, entera: la invitación es lo que va detrás de <code>#</code>.',
 
   open: {
@@ -59,5 +63,5 @@ export const shareEs: ShareContent = {
     text: 'El código que va detrás de <code>#</code> no es correcto: le falta una parte o le sobra algo. Vuelve al mensaje y copia el enlace entero, o pide uno nuevo.',
   },
   home: '<a href="%HOME_URL%">Qué es NoteFlow</a>',
-  privacy: 'La invitación no sale de tu navegador: esta página no la envía ni la guarda, y no puede ver la nota. <a href="%PRIVACY_URL%">Privacidad</a>',
+  privacy: 'Esta página no envía ni guarda la invitación, y no puede ver la nota. <a href="%PRIVACY_URL%">Privacidad</a>',
 };

@@ -11,6 +11,11 @@ export const shareEn = {
     done: 'Copied. Paste it in NoteFlow.',
     failed: 'The browser didn’t let us copy it. Copy this page’s address instead, all of it.',
   },
+  // Only on Android. `unopened` shows when the page is still in view two seconds after pressing it.
+  openApp: {
+    label: 'Open in NoteFlow',
+    unopened: 'Didn’t it open? Copy the link and paste it in NoteFlow. The steps are just below.',
+  },
   // Without JavaScript the page can't tell whether there is an invitation, nor copy it.
   noScript: 'Copy this page’s address from the browser bar, all of it: the invitation is what comes after the <code>#</code>.',
 
@@ -62,7 +67,7 @@ export const shareEn = {
     text: 'The code after the <code>#</code> isn’t right: part of it is missing, or something was added. Go back to the message and copy the whole link, or ask for a new one.',
   },
   home: '<a href="%HOME_URL%">What NoteFlow is</a>',
-  privacy: 'The invitation stays in your browser: this page doesn’t send it or save it, and it can’t see the note. <a href="%PRIVACY_URL%">Privacy</a>',
+  privacy: 'This page doesn’t send or save the invitation, and it can’t see the note. <a href="%PRIVACY_URL%">Privacy</a>',
 };
 
 export type ShareContent = typeof shareEn;

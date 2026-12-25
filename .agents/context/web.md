@@ -5,6 +5,7 @@
 - [Arquitectura](#arquitectura)
 - [Fondo "cerebro tech" (`public/brain/`)](#fondo-cerebro-tech-publicbrain)
 - [Notas publicadas](#notas-publicadas)
+- [Notas compartidas](#notas-compartidas)
 - [Reglas y gotchas](#reglas-y-gotchas)
 - [Checklist al cerrar una feature de la app](#checklist-al-cerrar-una-feature-de-la-app)
 - [Añadir una página de docs nueva (patrón)](#añadir-una-página-de-docs-nueva-patrón)
@@ -49,6 +50,7 @@ cada idioma tiene su slug). Componentes en
 | `/pricing` | Precios: gratis y NoteFlow Cloud | |
 | `/privacy`, `/terms`, `/delete-account` | Texto legal | § "Páginas legales" |
 | `/legal-notice` | Aviso legal LSSI-CE art. 10 | gateada por los datos del titular |
+| `/share` | Adonde lleva un enlace para invitar a una nota compartida | § "Notas compartidas"; sin `Base` |
 | `/notes/<slug>`, `/es/notes/<slug>` | Notas publicadas, con el aspecto del editor | § "Notas publicadas"; un slug por idioma; `/notes` abre la más reciente de su idioma |
 
 Extras servidos desde `public/`: `cli.html` (redirect legacy → `/cli`), `mobile-privacy-policy.html`
@@ -315,6 +317,26 @@ motivo: `.agents/decisions/web-published-notes.md`.
   espejo tiene otro slug), en el sitemap (`serialize`) y en el JSON-LD.
 - **El estado local del lector no pasa de un idioma a otro:** las casillas van por slug y los grupos
   plegados por nombre de grupo.
+
+## Notas compartidas
+
+**Interruptor propio de la web:** `OPEN` en `src/lib/sharedNotes.ts`, cerrado. Es aparte del de la app y del servidor porque
+fusionar en `main` despliega la web. Cerrado, solo se publica `/share`, que dice que aún no han salido. Vista previa abierta:
+`WEB_SHARED_NOTES=1 npm run build`. No se abre hasta que haya una app publicada con la función.
+
+**`/share` no usa `Base.astro`.** El enlace es `/share#<token>` y el token es la invitación.
+`Base` carga Analytics y three.js desde unpkg: cualquier script de la página puede leer la dirección entera.
+
+- Todo va en línea y su CSP solo admite su script (por hash) y el icono: sin conexiones ni terceros, y por eso con
+  fuentes del sistema. El script es `src/share/page.js`; Astro lo inserta tal cual, y el hash se calcula en el build con LF.
+- El token se lee de `location.hash` al copiar y no pasa por el DOM, el almacenamiento ni la consola. `referrer: no-referrer`
+  también hace que `navigation.entries()` oculte esta dirección a la página siguiente, que sí lleva Analytics.
+- `noindex` y fuera del sitemap. No `Disallow` en `robots.txt`: impediría leer el `noindex`.
+- En Android, «Abrir en NoteFlow» navega a `intent://share#<token>#Intent;…`: Android corta por el último `#` y la app recibe
+  `noteflow://share#<token>`. Lleva el paquete fijado para que otra app con ese esquema no se quede el token, y se construye al pulsar.
+- No sabe el título ni quién invita. La forma del token es la de `readInvite()` de la app; si cambia allí, cambia aquí.
+- El menú de «+» se abre con **clic derecho**: el clic normal crea una nota. Los textos lo dicen así.
+- Los enlaces llevan siempre a la versión inglesa; «Español» conserva la invitación.
 
 ## Reglas y gotchas
 
