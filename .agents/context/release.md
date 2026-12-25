@@ -382,7 +382,7 @@ npm run dist:store     # = npm run build + electron-builder --win appx --x64 --p
 
 `docs/` es un **proyecto Astro independiente** que despliega el workflow `pages.yml` en cada push a
 `main` que toque `docs/**`, `cli/noteflow.js` o el propio `pages.yml` (publica `docs/dist`; la carpeta no
-se sirve en crudo). URL: https://yagoid.github.io/noteflow/. Todo lo demás está en
+se sirve en crudo). URL: https://yagoidz.dev/noteflow/. Todo lo demás está en
 `.agents/context/web.md` y `.agents/context/web/inventory.md`: abrirlos antes de tocar la web o al cerrar
 una feature que la web documente.
 

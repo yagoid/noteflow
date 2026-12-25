@@ -8,7 +8,7 @@ import type { Content } from './en';
 
 export const es: Content = {
   meta: {
-    title: 'NoteFlow — App de notas Markdown para desarrolladores, con IA y agentes',
+    title: 'NoteFlow - Notas para desarrolladores, Markdown y agentes',
     description:
       'Un cuaderno de escritorio para personas técnicas, con modo oscuro de serie. Markdown plano en tu disco, un grafo neuronal 3D de tus notas, chat con IA agéntica, un CLI para usarlo desde la terminal y sincronización a tu manera: un repositorio privado de GitHub o la nube gestionada. Gratis y de código abierto, para Windows y Linux.',
   },

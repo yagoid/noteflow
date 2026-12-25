@@ -11,7 +11,7 @@ export const OWNER = {
   nif: '[[NIF]]',
   address: '[[DIRECCIÓN POSTAL COMPLETA]]',
   email: 'yago.igle@gmail.com',
-  website: 'https://yagoid.github.io/noteflow',
+  website: 'https://yagoidz.dev/noteflow',
 };
 
 const pending = (['name', 'nif', 'address'] as const).filter((k) => {

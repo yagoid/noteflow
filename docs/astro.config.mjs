@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pairTranslations, postRefsOnDisk } from './scripts/note-translations.mjs';
 
-const SITE = 'https://yagoid.github.io';
+const SITE = 'https://yagoidz.dev';
 const BASE = '/noteflow';
 // NOTES_CONTENT_DIR builds against another folder of posts (fixtures, a draft) without touching the content.
 const NOTES_DIR = process.env.NOTES_CONTENT_DIR
@@ -35,8 +35,8 @@ for (const post of noteRefs) {
 }
 
 // NoteFlow marketing site. Served from GitHub Pages under a project subpath,
-// so `base` must stay in sync with the repo name. When we move to a custom
-// domain, set base back to '/' and add a CNAME.
+// so `base` must stay in sync with the repo name. The custom domain belongs to the
+// user site, and GitHub redirects yagoid.github.io/noteflow to it.
 export default defineConfig({
   site: SITE,
   base: BASE,

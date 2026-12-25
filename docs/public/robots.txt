@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://yagoid.github.io/noteflow/sitemap-index.xml
+Sitemap: https://yagoidz.dev/noteflow/sitemap-index.xml

@@ -11,9 +11,10 @@
 
 Sitio de marketing + documentación pública. **Proyecto Astro independiente** dentro del repo
 (`docs/package.json` propio); las rutas de este fichero son relativas a `docs/`. URL:
-https://yagoid.github.io/noteflow/. Lo despliega el workflow `pages.yml` en cada push a `main` que toque
+https://yagoidz.dev/noteflow/. Lo despliega el workflow `pages.yml` en cada push a `main` que toque
 `docs/**`, `cli/noteflow.js` (la página `/cli` imprime su versión) o el propio `pages.yml`; publica
-`docs/dist`, la carpeta no se sirve en crudo.
+`docs/dist`, la carpeta no se sirve en crudo. `yagoid.github.io/noteflow` redirige ahí: la app, el README y
+los correos de Supabase aún enlazan esa dirección, así que la redirección no se puede perder.
 
 Qué contenido publica cada página y de qué fuente de verdad bebe, para actualizarla cuando cambie la
 app: `.agents/context/web/inventory.md`.
