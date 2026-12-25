@@ -1,0 +1,155 @@
+---
+// /share: where an invite link of a shared note leads. The link carries its token after the `#`,
+// and that token is a secret, so this page does NOT use Base.astro: nothing of third parties
+// (analytics, fonts, three.js) loads here, and its CSP allows no script but its own and no
+// request but the icon. Rules: `.agents/context/web.md` § "Notas compartidas".
+import { createHash } from 'node:crypto';
+import { getAbsoluteLocaleUrl, getRelativeLocaleUrl } from 'astro:i18n';
+import tokens from '../styles/brain-site.css?inline';
+import pageScript from '../share/page.js?raw';
+import { asset } from '../lib/url';
+import { sharedNotesOpen } from '../lib/sharedNotes';
+import { getShareContent } from '../i18n/docs/share';
+import type { Lang } from '../i18n';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = getShareContent(lang);
+const s = sharedNotesOpen ? t.open : t.early;
+const title = sharedNotesOpen ? t.meta.open : t.meta.early;
+const otherLang: Lang = lang === 'en' ? 'es' : 'en';
+
+const home = getRelativeLocaleUrl(lang, '/');
+const fill = (html: string) =>
+  html
+    .replace('%DOWNLOAD_URL%', `${home}#get`)
+    .replace('%HOME_URL%', home)
+    .replace('%MORE_URL%', getRelativeLocaleUrl(lang, '/shared-notes'))
+    .replace('%PRIVACY_URL%', getRelativeLocaleUrl(lang, '/privacy'));
+// The address to copy, without the token: the one the app writes, whatever page this is.
+const linkBase = getAbsoluteLocaleUrl('en', '/share').replace(/\/$/, '');
+const image = new URL(asset('/screenshots/noteflow-mosaico.png'), Astro.site).href;
+
+// The browser hashes the script after turning CRLF into LF.
+const script = pageScript.replace(/\r\n/g, '\n');
+const csp = [
+  "default-src 'none'",
+  `script-src 'sha256-${createHash('sha256').update(script).digest('base64')}'`,
+  "style-src 'unsafe-inline'",
+  "img-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+---
+
+<!doctype html>
+<html lang={lang} data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex, nofollow" />
+    {/* Not in `astro dev`, whose own scripts it would block. */}
+    {import.meta.env.PROD && <meta http-equiv="Content-Security-Policy" content={csp} />}
+    <script is:inline set:html={script} />
+    <title>{title}</title>
+    <meta name="description" content={s.description} />
+    <link rel="icon" type="image/png" href={asset('/favicon.png')} />
+    {/* The preview chat apps draw under the link. They never receive the token. */}
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={s.description} />
+    <meta property="og:image" content={image} />
+    <meta name="twitter:card" content="summary" />
+    <style is:inline set:html={tokens} />
+    <style is:inline>
+      /* One state at a time (data-invite, set by the script before painting); none without JS. */
+      html:not([data-invite]) [data-when]:not([data-when~='noscript']),
+      html[data-invite='ready'] [data-when]:not([data-when~='ready']),
+      html[data-invite='none'] [data-when]:not([data-when~='none']),
+      html[data-invite='broken'] [data-when]:not([data-when~='broken']) { display: none; }
+
+      .sh { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; max-width: 620px; margin: 0 auto; padding: 26px 24px 30px; }
+      .sh a { text-decoration: underline; text-decoration-color: var(--detail); text-underline-offset: 3px; }
+      .sh a:hover { color: var(--ink-strong); }
+      .sh a:focus-visible, .sh button:focus-visible { outline: 2px solid var(--detail); outline-offset: 3px; border-radius: 3px; }
+      .sh strong { font-weight: 600; color: var(--ink); }
+      .sh code { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: .92em; color: var(--ink); }
+      .sh kbd { padding: 1px 8px 2px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--card); font: inherit; font-weight: 600; color: var(--ink-strong); }
+
+      .sh-top { display: flex; align-items: center; justify-content: space-between; font-size: 15px; color: var(--ink-dim); }
+      .sh-top a { text-decoration: none; }
+      .sh-brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--ink); }
+
+      .sh-main { padding: clamp(52px, 13vh, 128px) 0 56px; }
+      .sh h1 { margin: 0; font-size: clamp(32px, 6.4vw, 46px); line-height: 1.08; letter-spacing: -.022em; font-weight: 600; color: var(--ink-strong); text-wrap: balance; }
+      .sh-lede { margin: 18px 0 0; font-size: 18px; line-height: 1.55; color: var(--ink-dim); text-wrap: pretty; }
+      .sh h2 { margin: 40px 0 0; font-size: 18px; font-weight: 600; color: var(--ink-strong); }
+
+      .sh-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 30px 0 0; }
+      .sh-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 50px; padding: 0 26px; border: 0; border-radius: 8px; background: var(--detail); color: #17120a; font: inherit; font-weight: 600; cursor: pointer; transition: filter .15s ease; }
+      [data-theme='light'] .sh-btn { background: var(--ink-strong); color: var(--card); }
+      /* Not out yet: copying is only for the few testing it, so it isn't what stands out. */
+      .sh-btn.is-quiet, [data-theme='light'] .sh-btn.is-quiet { border: 1px solid var(--line-2); background: var(--card); color: var(--ink); }
+      .sh-btn:hover { filter: brightness(1.1); }
+      .sh-btn .is-done, .sh-btn[data-state='done'] .is-idle { display: none; }
+      .sh-btn[data-state='done'] .is-done { display: block; }
+      .sh-said { font-size: 15.5px; line-height: 1.5; color: var(--ink); }
+      .sh-noscript { margin: 30px 0 0; padding-left: 16px; border-left: 2px solid var(--detail); font-size: 17px; line-height: 1.55; color: var(--ink); }
+
+      .sh-steps { margin: 34px 0 0; padding: 0; list-style: none; counter-reset: step; }
+      .sh h2 + .sh-copy, .sh h2 ~ .sh-steps { margin-top: 20px; }
+      .sh-steps li { position: relative; padding: 0 0 18px 34px; font-size: 17px; line-height: 1.55; color: var(--ink); counter-increment: step; }
+      .sh-steps li::before { content: counter(step); position: absolute; left: 0; top: 0; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-dim); }
+      .sh-facts { margin: 22px 0 0; padding: 22px 0 0; border-top: 1px solid var(--line); list-style: none; font-size: 15.5px; line-height: 1.55; color: var(--ink-dim); }
+      .sh-facts li + li { margin-top: 10px; }
+      .sh-more { margin: 26px 0 0; font-size: 15.5px; color: var(--ink); }
+
+      .sh-foot { margin: auto 0 0; padding-top: 20px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.55; color: var(--ink-dim); }
+    </style>
+  </head>
+
+  <body>
+    <div class="sh">
+      <header class="sh-top">
+        <a class="sh-brand" href={home}><img src={asset('/favicon.png')} width="24" height="24" alt="" />NoteFlow</a>
+        <a data-lang href={getRelativeLocaleUrl(otherLang, '/share')} hreflang={otherLang} lang={otherLang} aria-label={t.langSwitch.aria}>{t.langSwitch.label}</a>
+      </header>
+
+      <main class="sh-main">
+        <h1>
+          <span data-when="noscript">{s.titleNoScript}</span>
+          <span data-when="ready">{s.title}</span>
+          <span data-when="none">{t.none.title}</span>
+          <span data-when="broken">{t.broken.title}</span>
+        </h1>
+
+        <p class="sh-lede" data-when="none" set:html={t.none.text} />
+        <p class="sh-lede" data-when="broken" set:html={t.broken.text} />
+        <p class="sh-more" data-when="none broken" set:html={fill(t.home)} />
+
+        <div data-when="ready noscript">
+          <p class="sh-lede" set:html={s.lede} />
+          {'testers' in s && <h2>{s.testers}</h2>}
+          <div class="sh-copy" data-when="ready">
+            <button type="button" class:list={['sh-btn', !sharedNotesOpen && 'is-quiet']} data-copy={linkBase}>
+              <svg class="is-idle" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              <svg class="is-done" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+              {t.copy.label}
+            </button>
+            <span class="sh-said" role="status" data-copy-said data-done={t.copy.done} data-failed={t.copy.failed}></span>
+          </div>
+          <p class="sh-noscript" data-when="noscript" set:html={t.noScript} />
+          <ol class="sh-steps">{s.steps.map((step) => <li set:html={fill(step)} />)}</ol>
+          <ul class="sh-facts">{s.facts.map((fact) => <li set:html={fact} />)}</ul>
+          <p class="sh-more" set:html={fill(s.more)} />
+        </div>
+      </main>
+
+      <footer class="sh-foot" set:html={fill(t.privacy)} />
+    </div>
+  </body>
+</html>
