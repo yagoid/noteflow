@@ -31,7 +31,7 @@ export const shareEn = {
       'Paste the link. You’ll see who invites you and to which note before you join.',
     ],
     facts: [
-      'You need a NoteFlow account. It’s free, you create it with your email, and you don’t need a plan.',
+      '<strong>Joining is free.</strong> All you need is a NoteFlow account, which you create with your email. You don’t need NoteFlow Cloud or any other plan.',
       'Don’t see <strong>Open shared note…</strong>? Update NoteFlow.',
       'On your phone? In the Android app, <strong>Open shared note…</strong> is in the <kbd>⋯</kbd> menu below the list of notes.',
       'The link expires 7 days after it was created. Whoever has it can join, so don’t pass it on.',
@@ -51,7 +51,8 @@ export const shareEn = {
       'Choose <strong>Open shared note…</strong> and paste the link.',
     ],
     facts: [
-      'In the Android app, that option is in the <kbd>⋯</kbd> menu below the list of notes.',
+      '<strong>Joining is free.</strong> All you need is a NoteFlow account, which you create with your email. You don’t need NoteFlow Cloud or any other plan.',
+      'In the Android app, <strong>Open shared note…</strong> is in the <kbd>⋯</kbd> menu below the list of notes.',
       'If that option isn’t there, your NoteFlow can’t open the link, and updating it won’t help for now.',
       'Links expire after 7 days: you’ll need a new one when shared notes are out.',
     ],
