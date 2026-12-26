@@ -24,12 +24,12 @@ export const privacyEn: LegalContent = {
   hero: {
     kicker: 'NoteFlow · Legal',
     h1: 'Privacy<br />Policy',
-    tagline: 'Last updated: December 18, 2026',
+    tagline: 'Last updated: December 26, 2026',
   },
 
   summary: {
     title: 'Summary',
-    html: 'NoteFlow is local-first. Your notes are plain Markdown files stored on your own device, and neither the desktop app nor the Android app contains telemetry, analytics or ads. No account is required to use them. If you choose to create a NoteFlow Account and use the optional managed services, we process the minimum data described below — and NoteFlow Cloud always encrypts your notes, with an optional end-to-end encrypted mode in which we cannot read them even when they are stored on our servers. You can delete your account at any time, from the desktop or Android app, or by email.',
+    html: 'NoteFlow is local-first. Your notes are plain Markdown files stored on your own device, and neither the desktop app nor the Android app contains telemetry, analytics or ads. No account is required to use them. If you choose to create a NoteFlow Account and use the optional managed services, we process the minimum data described below — and NoteFlow Cloud always encrypts your notes, with an optional end-to-end encrypted mode in which we cannot read them even when they are stored on our servers. If you connect an AI app such as Claude to NoteFlow Cloud, our server decrypts the notes it asks for and sends them to that app. You can delete your account at any time, from the desktop or Android app, or by email.',
   },
 
   toc: [
@@ -134,15 +134,32 @@ export const privacyEn: LegalContent = {
       blocks: [
         {
           t: 'p',
-          html: 'These features are opt-in, and each one talks to a third party <strong>directly from your device</strong> — NoteFlow has no server in the middle:',
+          html: 'These features are opt-in. GitHub Sync and the AI inside the apps talk to a third party <strong>directly from your device</strong>, with no NoteFlow server in the middle. The connector for AI apps is the exception: it does go through our server, as explained below.',
         },
         {
           t: 'ul',
           items: [
             '<strong>GitHub Sync (free).</strong> Your notes are pushed to and pulled from a private GitHub repository that you own. Your GitHub token is stored encrypted on your device and is only sent to GitHub’s API. GitHub’s <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">privacy statement</a> applies to the data in your repository.',
-            '<strong>AI with your own provider (free).</strong> NoteFlow does not provide or route AI: if you connect an AI provider — by signing in with your own subscription (such as ChatGPT, Claude or GitHub Copilot) or with your own API key — your chat messages plus the relevant content of your notes (retrieved locally, or read by the assistant’s tools when it needs to open a note) are sent directly from your device to that provider, under that provider’s privacy policy. With a local provider (such as Ollama), nothing leaves your machine.',
-            'In all AI features: sections you mark as <strong>“Hide from AI”</strong> and <strong>encrypted notes</strong> are excluded from the AI search index and from the assistant’s tools, and are therefore never included in anything sent to any AI provider. The search index itself is computed and stored locally (semantic embeddings on desktop, a full-text index on Android).',
+            '<strong>AI with your own provider (free).</strong> In the chat and the other AI features inside the apps, NoteFlow does not provide or route AI: if you connect an AI provider — by signing in with your own subscription (such as ChatGPT, Claude or GitHub Copilot) or with your own API key — your chat messages plus the relevant content of your notes (retrieved locally, or read by the assistant’s tools when it needs to open a note) are sent directly from your device to that provider, under that provider’s privacy policy. With a local provider (such as Ollama), nothing leaves your machine.',
+            'In all AI features inside the apps: sections you mark as <strong>“Hide from AI”</strong> and the <strong>content of encrypted notes</strong> are excluded from the AI search index and from the assistant’s tools, and are therefore never included in anything sent to any AI provider. The search index itself is computed and stored locally (semantic embeddings on desktop, a full-text index on Android). The connector for AI apps leaves them out too, and does not use that index.',
           ],
+        },
+        {
+          t: 'p',
+          html: '<strong>Connector for AI apps (optional, with NoteFlow Cloud).</strong> You can let an AI app from another company, such as Claude, use your NoteFlow Cloud notes. It only works if you connect it from that app and give permission on our website, where you choose whether it can <strong>only read</strong> or <strong>read and edit</strong>. It needs an active Cloud plan and managed encryption; in private mode it does not work. When the app asks for something:',
+        },
+        {
+          t: 'ul',
+          items: [
+            '<strong>Our server decrypts</strong> the notes needed to answer and sends the result to the company behind that app (Anthropic, for Claude). We do not keep the decrypted text.',
+            'That company receives <strong>what the app asks for</strong>: the list of your notes (title, tags, dates, group, folder and section names) and the text of the ones it reads or finds, archived notes included. It also receives the email address and the technical ID of your account.',
+            'If you chose “Read and edit”, the app can also <strong>create notes and sections, and add, change or remove text</strong>. Our server encrypts what it writes before storing it, and it syncs to your devices like any other change. You can go back to an earlier version for up to 30 days.',
+            'It <strong>cannot</strong> delete notes, and it does not receive images, sections marked “Hide from AI”, the content of encrypted notes or shared notes. Of an encrypted note it can see the title, the dates, the group and the folder.',
+          ],
+        },
+        {
+          t: 'p',
+          html: 'We do this because you ask us to, as part of the Cloud plan (performance of a contract, art. 6(1)(b) GDPR). From then on, that company handles what it received <strong>under its own terms and privacy policy</strong>, which you accepted with it. You can <a href="%APPS_URL%">disconnect an app</a> at any time: it can no longer use your notes, but we cannot delete what it already received. Before connecting one, consider whether your notes hold sensitive information or other people’s data.',
         },
       ],
     },
@@ -160,6 +177,7 @@ export const privacyEn: LegalContent = {
             'Your <strong>email address</strong> and a technical user ID (authentication via one-time email codes; no password is stored).',
             '<strong>Authentication tokens.</strong> The session token on your device is stored encrypted. Standard security logs of our backend (timestamps, IP addresses) are kept by our infrastructure provider.',
             'Your <strong>subscription status</strong>: which plan you have, its state and renewal date, plus an opaque reference from the payment provider. We use this to enable your plan’s features.',
+            'If you use the connector for AI apps: <strong>which apps you have connected</strong>, when you allowed or disconnected them, and whether each one can edit.',
           ],
         },
         {
@@ -197,7 +215,7 @@ export const privacyEn: LegalContent = {
         {
           t: 'ul',
           items: [
-            '<strong>Managed mode (the default).</strong> The key that protects your notes is stored on the server wrapped by a key we hold. This lets sync work automatically with nothing for you to remember, but it means we are <strong>technically able to decrypt your note content</strong>. We access it only where strictly necessary to operate the service, never to read your notes for any other purpose.',
+            '<strong>Managed mode (the default).</strong> The key that protects your notes is stored on the server wrapped by a key we hold. This lets sync work automatically with nothing for you to remember, but it means we are <strong>technically able to decrypt your note content</strong>. We access it only where strictly necessary to operate the service or, automatically, to answer an AI app you have connected (see section 4), never to read your notes for any other purpose.',
             '<strong>Private mode (optional, end-to-end encrypted).</strong> If you enable it, the key is protected by a <strong>passphrase only you know</strong>, and the server only ever stores <em>wrapped</em> keys it cannot open. In this mode <strong>we cannot read your notes</strong>, and for the same reason <strong>we cannot reset your passphrase</strong>: if you lose both your passphrase and your recovery code, your cloud data is permanently unrecoverable — by anyone.',
             'In both modes, the server stores your note contents (including any images inside them), file paths and folder structure only as <strong>ciphertext</strong>, alongside opaque path identifiers and modification timestamps.',
             'The sync metadata we can see is limited to technical data: row timestamps, approximate sizes, and request logs (IP, timestamps) at our infrastructure provider.',
@@ -299,7 +317,7 @@ export const privacyEn: LegalContent = {
         },
         {
           t: 'p',
-          html: 'We do not sell personal data, and we do not share it with anyone beyond the providers listed above.',
+          html: 'We do not sell personal data, and we do not share it with anyone beyond the providers listed above, except with the AI apps you choose to connect. Their companies (Anthropic, for Claude) receive what is described in section 4 because you asked for it. They do not work on our behalf: each one decides how it handles that data, under its own privacy policy.',
         },
       ],
     },
@@ -310,6 +328,10 @@ export const privacyEn: LegalContent = {
         {
           t: 'p',
           html: 'Some of the providers above process data in the United States or other countries outside the EEA. Where that happens, transfers rely on the European Commission’s Standard Contractual Clauses and/or the EU-U.S. Data Privacy Framework, as applicable to each provider.',
+        },
+        {
+          t: 'p',
+          html: 'If you connect an AI app, what it reads is sent to the company behind it, which may process it in the United States or other countries outside the EEA. That happens at your request and under that company’s own safeguards, described in its privacy policy.',
         },
       ],
     },
@@ -323,6 +345,7 @@ export const privacyEn: LegalContent = {
             '<strong>Account data</strong> is kept while your account exists.',
             '<strong>Cloud data (ciphertext)</strong> is kept until you delete it or delete your account. <strong>Earlier versions</strong> of your notes (content you have since changed or deleted) are kept encrypted for up to 30 days so you can restore them, and are then removed; deleting your account removes them immediately. If your subscription lapses, you can still download and delete your cloud data.',
             '<strong>Feedback and AI-answer reports</strong> are kept until they have been handled and while they remain useful to improve NoteFlow, and are deleted on request at any time. If you delete your account, they are unlinked from it; ask us if you also want them deleted.',
+            '<strong>AI apps you connected.</strong> The record of which apps you connected, when, and whether each one could edit is kept while your account exists, also after you disconnect them. How long those companies keep what they received depends on their own policies.',
             '<strong>Security and service logs</strong> kept by our infrastructure provider (sign-in events, IP addresses, timestamps) are deleted automatically after a limited period, at most 90 days.',
           ],
         },
@@ -359,6 +382,7 @@ export const privacyEn: LegalContent = {
             '<strong>Permanently deletes</strong> your account (email address and user ID), your NoteFlow Cloud data and keys and your subscription records from our servers. This cannot be undone.',
             '<strong>Does not delete the notes on your devices</strong>: they are local files that we never had, and they stay where they are (as does any GitHub repository you sync with).',
             'Keeps your feedback and AI-answer reports, <strong>unlinked from your account</strong>; ask us if you want them deleted too.',
+            '<strong>Disconnects the AI apps you had connected</strong> and deletes the record of them. What those apps already received stays with them: ask their companies to delete it.',
             'Lemon Squeezy, as Merchant of Record, keeps its own records of past transactions for as long as the law requires, under its privacy policy. Security and service logs expire as described in section 12.',
           ],
         },

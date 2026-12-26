@@ -20,12 +20,12 @@ export const privacyEs: LegalContent = {
   hero: {
     kicker: 'NoteFlow · Legal',
     h1: 'Política de<br />privacidad',
-    tagline: 'Última actualización: 18 de diciembre de 2026',
+    tagline: 'Última actualización: 26 de diciembre de 2026',
   },
 
   summary: {
     title: 'Resumen',
-    html: 'NoteFlow es local-first. Tus notas son archivos Markdown planos guardados en tu propio dispositivo, y ni la aplicación de escritorio ni la de Android contienen telemetría, analítica ni anuncios. No hace falta ninguna cuenta para usarlas. Si decides crear una cuenta de NoteFlow y usar los servicios gestionados opcionales, tratamos los datos mínimos que se describen abajo — y NoteFlow Cloud siempre cifra tus notas, con un modo cifrado de extremo a extremo opcional en el que no podemos leerlas ni siquiera cuando están almacenadas en nuestros servidores. Puedes eliminar tu cuenta cuando quieras, desde la app de escritorio o la de Android, o por correo.',
+    html: 'NoteFlow es local-first. Tus notas son archivos Markdown planos guardados en tu propio dispositivo, y ni la aplicación de escritorio ni la de Android contienen telemetría, analítica ni anuncios. No hace falta ninguna cuenta para usarlas. Si decides crear una cuenta de NoteFlow y usar los servicios gestionados opcionales, tratamos los datos mínimos que se describen abajo — y NoteFlow Cloud siempre cifra tus notas, con un modo cifrado de extremo a extremo opcional en el que no podemos leerlas ni siquiera cuando están almacenadas en nuestros servidores. Si conectas una app de IA como Claude a NoteFlow Cloud, nuestro servidor descifra las notas que pide y se las envía. Puedes eliminar tu cuenta cuando quieras, desde la app de escritorio o la de Android, o por correo.',
   },
 
   toc: [
@@ -130,15 +130,32 @@ export const privacyEs: LegalContent = {
       blocks: [
         {
           t: 'p',
-          html: 'Estas funciones se activan solo si tú quieres, y cada una habla con un tercero <strong>directamente desde tu dispositivo</strong> — NoteFlow no tiene ningún servidor en medio:',
+          html: 'Estas funciones se activan solo si tú quieres. GitHub Sync y la IA de las apps hablan con un tercero <strong>directamente desde tu dispositivo</strong>, sin ningún servidor de NoteFlow en medio. El conector para apps de IA es la excepción: sí pasa por nuestro servidor, como se explica abajo.',
         },
         {
           t: 'ul',
           items: [
             '<strong>GitHub Sync (gratis).</strong> Tus notas se suben a un repositorio privado de GitHub que te pertenece, y se descargan de él. Tu token de GitHub se guarda cifrado en tu dispositivo y solo se envía a la API de GitHub. A los datos de tu repositorio les aplica la <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">declaración de privacidad</a> de GitHub.',
-            '<strong>IA con tu propio proveedor (gratis).</strong> NoteFlow no ofrece ni encamina la IA: si conectas un proveedor de IA — iniciando sesión con tu propia suscripción (como ChatGPT, Claude o GitHub Copilot) o con tu propia clave de API —, tus mensajes de chat, junto con el contenido relevante de tus notas (recuperado localmente, o leído por las herramientas del asistente cuando necesita abrir una nota), se envían directamente desde tu dispositivo a ese proveedor, bajo la política de privacidad de ese proveedor. Con un proveedor local (como Ollama), nada sale de tu máquina.',
-            'En todas las funciones de IA: las secciones que marques como <strong>«Hide from AI»</strong> y las <strong>notas cifradas</strong> quedan excluidas del índice de búsqueda de la IA y de las herramientas del asistente y, por tanto, nunca se incluyen en nada que se envíe a ningún proveedor de IA. El propio índice de búsqueda se calcula y se guarda localmente (embeddings semánticos en escritorio, un índice de texto completo en Android).',
+            '<strong>IA con tu propio proveedor (gratis).</strong> En el chat y en las demás funciones de IA de las apps, NoteFlow no ofrece ni encamina la IA: si conectas un proveedor de IA — iniciando sesión con tu propia suscripción (como ChatGPT, Claude o GitHub Copilot) o con tu propia clave de API —, tus mensajes de chat, junto con el contenido relevante de tus notas (recuperado localmente, o leído por las herramientas del asistente cuando necesita abrir una nota), se envían directamente desde tu dispositivo a ese proveedor, bajo la política de privacidad de ese proveedor. Con un proveedor local (como Ollama), nada sale de tu máquina.',
+            'En todas las funciones de IA de las apps: las secciones que marques con <strong>«Ocultar de la IA»</strong> y el <strong>contenido de las notas cifradas</strong> quedan excluidos del índice de búsqueda de la IA y de las herramientas del asistente y, por tanto, nunca se incluyen en nada que se envíe a ningún proveedor de IA. El propio índice de búsqueda se calcula y se guarda localmente (embeddings semánticos en escritorio, un índice de texto completo en Android). El conector para apps de IA tampoco los envía, y no usa ese índice.',
           ],
+        },
+        {
+          t: 'p',
+          html: '<strong>Conector para apps de IA (opcional, con NoteFlow Cloud).</strong> Puedes dejar que una app de IA de otra empresa, como Claude, use tus notas de NoteFlow Cloud. Solo funciona si la conectas desde esa app y das permiso en nuestra web, donde eliges si podrá <strong>solo leer</strong> o <strong>leer y editar</strong>. Necesita el plan Cloud activo y el cifrado gestionado; en modo privado no funciona. Cuando la app pide algo:',
+        },
+        {
+          t: 'ul',
+          items: [
+            '<strong>Nuestro servidor descifra</strong> las notas necesarias para responder y envía el resultado a la empresa de esa app (Anthropic, en el caso de Claude). No guardamos el texto descifrado.',
+            'Esa empresa recibe <strong>lo que la app pida</strong>: la lista de tus notas (título, etiquetas, fechas, grupo, carpeta y nombres de las secciones) y el texto de las que lea o encuentre, también de las archivadas. Recibe además la dirección de correo y el identificador técnico de tu cuenta.',
+            'Si elegiste «Leer y editar», la app también puede <strong>crear notas y secciones, y añadir, cambiar o quitar texto</strong>. Nuestro servidor cifra lo que escribe antes de guardarlo, y llega a tus dispositivos como cualquier otro cambio. Puedes volver a una versión anterior durante un máximo de 30 días.',
+            '<strong>No puede</strong> borrar notas, y no recibe las imágenes, las secciones marcadas con «Ocultar de la IA», el contenido de las notas cifradas ni las notas compartidas. De una nota cifrada puede ver el título, las fechas, el grupo y la carpeta.',
+          ],
+        },
+        {
+          t: 'p',
+          html: 'Lo hacemos porque tú nos lo pides, como parte del plan Cloud (ejecución de un contrato, art. 6.1.b del RGPD). A partir de ahí, esa empresa trata lo que ha recibido <strong>según sus propias condiciones y su política de privacidad</strong>, que aceptaste con ella. Puedes <a href="%APPS_URL%">desconectar una app</a> cuando quieras: ya no podrá usar tus notas, pero no podemos borrar lo que ya recibió. Antes de conectar una, piensa si tus notas contienen información sensible o datos de otras personas.',
         },
       ],
     },
@@ -156,6 +173,7 @@ export const privacyEs: LegalContent = {
             'Tu <strong>dirección de correo</strong> y un identificador técnico de usuario (la autenticación se hace con códigos de un solo uso enviados por correo; no se almacena ninguna contraseña).',
             '<strong>Tokens de autenticación.</strong> El token de sesión de tu dispositivo se guarda cifrado. Nuestro proveedor de infraestructura conserva los registros de seguridad estándar de nuestro backend (marcas de tiempo, direcciones IP).',
             'Tu <strong>estado de suscripción</strong>: qué plan tienes, su estado y su fecha de renovación, más una referencia opaca del proveedor de pagos. Lo usamos para activar las funciones de tu plan.',
+            'Si usas el conector para apps de IA: <strong>qué apps has conectado</strong>, cuándo les diste permiso o las desconectaste, y si cada una puede editar.',
           ],
         },
         {
@@ -193,7 +211,7 @@ export const privacyEs: LegalContent = {
         {
           t: 'ul',
           items: [
-            '<strong>Modo gestionado (el de por defecto).</strong> La clave que protege tus notas se guarda en el servidor envuelta por una clave que custodiamos nosotros. Esto permite que la sincronización funcione automáticamente sin que tengas que recordar nada, pero significa que <strong>técnicamente podemos descifrar el contenido de tus notas</strong>. Solo accedemos a él donde sea estrictamente necesario para operar el servicio, nunca para leer tus notas con ningún otro fin.',
+            '<strong>Modo gestionado (el de por defecto).</strong> La clave que protege tus notas se guarda en el servidor envuelta por una clave que custodiamos nosotros. Esto permite que la sincronización funcione automáticamente sin que tengas que recordar nada, pero significa que <strong>técnicamente podemos descifrar el contenido de tus notas</strong>. Solo accedemos a él donde sea estrictamente necesario para operar el servicio o, de forma automática, para responder a una app de IA que hayas conectado (ver sección 4), nunca para leer tus notas con ningún otro fin.',
             '<strong>Modo privado (opcional, cifrado de extremo a extremo).</strong> Si lo activas, la clave está protegida por una <strong>passphrase que solo tú conoces</strong>, y el servidor solo almacena claves <em>envueltas</em> que no puede abrir. En este modo <strong>no podemos leer tus notas</strong>, y por lo mismo <strong>no podemos restablecer tu passphrase</strong>: si pierdes la passphrase y también el código de recuperación, tus datos en la nube quedan irrecuperables para siempre — para cualquiera.',
             'En ambos modos, el servidor almacena el contenido de tus notas (incluidas las imágenes que contengan), las rutas de archivo y la estructura de carpetas solo como <strong>texto cifrado</strong>, junto a identificadores de ruta opacos y marcas de tiempo de modificación.',
             'Los metadatos de sincronización que sí podemos ver se limitan a datos técnicos: marcas de tiempo de las filas, tamaños aproximados y registros de peticiones (IP, marcas de tiempo) en nuestro proveedor de infraestructura.',
@@ -295,7 +313,7 @@ export const privacyEs: LegalContent = {
         },
         {
           t: 'p',
-          html: 'No vendemos datos personales, y no los compartimos con nadie más allá de los proveedores listados arriba.',
+          html: 'No vendemos datos personales, y no los compartimos con nadie más allá de los proveedores listados arriba, salvo con las apps de IA que decidas conectar. Sus empresas (Anthropic, en el caso de Claude) reciben lo que se describe en la sección 4 porque tú lo has pedido. No trabajan por encargo nuestro: cada una decide cómo trata esos datos, según su propia política de privacidad.',
         },
       ],
     },
@@ -306,6 +324,10 @@ export const privacyEs: LegalContent = {
         {
           t: 'p',
           html: 'Algunos de los proveedores anteriores tratan datos en Estados Unidos o en otros países fuera del EEE. Cuando eso ocurre, las transferencias se apoyan en las Cláusulas Contractuales Tipo de la Comisión Europea y/o en el EU-U.S. Data Privacy Framework, según aplique a cada proveedor.',
+        },
+        {
+          t: 'p',
+          html: 'Si conectas una app de IA, lo que lea se envía a la empresa de esa app, que puede tratarlo en Estados Unidos o en otros países fuera del EEE. Eso ocurre porque tú lo pides y con las garantías propias de esa empresa, descritas en su política de privacidad.',
         },
       ],
     },
@@ -319,6 +341,7 @@ export const privacyEs: LegalContent = {
             'Los <strong>datos de la cuenta</strong> se conservan mientras tu cuenta exista.',
             'Los <strong>datos de la nube (texto cifrado)</strong> se conservan hasta que los borres o elimines tu cuenta. Las <strong>versiones anteriores</strong> de tus notas (contenido que has cambiado o borrado después) se conservan cifradas hasta 30 días para que puedas recuperarlas, y luego se eliminan; al eliminar tu cuenta se borran de inmediato. Si tu suscripción caduca, sigues pudiendo descargar y borrar tus datos de la nube.',
             'Los <strong>comentarios y las denuncias de respuestas de IA</strong> se conservan hasta que se han atendido y mientras sigan siendo útiles para mejorar NoteFlow, y se borran cuando lo pidas. Si eliminas tu cuenta, dejan de estar vinculados a ella; pídenoslo si también quieres que se borren.',
+            '<strong>Apps de IA que has conectado.</strong> El registro de qué apps conectaste, cuándo, y si cada una podía editar se conserva mientras exista tu cuenta, también después de desconectarlas. Cuánto conservan esas empresas lo que recibieron depende de sus propias políticas.',
             'Los <strong>registros de seguridad y del servicio</strong> que conserva nuestro proveedor de infraestructura (eventos de inicio de sesión, direcciones IP, marcas de tiempo) se borran automáticamente tras un periodo limitado, de 90 días como máximo.',
           ],
         },
@@ -355,6 +378,7 @@ export const privacyEs: LegalContent = {
             '<strong>Borra para siempre</strong> de nuestros servidores tu cuenta (dirección de correo e ID de usuario), tus datos y claves de NoteFlow Cloud y tus registros de suscripción. No se puede deshacer.',
             '<strong>No borra las notas de tus dispositivos</strong>: son archivos locales que nunca hemos tenido, y se quedan donde están (igual que cualquier repositorio de GitHub con el que sincronices).',
             'Conserva tus comentarios y denuncias de respuestas de IA, <strong>desvinculados de tu cuenta</strong>; pídenoslo si quieres que también se borren.',
+            '<strong>Desconecta las apps de IA que tuvieras conectadas</strong> y borra su registro. Lo que esas apps ya recibieron se queda en ellas: pide a sus empresas que lo borren.',
             'Lemon Squeezy, como Merchant of Record, conserva sus propios registros de las transacciones pasadas durante el tiempo que exija la ley, bajo su política de privacidad. Los registros de seguridad y del servicio caducan como se describe en la sección 12.',
           ],
         },

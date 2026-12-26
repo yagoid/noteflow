@@ -17,7 +17,7 @@ interface Props {
 
 const { lang, page, t } = Astro.props;
 
-// %PRIVACY_URL% / %TERMS_URL% / %LEGAL_NOTICE_URL% / %DELETE_ACCOUNT_URL% → base-aware links
+// %PRIVACY_URL% / %TERMS_URL% / %LEGAL_NOTICE_URL% / %DELETE_ACCOUNT_URL% / %APPS_URL% → base-aware links
 // to the sibling legal pages, in this locale (the legal-notice one is only emitted by dicts
 // once that page exists). (The old %MOBILE_PRIVACY_URL% is gone: public/mobile-privacy-policy.html
 // is now just a redirect to /privacy, which covers the Android app.)
@@ -25,12 +25,15 @@ const privacyUrl = getRelativeLocaleUrl(lang, '/privacy');
 const termsUrl = getRelativeLocaleUrl(lang, '/terms');
 const legalNoticeUrl = getRelativeLocaleUrl(lang, '/legal-notice');
 const deleteAccountUrl = getRelativeLocaleUrl(lang, '/delete-account');
+// Without a request, that page lists the connected AI apps.
+const appsUrl = getRelativeLocaleUrl(lang, '/oauth/consent');
 const fill = (s: string) =>
   s
     .replace(/%PRIVACY_URL%/g, privacyUrl)
     .replace(/%TERMS_URL%/g, termsUrl)
     .replace(/%LEGAL_NOTICE_URL%/g, legalNoticeUrl)
-    .replace(/%DELETE_ACCOUNT_URL%/g, deleteAccountUrl);
+    .replace(/%DELETE_ACCOUNT_URL%/g, deleteAccountUrl)
+    .replace(/%APPS_URL%/g, appsUrl);
 
 const jsonLd = {
   '@context': 'https://schema.org',

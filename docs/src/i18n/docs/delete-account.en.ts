@@ -112,6 +112,7 @@ export const deleteAccountEn: LegalContent = {
             '<strong>Feedback and reports of AI answers</strong> you sent from the apps are kept, <strong>no longer linked to your account</strong>. Ask us by email if you want them deleted too.',
             '<strong>Payment records</strong>: Lemon Squeezy, our Merchant of Record, keeps the records of past transactions it is legally required to keep (for example, for tax purposes), under its own privacy policy.',
             '<strong>Security and service logs</strong> of our infrastructure provider (sign-in events, IP addresses, timestamps) are deleted automatically within 90 days.',
+            '<strong>What AI apps already received</strong>: if you had connected one, such as Claude, it is disconnected, but its company may keep what it read. Ask that company to delete it.',
           ],
         },
         {

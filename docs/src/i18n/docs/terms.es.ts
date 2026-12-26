@@ -12,7 +12,7 @@ export const termsEs: LegalContent = {
   hero: {
     kicker: 'NoteFlow · Legal',
     h1: 'Términos<br />del servicio',
-    tagline: 'Última actualización: 18 de diciembre de 2026',
+    tagline: 'Última actualización: 26 de diciembre de 2026',
   },
 
   summary: {
@@ -98,12 +98,13 @@ export const termsEs: LegalContent = {
         {
           t: 'ul',
           items: [
-            'NoteFlow Cloud siempre <strong>cifra tus notas</strong>, en tránsito y en reposo, y ofrece dos modos. En el <strong>modo por defecto (gestionado)</strong> nosotros custodiamos la clave de cifrado para que la sincronización funcione sin que tengas que recordar nada; esto significa que técnicamente podemos acceder al contenido de tus notas, algo que solo hacemos donde sea estrictamente necesario para operar el servicio. En el <strong>modo privado (cifrado de extremo a extremo) opcional</strong>, la clave está protegida por una passphrase que solo tú conoces y nosotros solo guardamos texto cifrado que no podemos leer.',
+            'NoteFlow Cloud siempre <strong>cifra tus notas</strong>, en tránsito y en reposo, y ofrece dos modos. En el <strong>modo por defecto (gestionado)</strong> nosotros custodiamos la clave de cifrado para que la sincronización funcione sin que tengas que recordar nada; esto significa que técnicamente podemos acceder al contenido de tus notas, algo que solo hacemos donde sea estrictamente necesario para operar el servicio o, de forma automática, para responder a una app de IA que hayas conectado. En el <strong>modo privado (cifrado de extremo a extremo) opcional</strong>, la clave está protegida por una passphrase que solo tú conoces y nosotros solo guardamos texto cifrado que no podemos leer.',
             '<strong>En el modo privado, eres el único responsable de tu passphrase y de tu código de recuperación.</strong> No podemos restablecerlos. Perder ambos significa que tus datos en la nube quedan irrecuperables para siempre. La app te avisa de esto al activar el modo privado; tómatelo en serio.',
             'Si tu suscripción termina, dejan de subirse cambios, pero <strong>conservas la posibilidad de descargar y borrar tus datos de la nube</strong>.',
             'Podemos borrar los datos en la nube de cuentas cuya suscripción haya caducado tras un largo periodo de inactividad, con un mínimo de 6 meses desde el fin de la suscripción y aviso previo por correo.',
             'El servicio incluye límites de almacenamiento de uso justo adecuados para notas personales; podemos introducir límites concretos, con aviso, si hace falta para mantener el servicio sostenible.',
             'La sincronización es una comodidad, no una garantía de copia de seguridad — guarda copias locales de todo lo crítico (tus notas están siempre en tu propio disco como archivos Markdown).',
+            '<strong>Conector para apps de IA.</strong> Con un plan activo y el cifrado gestionado, puedes dejar que apps de IA de otras empresas usen tus notas de la nube. Es opcional, y tú eliges si cada app puede solo leer o también editar. Conectar una significa pedirnos que descifremos lo que solicite, se lo enviemos a esa empresa y, si le dejas editar, guardemos sus cambios. Una app de IA puede equivocarse al editar: eres responsable de revisar sus cambios, y puedes volver a una versión anterior durante un máximo de 30 días. Puedes desconectar una app cuando quieras, pero lo que ya recibió no se puede recuperar. Podemos limitar o retirar el conector, por ejemplo si una de esas empresas cambia su funcionamiento.',
           ],
         },
       ],
@@ -114,7 +115,7 @@ export const termsEs: LegalContent = {
       blocks: [
         {
           t: 'p',
-          html: 'Tus notas son tuyas. No reclamamos ninguna propiedad ni ninguna licencia sobre tu contenido más allá de las operaciones estrictamente técnicas necesarias para prestar los servicios (almacenar y transmitir datos cifrados). Eres responsable de que tu contenido sea lícito.',
+          html: 'Tus notas son tuyas. No reclamamos ninguna propiedad ni ninguna licencia sobre tu contenido más allá de las operaciones estrictamente técnicas necesarias para prestar los servicios (almacenar y transmitir datos cifrados y, si conectas una app de IA, descifrar lo que solicite, enviárselo y guardar los cambios que le permitas hacer). Eres responsable de que tu contenido sea lícito y de tener derecho a enviarlo a las apps de IA que conectes.',
         },
       ],
     },
@@ -124,7 +125,7 @@ export const termsEs: LegalContent = {
       blocks: [
         {
           t: 'p',
-          html: 'GitHub Sync, los proveedores de IA que conectas con tu propia suscripción o clave de API y los modelos locales son integraciones con servicios que tienen sus propios términos y políticas de privacidad, que aceptas directamente con esos proveedores. Estas integraciones se ofrecen tal cual, y no somos parte de tu relación con esos servicios. NoteFlow no ofrece ningún modelo de IA: las peticiones van de tu dispositivo al proveedor que elijas. <strong>Lo que genera la IA lo generan los modelos de ese proveedor y puede ser inexacto, incompleto o inapropiado — verifícalo antes de confiar en ello.</strong> Eres responsable del uso que hagas de esos resultados.',
+          html: 'GitHub Sync, los proveedores de IA que conectas con tu propia suscripción o clave de API y los modelos locales son integraciones con servicios que tienen sus propios términos y políticas de privacidad, que aceptas directamente con esos proveedores. Estas integraciones se ofrecen tal cual, y no somos parte de tu relación con esos servicios. NoteFlow no ofrece ningún modelo de IA: en las apps, las peticiones van de tu dispositivo al proveedor que elijas. Si conectas una app de IA a NoteFlow Cloud (sección 4), es esa app la que pide tus notas a nuestro servidor, con tu permiso. La empresa que hay detrás también tiene sus propios términos y su política de privacidad, y no somos parte de tu relación con ella. <strong>Lo que genera la IA lo generan los modelos de ese proveedor y puede ser inexacto, incompleto o inapropiado — verifícalo antes de confiar en ello.</strong> Eres responsable del uso que hagas de esos resultados.',
         },
       ],
     },

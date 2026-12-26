@@ -99,7 +99,7 @@ export const pricingEs: PricingContent = {
       '<strong>La vía fácil:</strong> en <strong>Tu suscripción</strong>, inicia sesión con tu plan de <strong>ChatGPT</strong>, <strong>Claude</strong> o <strong>GitHub Copilot</strong>. Sin clave API que crear; el consumo cuenta para ese plan.',
       'O pega tu propia clave API — Anthropic, OpenAI, DeepSeek, OpenRouter y más — y pagas al proveedor directamente, a sus precios.',
       'O ejecuta un modelo en local con <strong>Ollama</strong>: sin clave, sin cuenta, y nada sale nunca de tu máquina.',
-      'Las peticiones van <strong>directas de tu dispositivo al proveedor que elegiste</strong>, nunca por los servidores de NoteFlow. El índice semántico se queda en tu máquina, y las secciones marcadas con <em>Ocultar de la IA</em> y las notas cifradas nunca se envían. <a href="%AI_PRIVACY_URL%">Lo que la IA nunca ve</a>.',
+      'Las peticiones van <strong>directas de tu dispositivo al proveedor que elegiste</strong>, nunca por los servidores de NoteFlow. El índice semántico se queda en tu máquina, y las secciones marcadas con <em>Ocultar de la IA</em> y las notas cifradas nunca se envían. <a href="%AI_PRIVACY_URL%">Lo que la IA nunca ve</a>. Si conectas NoteFlow Cloud a una app de IA como Claude, nuestro servidor sí descifra y envía lo que esa app pide.',
     ],
   },
 

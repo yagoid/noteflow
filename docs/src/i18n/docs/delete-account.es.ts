@@ -108,6 +108,7 @@ export const deleteAccountEs: LegalContent = {
             'Los <strong>comentarios y las denuncias de respuestas de IA</strong> que enviaste desde las apps se conservan, <strong>ya sin vínculo con tu cuenta</strong>. Pídenoslo por correo si quieres que también se borren.',
             '<strong>Registros de pago</strong>: Lemon Squeezy, nuestro Merchant of Record, conserva los registros de las transacciones pasadas que la ley le obliga a conservar (por ejemplo, a efectos fiscales), bajo su propia política de privacidad.',
             'Los <strong>registros de seguridad y del servicio</strong> de nuestro proveedor de infraestructura (eventos de inicio de sesión, direcciones IP, marcas de tiempo) se borran automáticamente en un plazo de 90 días.',
+            '<strong>Lo que ya recibieron las apps de IA</strong>: si habías conectado alguna, como Claude, queda desconectada, pero su empresa puede conservar lo que leyó. Pídele a ella que lo borre.',
           ],
         },
         {

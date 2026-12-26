@@ -101,7 +101,7 @@ export const pricingEn = {
       '<strong>The easy way:</strong> under <strong>Your subscription</strong>, sign in with your <strong>ChatGPT</strong>, <strong>Claude</strong> or <strong>GitHub Copilot</strong> plan. No API key to create; usage counts toward that plan.',
       'Or paste your own API key — Anthropic, OpenAI, DeepSeek, OpenRouter and more — and pay the provider directly, at its prices.',
       'Or run a model locally with <strong>Ollama</strong>: no key, no account, and nothing ever leaves your machine.',
-      'Requests go <strong>straight from your device to the provider you chose</strong>, never through NoteFlow’s servers. The semantic index stays on your machine, and sections marked <em>Hide from AI</em> and encrypted notes are never sent. <a href="%AI_PRIVACY_URL%">What the AI never sees</a>.',
+      'Requests go <strong>straight from your device to the provider you chose</strong>, never through NoteFlow’s servers. The semantic index stays on your machine, and sections marked <em>Hide from AI</em> and encrypted notes are never sent. <a href="%AI_PRIVACY_URL%">What the AI never sees</a>. If you connect NoteFlow Cloud to an AI app such as Claude, our server does decrypt and send what that app asks for.',
     ],
   },
 
