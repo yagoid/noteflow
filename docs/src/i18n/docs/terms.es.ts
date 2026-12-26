@@ -175,7 +175,7 @@ export const termsEs: LegalContent = {
       blocks: [
         {
           t: 'p',
-          html: 'Podemos actualizar estos términos a medida que los servicios evolucionen. Para cambios sustanciales avisaremos con al menos 30 días de antelación en la app o por correo; seguir usando los servicios después de que los cambios entren en vigor significa que los aceptas. Si no estás de acuerdo, cancela tu suscripción antes de que apliquen los nuevos términos.',
+          html: 'Podemos actualizar estos términos a medida que los servicios evolucionen. Para cambios sustanciales avisaremos con una antelación razonable en la app o por correo; seguir usando los servicios después de que los cambios entren en vigor significa que los aceptas. Si no estás de acuerdo, cancela tu suscripción antes de que apliquen los nuevos términos.',
         },
       ],
     },

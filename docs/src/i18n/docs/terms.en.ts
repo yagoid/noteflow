@@ -176,7 +176,7 @@ export const termsEn: LegalContent = {
       blocks: [
         {
           t: 'p',
-          html: 'We may update these terms as the services evolve. For material changes we will give at least 30 days’ notice in the app or by email; continuing to use the services after the changes take effect means you accept them. If you do not agree, cancel your subscription before the new terms apply.',
+          html: 'We may update these terms as the services evolve. For material changes we will give reasonable notice in the app or by email; continuing to use the services after the changes take effect means you accept them. If you do not agree, cancel your subscription before the new terms apply.',
         },
       ],
     },
