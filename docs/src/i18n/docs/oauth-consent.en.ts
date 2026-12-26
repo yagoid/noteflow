@@ -1,7 +1,7 @@
 // English copy for /oauth/consent, where someone lets an AI app read their notes, or edit them too (source of truth for
 // the shape: `OauthConsentContent = typeof oauthConsentEn`, see oauth-consent.es.ts). Whoever reads
 // it decides on it: every sentence has to be true of the server that answers the AI app.
-// ConsentPage.astro fills %APP%, %COMPANY%, %EMAIL% and %HOST% (written by the script), %KNOWN_APPS%,
+// ConsentBody.astro fills %APP%, %COMPANY%, %EMAIL% and %HOST% (written by the script), %KNOWN_APPS%,
 // %APPS_URL%, %APPS_ADDRESS% and %PRIVACY_URL%. App labels: src/i18n/en/ of the app.
 export const oauthConsentEn = {
   meta: { title: 'Connect an AI app — NoteFlow', description: 'Choose whether an AI app can read your NoteFlow Cloud notes, or edit them too.' },

@@ -4,13 +4,13 @@
 // here, and its CSP allows no script but its own and no request but to Supabase and the icon.
 // Rules: `.agents/context/web.md` § "Permiso para una app de IA".
 import { createHash } from 'node:crypto';
-import { getAbsoluteLocaleUrl, getRelativeLocaleUrl } from 'astro:i18n';
 import tokens from '../styles/brain-site.css?inline';
-import { APPS, SUPABASE_URL } from '../oauth/logic.js';
+import { SUPABASE_URL } from '../oauth/logic.js';
 import { consentScript } from '../oauth/script';
 import { asset } from '../lib/url';
 import { getOauthConsentContent } from '../i18n/docs/oauth-consent';
 import type { Lang } from '../i18n';
+import ConsentBody from './ConsentBody.astro';
 
 interface Props {
   lang: Lang;
@@ -19,22 +19,6 @@ interface Props {
 const { lang } = Astro.props;
 const t = getOauthConsentContent(lang);
 const otherLang: Lang = lang === 'en' ? 'es' : 'en';
-
-const appsUrl = getRelativeLocaleUrl(lang, '/oauth/consent');
-const written = (name: string) => `<span data-text="${name}"></span>`;
-const values: Record<string, string> = {
-  APP: written('app'),
-  COMPANY: written('company'),
-  EMAIL: written('email'),
-  HOST: written('host'),
-  KNOWN_APPS: new Intl.ListFormat(lang).format(APPS.map((app) => app.name)),
-  APPS_URL: appsUrl,
-  APPS_ADDRESS: getAbsoluteLocaleUrl(lang, '/oauth/consent').replace(/^https:\/\/|\/$/g, ''),
-  PRIVACY_URL: getRelativeLocaleUrl(lang, '/privacy'),
-};
-const fill = (html: string) => html.replace(/%([A-Z_]+)%/g, (_, name) => values[name]);
-
-const messages = { ...t.messages, readOnly: t.consent.read.title, canEdit: t.consent.edit.title };
 
 const csp = [
   "default-src 'none'",
@@ -108,7 +92,7 @@ const stateCss = `[data-when] { display: none; }\n${visible.join(',\n')} { displ
       .oc .oc-text { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 15.5px; text-decoration: underline; text-decoration-color: var(--detail); text-underline-offset: 3px; }
       .oc .oc-text:hover { color: var(--ink-strong); }
       .oc-more { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 12px 0 0; }
-      html[data-busy] .oc button { opacity: .6; cursor: progress; }
+      html[data-busy] .oc :is(button, [data-lang]) { opacity: .6; cursor: progress; }
 
       /* Always there, so screen readers announce what the script writes in it. */
       .oc-say { min-height: 24px; margin: 14px 0 0; font-size: 15.5px; line-height: 1.5; color: var(--ink); }
@@ -145,151 +129,8 @@ const stateCss = `[data-when] { display: none; }\n${visible.join(',\n')} { displ
   </head>
 
   <body>
-    <div class="oc">
-      <header class="oc-top">
-        <a class="oc-brand" href={getRelativeLocaleUrl(lang, '/')}><img src={asset('/favicon.png')} width="24" height="24" alt="" />NoteFlow</a>
-        <a data-lang href={getRelativeLocaleUrl(otherLang, '/oauth/consent')} hreflang={otherLang} lang={otherLang} aria-label={t.langSwitch.aria}>{t.langSwitch.label}</a>
-      </header>
-
-      <main class="oc-main" data-messages={JSON.stringify(messages)}>
-        <section data-when="noscript">
-          <h1>{t.noScript.title}</h1>
-          <p class="oc-lede">{t.noScript.lede}</p>
-        </section>
-
-        <section data-when="email">
-          <h1 tabindex="-1"><span data-for="request">{t.email.title}</span><span data-for="apps">{t.email.appsTitle}</span></h1>
-          <p class="oc-lede" data-for="request">{t.email.lede}</p>
-          <p class="oc-lede" data-for="apps">{t.email.appsLede}</p>
-          <form class="oc-form" data-form="email" novalidate>
-            <label for="oc-email">{t.email.label}</label>
-            <input id="oc-email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="oc-email-say" />
-            <p class="oc-say" id="oc-email-say" role="status" data-say></p>
-            <div class="oc-actions">
-              <button class="oc-btn">{t.email.send}</button>
-              <button class="oc-text" type="button" data-do="haveCode">{t.email.haveCode}</button>
-            </div>
-          </form>
-          <p class="oc-aside" data-for="apps">{t.email.lost}</p>
-        </section>
-
-        <section data-when="code">
-          <h1 tabindex="-1">{t.code.title}</h1>
-          <p class="oc-lede" id="oc-code-lede" set:html={fill(t.code.lede)} />
-          <form class="oc-form" data-form="code" novalidate>
-            <label for="oc-code">{t.code.label}</label>
-            <input id="oc-code" type="text" inputmode="numeric" autocomplete="one-time-code" aria-describedby="oc-code-lede oc-code-say" data-focus />
-            <p class="oc-say" id="oc-code-say" role="status" data-say></p>
-            <div class="oc-actions"><button class="oc-btn">{t.code.submit}</button></div>
-          </form>
-          <div class="oc-more">
-            <button class="oc-text" type="button" data-do="resend">{t.code.resend}</button>
-            <button class="oc-text" type="button" data-do="otherEmail">{t.code.otherEmail}</button>
-          </div>
-        </section>
-
-        <section data-when="consent">
-          <h1 tabindex="-1" set:html={fill(t.consent.title)} />
-          <p class="oc-account" set:html={fill(t.consent.account)} />
-          <fieldset class="oc-choice" id="oc-choice">
-            <legend>{t.consent.choice}</legend>
-            {(['read', 'edit'] as const).map((option) => (
-              <label class="oc-option">
-                <input
-                  type="radio" name="access" id={`oc-${option}`} value={option} checked={option === 'read'} autocomplete="off"
-                  aria-labelledby={`oc-${option}-name`} aria-describedby={`oc-${option}-text`}
-                />
-                <span>
-                  <span class="oc-option-name" id={`oc-${option}-name`}>{t.consent[option].title}</span>
-                  <span class="oc-option-text" id={`oc-${option}-text`}>{t.consent[option].text}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          <p class="oc-fact" set:html={t.consent.never} />
-          <p class="oc-fact" set:html={fill(t.consent.path)} />
-          <p class="oc-warning" set:html={fill(t.consent.warning)} />
-          <p class="oc-say" role="status" data-say></p>
-          <div class="oc-actions">
-            <button class="oc-btn" type="button" data-do="approve">{t.consent.allow}</button>
-            <button class="oc-btn is-quiet" type="button" data-do="deny">{t.consent.deny}</button>
-          </div>
-          <p class="oc-aside" set:html={fill(t.consent.otherAccount)} />
-          <p class="oc-aside" set:html={fill(t.consent.plan)} />
-          <p class="oc-aside" set:html={fill(t.consent.remove)} />
-        </section>
-
-        <section data-when="again">
-          <h1 tabindex="-1" set:html={fill(t.again.title)} />
-          <p class="oc-lede" set:html={fill(t.again.lede)} />
-          <p class="oc-warning" set:html={fill(t.again.warning)} />
-          <div class="oc-actions"><button class="oc-btn" type="button" data-do="go" set:html={fill(t.again.go)} /></div>
-          <p class="oc-aside" set:html={fill(t.again.remove)} />
-        </section>
-
-        <section data-when="leaving">
-          <h1 tabindex="-1" set:html={fill(t.leaving.title)} />
-          <p class="oc-lede">{t.leaving.lede}</p>
-          <div class="oc-actions"><button class="oc-btn is-quiet" type="button" data-do="go" set:html={fill(t.leaving.go)} /></div>
-        </section>
-
-        <section data-when="stranger">
-          <h1 tabindex="-1">{t.stranger.title}</h1>
-          <p class="oc-lede" set:html={fill(t.stranger.lede)} />
-          <p class="oc-warning">{t.stranger.warning}</p>
-          <p class="oc-say" role="status" data-say></p>
-          <div class="oc-actions"><button class="oc-btn" type="button" data-do="deny">{t.stranger.deny}</button></div>
-        </section>
-
-        <section data-when="otherServer">
-          <h1 tabindex="-1">{t.otherServer.title}</h1>
-          <p class="oc-lede" set:html={fill(t.otherServer.lede)} />
-          <p class="oc-warning">{t.otherServer.warning}</p>
-        </section>
-
-        {(['notOurs', 'rejected', 'expired', 'broken'] as const).map((state) => (
-          <section data-when={state}>
-            <h1 tabindex="-1">{t[state].title}</h1>
-            <p class="oc-lede">{t[state].lede}</p>
-          </section>
-        ))}
-
-        <section data-when="stopped">
-          <h1 tabindex="-1">{t.stopped.title}</h1>
-          <p class="oc-lede">{t.stopped.lede}</p>
-          <p class="oc-aside"><a href={appsUrl}>{t.stopped.link}</a></p>
-        </section>
-
-        <section data-when="failed">
-          <h1 tabindex="-1">{t.failed.title}</h1>
-          <p class="oc-lede">{t.failed.lede}</p>
-          <p class="oc-say" role="status" data-say></p>
-          <div class="oc-actions"><button class="oc-btn" type="button" data-do="retry">{t.failed.retry}</button></div>
-        </section>
-
-        <section data-when="apps">
-          <h1 tabindex="-1">{t.apps.title}</h1>
-          <p class="oc-account" set:html={fill(t.consent.account)} />
-          <div data-listed>
-            <ul class="oc-apps" data-apps></ul>
-            <p class="oc-aside">{t.apps.notes}</p>
-          </div>
-          <p class="oc-lede" data-empty>{t.apps.empty}</p>
-          <p class="oc-say" role="status" data-say></p>
-          <template id="oc-app">
-            <li>
-              <div>
-                <span class="oc-name" data-name>{t.apps.noName}</span>
-                <span class="oc-since" data-date>{t.apps.since} <span data-since></span></span>
-                <span class="oc-access" data-access hidden></span>
-              </div>
-              <button class="oc-btn is-quiet" type="button">{t.apps.disconnect}</button>
-            </li>
-          </template>
-        </section>
-      </main>
-
-      <footer class="oc-foot" set:html={fill(t.privacy)} />
-    </div>
+    <ConsentBody lang={lang} />
+    {/* For the script, which changes language without leaving the page. Being inert, its ids don't repeat. */}
+    <template id="oc-other"><ConsentBody lang={otherLang} /></template>
   </body>
 </html>

@@ -25,6 +25,8 @@ let email = '';
 let shownUri = null; // the address the person saw before answering
 let returnUrl = null;
 let busy = false;
+let apps = null; // the connected apps still listed
+let editors = null; // which of them may edit, once it is known
 
 async function call(path, { method = 'GET', body, token, keepalive = false } = {}) {
   const headers = { apikey: SUPABASE_ANON_KEY };
@@ -65,16 +67,23 @@ if (!framed) {
 function start() {
   const $ = (selector) => document.querySelector(selector);
   const section = () => $(`[data-when='${root.dataset.state}']`);
-  const messages = JSON.parse($('[data-messages]').dataset.messages);
-  const choice = $('#oc-choice');
+  // The page brings its body in both languages: the one shown and, out of the document, the other.
+  // Elements are looked up when used, because changing language replaces them all.
+  let body = $('.oc');
+  let otherBody = $('#oc-other').content.firstElementChild;
+  let messages = JSON.parse(body.dataset.messages);
+  const texts = new Map();
+  let said = ['', false];
 
   function say(message, isError = false) {
+    said = [message, isError];
     const line = section().querySelector('[data-say]');
     if (!line) return;
     line.textContent = message ? messages[message] : '';
     line.dataset.kind = isError ? 'error' : '';
   }
   function write(name, text) {
+    texts.set(name, text);
     for (const el of document.querySelectorAll(`[data-text='${name}']`)) el.textContent = text;
   }
   function show(state) {
@@ -96,7 +105,7 @@ function start() {
     if (busy) return;
     busy = true;
     root.dataset.busy = '';
-    choice.disabled = true;
+    $('#oc-choice').disabled = true;
     say(message);
     try {
       await task();
@@ -105,21 +114,18 @@ function start() {
     } finally {
       busy = false;
       delete root.dataset.busy;
-      choice.disabled = false;
+      $('#oc-choice').disabled = false;
     }
   }
 
-  const emailInput = $('#oc-email');
-  const codeInput = $('#oc-code');
-  for (const input of [emailInput, codeInput]) {
-    input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
-  }
+  document.addEventListener('input', (e) => e.target.removeAttribute('aria-invalid'));
 
   function takeEmail() {
-    email = emailInput.value.trim();
+    const input = $('#oc-email');
+    email = input.value.trim();
     write('email', email);
     if (/^\S+@\S+$/.test(email)) return true;
-    refuse('badEmail', emailInput);
+    refuse('badEmail', input);
     return false;
   }
   function sendCode(next) {
@@ -127,28 +133,30 @@ function start() {
       const res = await call('/auth/v1/otp', { method: 'POST', body: { email, create_user: false } });
       if (res.ok) return next();
       const why = readSignInFailure('otp', res.status, res.body);
-      refuse(why, section().contains(emailInput) && why !== 'rate' && why !== 'failed' ? emailInput : null);
+      refuse(why, why !== 'rate' && why !== 'failed' ? section().querySelector('#oc-email') : null);
     });
   }
   function askCode() {
-    codeInput.value = '';
-    codeInput.removeAttribute('aria-invalid');
+    const input = $('#oc-code');
+    input.value = '';
+    input.removeAttribute('aria-invalid');
     show('code');
   }
 
   function signIn() {
+    const input = $('#oc-code');
     // The length isn't fixed: it is a setting of the server.
-    const token = codeInput.value.replace(/[\s-]/g, '');
-    if (!token) return refuse('emptyCode', codeInput);
+    const token = input.value.replace(/[\s-]/g, '');
+    if (!token) return refuse('emptyCode', input);
     return run('checking', async () => {
       const res = await call('/auth/v1/verify', { method: 'POST', body: { type: 'email', email, token } });
       if (!res.ok) {
         const why = readSignInFailure('verify', res.status, res.body);
-        return refuse(why, why === 'badCode' ? codeInput : null);
+        return refuse(why, why === 'badCode' ? input : null);
       }
       session = readSession(res.body);
       if (!session) return refuse('failed');
-      codeInput.value = '';
+      input.value = '';
       write('email', session.email);
       await load();
     });
@@ -237,10 +245,15 @@ function start() {
 
   function openApps(grants) {
     if (!grants) return show('failed');
-    const list = $('[data-apps]');
+    apps = grants;
+    editors = null;
+    listApps();
+    show('apps');
+    if (apps.length) loadAccess();
+  }
+  function listApps() {
     const dates = new Intl.DateTimeFormat(root.lang, { dateStyle: 'medium' });
-    const access = new Map();
-    list.replaceChildren(...grants.map(({ id, name, since }) => {
+    $('[data-apps]').replaceChildren(...apps.map(({ id, name, since }) => {
       const item = $('#oc-app').content.cloneNode(true).firstElementChild;
       const label = item.querySelector('[data-name]');
       if (name) label.textContent = name;
@@ -248,48 +261,82 @@ function start() {
       const button = item.querySelector('button');
       button.id = `disconnect-${id}`;
       button.setAttribute('aria-labelledby', `${button.id} ${label.id}`);
-      button.addEventListener('click', () => disconnect(id, item));
+      button.addEventListener('click', () => disconnect(id));
       if (since) item.querySelector('[data-since]').textContent = dates.format(since);
       else item.querySelector('[data-date]').remove();
-      access.set(id.toLowerCase(), item.querySelector('[data-access]'));
+      item.querySelector('[data-access]').dataset.access = id.toLowerCase();
       return item;
     }));
-    $('[data-listed]').hidden = grants.length === 0;
-    $('[data-empty]').hidden = grants.length > 0;
-    show('apps');
-    if (grants.length) showAccess(access);
+    $('[data-listed]').hidden = apps.length === 0;
+    $('[data-empty]').hidden = apps.length > 0;
+    writeAccess();
+  }
+  function writeAccess() {
+    if (!editors) return;
+    for (const el of document.querySelectorAll('[data-apps] [data-access]')) {
+      el.textContent = editors.has(el.dataset.access) ? messages.canEdit : messages.readOnly;
+      el.hidden = false;
+    }
   }
   // Written when it arrives, if it does: the list and its buttons never wait for it.
-  async function showAccess(access) {
+  async function loadAccess() {
+    const { token } = session;
     try {
-      const res = await call('/rest/v1/connector_permissions?select=client_id,can_edit', { token: session.token });
-      const editors = res.ok ? readEditors(res.body) : null;
-      if (!editors) return;
-      for (const [id, el] of access) {
-        el.textContent = editors.has(id) ? messages.canEdit : messages.readOnly;
-        el.hidden = false;
-      }
+      const res = await call('/rest/v1/connector_permissions?select=client_id,can_edit', { token });
+      // Late, it could be about the account of a session that is over.
+      if (!res.ok || session?.token !== token) return;
+      editors = readEditors(res.body);
+      writeAccess();
     } catch { /* the list stays without it */ }
   }
-  function disconnect(id, item) {
+  function disconnect(id) {
     return run('disconnecting', async () => {
       const res = await call(`/auth/v1/user/oauth/grants?client_id=${encodeURIComponent(id)}`, { method: 'DELETE', token: session.token });
       const why = res.ok ? 'gone' : readFailure(res.status, res.body);
       if (why !== 'gone') return failed(why, 'apps');
-      item.remove();
-      const left = $('[data-apps]').children.length;
-      $('[data-listed]').hidden = left === 0;
-      $('[data-empty]').hidden = left > 0;
+      apps = apps.filter((app) => app.id !== id);
+      listApps();
       say('disconnected');
       section().querySelector('h1').focus();
     });
   }
 
-  $('[data-form=email]').addEventListener('submit', (e) => {
+  // Without leaving the page, because that would close the session, and without asking Supabase
+  // for anything again, because loading the request may approve it.
+  function changeLanguage(address) {
+    for (const input of body.querySelectorAll('input')) {
+      const twin = otherBody.querySelector(`#${input.id}`);
+      twin.value = input.value;
+      twin.checked = input.checked;
+      if (input.hasAttribute('aria-invalid')) twin.setAttribute('aria-invalid', 'true');
+      else twin.removeAttribute('aria-invalid');
+    }
+    body.replaceWith(otherBody);
+    [body, otherBody] = [otherBody, body];
+    messages = JSON.parse(body.dataset.messages);
+    root.lang = body.lang;
+    document.title = body.dataset.title;
+    $('meta[name=description]').content = body.dataset.description;
+    for (const [name, text] of texts) write(name, text);
+    if (apps) listApps();
+    say(...said);
+    keepRequest();
+    $('[data-lang]').focus({ preventScroll: true });
+    // So a reload keeps the language, and going back still leaves the page.
+    history.replaceState(null, '', address);
+  }
+  // The address in the other language, for a reload or a new tab, has the same request.
+  function keepRequest() {
+    if (request.id) $('[data-lang]').search = new URLSearchParams({ authorization_id: request.id });
+  }
+  keepRequest();
+
+  document.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!busy && takeEmail()) sendCode(askCode);
+    if (busy) return;
+    if (e.target.dataset.form === 'code') signIn();
+    else if (takeEmail()) sendCode(askCode);
   });
-  $('[data-form=code]').addEventListener('submit', (e) => { e.preventDefault(); signIn(); });
   const actions = {
     // Phones may drop the page while its owner is reading the email.
     haveCode: () => { if (!busy && takeEmail()) askCode(); },
@@ -302,9 +349,11 @@ function start() {
   };
   document.addEventListener('click', (e) => {
     const button = e.target.closest('[data-do]');
-    if (button) actions[button.dataset.do]();
+    if (button) return actions[button.dataset.do]();
+    const link = e.target.closest('[data-lang]');
+    // With a key held it opens elsewhere, and this page stays as it is.
+    if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (!busy) changeLanguage(link.href);
   });
-
-  // The other language keeps the request.
-  if (request.id) $('[data-lang]').search = new URLSearchParams({ authorization_id: request.id });
 }

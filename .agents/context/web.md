@@ -363,7 +363,9 @@ y la propia página remite a esa dirección.
   Primero se guarda y solo con un `true` literal se aprueba; al revés, un fallo dejaría en vigor la elección anterior.
 - **En la lista de apps, qué puede hacer cada una llega después y puede faltar** (`connector_permissions`; sin fila, solo lee).
   Desconectar no puede depender de esa consulta, y ante una respuesta rara no se dice nada antes que un «Solo leer» falso.
-- **La sesión solo vive en memoria** y se cierra en el servidor al responder o al salir. No crea cuentas.
+- **La sesión solo vive en memoria** y se cierra en el servidor al responder o al salir. No crea cuentas. Por eso cambiar de
+  idioma no sale de la página: el cuerpo en el otro idioma viene en un `<template>` y el script los intercambia sin repetir
+  ninguna petición. Un estado visible nuevo hay que llevarlo también al otro cuerpo (`changeLanguage` en `src/oauth/page.js`).
 - **Al cargar la petición, Supabase la ata a la cuenta** que inició sesión: otra cuenta ya no puede responderla. Por eso
   no se ofrece cambiar de cuenta en ese paso, sino rechazar y empezar de nuevo.
 - **Si la cuenta ya había dado permiso a ese cliente**, Supabase lo aprueba al cargarla y devuelve la dirección con el
