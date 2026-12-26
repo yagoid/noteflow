@@ -358,11 +358,17 @@ y la propia página remite a esa dirección.
   `/functions/v1/mcp`. Cualquier servidor MCP puede usar nuestro inicio de sesión: la dirección de vuelta sería la de
   Claude, y Claude le daría a él el token. Va antes de cargar la petición, porque cargarla puede aprobarla. Sin una
   respuesta clara no se sigue. Tampoco se puede rechazar en ese punto (habría que cargarla): caduca sola.
+- **Leer o también editar lo elige el usuario aquí,** porque el permiso de Supabase no distingue: la elección se guarda aparte,
+  con la RPC `set_connector_permission`. «Solo leer» viene marcado y también se guarda, por si esa app podía editar de antes.
+  Primero se guarda y solo con un `true` literal se aprueba; al revés, un fallo dejaría en vigor la elección anterior.
+- **En la lista de apps, qué puede hacer cada una llega después y puede faltar** (`connector_permissions`; sin fila, solo lee).
+  Desconectar no puede depender de esa consulta, y ante una respuesta rara no se dice nada antes que un «Solo leer» falso.
 - **La sesión solo vive en memoria** y se cierra en el servidor al responder o al salir. No crea cuentas.
 - **Al cargar la petición, Supabase la ata a la cuenta** que inició sesión: otra cuenta ya no puede responderla. Por eso
   no se ofrece cambiar de cuenta en ese paso, sino rechazar y empezar de nuevo.
 - **Si la cuenta ya había dado permiso a ese cliente**, Supabase lo aprueba al cargarla y devuelve la dirección con el
-  código. La página pide un clic antes de ir, para que un enlace ajeno no conecte nada en silencio.
+  código. La página pide un clic antes de ir, para que un enlace ajeno no conecte nada en silencio. Ahí no se puede elegir otra
+  vez: sigue lo elegido entonces, y cambiarlo exige desconectar la app y volver a conectarla.
 - `src/oauth/script.ts` une `logic.js` y `page.js` en un solo script: ninguno puede importar nada más. Las constantes de
   Supabase se repiten ahí porque `pages.yml` no se lanza al cambiar `electron/`; `tests/docs/oauthConsent.test.ts` vigila
   que coincidan con `electron/cloudConfig.ts`.

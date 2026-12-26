@@ -1,17 +1,17 @@
-// English copy for /oauth/consent, where someone lets an AI app read their notes (source of truth for
+// English copy for /oauth/consent, where someone lets an AI app read their notes, or edit them too (source of truth for
 // the shape: `OauthConsentContent = typeof oauthConsentEn`, see oauth-consent.es.ts). Whoever reads
 // it decides on it: every sentence has to be true of the server that answers the AI app.
 // ConsentPage.astro fills %APP%, %COMPANY%, %EMAIL% and %HOST% (written by the script), %KNOWN_APPS%,
 // %APPS_URL%, %APPS_ADDRESS% and %PRIVACY_URL%. App labels: src/i18n/en/ of the app.
 export const oauthConsentEn = {
-  meta: { title: 'Connect an AI app — NoteFlow', description: 'Choose whether an AI app can read your NoteFlow Cloud notes.' },
+  meta: { title: 'Connect an AI app — NoteFlow', description: 'Choose whether an AI app can read your NoteFlow Cloud notes, or edit them too.' },
   langSwitch: { label: 'Español', aria: 'Ver en español' },
 
   email: {
-    title: 'An AI app wants to read your notes',
-    lede: 'Sign in to NoteFlow to see which app it is and what it could read. Signing in doesn’t give it permission yet.',
+    title: 'An AI app wants to use your notes',
+    lede: 'Sign in to NoteFlow to see which app it is and choose what it can do. Signing in doesn’t give it permission yet.',
     appsTitle: 'AI apps connected to your notes',
-    appsLede: 'Sign in to NoteFlow to see which apps can read your notes, and disconnect the ones you no longer want.',
+    appsLede: 'Sign in to NoteFlow to see which apps can use your notes, and disconnect the ones you no longer want.',
     label: 'Your account’s email',
     send: 'Send me a code',
     haveCode: 'I already have a code',
@@ -27,18 +27,20 @@ export const oauthConsentEn = {
   },
 
   consent: {
-    title: 'Let %APP% read your notes?',
+    title: 'Let %APP% use your notes?',
     account: 'NoteFlow account: <strong>%EMAIL%</strong>',
-    canTitle: 'It will be able to',
-    can: ['See the list of your notes in NoteFlow Cloud: title, tags, dates, group and folder', 'Read those notes and search them', 'See this account’s email'],
-    cannotTitle: 'It won’t be able to',
-    cannot: [
-      'Create, change or delete anything',
-      'See sections marked “Hide from AI”',
-      'Read what’s inside your encrypted notes',
-      'See shared notes',
-    ],
-    path: 'What it reads goes through NoteFlow’s server, which decrypts it, and reaches <strong>%COMPANY%</strong>, the company behind %APP%. From there on, %COMPANY%’s terms apply.',
+    choice: 'What will it be able to do?',
+    // The titles also name what each connected app can do, in the list of apps.
+    read: {
+      title: 'Read only',
+      text: 'See the list of your notes in NoteFlow Cloud (title, tags, dates, group and folder), read them and search them.',
+    },
+    edit: {
+      title: 'Read and edit',
+      text: 'Also create notes and sections, add text and tasks, change or remove text and tick tasks. For 30 days you can go back to an earlier version, from the version history in the app.',
+    },
+    never: '<strong>Either way, it can’t</strong> delete notes, or see or change shared notes, what’s inside your encrypted notes or sections marked “Hide from AI”.',
+    path: 'What it reads goes through NoteFlow’s server, which decrypts it, and reaches <strong>%COMPANY%</strong>, the company behind %APP%. So does this account’s email. From there on, %COMPANY%’s terms apply.',
     plan: 'You need the Cloud plan with <strong>Standard</strong> encryption. With <strong>Private</strong> encryption it doesn’t work, because NoteFlow can’t read your notes.',
     remove: 'You can disconnect it whenever you want at <a href="%APPS_URL%" target="_blank" rel="noopener">%APPS_ADDRESS%</a>.',
     warning: 'Allow it only if you’ve just connected NoteFlow from %APP% yourself. If someone sent you this link, don’t.',
@@ -48,10 +50,10 @@ export const oauthConsentEn = {
   },
   again: {
     title: '%APP% already has your permission',
-    lede: 'You gave it before, with the account <strong>%EMAIL%</strong>. Continue to finish connecting it.',
+    lede: 'You gave it before, with the account <strong>%EMAIL%</strong>, and what you chose then still applies: read only, or read and edit. Continue to finish connecting it.',
     warning: 'Continue only if you’ve just connected NoteFlow from %APP% yourself. If someone sent you this link, close this page.',
     go: 'Continue to %APP%',
-    remove: 'Don’t want it to read your notes any more? Disconnect it at <a href="%APPS_URL%" target="_blank" rel="noopener">%APPS_ADDRESS%</a>.',
+    remove: 'Want to change what it can do? Disconnect it at <a href="%APPS_URL%" target="_blank" rel="noopener">%APPS_ADDRESS%</a> and connect NoteFlow again from %APP%. If you don’t want it to use your notes any more, just disconnect it.',
   },
   leaving: { title: 'Going back to %APP%', lede: 'If it doesn’t open by itself, use the button.', go: 'Open %APP%' },
 
@@ -63,14 +65,14 @@ export const oauthConsentEn = {
   },
   otherServer: {
     title: 'Another server is asking for your notes',
-    lede: 'This request isn’t from NoteFlow’s connector. It comes from <strong>%HOST%</strong>, which would get the permission to read your notes.',
+    lede: 'This request isn’t from NoteFlow’s connector. It comes from <strong>%HOST%</strong>, which would get the permission to use your notes.',
     warning: 'We’ve stopped it, and nothing has been shared. In your AI app, remove the connector that brought you here.',
   },
   notOurs: {
     title: 'This request isn’t valid',
     lede: 'It isn’t for NoteFlow’s connector, or it has expired. We haven’t given any permission. Go back to the AI app and connect NoteFlow again.',
   },
-  rejected: { title: 'Request rejected', lede: 'That app can’t read your notes. You can close this page.' },
+  rejected: { title: 'Request rejected', lede: 'We haven’t given that app any permission. You can close this page.' },
   expired: {
     title: 'This request is no longer valid',
     lede: 'It expired, or it was already answered. A request only lasts a few minutes: go back to the AI app and connect NoteFlow again.',
@@ -91,8 +93,8 @@ export const oauthConsentEn = {
     since: 'Since',
     noName: 'App without a name',
     disconnect: 'Disconnect',
-    notes: 'Each app chooses the name you see here. Once disconnected, it can’t read your notes any more, but it may keep what it already read.',
-    empty: 'No app can read your notes.',
+    notes: 'Each app chooses the name you see here. Once disconnected, it can’t read or edit your notes any more, but it may keep what it already read. To change what it can do, disconnect it and connect NoteFlow again from the app.',
+    empty: 'No app can read or edit your notes.',
   },
 
   noScript: { title: 'This page needs JavaScript', lede: 'Without it you can’t sign in or answer the request. Turn it on in your browser and reload the page.' },

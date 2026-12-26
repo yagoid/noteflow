@@ -54,6 +54,16 @@ export function readResourceFailure(status) {
   return status === 429 ? 'rate' : status === 401 ? 'session' : 'failed';
 }
 
+/**
+ * What came of saving whether the app may edit (set_connector_permission). Only a literal `true` lets the
+ * page approve: Supabase's own permission says nothing of editing, so approving without it would
+ * leave in force whatever was chosen before.
+ */
+export function readSaved({ ok, status, body }) {
+  if (!ok) return readResourceFailure(status);
+  return body === true ? 'saved' : body === false ? 'expired' : 'failed';
+}
+
 /** Where to say an unknown address leads: its host, or its scheme if it opens an app of the device. */
 export function describeAddress(address) {
   const url = parseUrl(address);
@@ -126,4 +136,14 @@ export function readGrants(body) {
     const since = new Date(grant.granted_at);
     return [{ id, name, since: Number.isNaN(since.getTime()) ? null : since }];
   });
+}
+
+/**
+ * The connected apps that may edit, from the rows of connector_permissions: an app without a row only
+ * reads. Null if any of it isn't understood, because then «read only» could be false.
+ */
+export function readEditors(body) {
+  if (!Array.isArray(body)) return null;
+  if (!body.every((row) => typeof row?.client_id === 'string' && typeof row.can_edit === 'boolean')) return null;
+  return new Set(body.filter((row) => row.can_edit).map((row) => row.client_id.toLowerCase()));
 }

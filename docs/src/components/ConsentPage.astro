@@ -1,5 +1,5 @@
 ---
-// /oauth/consent: where someone signs in and decides whether an AI app can read their notes. The page
+// /oauth/consent: where someone signs in and decides whether an AI app can read their notes, or edit them too. The page
 // handles a session, so like /share it does NOT use Base.astro: nothing of third parties loads
 // here, and its CSP allows no script but its own and no request but to Supabase and the icon.
 // Rules: `.agents/context/web.md` § "Permiso para una app de IA".
@@ -33,6 +33,8 @@ const values: Record<string, string> = {
   PRIVACY_URL: getRelativeLocaleUrl(lang, '/privacy'),
 };
 const fill = (html: string) => html.replace(/%([A-Z_]+)%/g, (_, name) => values[name]);
+
+const messages = { ...t.messages, readOnly: t.consent.read.title, canEdit: t.consent.edit.title };
 
 const csp = [
   "default-src 'none'",
@@ -114,25 +116,31 @@ const stateCss = `[data-when] { display: none; }\n${visible.join(',\n')} { displ
       .oc-say[data-kind='error'] { color: var(--error); }
 
       .oc-account { margin: 14px 0 0; font-size: 15.5px; line-height: 1.5; color: var(--ink-dim); }
-      .oc h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink-strong); }
-      .oc-scope { display: grid; gap: 24px 32px; margin: 30px 0 0; }
-      .oc-scope ul { margin: 8px 0 0; padding: 0; list-style: none; font-size: 16.5px; line-height: 1.45; }
-      .oc-scope li { position: relative; padding: 5px 0 5px 28px; }
-      .oc-scope svg { position: absolute; left: 0; top: 9px; }
-      .oc-facts { margin: 26px 0 0; padding: 22px 0 0; border-top: 1px solid var(--line-2); font-size: 16px; line-height: 1.55; color: var(--ink); }
-      .oc-facts p { margin: 0; text-wrap: pretty; }
-      .oc-facts p + p { margin-top: 12px; }
-      .oc-warning { margin: 26px 0 0; padding-left: 16px; border-left: 2px solid var(--detail); font-size: 16.5px; line-height: 1.5; color: var(--ink-strong); text-wrap: pretty; }
+      .oc-choice { min-width: 0; margin: 26px 0 0; padding: 0; border: 0; }
+      .oc-choice legend { margin: 0 0 10px; padding: 0; font-size: 16px; font-weight: 600; color: var(--ink-strong); }
+      .oc .oc-option { display: grid; grid-template-columns: 20px 1fr; gap: 0 14px; padding: 13px 0 14px; border-top: 1px solid var(--line-2); font-weight: 400; cursor: pointer; }
+      .oc .oc-option:last-child { border-bottom: 1px solid var(--line-2); }
+      .oc .oc-option input { width: 20px; height: 20px; margin: 2px 0 0; padding: 0; accent-color: var(--detail); cursor: inherit; }
+      .oc .oc-option input:focus-visible { border-radius: 50%; }
+      .oc-option-name { display: block; font-size: 17.5px; line-height: 1.4; font-weight: 600; color: var(--ink-strong); }
+      .oc-option-text { display: block; margin-top: 3px; line-height: 1.5; color: var(--ink-dim); text-wrap: pretty; }
+      .oc .oc-option:hover .oc-option-text, .oc-option:has(:checked) .oc-option-text { color: var(--ink); }
+      html[data-busy] .oc .oc-option { cursor: progress; }
+      .oc-fact { margin: 16px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink); text-wrap: pretty; }
+      .oc-warning { margin: 20px 0 0; padding-left: 16px; border-left: 2px solid var(--detail); font-size: 16.5px; line-height: 1.5; color: var(--ink-strong); text-wrap: pretty; }
 
       .oc-apps { margin: 28px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line-2); }
       .oc-apps li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line-2); }
       .oc-name { display: block; font-size: 17.5px; font-weight: 600; color: var(--ink-strong); overflow-wrap: anywhere; }
-      .oc-since { display: block; margin-top: 2px; font-size: 15px; color: var(--ink-dim); }
+      .oc-since, .oc-access { display: block; margin-top: 2px; font-size: 15px; line-height: 1.45; color: var(--ink-dim); }
+      .oc-access { color: var(--ink); }
 
       .oc-foot { margin: auto 0 0; padding-top: 18px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.55; color: var(--ink-dim); }
 
-      @media (min-width: 560px) { .oc-scope { grid-template-columns: 1fr 1fr; } }
-      @media (max-width: 420px) { .oc-actions .oc-btn { flex: 1 1 100%; } }
+      @media (max-width: 420px) {
+        .oc-actions .oc-btn { flex: 1 1 100%; }
+        html[data-state='consent'] .oc-main { padding-top: 28px; }
+      }
     </style>
   </head>
 
@@ -143,7 +151,7 @@ const stateCss = `[data-when] { display: none; }\n${visible.join(',\n')} { displ
         <a data-lang href={getRelativeLocaleUrl(otherLang, '/oauth/consent')} hreflang={otherLang} lang={otherLang} aria-label={t.langSwitch.aria}>{t.langSwitch.label}</a>
       </header>
 
-      <main class="oc-main" data-messages={JSON.stringify(t.messages)}>
+      <main class="oc-main" data-messages={JSON.stringify(messages)}>
         <section data-when="noscript">
           <h1>{t.noScript.title}</h1>
           <p class="oc-lede">{t.noScript.lede}</p>
@@ -183,25 +191,23 @@ const stateCss = `[data-when] { display: none; }\n${visible.join(',\n')} { displ
         <section data-when="consent">
           <h1 tabindex="-1" set:html={fill(t.consent.title)} />
           <p class="oc-account" set:html={fill(t.consent.account)} />
-          <div class="oc-scope">
-            <div>
-              <h2>{t.consent.canTitle}</h2>
-              <ul>{t.consent.can.map((line) => (
-                <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>{line}</li>
-              ))}</ul>
-            </div>
-            <div>
-              <h2>{t.consent.cannotTitle}</h2>
-              <ul>{t.consent.cannot.map((line) => (
-                <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>{line}</li>
-              ))}</ul>
-            </div>
-          </div>
-          <div class="oc-facts">
-            <p set:html={fill(t.consent.path)} />
-            <p set:html={fill(t.consent.plan)} />
-            <p set:html={fill(t.consent.remove)} />
-          </div>
+          <fieldset class="oc-choice" id="oc-choice">
+            <legend>{t.consent.choice}</legend>
+            {(['read', 'edit'] as const).map((option) => (
+              <label class="oc-option">
+                <input
+                  type="radio" name="access" id={`oc-${option}`} value={option} checked={option === 'read'} autocomplete="off"
+                  aria-labelledby={`oc-${option}-name`} aria-describedby={`oc-${option}-text`}
+                />
+                <span>
+                  <span class="oc-option-name" id={`oc-${option}-name`}>{t.consent[option].title}</span>
+                  <span class="oc-option-text" id={`oc-${option}-text`}>{t.consent[option].text}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <p class="oc-fact" set:html={t.consent.never} />
+          <p class="oc-fact" set:html={fill(t.consent.path)} />
           <p class="oc-warning" set:html={fill(t.consent.warning)} />
           <p class="oc-say" role="status" data-say></p>
           <div class="oc-actions">
@@ -209,6 +215,8 @@ const stateCss = `[data-when] { display: none; }\n${visible.join(',\n')} { displ
             <button class="oc-btn is-quiet" type="button" data-do="deny">{t.consent.deny}</button>
           </div>
           <p class="oc-aside" set:html={fill(t.consent.otherAccount)} />
+          <p class="oc-aside" set:html={fill(t.consent.plan)} />
+          <p class="oc-aside" set:html={fill(t.consent.remove)} />
         </section>
 
         <section data-when="again">
@@ -273,6 +281,7 @@ const stateCss = `[data-when] { display: none; }\n${visible.join(',\n')} { displ
               <div>
                 <span class="oc-name" data-name>{t.apps.noName}</span>
                 <span class="oc-since" data-date>{t.apps.since} <span data-since></span></span>
+                <span class="oc-access" data-access hidden></span>
               </div>
               <button class="oc-btn is-quiet" type="button">{t.apps.disconnect}</button>
             </li>

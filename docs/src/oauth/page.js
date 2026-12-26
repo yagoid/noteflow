@@ -2,8 +2,8 @@
 // else: never in storage, the DOM, the console nor an address. What comes from outside is written
 // with textContent. Rules: `.agents/context/web.md` § "Permiso para una app de IA".
 import {
-  SUPABASE_URL, SUPABASE_ANON_KEY, checkedReturn, readAuthorization, readFailure, readGrants, readRequest, readResource, readResourceFailure,
-  readSession, readSignInFailure,
+  SUPABASE_URL, SUPABASE_ANON_KEY, checkedReturn, readAuthorization, readEditors, readFailure, readGrants, readRequest, readResource,
+  readResourceFailure, readSaved, readSession, readSignInFailure,
 } from './logic.js';
 
 const root = document.documentElement;
@@ -66,6 +66,7 @@ function start() {
   const $ = (selector) => document.querySelector(selector);
   const section = () => $(`[data-when='${root.dataset.state}']`);
   const messages = JSON.parse($('[data-messages]').dataset.messages);
+  const choice = $('#oc-choice');
 
   function say(message, isError = false) {
     const line = section().querySelector('[data-say]');
@@ -95,6 +96,7 @@ function start() {
     if (busy) return;
     busy = true;
     root.dataset.busy = '';
+    choice.disabled = true;
     say(message);
     try {
       await task();
@@ -103,6 +105,7 @@ function start() {
     } finally {
       busy = false;
       delete root.dataset.busy;
+      choice.disabled = false;
     }
   }
 
@@ -199,10 +202,20 @@ function start() {
     shownUri = answer.redirectUri ?? null;
     returnUrl = answer.url ?? null;
     if (answer.state === 'stopped') endSession();
+    // Browsers bring back what was marked before a reload.
+    $('#oc-read').checked = true;
     show(answer.state);
   }
   function reply(action) {
+    const canEdit = $('#oc-edit').checked;
     return run('answering', async () => {
+      // Saved before approving, and also when it only reads: this app may have been allowed to edit before.
+      if (action === 'approve') {
+        const saved = readSaved(await call('/rest/v1/rpc/set_connector_permission', {
+          method: 'POST', body: { p_authorization_id: request.id, p_can_edit: canEdit }, token: session.token,
+        }));
+        if (saved !== 'saved') return failed(saved, 'consent');
+      }
       const res = await call(`/auth/v1/oauth/authorizations/${encodeURIComponent(request.id)}/consent`, {
         method: 'POST', body: { action }, token: session.token,
       });
@@ -226,6 +239,7 @@ function start() {
     if (!grants) return show('failed');
     const list = $('[data-apps]');
     const dates = new Intl.DateTimeFormat(root.lang, { dateStyle: 'medium' });
+    const access = new Map();
     list.replaceChildren(...grants.map(({ id, name, since }) => {
       const item = $('#oc-app').content.cloneNode(true).firstElementChild;
       const label = item.querySelector('[data-name]');
@@ -237,11 +251,25 @@ function start() {
       button.addEventListener('click', () => disconnect(id, item));
       if (since) item.querySelector('[data-since]').textContent = dates.format(since);
       else item.querySelector('[data-date]').remove();
+      access.set(id.toLowerCase(), item.querySelector('[data-access]'));
       return item;
     }));
     $('[data-listed]').hidden = grants.length === 0;
     $('[data-empty]').hidden = grants.length > 0;
     show('apps');
+    if (grants.length) showAccess(access);
+  }
+  // Written when it arrives, if it does: the list and its buttons never wait for it.
+  async function showAccess(access) {
+    try {
+      const res = await call('/rest/v1/connector_permissions?select=client_id,can_edit', { token: session.token });
+      const editors = res.ok ? readEditors(res.body) : null;
+      if (!editors) return;
+      for (const [id, el] of access) {
+        el.textContent = editors.has(id) ? messages.canEdit : messages.readOnly;
+        el.hidden = false;
+      }
+    } catch { /* the list stays without it */ }
   }
   function disconnect(id, item) {
     return run('disconnecting', async () => {
