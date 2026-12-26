@@ -64,8 +64,9 @@ export default defineConfig({
     sitemap({
       i18n: { defaultLocale: 'en', locales: { en: 'en', es: 'es' } },
       // /notes and /es/notes only redirect to the newest note (noindex); so does, to its own
-      // language, the other interface's address of a translated note. /share is where invite links lead.
-      filter: (page) => !/\/(notes|share)\/$/.test(page) && !noteRedirects.has(withSlash(page)),
+      // language, the other interface's address of a translated note. /share is where invite links lead,
+      // and /oauth/consent where Supabase sends whoever connects an AI app.
+      filter: (page) => !/\/(notes|share|oauth\/consent)\/$/.test(page) && !noteRedirects.has(withSlash(page)),
       serialize: (item) => {
         const links = noteAlternates.get(withSlash(item.url));
         return links ? { ...item, links } : item;

@@ -6,6 +6,7 @@
 - [Fondo "cerebro tech" (`public/brain/`)](#fondo-cerebro-tech-publicbrain)
 - [Notas publicadas](#notas-publicadas)
 - [Notas compartidas](#notas-compartidas)
+- [Permiso para una app de IA](#permiso-para-una-app-de-ia)
 - [Reglas y gotchas](#reglas-y-gotchas)
 - [Checklist al cerrar una feature de la app](#checklist-al-cerrar-una-feature-de-la-app)
 - [Añadir una página de docs nueva (patrón)](#añadir-una-página-de-docs-nueva-patrón)
@@ -337,6 +338,34 @@ fusionar en `main` despliega la web. Cerrado, solo se publica `/share`, que dice
 - No sabe el título ni quién invita. La forma del token es la de `readInvite()` de la app; si cambia allí, cambia aquí.
 - El menú de «+» se abre con **clic derecho**: el clic normal crea una nota. Los textos lo dicen así.
 - Los enlaces llevan siempre a la versión inglesa; «Español» conserva la invitación.
+
+## Permiso para una app de IA
+
+`/oauth/consent` es el paso de permiso del servidor OAuth de Supabase Auth: allí se configura su dirección, así que la
+ruta no se mueve. Se configura con la barra final (`/oauth/consent/`), para que el hosting no redirija con la petición
+en la dirección. Con `?authorization_id=` responde a una petición; sin él, enseña las apps conectadas para quitarlas,
+y la propia página remite a esa dirección.
+
+- **Encender el conector exige antes `/privacy` y `/terms` aprobadas por el propietario y publicadas.** Hoy dicen que la IA
+  no pasa por servidores de NoteFlow, y con el conector sí. Publicar esta página sin encenderlo no conecta nada.
+- **Mismo aislamiento que `/share`** (sin `Base.astro`, sin terceros, script en línea por hash, `noindex`, fuera del
+  sitemap), más `connect-src` a Supabase. Metida en un marco no enseña nada: `frame-ancestors` no vale en un `<meta>`.
+- **Se decide por la dirección de vuelta, no por el cliente.** Cualquiera puede registrar un cliente llamado «Claude»:
+  el nombre sale de la lista `APPS` (`src/oauth/logic.js`) y ni el nombre ni el logo que manda el cliente se enseñan. La
+  excepción es la lista de apps conectadas, donde Supabase solo da ese nombre y la página lo avisa. Añadir una app exige
+  su dirección documentada. Antes de navegar se comprueba que la respuesta va a la dirección enseñada.
+- **Primero se comprueba para qué servidor es la petición** (RPC `oauth_authorization_resource`), y solo se sigue si es
+  `/functions/v1/mcp`. Cualquier servidor MCP puede usar nuestro inicio de sesión: la dirección de vuelta sería la de
+  Claude, y Claude le daría a él el token. Va antes de cargar la petición, porque cargarla puede aprobarla. Sin una
+  respuesta clara no se sigue. Tampoco se puede rechazar en ese punto (habría que cargarla): caduca sola.
+- **La sesión solo vive en memoria** y se cierra en el servidor al responder o al salir. No crea cuentas.
+- **Al cargar la petición, Supabase la ata a la cuenta** que inició sesión: otra cuenta ya no puede responderla. Por eso
+  no se ofrece cambiar de cuenta en ese paso, sino rechazar y empezar de nuevo.
+- **Si la cuenta ya había dado permiso a ese cliente**, Supabase lo aprueba al cargarla y devuelve la dirección con el
+  código. La página pide un clic antes de ir, para que un enlace ajeno no conecte nada en silencio.
+- `src/oauth/script.ts` une `logic.js` y `page.js` en un solo script: ninguno puede importar nada más. Las constantes de
+  Supabase se repiten ahí porque `pages.yml` no se lanza al cambiar `electron/`; `tests/docs/oauthConsent.test.ts` vigila
+  que coincidan con `electron/cloudConfig.ts`.
 
 ## Reglas y gotchas
 

@@ -1,0 +1,286 @@
+---
+// /oauth/consent: where someone signs in and decides whether an AI app can read their notes. The page
+// handles a session, so like /share it does NOT use Base.astro: nothing of third parties loads
+// here, and its CSP allows no script but its own and no request but to Supabase and the icon.
+// Rules: `.agents/context/web.md` § "Permiso para una app de IA".
+import { createHash } from 'node:crypto';
+import { getAbsoluteLocaleUrl, getRelativeLocaleUrl } from 'astro:i18n';
+import tokens from '../styles/brain-site.css?inline';
+import { APPS, SUPABASE_URL } from '../oauth/logic.js';
+import { consentScript } from '../oauth/script';
+import { asset } from '../lib/url';
+import { getOauthConsentContent } from '../i18n/docs/oauth-consent';
+import type { Lang } from '../i18n';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = getOauthConsentContent(lang);
+const otherLang: Lang = lang === 'en' ? 'es' : 'en';
+
+const appsUrl = getRelativeLocaleUrl(lang, '/oauth/consent');
+const written = (name: string) => `<span data-text="${name}"></span>`;
+const values: Record<string, string> = {
+  APP: written('app'),
+  COMPANY: written('company'),
+  EMAIL: written('email'),
+  HOST: written('host'),
+  KNOWN_APPS: new Intl.ListFormat(lang).format(APPS.map((app) => app.name)),
+  APPS_URL: appsUrl,
+  APPS_ADDRESS: getAbsoluteLocaleUrl(lang, '/oauth/consent').replace(/^https:\/\/|\/$/g, ''),
+  PRIVACY_URL: getRelativeLocaleUrl(lang, '/privacy'),
+};
+const fill = (html: string) => html.replace(/%([A-Z_]+)%/g, (_, name) => values[name]);
+
+const csp = [
+  "default-src 'none'",
+  `script-src 'sha256-${createHash('sha256').update(consentScript).digest('base64')}'`,
+  "style-src 'unsafe-inline'",
+  "img-src 'self'",
+  `connect-src ${SUPABASE_URL}`,
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+// One section at a time (data-state, set by the script before painting); without JS, `noscript`.
+const states = [
+  'email', 'code', 'consent', 'again', 'leaving', 'stranger', 'otherServer', 'notOurs', 'rejected', 'expired', 'broken', 'stopped', 'failed',
+  'apps',
+];
+const visible = ["html:not([data-state]) [data-when='noscript']", ...states.map((s) => `html[data-state='${s}'] [data-when='${s}']`)];
+const stateCss = `[data-when] { display: none; }\n${visible.join(',\n')} { display: block; }`;
+---
+
+<!doctype html>
+<html lang={lang} data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex, nofollow" />
+    {/* Not in `astro dev`, whose own scripts it would block. */}
+    {import.meta.env.PROD && <meta http-equiv="Content-Security-Policy" content={csp} />}
+    <script is:inline set:html={consentScript} />
+    <title>{t.meta.title}</title>
+    <meta name="description" content={t.meta.description} />
+    <link rel="icon" type="image/png" href={asset('/favicon.png')} />
+    <style is:inline set:html={tokens} />
+    <style is:inline set:html={stateCss} />
+    <style is:inline>
+      html { color-scheme: dark; --error: #f2a097; }
+      [data-theme='light'] { color-scheme: light; --error: #9b2a20; --ink-dim: #5c5648; }
+      html[data-state='framed'] body { display: none; }
+      html[data-mode='apps'] [data-for='request'], html:not([data-mode='apps']) [data-for='apps'] { display: none; }
+      [hidden] { display: none !important; }
+
+      .oc { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; max-width: 580px; margin: 0 auto; padding: 24px 24px 28px; }
+      .oc a { text-decoration: underline; text-decoration-color: var(--detail); text-underline-offset: 3px; overflow-wrap: anywhere; }
+      .oc a:hover { color: var(--ink-strong); }
+      .oc a:focus-visible, .oc button:focus-visible, .oc input:focus-visible { outline: 2px solid var(--detail); outline-offset: 3px; border-radius: 3px; }
+      .oc strong { font-weight: 600; color: var(--ink-strong); overflow-wrap: anywhere; }
+
+      .oc-top { display: flex; align-items: center; justify-content: space-between; font-size: 15px; color: var(--ink-dim); }
+      .oc-top a { padding: 6px 0; text-decoration: none; }
+      .oc-brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--ink); }
+
+      .oc-main { padding: clamp(36px, 9vh, 96px) 0 48px; }
+      .oc h1 { margin: 0; font-size: clamp(29px, 6vw, 40px); line-height: 1.12; letter-spacing: -.02em; font-weight: 600; color: var(--ink-strong); text-wrap: balance; }
+      .oc h1:focus { outline: none; }
+      .oc-lede { margin: 16px 0 0; font-size: 17.5px; line-height: 1.55; color: var(--ink); text-wrap: pretty; }
+      .oc-aside { margin: 18px 0 0; font-size: 15.5px; line-height: 1.55; color: var(--ink-dim); text-wrap: pretty; }
+
+      .oc-form { margin: 32px 0 0; }
+      .oc label { display: block; font-size: 15.5px; font-weight: 600; color: var(--ink); }
+      .oc input { display: block; width: 100%; height: 52px; margin: 8px 0 0; padding: 0 16px; border: 1px solid var(--ink-dim); border-radius: 8px; background: var(--card); color: var(--ink-strong); font: inherit; font-size: 18px; }
+      .oc input[aria-invalid] { border-color: var(--error); }
+      .oc #oc-code { font-size: 22px; letter-spacing: .14em; font-variant-numeric: tabular-nums; }
+
+      .oc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; margin: 20px 0 0; }
+      .oc button { font: inherit; cursor: pointer; }
+      .oc .oc-btn { min-height: 50px; padding: 0 26px; border: 1px solid transparent; border-radius: 8px; background: var(--detail); color: #17120a; font-weight: 600; transition: filter .15s ease; }
+      [data-theme='light'] .oc .oc-btn { background: var(--ink-strong); color: var(--card); }
+      .oc .oc-btn.is-quiet, [data-theme='light'] .oc .oc-btn.is-quiet { border-color: var(--ink-dim); background: transparent; color: var(--ink); }
+      .oc-btn:hover { filter: brightness(1.1); }
+      .oc .oc-text { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 15.5px; text-decoration: underline; text-decoration-color: var(--detail); text-underline-offset: 3px; }
+      .oc .oc-text:hover { color: var(--ink-strong); }
+      .oc-more { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 12px 0 0; }
+      html[data-busy] .oc button { opacity: .6; cursor: progress; }
+
+      /* Always there, so screen readers announce what the script writes in it. */
+      .oc-say { min-height: 24px; margin: 14px 0 0; font-size: 15.5px; line-height: 1.5; color: var(--ink); }
+      .oc-say:empty { min-height: 0; margin: 0; }
+      .oc-say[data-kind='error'] { color: var(--error); }
+
+      .oc-account { margin: 14px 0 0; font-size: 15.5px; line-height: 1.5; color: var(--ink-dim); }
+      .oc h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink-strong); }
+      .oc-scope { display: grid; gap: 24px 32px; margin: 30px 0 0; }
+      .oc-scope ul { margin: 8px 0 0; padding: 0; list-style: none; font-size: 16.5px; line-height: 1.45; }
+      .oc-scope li { position: relative; padding: 5px 0 5px 28px; }
+      .oc-scope svg { position: absolute; left: 0; top: 9px; }
+      .oc-facts { margin: 26px 0 0; padding: 22px 0 0; border-top: 1px solid var(--line-2); font-size: 16px; line-height: 1.55; color: var(--ink); }
+      .oc-facts p { margin: 0; text-wrap: pretty; }
+      .oc-facts p + p { margin-top: 12px; }
+      .oc-warning { margin: 26px 0 0; padding-left: 16px; border-left: 2px solid var(--detail); font-size: 16.5px; line-height: 1.5; color: var(--ink-strong); text-wrap: pretty; }
+
+      .oc-apps { margin: 28px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line-2); }
+      .oc-apps li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line-2); }
+      .oc-name { display: block; font-size: 17.5px; font-weight: 600; color: var(--ink-strong); overflow-wrap: anywhere; }
+      .oc-since { display: block; margin-top: 2px; font-size: 15px; color: var(--ink-dim); }
+
+      .oc-foot { margin: auto 0 0; padding-top: 18px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.55; color: var(--ink-dim); }
+
+      @media (min-width: 560px) { .oc-scope { grid-template-columns: 1fr 1fr; } }
+      @media (max-width: 420px) { .oc-actions .oc-btn { flex: 1 1 100%; } }
+    </style>
+  </head>
+
+  <body>
+    <div class="oc">
+      <header class="oc-top">
+        <a class="oc-brand" href={getRelativeLocaleUrl(lang, '/')}><img src={asset('/favicon.png')} width="24" height="24" alt="" />NoteFlow</a>
+        <a data-lang href={getRelativeLocaleUrl(otherLang, '/oauth/consent')} hreflang={otherLang} lang={otherLang} aria-label={t.langSwitch.aria}>{t.langSwitch.label}</a>
+      </header>
+
+      <main class="oc-main" data-messages={JSON.stringify(t.messages)}>
+        <section data-when="noscript">
+          <h1>{t.noScript.title}</h1>
+          <p class="oc-lede">{t.noScript.lede}</p>
+        </section>
+
+        <section data-when="email">
+          <h1 tabindex="-1"><span data-for="request">{t.email.title}</span><span data-for="apps">{t.email.appsTitle}</span></h1>
+          <p class="oc-lede" data-for="request">{t.email.lede}</p>
+          <p class="oc-lede" data-for="apps">{t.email.appsLede}</p>
+          <form class="oc-form" data-form="email" novalidate>
+            <label for="oc-email">{t.email.label}</label>
+            <input id="oc-email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="oc-email-say" />
+            <p class="oc-say" id="oc-email-say" role="status" data-say></p>
+            <div class="oc-actions">
+              <button class="oc-btn">{t.email.send}</button>
+              <button class="oc-text" type="button" data-do="haveCode">{t.email.haveCode}</button>
+            </div>
+          </form>
+          <p class="oc-aside" data-for="apps">{t.email.lost}</p>
+        </section>
+
+        <section data-when="code">
+          <h1 tabindex="-1">{t.code.title}</h1>
+          <p class="oc-lede" id="oc-code-lede" set:html={fill(t.code.lede)} />
+          <form class="oc-form" data-form="code" novalidate>
+            <label for="oc-code">{t.code.label}</label>
+            <input id="oc-code" type="text" inputmode="numeric" autocomplete="one-time-code" aria-describedby="oc-code-lede oc-code-say" data-focus />
+            <p class="oc-say" id="oc-code-say" role="status" data-say></p>
+            <div class="oc-actions"><button class="oc-btn">{t.code.submit}</button></div>
+          </form>
+          <div class="oc-more">
+            <button class="oc-text" type="button" data-do="resend">{t.code.resend}</button>
+            <button class="oc-text" type="button" data-do="otherEmail">{t.code.otherEmail}</button>
+          </div>
+        </section>
+
+        <section data-when="consent">
+          <h1 tabindex="-1" set:html={fill(t.consent.title)} />
+          <p class="oc-account" set:html={fill(t.consent.account)} />
+          <div class="oc-scope">
+            <div>
+              <h2>{t.consent.canTitle}</h2>
+              <ul>{t.consent.can.map((line) => (
+                <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>{line}</li>
+              ))}</ul>
+            </div>
+            <div>
+              <h2>{t.consent.cannotTitle}</h2>
+              <ul>{t.consent.cannot.map((line) => (
+                <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>{line}</li>
+              ))}</ul>
+            </div>
+          </div>
+          <div class="oc-facts">
+            <p set:html={fill(t.consent.path)} />
+            <p set:html={fill(t.consent.plan)} />
+            <p set:html={fill(t.consent.remove)} />
+          </div>
+          <p class="oc-warning" set:html={fill(t.consent.warning)} />
+          <p class="oc-say" role="status" data-say></p>
+          <div class="oc-actions">
+            <button class="oc-btn" type="button" data-do="approve">{t.consent.allow}</button>
+            <button class="oc-btn is-quiet" type="button" data-do="deny">{t.consent.deny}</button>
+          </div>
+          <p class="oc-aside" set:html={fill(t.consent.otherAccount)} />
+        </section>
+
+        <section data-when="again">
+          <h1 tabindex="-1" set:html={fill(t.again.title)} />
+          <p class="oc-lede" set:html={fill(t.again.lede)} />
+          <p class="oc-warning" set:html={fill(t.again.warning)} />
+          <div class="oc-actions"><button class="oc-btn" type="button" data-do="go" set:html={fill(t.again.go)} /></div>
+          <p class="oc-aside" set:html={fill(t.again.remove)} />
+        </section>
+
+        <section data-when="leaving">
+          <h1 tabindex="-1" set:html={fill(t.leaving.title)} />
+          <p class="oc-lede">{t.leaving.lede}</p>
+          <div class="oc-actions"><button class="oc-btn is-quiet" type="button" data-do="go" set:html={fill(t.leaving.go)} /></div>
+        </section>
+
+        <section data-when="stranger">
+          <h1 tabindex="-1">{t.stranger.title}</h1>
+          <p class="oc-lede" set:html={fill(t.stranger.lede)} />
+          <p class="oc-warning">{t.stranger.warning}</p>
+          <p class="oc-say" role="status" data-say></p>
+          <div class="oc-actions"><button class="oc-btn" type="button" data-do="deny">{t.stranger.deny}</button></div>
+        </section>
+
+        <section data-when="otherServer">
+          <h1 tabindex="-1">{t.otherServer.title}</h1>
+          <p class="oc-lede" set:html={fill(t.otherServer.lede)} />
+          <p class="oc-warning">{t.otherServer.warning}</p>
+        </section>
+
+        {(['notOurs', 'rejected', 'expired', 'broken'] as const).map((state) => (
+          <section data-when={state}>
+            <h1 tabindex="-1">{t[state].title}</h1>
+            <p class="oc-lede">{t[state].lede}</p>
+          </section>
+        ))}
+
+        <section data-when="stopped">
+          <h1 tabindex="-1">{t.stopped.title}</h1>
+          <p class="oc-lede">{t.stopped.lede}</p>
+          <p class="oc-aside"><a href={appsUrl}>{t.stopped.link}</a></p>
+        </section>
+
+        <section data-when="failed">
+          <h1 tabindex="-1">{t.failed.title}</h1>
+          <p class="oc-lede">{t.failed.lede}</p>
+          <p class="oc-say" role="status" data-say></p>
+          <div class="oc-actions"><button class="oc-btn" type="button" data-do="retry">{t.failed.retry}</button></div>
+        </section>
+
+        <section data-when="apps">
+          <h1 tabindex="-1">{t.apps.title}</h1>
+          <p class="oc-account" set:html={fill(t.consent.account)} />
+          <div data-listed>
+            <ul class="oc-apps" data-apps></ul>
+            <p class="oc-aside">{t.apps.notes}</p>
+          </div>
+          <p class="oc-lede" data-empty>{t.apps.empty}</p>
+          <p class="oc-say" role="status" data-say></p>
+          <template id="oc-app">
+            <li>
+              <div>
+                <span class="oc-name" data-name>{t.apps.noName}</span>
+                <span class="oc-since" data-date>{t.apps.since} <span data-since></span></span>
+              </div>
+              <button class="oc-btn is-quiet" type="button">{t.apps.disconnect}</button>
+            </li>
+          </template>
+        </section>
+      </main>
+
+      <footer class="oc-foot" set:html={fill(t.privacy)} />
+    </div>
+  </body>
+</html>
