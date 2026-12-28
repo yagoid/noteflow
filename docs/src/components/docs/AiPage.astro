@@ -7,6 +7,7 @@
 // fibres of the landing nav, and freeze under prefers-reduced-motion.
 import DocsShell from '../../layouts/DocsShell.astro';
 import { getAiContent } from '../../i18n/docs/ai';
+import { getRelativeLocaleUrl } from 'astro:i18n';
 import type { Lang } from '../../i18n';
 
 interface Props {
@@ -15,6 +16,7 @@ interface Props {
 
 const { lang } = Astro.props;
 const t = getAiContent(lang);
+const claudeUrl = getRelativeLocaleUrl(lang, '/claude');
 
 const jsonLd = {
   '@context': 'https://schema.org',
@@ -51,7 +53,7 @@ const d2 = t.rag.diagram;
   <section id="providers" data-reveal>
     <div class="nf-sec-head">{kickerFor('providers')}</div>
     <h2>{t.providers.title}</h2>
-    {t.providers.intro.map((p) => <p class="nf-docs-p" set:html={p} />)}
+    {t.providers.intro.map((p) => <p class="nf-docs-p" set:html={p.replace('%CLAUDE_URL%', claudeUrl)} />)}
     <div class="nf-prov-grid">
       {t.providers.cards.map((c) => (
         <article class="nf-prov-card nf-edge">

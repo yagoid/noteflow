@@ -233,6 +233,7 @@ export const en = {
       aiDocs: 'How the AI works',
       featuresDocs: 'Features',
       agentsDocs: 'AI agents',
+      claudeDocs: 'NoteFlow in Claude',
       stickyLinuxDocs: 'Sticky notes for Linux',
       // Published notes (/notes opens the newest one).
       notesDocs: 'Notes',

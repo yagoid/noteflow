@@ -47,6 +47,7 @@ cada idioma tiene su slug). Componentes en
 | `/ai` | Internals de la IA | |
 | `/features` | Detalles de producto | |
 | `/agents` | Página SEO «Notes app for AI agents» | |
+| `/claude` | Ayuda del conector para Claude: conectar, ejemplos, problemas | fuera del rail |
 | `/sticky-notes-linux` | Página SEO «Sticky notes for Linux» | fuera del rail |
 | `/pricing` | Precios: gratis y NoteFlow Cloud | |
 | `/privacy`, `/terms`, `/delete-account` | Texto legal | § "Páginas legales" |
@@ -109,7 +110,7 @@ desarrollador independiente que opera NoteFlow" + email, sin enlace (nunca hay e
   `prefers-reduced-motion`. Un toggle nuevo solo tiene que llevar `data-theme-toggle`.
 - **`src/layouts/DocsShell.astro`:** shell de las páginas de docs y las legales: fondo `<nf-netbg>`, rail,
   switch de idioma (→ espejo de la misma página) y de tema, header, grid contenido + TOC con scroll-spy,
-  footer slim, copy-to-clipboard. Las páginas "off-rail" (legales, `/sticky-notes-linux`) no marcan
+  footer slim, copy-to-clipboard. Las páginas "off-rail" (legales, `/claude`, `/sticky-notes-linux`) no marcan
   ninguna rayita. Un clic en el TOC fija el resaltado en su destino hasta que acaba el scroll suave
   (`scrollend`), para que dos secciones en la misma franja no se lo quiten.
 - **Rail** (`src/components/Rail.astro`, CSS en `brain-site.css` § Rail; mismo markup en la landing y en
@@ -346,8 +347,8 @@ ruta no se mueve. Se configura con la barra final (`/oauth/consent/`), para que 
 en la dirección. Con `?authorization_id=` responde a una petición; sin él, enseña las apps conectadas para quitarlas,
 y la propia página remite a esa dirección.
 
-- **Encender el conector exige antes `/privacy` y `/terms` aprobadas por el propietario y publicadas.** Hoy dicen que la IA
-  no pasa por servidores de NoteFlow, y con el conector sí. Publicar esta página sin encenderlo no conecta nada.
+- **Encender el conector exige antes `/privacy` y `/terms` aprobadas por el propietario y publicadas:** con él, las
+  notas sí pasan por el servidor de NoteFlow. Publicar esta página sin encenderlo no conecta nada.
 - **Mismo aislamiento que `/share`** (sin `Base.astro`, sin terceros, script en línea por hash, `noindex`, fuera del
   sitemap), más `connect-src` a Supabase. Metida en un marco no enseña nada: `frame-ancestors` no vale en un `<meta>`.
 - **Se decide por la dirección de vuelta, no por el cliente.** Cualquiera puede registrar un cliente llamado «Claude»:
@@ -450,8 +451,8 @@ Qué fichero de la web toca cada cosa: `.agents/context/web/inventory.md`.
 2. Componente `src/components/docs/<X>Page.astro` sobre `DocsShell` (elegir `accent`, definir `toc`).
 3. Wrappers `src/pages/<x>.astro` + `src/pages/es/<x>.astro`.
 4. Rayita en el rail (`railPages` de `DocsShell.astro`) y footer + labels en `common.{en,es}.ts`, y añadir
-   la clave al union `DocsPage` de `DocsShell.astro`. Las páginas fuera del rail (legales, páginas SEO
-   como `/sticky-notes-linux`) están en `DocsPage` y en el footer (`guidePages` para las SEO) pero no en
+   la clave al union `DocsPage` de `DocsShell.astro`. Las páginas fuera del rail (legales, `/claude`, páginas SEO
+   como `/sticky-notes-linux`) están en `DocsPage` y en el footer (`guidePages` para las que no son legales) pero no en
    `railPages`.
 5. Enlace desde la home si procede (footer/CTA, **sin `data-nav`**: el script de sinapsis de la home solo
    conoce sus secciones).

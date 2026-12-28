@@ -1,0 +1,154 @@
+---
+// The /claude docs page — how to connect NoteFlow to Claude (both locales render through this component:
+// src/pages/claude.astro and src/pages/es/claude.astro). Off-rail: linked from the footers and from /ai.
+// Layout + shell behaviour come from DocsShell; all prose lives in src/i18n/docs/claude.{en,es}.ts.
+import DocsShell from '../../layouts/DocsShell.astro';
+import Term from './Term.astro';
+import { getClaudeContent } from '../../i18n/docs/claude';
+import { SUPABASE_URL } from '../../oauth/logic.js';
+import { getRelativeLocaleUrl } from 'astro:i18n';
+import type { Lang } from '../../i18n';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = getClaudeContent(lang);
+
+// The same address /oauth/consent accepts requests for (CONNECTOR in src/oauth/logic.js).
+const connectorUrl = `${SUPABASE_URL}/functions/v1/mcp`;
+
+const privacyUrl = `${getRelativeLocaleUrl(lang, '/privacy')}#optional`;
+// Without a request, that page lists the connected AI apps.
+const appsUrl = getRelativeLocaleUrl(lang, '/oauth/consent');
+const pricingUrl = getRelativeLocaleUrl(lang, '/pricing');
+const fill = (html: string) =>
+  html
+    .replace('%PRIVACY_URL%', privacyUrl)
+    .replace('%APPS_URL%', appsUrl)
+    .replace('%PRICING_URL%', pricingUrl)
+    .replace('%ISSUES_URL%', 'https://github.com/yagoid/noteflow/issues');
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'TechArticle',
+  headline: t.meta.title,
+  description: t.meta.description,
+  inLanguage: lang,
+  about: { '@type': 'SoftwareApplication', name: 'NoteFlow', applicationCategory: 'ProductivityApplication' },
+};
+
+// Mono section kicker: "01 / what", numbered from the TOC order.
+const kickerFor = (id: string) => {
+  const i = t.toc.findIndex((item) => item.id === id);
+  return `${String(i + 1).padStart(2, '0')} / ${id.replace(/-/g, ' ')}`;
+};
+
+const abilities = [
+  { title: t.canDo.readTitle, items: t.canDo.read },
+  { title: t.canDo.editTitle, items: t.canDo.edit },
+  { title: t.canDo.cannotTitle, items: t.canDo.cannot },
+  { title: t.canDo.unseenTitle, items: t.canDo.unseen },
+];
+---
+
+<DocsShell
+  lang={lang}
+  page="claude"
+  accent="purple"
+  title={t.meta.title}
+  description={t.meta.description}
+  kicker={t.hero.kicker}
+  h1={t.hero.h1}
+  tagline={t.hero.tagline}
+  toc={t.toc}
+  jsonLd={jsonLd}
+>
+  <!-- ── What it's for, and what you need ── -->
+  <section id="what" data-reveal>
+    <div class="nf-sec-head">{kickerFor('what')}</div>
+    <h2>{t.what.title}</h2>
+    <p class="nf-docs-p">{t.what.intro}</p>
+    <h3>{t.what.needsTitle}</h3>
+    <ul class="nf-docs-ul">
+      {t.what.needs.map((item) => <li set:html={fill(item)} />)}
+    </ul>
+  </section>
+
+  <!-- ── Connect: the address, then the steps ── -->
+  <section id="connect" data-reveal>
+    <div class="nf-sec-head">{kickerFor('connect')}</div>
+    <h2>{t.connect.title}</h2>
+    <Term title={t.connect.addressTitle} lines={[connectorUrl]} copy={connectorUrl} />
+    <p class="nf-docs-p" set:html={t.connect.addressNote} />
+    <ol class="nf-docs-ul">
+      {t.connect.steps.map((step) => <li set:html={step} />)}
+    </ol>
+    <p class="nf-docs-p">{t.connect.after}</p>
+  </section>
+
+  <!-- ── Examples ── -->
+  <section id="examples" data-reveal>
+    <div class="nf-sec-head">{kickerFor('examples')}</div>
+    <h2>{t.examples.title}</h2>
+    <p class="nf-docs-p">{t.examples.intro}</p>
+    {t.examples.items.map((item) => (
+      <>
+        <h3>{item.title}</h3>
+        <Term title="Claude" lines={[item.prompt]} copy={item.prompt} />
+        <p class="nf-docs-p" set:html={item.result} />
+      </>
+    ))}
+  </section>
+
+  <!-- ── What it can and can't do ── -->
+  <section id="can-do" data-reveal>
+    <div class="nf-sec-head">{kickerFor('can-do')}</div>
+    <h2>{t.canDo.title}</h2>
+    {abilities.map((group) => (
+      <>
+        <h3>{group.title}</h3>
+        <ul class="nf-docs-ul">{group.items.map((item) => <li>{item}</li>)}</ul>
+      </>
+    ))}
+  </section>
+
+  <!-- ── Data ── -->
+  <section id="data" data-reveal>
+    <div class="nf-sec-head">{kickerFor('data')}</div>
+    <h2>{t.data.title}</h2>
+    {t.data.paragraphs.map((p) => <p class="nf-docs-p" set:html={fill(p)} />)}
+  </section>
+
+  <!-- ── Change the permission or disconnect ── -->
+  <section id="disconnect" data-reveal>
+    <div class="nf-sec-head">{kickerFor('disconnect')}</div>
+    <h2>{t.disconnect.title}</h2>
+    {t.disconnect.paragraphs.map((p) => <p class="nf-docs-p" set:html={fill(p)} />)}
+  </section>
+
+  <!-- ── Problems ── -->
+  <section id="problems" data-reveal>
+    <div class="nf-sec-head">{kickerFor('problems')}</div>
+    <h2>{t.problems.title}</h2>
+    {t.problems.items.map((item) => (
+      <>
+        <h3>{item.title}</h3>
+        <p class="nf-docs-p" set:html={fill(item.html)} />
+      </>
+    ))}
+    <p class="nf-docs-p" style="margin-top:36px;" set:html={fill(t.problems.support)} />
+  </section>
+</DocsShell>
+
+<style is:global>
+  /* Prose links on this page underline with the page accent (mirrors AiPage) */
+  .nf-docs-content .nf-docs-p a,
+  .nf-docs-content .nf-docs-ul a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--page-accent);
+    text-underline-offset: 3px;
+  }
+</style>

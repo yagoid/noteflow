@@ -185,6 +185,7 @@ export const es: Content = {
       aiDocs: 'Cómo funciona la IA',
       featuresDocs: 'Funcionalidades',
       agentsDocs: 'Agentes de IA',
+      claudeDocs: 'NoteFlow en Claude',
       stickyLinuxDocs: 'Notas adhesivas para Linux',
       notesDocs: 'Notas',
       pricingDocs: 'Precios',

@@ -5,6 +5,7 @@
 - [`/ai`](#ai)
 - [`/features`](#features)
 - [`/agents`](#agents)
+- [`/claude`](#claude)
 - [`/sticky-notes-linux`](#sticky-notes-linux)
 - [`/pricing`](#pricing)
 - [`/notes`](#notes)
@@ -25,7 +26,8 @@ visible o al hacer release con features destacables.
 - Orden: hero → `#what` (qué es + mosaico) → `#brain` (chat mock) → `#agents` → `#faq` → `#get`
   (descargas). CTAs a `/notes` (tras «Recomendado para», `t.intro.bestForCta`), `/cli` y `/features` (bajo el
   mosaico), `/ai` (en `#brain`), `/agents` (en `#agents`).
-- Footer (columna Docs: CLI, AI, Features, AI agents, Pricing, Sticky notes for Linux, Notes) +
+- Footer (columna Docs: CLI, AI, Features, AI agents, Pricing, NoteFlow in Claude, Sticky notes for
+  Linux, Notes) +
   `/privacy` y `/terms`, todos **sin `data-nav`**: el script de sinapsis de la home no los conoce.
 - Rail: home · `what` · brain · agents · download (`SPY` + `NAV_BRAIN`/`NAV_COLORS` del script de
   `Home.astro`, con las mismas claves `data-nav`). `#faq` **no tiene rayita a propósito**: mientras se lee
@@ -215,6 +217,20 @@ etiquetas de la app. Reutiliza el clip `agent-tasks` del mosaico (`FeatureClip` 
 No cuenta «Run en otro equipo» (pedir a otro PC emparejado que ejecute la tarea), igual que `/features`:
 cuando esa función salga en un release, valorar una línea en `#agents` o `#limits`.
 
+## `/claude`
+
+Ayuda del conector para Claude (copy en `src/i18n/docs/claude.{en,es}.ts`). La exige el directorio de conectores
+de Claude: propósito, conexión, al menos tres ejemplos y solución de problemas; no quitar ninguna de esas partes
+ni mover la ruta. No dice que NoteFlow esté en ese directorio. Fuera del rail: se enlaza desde los pies y desde
+`/ai#providers`.
+
+| Sección | Sincronizar si cambia |
+|---|---|
+| `#what` | requisitos: plan y modo de cifrado (`/privacy`, sección 4) y el límite de conectores del plan gratuito de Claude |
+| `#connect` | la dirección sale de `SUPABASE_URL` (`src/oauth/logic.js`), no se escribe a mano; pasos y botones = `src/i18n/docs/oauth-consent.{en,es}.ts` |
+| `#examples`, `#can-do` | las herramientas del conector |
+| `#data`, `#disconnect` | `/privacy` (sección 4), `/terms` y `oauth-consent.{en,es}.ts`: si cambia uno, cambian todos |
+
 ## `/sticky-notes-linux`
 
 Segunda página de hueco SEO: «sticky notes for Linux» / «notas adhesivas para Linux». Corta; el detalle
@@ -310,7 +326,7 @@ citan deben seguir siendo ciertos; **si cambia un proveedor, la cuota, el flujo 
 arquitectura E2EE, revisar ambos textos y actualizar la fecha "Last updated"**:
 
 - proveedores (Supabase, Lemon Squeezy como MoR);
-- la IA no pasa por servidores de NoteFlow: va del dispositivo al proveedor que conecta el usuario
+- la IA de las apps no pasa por servidores de NoteFlow: va del dispositivo al proveedor que conecta el usuario
   (sección 4 de `/privacy` y sección 6 de `/terms`, que también lleva el aviso sobre lo que genera la IA);
 - permisos y funciones de la app de Android (`noteflow-mobile/app.json`);
 - qué borra el borrado de cuenta y los plazos (inmediato en las apps, 30 días por email, logs ≤ 90 días;

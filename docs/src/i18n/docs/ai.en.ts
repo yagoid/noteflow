@@ -57,7 +57,7 @@ export const aiEn = {
   providers: {
     title: 'Free, with the provider you already have',
     intro: [
-      'NoteFlow doesn’t sell AI: the chat and the agent run on a provider you choose in Settings → AI, and every request goes <strong>straight from your device to that provider</strong>, never through NoteFlow’s servers. Connecting NoteFlow Cloud to an AI app such as Claude is different: there, our server decrypts what the app asks for and sends it.',
+      'NoteFlow doesn’t sell AI: the chat and the agent run on a provider you choose in Settings → AI, and every request goes <strong>straight from your device to that provider</strong>, never through NoteFlow’s servers. Connecting NoteFlow Cloud to an AI app such as Claude is different: there, our server decrypts what the app asks for and sends it. <a href="%CLAUDE_URL%">How to connect Claude</a>.',
       'The easy way is <strong>Your subscription</strong>: sign in with your ChatGPT, Claude or GitHub Copilot plan — no API key to create — then choose Use to make it the assistant’s provider. Text requests consume that account’s plan allowance.',
       'You can also paste an API key from any provider below and pay it directly, or run a model locally with Ollama. Each provider keeps its model and credentials separately.',
     ],

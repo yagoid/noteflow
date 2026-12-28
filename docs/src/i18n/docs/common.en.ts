@@ -24,6 +24,7 @@ export const commonEn = {
     ai: 'AI internals',
     features: 'Features',
     agents: 'AI agents',
+    claude: 'NoteFlow in Claude',
     stickyLinux: 'Sticky notes for Linux',
     notes: 'Notes',
     pricing: 'Pricing',

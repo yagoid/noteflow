@@ -14,7 +14,7 @@ import { getDocsCommon } from '../i18n/docs/common';
 import { legalNoticeReady } from '../i18n/docs/legal-notice.owner';
 import type { Lang } from '../i18n';
 
-type DocsPage = 'cli' | 'ai' | 'features' | 'agents' | 'pricing' | 'sticky-notes-linux' | 'privacy' | 'terms' | 'legal-notice' | 'delete-account';
+type DocsPage = 'cli' | 'ai' | 'features' | 'agents' | 'pricing' | 'claude' | 'sticky-notes-linux' | 'privacy' | 'terms' | 'legal-notice' | 'delete-account';
 
 interface TocItem {
   id: string;
@@ -55,9 +55,10 @@ const GITHUB = 'https://github.com/yagoid/noteflow';
 
 // The legal pages: footer-only links (no rail tick). The legal notice is only linked
 // once its owner data is filled in (otherwise the page is not generated).
-// Off-rail guide pages (SEO gap pages that answer one search): footer links only, like the
+// Off-rail guide pages (help of the connector for Claude, SEO gap pages that answer one search): footer links only, like the
 // legal pages, so the rail keeps its five ticks.
 const guidePages = [
+  { key: 'claude' as const, label: c.footer.claude },
   { key: 'sticky-notes-linux' as const, label: c.footer.stickyLinux },
 ];
 const legalPages = [
