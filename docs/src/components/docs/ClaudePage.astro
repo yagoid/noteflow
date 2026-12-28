@@ -76,16 +76,18 @@ const abilities = [
     </ul>
   </section>
 
-  <!-- ── Connect: the address, then the steps ── -->
+  <!-- ── Connect: from the directory, or by hand with the address ── -->
   <section id="connect" data-reveal>
     <div class="nf-sec-head">{kickerFor('connect')}</div>
     <h2>{t.connect.title}</h2>
-    <Term title={t.connect.addressTitle} lines={[connectorUrl]} copy={connectorUrl} />
-    <p class="nf-docs-p" set:html={t.connect.addressNote} />
     <ol class="nf-docs-ul">
       {t.connect.steps.map((step) => <li set:html={step} />)}
     </ol>
     <p class="nf-docs-p">{t.connect.after}</p>
+    <h3>{t.connect.manualTitle}</h3>
+    <p class="nf-docs-p" set:html={t.connect.manual} />
+    <Term title={t.connect.addressTitle} lines={[connectorUrl]} copy={connectorUrl} />
+    <p class="nf-docs-p" set:html={t.connect.addressNote} />
   </section>
 
   <!-- ── Examples ── -->

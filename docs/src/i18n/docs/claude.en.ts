@@ -34,17 +34,19 @@ export const claudeEn = {
       'A NoteFlow account with an active <a href="%PRICING_URL%">Cloud plan</a>.',
       '<strong>Standard</strong> encryption. With <strong>Private</strong> encryption it doesn’t work, because NoteFlow can’t read your notes.',
       'Your notes synced with NoteFlow Cloud. Claude doesn’t see the ones that are only on your device.',
-      'A Claude account. Claude’s free plan allows only one custom connector.',
+      'A Claude account.',
     ],
   },
 
   connect: {
     title: 'Connect',
+    manualTitle: 'If you can’t find it',
+    manual: 'You can also add it by hand: in <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">claude.ai/customize/connectors</a>, add a custom connector and paste this address. Claude’s free plan allows only one custom connector.',
     addressTitle: 'connector address',
     addressNote: '<strong>This is the only official address.</strong> Don’t add a different one in NoteFlow’s name: whoever is behind it could get access to your notes.',
     steps: [
-      'In Claude, open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">claude.ai/customize/connectors</a> and add a custom connector.',
-      'Paste the address above and connect it. NoteFlow’s page opens.',
+      'Open <a href="https://claude.ai/directory/connectors/noteflow" target="_blank" rel="noopener">NoteFlow in Claude’s directory</a>, or search for it there by name.',
+      'Add it and select <strong>Connect</strong>. NoteFlow’s page opens.',
       'Type your NoteFlow account’s email, then the code we send you.',
       'Choose <strong>Read only</strong> or <strong>Read and edit</strong>.',
       'Select <strong>Allow</strong>. You go back to Claude, with NoteFlow connected.',
@@ -143,6 +145,10 @@ export const claudeEn = {
       {
         title: 'Claude can’t edit',
         html: 'You probably chose “Read only”. <a href="#disconnect">Disconnect it and connect again</a>, and choose “Read and edit”.',
+      },
+      {
+        title: 'You had already added it by hand',
+        html: 'It still works, and you don’t have to do anything. If you also add it from the directory, it may show up twice: remove the one you added by hand in Claude.',
       },
     ],
     support: 'Still not working? Tell us on <a href="%ISSUES_URL%" target="_blank" rel="noopener">GitHub</a>. Anyone can read what you post there, so don’t include private notes or codes.',

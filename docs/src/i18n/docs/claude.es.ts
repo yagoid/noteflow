@@ -33,17 +33,19 @@ export const claudeEs: ClaudeContent = {
       'Una cuenta de NoteFlow con el <a href="%PRICING_URL%">plan Cloud</a> activo.',
       'El cifrado <strong>Estándar</strong>. Con el cifrado <strong>Privado</strong> no funciona, porque NoteFlow no puede leer tus notas.',
       'Tus notas sincronizadas con NoteFlow Cloud. Claude no ve las que están solo en tu dispositivo.',
-      'Una cuenta de Claude. El plan gratuito de Claude admite un único conector personalizado.',
+      'Una cuenta de Claude.',
     ],
   },
 
   connect: {
     title: 'Conectar',
+    manualTitle: 'Si no lo encuentras',
+    manual: 'También puedes añadirlo a mano: en <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">claude.ai/customize/connectors</a>, añade un conector personalizado y pega esta dirección. El plan gratuito de Claude admite un único conector personalizado.',
     addressTitle: 'dirección del conector',
     addressNote: '<strong>Esta es la única dirección oficial.</strong> No añadas otra en nombre de NoteFlow: quien esté detrás podría acceder a tus notas.',
     steps: [
-      'En Claude, abre <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">claude.ai/customize/connectors</a> y añade un conector personalizado.',
-      'Pega la dirección de arriba y conéctalo. Se abre la página de NoteFlow.',
+      'Abre <a href="https://claude.ai/directory/connectors/noteflow" target="_blank" rel="noopener">NoteFlow en el directorio de Claude</a>, o búscalo allí por su nombre.',
+      'Añádelo y pulsa <strong>Conectar</strong>. Se abre la página de NoteFlow.',
       'Escribe el email de tu cuenta de NoteFlow y, después, el código que te enviamos.',
       'Elige <strong>Solo leer</strong> o <strong>Leer y editar</strong>.',
       'Pulsa <strong>Permitir</strong>. Vuelves a Claude, con NoteFlow conectado.',
@@ -142,6 +144,10 @@ export const claudeEs: ClaudeContent = {
       {
         title: 'Claude no puede editar',
         html: 'Seguramente elegiste «Solo leer». <a href="#disconnect">Desconéctalo y vuelve a conectarlo</a>, y elige «Leer y editar».',
+      },
+      {
+        title: 'Ya lo habías añadido a mano',
+        html: 'Sigue funcionando, no tienes que hacer nada. Si lo añades también desde el directorio, puede salirte dos veces: quita en Claude el que añadiste a mano.',
       },
     ],
     support: '¿Sigue sin funcionar? Cuéntanoslo en <a href="%ISSUES_URL%" target="_blank" rel="noopener">GitHub</a>. Lo que escribas ahí lo puede leer cualquiera: no incluyas notas privadas ni códigos.',

@@ -221,7 +221,7 @@ cuando esa función salga en un release, valorar una línea en `#agents` o `#lim
 
 Ayuda del conector para Claude (copy en `src/i18n/docs/claude.{en,es}.ts`). La exige el directorio de conectores
 de Claude: propósito, conexión, al menos tres ejemplos y solución de problemas; no quitar ninguna de esas partes
-ni mover la ruta. No dice que NoteFlow esté en ese directorio. Fuera del rail: se enlaza desde los pies y desde
+ni mover la ruta. Se conecta desde la ficha (`claude.ai/directory/connectors/noteflow`); la dirección queda como alternativa. Fuera del rail: se enlaza desde los pies y desde
 `/ai#providers`.
 
 | Sección | Sincronizar si cambia |
