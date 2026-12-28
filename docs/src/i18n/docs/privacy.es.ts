@@ -20,7 +20,7 @@ export const privacyEs: LegalContent = {
   hero: {
     kicker: 'NoteFlow · Legal',
     h1: 'Política de<br />privacidad',
-    tagline: 'Última actualización: 26 de diciembre de 2026',
+    tagline: 'Última actualización: 28 de diciembre de 2026',
   },
 
   summary: {

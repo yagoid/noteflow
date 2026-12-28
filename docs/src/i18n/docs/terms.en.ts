@@ -13,7 +13,7 @@ export const termsEn: LegalContent = {
   hero: {
     kicker: 'NoteFlow · Legal',
     h1: 'Terms of<br />Service',
-    tagline: 'Last updated: December 26, 2026',
+    tagline: 'Last updated: December 28, 2026',
   },
 
   summary: {
