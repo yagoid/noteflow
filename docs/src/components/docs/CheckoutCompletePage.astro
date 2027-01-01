@@ -1,0 +1,65 @@
+---
+// The /checkout-complete page: where Stripe Checkout sends the buyer after paying (the app's
+// success_url, so the URL must not move; the cancel_url is /pricing). Both locales render
+// through this component — see src/pages/checkout-complete.astro and
+// src/pages/es/checkout-complete.astro; prose in src/i18n/docs/checkout-complete.{en,es}.ts.
+// Off-rail, linked from nowhere, noindex and left out of the sitemap (astro.config.mjs).
+// Accent = pink, the pricing/Cloud colour.
+import DocsShell from '../../layouts/DocsShell.astro';
+import { getRelativeLocaleUrl } from 'astro:i18n';
+import { getCheckoutCompleteContent } from '../../i18n/docs/checkout-complete';
+import type { Lang } from '../../i18n';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = getCheckoutCompleteContent(lang);
+const help = t.help.replace(/%PRICING_URL%/g, getRelativeLocaleUrl(lang, '/pricing'));
+---
+
+<DocsShell
+  lang={lang}
+  page="checkout-complete"
+  accent="pink"
+  title={t.meta.title}
+  description={t.meta.description}
+  kicker={t.hero.kicker}
+  h1={t.hero.h1}
+  tagline={t.hero.tagline}
+  toc={[]}
+  noindex
+>
+  <div class="nf-co">
+    <aside class="nf-co-callout" data-reveal>
+      <h3>{t.next.title}</h3>
+      <p set:html={t.next.html} />
+    </aside>
+    <ul class="nf-docs-ul">
+      {t.items.map((li) => <li set:html={li} />)}
+    </ul>
+    <p class="nf-docs-p" set:html={help} />
+  </div>
+</DocsShell>
+
+<style is:global>
+  /* ── /checkout-complete: a callout as on /pricing, on the page accent, and a short list. ── */
+  .nf-co-callout {
+    margin: 0 0 22px;
+    padding: 18px 20px;
+    border: 1px solid var(--line-2);
+    border-left: 2px solid var(--page-accent);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: 0 0 24px rgb(var(--pink) / .07);
+  }
+  .nf-co-callout h3 { margin: 0 0 8px; font-size: 16px; }
+  .nf-co-callout p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink-dim); }
+  .nf-co a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--page-accent);
+    text-underline-offset: 3px;
+  }
+</style>
